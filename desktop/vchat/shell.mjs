@@ -1,4 +1,5 @@
 // VCPChat list/theme wiring adapted for Threadfold; see SOURCES.md.
+import { registeredFold } from './registered.mjs';
 import { mountGlass } from './glass.mjs';
 import { mountMotion } from './motion.mjs';
 import { createSend } from './composer/send.mjs';
@@ -21,7 +22,7 @@ function listButton(list, kind, name) {
 }
 
 /** The directory owner supplies opaque scopes. No file names, history or IPC in the sidebar. */
-export function mountShell({ agents, topics }) {
+export function mountShell({ agents, topics, registry }) {
   const events = new AbortController();
   const { signal } = events;
   const input = get('messageInput');
@@ -52,7 +53,8 @@ export function mountShell({ agents, topics }) {
     }
   }
   // SEND publishes loading before the first snapshot. Never animate a page restore or a token.
-  const sender = createSend(window.fold, show, rows => {
+  const fold = registry ? registeredFold(window.fold, registry, topics) : window.fold;
+  const sender = createSend(fold, show, rows => {
     const append = rows.length > log.childElementCount && status.dataset.phase !== 'loading';
     messages.update(rows);
     if (append) motion.append(log.lastElementChild);
