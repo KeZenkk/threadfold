@@ -25,5 +25,9 @@ export function topicSessions(root, registry, topics, notify, open = openHistory
     await Promise.allSettled(pending.values());
     return Promise.all([...topics.values()].map(session => session.close()));
   }
-  return { directory: { ...registry, select }, close };
+  function resume() {
+    for (const session of topics.values()) session.resume();
+    closing = false;
+  }
+  return { directory: { ...registry, select }, close, resume };
 }

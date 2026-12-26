@@ -52,10 +52,10 @@ async function buildWindow(root, visible, page) {
     const saved = await pool.close();
     if (!saved.every(Boolean)) {
       const { response } = await dialog.showMessageBox(win, {
-        type: 'warning', message: '尚有未保存的结果。', detail: '可以返回对应话题重试保存，再关闭并重开。直接退出将丢弃未保存结果。',
+        type: 'warning', message: '尚有未保存的结果。', detail: '可以返回对应话题重试保存，保存成功后可继续聊天。直接退出将丢弃未保存结果。',
         buttons: ['返回重试', '放弃并退出'], defaultId: 0, cancelId: 0,
       });
-      if (!response) { draining = false; return; }
+      if (!response) { pool.resume(); draining = false; return; }
     }
     win.destroy();
   });
