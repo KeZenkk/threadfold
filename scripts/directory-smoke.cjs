@@ -123,8 +123,64 @@ async function exercise(root) {
   await close();
   win = await openShell(root);
   await verify();
-  await close();
   console.log('PASS U02 directory creation, rename, stable IDs, ownership and same-name history isolation across reopen');
+  const { readFile, rename } = require('node:fs/promises');
+  const dir = join(root, `topic-${other.id}-${second.id}`);
+  const disk = async () => JSON.parse(await readFile(join(dir, 'history.json'), 'utf8'));
+  const type = text => js(`(() => { messageInput.focus(); messageInput.value=${JSON.stringify(text)};
+    messageInput.dispatchEvent(new Event('input',{bubbles:true})); })()`);
+  const enter = (options = {}) => js(`messageInput.dispatchEvent(new KeyboardEvent('keydown',
+    {key:'Enter', bubbles:true, cancelable:true, ...${JSON.stringify(options)}}))`);
+  const running = `!document.getElementById('stop').hidden`;
+  await type('选字');
+  assert.equal(await enter({isComposing:true}), true);
+  assert.equal(await enter({keyCode:229}), true);
+  win.webContents.sendInputEvent({type:'keyDown',keyCode:'Enter',modifiers:['shift']});
+  win.webContents.sendInputEvent({type:'char',keyCode:'\r',modifiers:['shift']});
+  win.webContents.sendInputEvent({type:'keyUp',keyCode:'Enter',modifiers:['shift']});
+  await wait(`messageInput.value === '选字\\n'`);
+  assert.equal((await disk()).turns.length, 1);
+  await type('选字\n' + '长'.repeat(150));
+  assert.equal(await enter(), false);
+  await wait(running);
+  await type('忙时草稿');
+  await enter();
+  const switchTo = name => js(`Array.from(document.querySelectorAll('#agentList button')).find(b => b.textContent.trim() === '${name}').click()`);
+  await switchTo('助手乙');
+  await wait(`${chat}.includes('ONLY_FIRST') && ${ready}`);
+  assert.equal(await js('messageInput.value'), '');
+  await switchTo('助手丙');
+  await wait(`${running} && messageInput.value === '忙时草稿'`);
+  await click('stop');
+  await wait(ready);
+  assert.deepEqual((await disk()).turns.map(t => t.status), ['completed','cancelled']);
+  const marker = 'RETRY_ONCE_' + 'x'.repeat(65);
+  await type(marker);
+  await enter();
+  await wait(running);
+  const pending = await disk();
+  assert.equal(pending.turns.at(-1).status, 'pending');
+  await rename(dir, dir + '.held');
+  try { await wait(`!document.getElementById('retry').hidden`); }
+  finally { await rename(dir + '.held', dir); }
+  assert.deepEqual(await disk(), pending);
+  await click('retry');
+  await wait(ready);
+  const saved = await disk();
+  assert.equal(saved.revision, pending.revision + 1);
+  assert.equal(saved.turns.length, 3);
+  const last = saved.turns.at(-1);
+  assert.equal(last.runId, pending.turns.at(-1).runId);
+  assert.equal(last.assistant, '离线回声 · ' + marker);
+  const single = async () => assert.equal((await js(chat)).split(last.assistant).length, 2);
+  await single();
+  await close();
+  win = await openShell(root);
+  await verify();
+  await single();
+  assert.deepEqual(await disk(), saved);
+  await close();
+  console.log('PASS U03 synthetic IME, newline, draft, stop, failed save, retry and reopen');
 }
 
 app.whenReady().then(async () => {
