@@ -1,0 +1,17 @@
+{
+  "name": "threadfold",
+  "version": "0.1.0-dev.0",
+  "private": true,
+  "type": "commonjs",
+  "engines": { "node": ">=22.19.0" },
+  "scripts": {
+    "test": "node --test",
+    "probe": "electron scripts/probe.cjs"
+  },
+  "dependencies": {
+    "@earendil-works/pi-agent-core": "1.12.0",
+    "@earendil-works/pi-ai": "1.12.0",
+    "@earendil-works/pi-schema": "1.12.0"
+  },
+  "devDependencies": { "electron": "44.9.3" }
+}
