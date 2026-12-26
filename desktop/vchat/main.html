@@ -13,6 +13,7 @@
   <script defer src="render/vendor/katex.min.js"></script>
   <script type="module" src="shell.mjs"></script>
   <script type="module" src="attachments/images.mjs"></script>
+  <script type="module" src="attachments/workspace.mjs"></script>
 </head>
 <body class="light-theme">
   <!-- Adapted from VCPChat main.html; attribution and changes in SOURCES.md. -->
@@ -28,6 +29,12 @@
       </g>
     </defs>
   </svg>
+  <aside id="workspacePanel" hidden aria-label="本地只读工作区">
+    <button id="workspaceRevoke">撤销授权</button><strong></strong>
+    <p>本地只读 · 不发送给模型</p><output></output>
+    <div id="workspaceFiles"></div><div id="workspaceTabs"></div>
+    <pre tabindex="0"></pre>
+  </aside>
   <div class="container">
     <aside class="sidebar active vcp-ui-scope" id="sidebar" aria-label="会话导航">
       <div class="brand">
@@ -56,6 +63,7 @@
             </svg>
           </button>
           <div class="chat-agent-pill" id="chatAgentPill"><h3 id="currentChatAgentName" class="chat-agent-pill-name"></h3><span id="topicName"></span></div>
+          <button hidden id="workspacePickerBtn" aria-controls="workspacePanel">工作区</button>
           <button id="themeToggle" type="button" aria-label="浅色主题" aria-pressed="true" title="切换到深色主题">
             <svg class="lucide lucide-moon" viewBox="0 0 24 24" aria-hidden="true">
               <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>

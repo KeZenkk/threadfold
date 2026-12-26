@@ -31,6 +31,35 @@ app.whenReady().then(async () => {
     for (let n=0; n<100 && await order() !== 'a.png'; n++) await delay(30);
     assert.equal(await order(),'a.png');
     console.log('PASS local PNG decode, reorder and removal');
+    const second = await mkdtemp(join(root,'next-'));
+    await writeFile(join(root,'first.md'),'<b>local</b>');
+    await writeFile(join(second,'second.txt'),'second');
+    const picks = [root,null,second];
+    dialog.showOpenDialog = async () => {
+      const path = picks.shift();
+      return { canceled:!path, filePaths:path ? [path] : [] };
+    };
+    async function click(selector, condition) {
+      await js(`document.querySelector('${selector}').click()`);
+      for (let i=0;i<100;i++) {
+        if (await js(condition)) return;
+        await delay(25);
+      }
+      assert.fail(condition + ': ' + await js(`document.querySelector('#workspacePanel').innerText`));
+    }
+    const pick = () => click('#workspacePickerBtn',`!document.querySelector('#workspacePickerBtn').disabled`);
+    const text = `document.querySelector('#workspacePanel pre').textContent`;
+    await pick();
+    await click('#workspaceFiles button',`${text} === '<b>local</b>'`);
+    await pick();
+    assert.equal(await js(text),'<b>local</b>');
+    await pick();
+    assert.equal(await js(text),'');
+    assert.equal(await js(`document.querySelector('#workspaceTabs').childElementCount`),0);
+    await click('#workspaceFiles button',`${text} === 'second'`);
+    await click('#workspaceRevoke',`document.querySelector('#workspacePanel').hidden`);
+    assert.equal(await js(text),'');
+    console.log('PASS workspace text, cancel, switch and revoke UI');
   } finally {
     dialog.showOpenDialog = original;
     if (win) { const done = once(win,'closed'); win.close(); await done; }

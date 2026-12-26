@@ -198,3 +198,10 @@
 #attachmentPreviewArea { display:flex; gap:10px; overflow-x:auto }
 #attachmentPreviewArea > div { flex:none }
 #attachmentPreviewArea img { display:block; width:100px; height:72px; object-fit:contain }
+#workspacePanel {position:fixed; inset:4.5rem 1rem 1rem auto; width:min(26rem,90vw); z-index:10; background:var(--primary-bg); color:var(--primary-text); border:1px solid var(--border-color); border-radius:var(--corner); padding:1rem; overflow:auto; overflow-wrap:anywhere; box-shadow:0 10px 40px #0002}
+#workspaceRevoke {float:right}
+#workspaceFiles {max-height:25vh;overflow:auto;clear:both}
+#workspaceFiles button {display:block;text-align:left}
+#workspaceTabs {border-block:1px solid var(--border-color); margin-block:1rem}
+#workspacePanel button:is(:hover,[aria-pressed=true]) {background:var(--border-color)}
+#workspacePanel pre {white-space:pre-wrap;user-select:text}
