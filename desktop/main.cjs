@@ -7,6 +7,7 @@ const { bridge } = require('../runtime/ipc.cjs');
 async function openWindow(root, visible = true) {
   const { createSession } = await import('../runtime/session.mjs');
   const { openHistory } = await import('../runtime/history.mjs');
+  await require('node:fs/promises').mkdir(root, { recursive: true, mode: 0o700 });
   const topics = new Map();
   for (const id of ['one', 'two']) {
     const scope = 'local/' + id;

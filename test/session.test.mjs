@@ -10,11 +10,12 @@ import { project } from '../runtime/context.mjs';
 
 const input = (revision = 0) => ({ requestId: randomUUID(), user: '你好', revision });
 async function fixture(t, execute, io = fs, deadline = 5000) {
-  const dir = join(await fs.mkdtemp(join(tmpdir(), 'fold-')), 'topic');
+  const root = await fs.mkdtemp(join(tmpdir(), 'fold-'));
+  const dir = join(root, 'topic');
   const history = await openHistory(dir, io);
   const events = [];
   const session = createSession(history, e => events.push(e), execute, deadline);
-  t.after(async () => { await session.close(); await fs.rm(dir, { recursive: true, force: true }); });
+  t.after(async () => { await session.close(); await fs.rm(root, { recursive: true, force: true }); });
   const idle = () => t.waitFor(() => assert.equal(session.snapshot().live, null), { timeout: 4000, interval: 5 });
   return { ...session, idle, dir, file: join(dir, 'history.json'), history, events };
 }
