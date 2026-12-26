@@ -8,6 +8,9 @@ async function openWindow(root, visible = true) {
   const { createSession } = await import('../runtime/session.mjs');
   const { openHistory } = await import('../runtime/history.mjs');
   await require('node:fs/promises').mkdir(root, { recursive: true, mode: 0o700 });
+  const { openRegistry } = await import('../runtime/registry.mjs');
+  const { registryBridge } = await import('../runtime/registry-ipc.mjs');
+  const registry = await openRegistry(root);
   const topics = new Map();
   for (const id of ['one', 'two']) {
     const scope = 'local/' + id;
@@ -34,6 +37,7 @@ async function openWindow(root, visible = true) {
   const link = bridge(ipcMain, wc, url, topics);
   let draining = false;
   win.on('closed', link.dispose);
+  win.on('closed', registryBridge(ipcMain, wc, url, registry));
   win.on('close', async event => {
     event.preventDefault();
     if (draining) return;

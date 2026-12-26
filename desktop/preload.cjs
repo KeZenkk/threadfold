@@ -12,3 +12,14 @@ contextBridge.exposeInMainWorld('fold', {
     return () => ipcRenderer.removeListener('fold:changed', listener);
   },
 });
+
+const directory = (op, data) => ipcRenderer.invoke('fold:registry', { v: 1, op, ...data });
+contextBridge.exposeInMainWorld('foldRegistry', {
+  listAgents: () => directory('listAgents'),
+  listTopics: agentId => directory('listTopics', { agentId }),
+  select: (agentId, id) => directory('select', { agentId, id }),
+  createAgent: name => directory('createAgent', { name }),
+  renameAgent: (id, name) => directory('renameAgent', { id, name }),
+  createTopic: (agentId, name) => directory('createTopic', { agentId, name }),
+  renameTopic: (agentId, id, name) => directory('renameTopic', { agentId, id, name }),
+});
