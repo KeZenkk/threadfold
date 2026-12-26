@@ -71,23 +71,29 @@ async function exercise(root) {
   assert.equal(await js(`document.querySelector('#topicList button').textContent.trim()`), topicName);
   assert.equal(await js(`document.getElementById('messageInput').disabled`), false);
 
+  const [agent] = await js('window.foldRegistry.listAgents()');
+  const [topic] = await js(`window.foldRegistry.listTopics(${JSON.stringify(agent.id)})`);
+  assert.ok(agent.id && topic.id);
+  const checkRenamed = async () => {
+    await wait(hasTopicAndInput);
+    for (const [kind, name, rows, id] of [
+      ['agent', '助手乙', await js('window.foldRegistry.listAgents()'), agent.id],
+      ['topic', '话题二', await js(`window.foldRegistry.listTopics(${JSON.stringify(agent.id)})`), topic.id],
+    ]) {
+      assert.deepEqual(rows.map(row => [row.id, row.name]), [[id, name]]);
+      assert.deepEqual(await js(`Array.from(document.querySelectorAll('#${kind}List button'), b => b.textContent.trim())`), [name]);
+    }
+  };
+  await submitDialog('editAgent', '助手乙');
+  await wait(hasTopicAndInput);
+  await submitDialog('editTopic', '话题二');
+  await checkRenamed();
   await close();
   win = await openShell(root);
-  await wait(hasTopicAndInput);
-  assert.equal(await js(`document.querySelectorAll('#agentList button').length`), 1);
-  assert.equal(await js(`document.querySelectorAll('#topicList button').length`), 1);
-  assert.equal(await js(`document.querySelector('#agentList button').textContent.trim()`), agentName);
-  assert.equal(await js(`document.querySelector('#topicList button').textContent.trim()`), topicName);
-  assert.equal(await js(`document.getElementById('messageInput').disabled`), false);
-  const agents = await js(`window.foldRegistry.listAgents()`);
-  assert.equal(agents.length, 1);
-  assert.equal(agents[0].name, agentName);
-  const topics = await js(`window.foldRegistry.listTopics(${JSON.stringify(agents[0].id)})`);
-  assert.equal(topics.length, 1);
-  assert.equal(topics[0].name, topicName);
+  await checkRenamed();
 
   await close();
-  console.log('PASS empty directory shell / dialog create agent & topic / messageInput enabled / reopen persistence');
+  console.log('PASS empty directory shell / dialog create agent & topic / rename / stable IDs across reopen');
 }
 
 app.whenReady().then(async () => {
