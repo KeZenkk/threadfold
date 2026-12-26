@@ -99,6 +99,29 @@ app.whenReady().then(async () => {
     await click('#workspaceRevoke',`document.querySelector('#workspacePanel').hidden`);
     assert.equal(await js(text),'');
     console.log('PASS workspace text, cancel, switch and revoke UI');
+
+    const raw = '**甲** `x` $x$ <b>乙</b> 🙂\n<script>window.bad=1</script> ![x](https://example.invalid/x) <<<[TOOL_REQUEST]>>>';
+    async function send(value, count) {
+      await js(`(() => { const input=document.querySelector('#messageInput');
+        input.value=${JSON.stringify(value)}; input.dispatchEvent(new Event('input',{bubbles:true}));
+        document.querySelector('#sendMessageBtn').click(); })()`);
+      for (let i=0;i<500;i++) {
+        if (requests.length === count && await js(`document.querySelector('#status').textContent === '就绪'`)) return;
+        await delay(30);
+      }
+      assert.fail('send did not settle: ' + count);
+    }
+    await send(raw, 2);
+    assert.equal(await js('window.bad'), undefined);
+    const closed = once(win,'closed'); win.close(); await closed;
+    win = await openShell(root);
+    for (let i=0;i<100 && !await js(`document.querySelector('#status').textContent === '就绪'`);i++) await delay(30);
+    await send('next', 3);
+    assert.equal(await js('window.bad'), undefined);
+    assert.deepEqual(requests[2].messages.slice(-3).map(m => [m.role,m.content]), [
+      ['user',raw], ['assistant', [{ type: 'text', text: '离线回声 · ' + raw }]], ['user','next'],
+    ]);
+    console.log('PASS U04: original rich text survives restart into Pi request');
   } finally {
     dialog.showOpenDialog = original;
     if (win) { const done = once(win,'closed'); win.close(); await done; }
