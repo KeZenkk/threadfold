@@ -135,6 +135,7 @@ async function checkPage(wc, reopened) {
         .map(a => a.finished));
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     });
+    console.log(name, await js(() => [innerWidth, innerHeight, devicePixelRatio]), 'zoom', wc.getZoomFactor());
     writeFileSync(join(shots, name + '.png'), (await wc.capturePage()).toPNG());
   }
   const click = (selector, index = 0) => js((s, i) => document.querySelectorAll(s)[i].click(), selector, index);
@@ -324,6 +325,14 @@ async function checkPage(wc, reopened) {
     await click('#themeToggle');
     await wait(() => document.body.classList.contains('light-theme'));
     await shot('light');
+    if (shots) {
+      BrowserWindow.fromWebContents(wc).setContentSize(680, 760);
+      await wait(() => innerWidth <= 760);
+      await shot('light-narrow');
+      await click('#themeToggle');
+      await wait(() => document.body.classList.contains('dark-theme'));
+      await shot('dark-narrow');
+    }
   }
 }
 
