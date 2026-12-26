@@ -28,6 +28,7 @@ async function buildWindow(root, visible, page) {
     webPreferences: {
       preload: join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true,
       nodeIntegration: false, webviewTag: false, partition: 'threadfold-offline',
+      additionalArguments: ['--threadfold-directory'],
     },
   });
   win.setMenu(null);

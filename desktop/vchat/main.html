@@ -11,6 +11,7 @@
   <script defer src="render/vendor/marked.min.js"></script>
   <script defer src="render/vendor/highlight.min.js"></script>
   <script defer src="render/vendor/katex.min.js"></script>
+  <script type="module" src="shell.mjs"></script>
 </head>
 <body class="light-theme">
   <!-- Adapted from VCPChat main.html; attribution and changes in SOURCES.md. -->
@@ -41,6 +42,8 @@
           <h2>话题</h2><ul class="topic-list" id="topicList"></ul>
         </section>
       </div>
+      <div id="directoryActions" hidden><button id="newAgent">新增助手</button> <button id="editAgent">助手改名</button> <button id="newTopic">新增话题</button> <button id="editTopic">话题改名</button></div>
+      <dialog id="directoryDialog"><form><h3 id="directoryTitle"></h3><select aria-label="助手" id="directoryOwner"></select><input required aria-label="名称" placeholder="名称"><p role="alert"></p><button type="submit">保存</button><button type="button">取消</button></form></dialog>
       <div class="session-note"><strong>离线回声</strong></div>
     </aside>
     <section id="nextUiMainPanel" class="next-ui-main-panel">

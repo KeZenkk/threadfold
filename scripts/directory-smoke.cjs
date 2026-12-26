@@ -1,0 +1,101 @@
+'use strict';
+const { app } = require('electron');
+const assert = require('node:assert/strict');
+const { once } = require('node:events');
+const { mkdtemp, rm } = require('node:fs/promises');
+const { tmpdir } = require('node:os');
+const { join } = require('node:path');
+const { setTimeout: delay } = require('node:timers/promises');
+const { openShell } = require('../desktop/main.cjs');
+
+app.on('window-all-closed', () => {});
+const deadline = setTimeout(() => { console.error('directory smoke timeout'); app.exit(1); }, 45000);
+
+async function exercise(root) {
+  let win = await openShell(root);
+  const js = source => win.webContents.executeJavaScript(source);
+  const wait = async condition => {
+    for (let i = 0; i < 160; i++) {
+      if (await js(condition)) return;
+      await delay(50);
+    }
+    const status = await js(`document.getElementById('status')?.textContent || ''`);
+    const alertText = await js(`document.querySelector('dialog [role="alert"]')?.textContent || ''`);
+    throw new Error(`timeout: ${condition} / status=${status}${alertText ? ` / alert=${alertText}` : ''}`);
+  };
+  const close = async () => {
+    const done = once(win, 'closed');
+    win.close();
+    await done;
+  };
+  const click = id => js(`document.getElementById(${JSON.stringify(id)}).click()`);
+  const submitDialog = async (triggerId, value) => {
+    await click(triggerId);
+    await wait(`Boolean(document.querySelector('dialog[open]'))`);
+    await js(`(() => {
+      const dialog = document.querySelector('dialog[open]');
+      const form = dialog.querySelector('form');
+      const input = dialog.querySelector('input');
+      input.value = ${JSON.stringify(value)};
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      form.requestSubmit();
+    })()`);
+    await wait(`!document.querySelector('dialog[open]')`);
+  };
+
+  const agentName = '助手甲';
+  const topicName = '话题一';
+  const ready = `document.getElementById('status').textContent === '就绪'`;
+  const hasTopicAndInput = `document.querySelector('#topicList button') !== null && !document.getElementById('messageInput').disabled && ${ready}`;
+
+  await wait(`document.getElementById('status').textContent === '暂无可用话题'`);
+  assert.equal(await js('typeof require'), 'undefined');
+  assert.equal(await js('typeof process'), 'undefined');
+  assert.equal(await js('window.foldRegistry?.enabled'), true);
+  assert.equal(await js(`document.getElementById('directoryActions').hidden`), false);
+  assert.equal(await js(`document.querySelectorAll('#agentList button').length`), 0);
+  assert.equal(await js(`document.querySelectorAll('#topicList button').length`), 0);
+  assert.equal(await js(`document.getElementById('messageInput').disabled`), true);
+  assert.deepEqual(await js(`window.foldRegistry.listAgents()`), []);
+
+  await submitDialog('newAgent', agentName);
+  await wait(`document.querySelector('#agentList button')?.textContent.trim() === ${JSON.stringify(agentName)}`);
+  assert.equal(await js(`document.querySelectorAll('#topicList button').length`), 0);
+  assert.equal(await js(`document.getElementById('messageInput').disabled`), true);
+
+  await submitDialog('newTopic', topicName);
+  await wait(hasTopicAndInput);
+  assert.equal(await js(`document.querySelectorAll('#agentList button').length`), 1);
+  assert.equal(await js(`document.querySelectorAll('#topicList button').length`), 1);
+  assert.equal(await js(`document.querySelector('#agentList button').textContent.trim()`), agentName);
+  assert.equal(await js(`document.querySelector('#topicList button').textContent.trim()`), topicName);
+  assert.equal(await js(`document.getElementById('messageInput').disabled`), false);
+
+  await close();
+  win = await openShell(root);
+  await wait(hasTopicAndInput);
+  assert.equal(await js(`document.querySelectorAll('#agentList button').length`), 1);
+  assert.equal(await js(`document.querySelectorAll('#topicList button').length`), 1);
+  assert.equal(await js(`document.querySelector('#agentList button').textContent.trim()`), agentName);
+  assert.equal(await js(`document.querySelector('#topicList button').textContent.trim()`), topicName);
+  assert.equal(await js(`document.getElementById('messageInput').disabled`), false);
+  const agents = await js(`window.foldRegistry.listAgents()`);
+  assert.equal(agents.length, 1);
+  assert.equal(agents[0].name, agentName);
+  const topics = await js(`window.foldRegistry.listTopics(${JSON.stringify(agents[0].id)})`);
+  assert.equal(topics.length, 1);
+  assert.equal(topics[0].name, topicName);
+
+  await close();
+  console.log('PASS empty directory shell / dialog create agent & topic / messageInput enabled / reopen persistence');
+}
+
+app.whenReady().then(async () => {
+  const root = await mkdtemp(join(tmpdir(), 'threadfold-directory-'));
+  try { await exercise(root); }
+  finally { await rm(root, { recursive: true, force: true }); }
+}).then(() => { clearTimeout(deadline); app.exit(0); }, error => {
+  clearTimeout(deadline);
+  console.error(error);
+  app.exit(1);
+});
