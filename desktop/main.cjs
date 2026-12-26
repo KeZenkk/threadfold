@@ -4,7 +4,11 @@ const { join } = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { bridge } = require('../runtime/ipc.cjs');
 
-async function openWindow(root, visible = true) {
+const openWindow = (root, visible = true) => buildWindow(root, visible, 'index.html');
+const openShell = root => buildWindow(root, true, 'vchat/main.html');
+
+async function buildWindow(root, visible, page) {
+  const { previewBridge } = await import('../runtime/preview-ipc.mjs');
   const { createSession } = await import('../runtime/session.mjs');
   const { openHistory } = await import('../runtime/history.mjs');
   await require('node:fs/promises').mkdir(root, { recursive: true, mode: 0o700 });
@@ -17,7 +21,7 @@ async function openWindow(root, visible = true) {
     const history = await openHistory(join(root, 'local-' + id));
     topics.set(scope, createSession(history, event => link.notify(scope, event)));
   }
-  const url = pathToFileURL(join(__dirname, 'index.html')).href;
+  const url = pathToFileURL(join(__dirname, page)).href;
   const win = new BrowserWindow({
     title: 'Threadfold · 折页', width: 880, height: 720, minWidth: 380, minHeight: 460,
     show: false, backgroundColor: '#faf8f1',
@@ -39,6 +43,7 @@ async function openWindow(root, visible = true) {
   const pool = topicSessions(root, registry, topics, link.notify);
   let draining = false;
   win.on('closed', link.dispose);
+  win.on('closed', previewBridge(ipcMain, win, url, dialog));
   win.on('closed', registryBridge(ipcMain, wc, url, pool.directory));
   win.on('close', async event => {
     event.preventDefault();
@@ -59,7 +64,7 @@ async function openWindow(root, visible = true) {
   return win;
 }
 
-module.exports = { openWindow, start };
+module.exports = { openWindow, openShell, start };
 function start() {
   if (!app.requestSingleInstanceLock()) app.quit();
   else {

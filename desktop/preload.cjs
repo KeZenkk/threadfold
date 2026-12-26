@@ -23,3 +23,12 @@ contextBridge.exposeInMainWorld('foldRegistry', {
   createTopic: (agentId, name) => directory('createTopic', { agentId, name }),
   renameTopic: (agentId, id, name) => directory('renameTopic', { agentId, id, name }),
 });
+
+const preview = (op, data) => ipcRenderer.invoke('fold:preview', { v: 1, op, ...data });
+contextBridge.exposeInMainWorld('foldPreview', {
+  pickImage: () => preview('pickImage'),
+  pickWorkspace: () => preview('pickWorkspace'),
+  list: handle => preview('list', { handle }),
+  read: handle => preview('read', { handle }),
+  revoke: handle => preview('revoke', { handle }),
+});
