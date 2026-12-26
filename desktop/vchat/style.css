@@ -193,3 +193,8 @@
   button, .sidebar button[aria-current=true] { border:1px solid ButtonText }
   .sidebar button[aria-current=true], .chat-input-card:focus-within { outline:2px solid Highlight; outline-offset:-2px }
 }
+#localPreview { font-size:12px; min-width:0; width:100%; overflow:auto }
+#localPreview button { color:inherit; background:transparent; border:1px solid var(--hairline); border-radius:6px; padding:4px; cursor:pointer }
+#attachmentPreviewArea { display:flex; gap:10px; overflow-x:auto }
+#attachmentPreviewArea > div { flex:none }
+#attachmentPreviewArea img { display:block; width:100px; height:72px; object-fit:contain }

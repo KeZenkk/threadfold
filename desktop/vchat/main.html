@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'self'; style-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-src 'none'">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Threadfold · 折页</title>
   <link rel="stylesheet" href="render/vendor/katex.min.css">
@@ -12,6 +12,7 @@
   <script defer src="render/vendor/highlight.min.js"></script>
   <script defer src="render/vendor/katex.min.js"></script>
   <script type="module" src="shell.mjs"></script>
+  <script type="module" src="attachments/images.mjs"></script>
 </head>
 <body class="light-theme">
   <!-- Adapted from VCPChat main.html; attribution and changes in SOURCES.md. -->
@@ -108,6 +109,10 @@
           </section>
         </div>
         <footer class="chat-input-area vcp-ui-scope" aria-label="消息输入区">
+          <div id="localPreview" hidden>
+            <button type="button" id="pickLocalImage">图片预览</button> · 仅本地，不发送 <output></output>
+            <div id="attachmentPreviewArea"></div>
+          </div>
           <div class="chat-input-card">
             <svg class="scenery" aria-hidden="true"><path class="ribbon" fill="none" stroke="url(#mist)"/></svg>
             <textarea id="messageInput" rows="2" maxlength="8192" aria-label="消息" placeholder="输入消息…" aria-describedby="keys"></textarea>
