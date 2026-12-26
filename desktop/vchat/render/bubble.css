@@ -1,0 +1,126 @@
+/* 改编自 lioensky/VCPChat 及其贡献者的 styles/chat.css：
+ * https://github.com/lioensky/VCPChat/blob/0f2b17ca3f55477ca3a1b3a6a3edcd3c44e66d29/styles/chat.css
+ * 原作及本改编沿用 CC BY-NC-SA 4.0：https://creativecommons.org/licenses/by-nc-sa/4.0/
+ * Threadfold：限本模块气泡，去掉头像偏移，独立挂载时使用主题变量的回退色。
+ */
+.message-item.threadfold-message {
+    display: flex;
+    flex-shrink: 0;
+    align-items: flex-start;
+    max-width: 100%;
+    margin-bottom: 15px;
+    padding-bottom: 3px;
+}
+
+.message-item.threadfold-message.user {
+    flex-direction: row-reverse;
+}
+
+.threadfold-message > .details-and-bubble-wrapper {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    flex-grow: 1;
+    min-width: 0;
+    gap: 4px;
+}
+
+.threadfold-message.user > .details-and-bubble-wrapper {
+    align-items: flex-end;
+}
+
+.threadfold-message .name-time-block {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 8px;
+    line-height: 1.3;
+    font-size: 0.85em;
+    color: var(--secondary-text, inherit);
+}
+
+.threadfold-message.user .name-time-block {
+    justify-content: flex-end;
+}
+
+.threadfold-message .sender-name {
+    font-weight: bold;
+}
+
+.threadfold-message.user .sender-name {
+    order: 2;
+}
+
+.threadfold-message.assistant .sender-name {
+    color: var(--highlight-text, inherit);
+}
+
+.threadfold-message .message-state:empty {
+    display: none;
+}
+
+.message-item.threadfold-message .md-content {
+    box-sizing: border-box;
+    max-width: var(--chat-bubble-max-width, 82%);
+    padding: 10px 15px;
+    border-radius: 12px;
+    overflow-wrap: anywhere;
+    line-height: 1.5;
+}
+
+.threadfold-message.user .md-content {
+    background-color: var(--user-bubble-bg, rgba(65, 136, 240, 0.16));
+    color: var(--user-text, inherit);
+    border-bottom-right-radius: 5px;
+}
+
+.threadfold-message.assistant .md-content {
+    background-color: var(--assistant-bubble-bg, rgba(128, 128, 128, 0.12));
+    color: var(--agent-text, inherit);
+    border-bottom-left-radius: 5px;
+}
+
+/* 活动稿是纯文本；终稿换行由富文本处理。 */
+.threadfold-message.assistant:not([data-state="completed"]) .md-content {
+    white-space: pre-wrap;
+}
+
+.threadfold-message .md-content > :first-child { margin-top: 0; }
+.threadfold-message .md-content > :last-child { margin-bottom: 0; }
+.threadfold-message .md-content :is(pre, .katex-display, table) {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+}
+/* inline-flex 从可见公式继承基线；带滚动的 inline-block 会改用底边。 */
+.threadfold-message .md-content span:not(.katex-display) > .katex {
+    display: inline-flex;
+    max-width: 100%;
+    overflow-x: auto;
+    /* 容纳分式的上下延伸和 KaTeX .vlist-t2 的 -2px 右边距，不改变正文间距。 */
+    padding: 0.5em 2px;
+    margin: -0.5em -2px;
+}
+.threadfold-message .md-content pre {
+    padding: 0.75em 1em;
+    border-radius: 0.5em;
+    background: color-mix(in srgb, currentColor 6%, transparent);
+}
+
+/* Atom One 词类分组；混入当前正文色，跟随外层主题，不影响窗口其他代码块。 */
+.threadfold-message .hljs :is(.hljs-keyword, .hljs-doctag, .hljs-formula) {
+    color: color-mix(in srgb, #a626a4 68%, currentColor);
+}
+.threadfold-message .hljs :is(.hljs-string, .hljs-regexp, .hljs-addition) {
+    color: color-mix(in srgb, #378339 68%, currentColor);
+}
+.threadfold-message .hljs :is(.hljs-title, .hljs-built_in, .hljs-attr) {
+    color: color-mix(in srgb, #4078f2 68%, currentColor);
+}
+.threadfold-message .hljs :is(.hljs-number, .hljs-literal, .hljs-type) {
+    color: color-mix(in srgb, #bd6120 68%, currentColor);
+}
+.threadfold-message .hljs :is(.hljs-comment, .hljs-quote) {
+    color: var(--secondary-text, inherit);
+    font-style: italic;
+}
