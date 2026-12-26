@@ -1,22 +1,23 @@
 # Threadfold · 折页｜独立桌面 Agent 施工图
 
-**v0.2 · 设计评审稿 · 2026-12-26**　[项目首页](../README.md) · [协作约定](../CONTRIBUTING.md)
+**v0.3 · 2026-12-27**　[项目首页](../README.md) · [协作约定](../CONTRIBUTING.md)
 
-第一版交付一个人能每天用的文本对话：选角色和话题，直连一个明确配置的模型，按需查本地记忆，用少量只读工具，随时停止，重开能接着聊。名称和默认配置不绑定某位用户、角色或模型。本文规定目标，不是运行结果。
+**交付的是换用独立内核的 VChat 主窗。** 从原有 HTML、样式和组件迁移，不从纯文本演示页重画。用户在熟悉的角色栏、话题列表和消息区里聊天，能预览附件、打开工作区侧栏。主进程持有历史，Pi 只跑本轮；一个话题一个活动任务，不恢复旧队列、租约接力或跨轮工具重放。
 
-**与 v0.1 的差异**：取消持久准入队列、租约接力、独立运行日志和跨轮工具重放。一个话题只有一个活动任务；一份历史只存对话与必要状态。先用离线夹具打通，再开放一个模型协议。各组按 §6 拆 PR；原 VChat 定位见附录，不是复制清单。
+**当前进度**：[#2](https://github.com/Lutra23/threadfold/pull/2) 提供离线骨架和双话题夹具，不代表产品主窗已交付。下一步从 §6 的 H1b 开始迁移。原主窗通过 U01–U06 及 A03–A06 后才进入 H2；随后再接可选记忆和只读工具。
 
 ## 1. 首版边界
 
 | 需要的体验 | 第一版怎么做 | 明确不做 |
 |---|---|---|
 | 对话 | 本地角色、普通话题、草稿、流式文字、停止、重开 | 群聊、侧聊、心流接力、插话、自动重试、后台投递 |
-| 展示 | 保留输入框、气泡、主题、本地表情、Markdown 与代码展示的交互习惯 | 不把渲染结果当模型输入；不执行正文脚本、远程资源或工具指令 |
+| 展示 | 迁入 VChat 布局、主题、本地表情、输入框、消息气泡、Markdown、高亮、公式与净化后的静态 HTML | 不把 DOM 当模型输入；不执行正文脚本、远程资源或工具指令 |
+| 本地预览 | 附件预览、工作区选择与侧栏只读展示 | 不自动读入上下文、上传文件、启动终端或接入工程写操作 |
 | 执行 | Pi Core 单循环 + pi-ai，固定小工具集，原生函数调用（FC） | Hosted FC 拍扁还原、通用 vcptools、文本回执解析、插件宿主 |
 | 上下文 | 单一纯函数、固定声明、临时召回、整组裁剪 | CCE 双端同步、通用预处理器、动态 system、自动摘要、前后端双压缩 |
 | 数据 | 独立数据根；主进程单写，崩溃标记中断 | 读旧配置、自动导入、影子存储、完整执行事件账本、静默回落 VCP |
 
-图像和音视频、交互式 HTML、工程写入、日记写入、联网搜索、多模型路由、旧档迁移均另案。保留 UI 体验不等于迁入旧模块，旧代码、素材、许可证及数据需单独审查。
+模型输入首版仍是文本。图像和音视频传给模型、交互式 HTML、工程写入、日记写入、联网搜索、多模型路由、旧档迁移另案。预览不等于发送。
 
 ## 2. 一句话只走一条路
 
@@ -26,7 +27,7 @@ sequenceDiagram
   participant S as 主进程 Session
   participant H as 本地历史
   participant P as Pi
-  W->>S: send(scope, requestId, revision, text)
+  W->>S: send(scope, requestId, revision, user)
   S->>S: 校验、查重、同步占用话题
   S->>H: 原子写入 user 和 pending 状态
   S-->>W: accepted(runId, revision)
@@ -34,19 +35,19 @@ sequenceDiagram
   loop 模型请求与本轮只读工具
     P->>S: 投影本次输入、检查权限和预算
     P-->>S: 文本增量或工具状态
-    S-->>W: 带 runId 和 seq 的只读事件
+    S-->>W: 通知状态变化，窗口按修订号取快照
   end
   P-->>S: 循环结算或失败
   S->>H: 核对基线并提交一次终态
-  S-->>W: settled 或 unsaved
+  S-->>W: 通知结算或未保存，窗口重读快照
 ```
 
-下表是职责分配，不是要求每行建立一个类。生产代码由后续 PR 引入。
+下表是职责分配，不是要求每行建立一个类。现有骨架与目标接口的差异由对应阶段补齐。
 
 | 建议位置 | 拥有的事实 | 最小接口 |
 |---|---|---|
-| runtime/ipc.cjs + 主窗 | 校验来源、序列化、订阅与展示 | send / stop / snapshot / subscribe；不开放写历史、URL、密钥或任意消息数组 |
-| runtime/session.mjs | 每话题一个运行对象、计时器、取消信号和事件序号 | start / stop / settle；忙时拒绝，不建等待队列 |
+| runtime/ipc.cjs + 主窗 | 校验来源、序列化、订阅与展示 | send / stop / retry / snapshot / subscribe；不开放写历史、URL、密钥或任意消息数组 |
+| runtime/session.mjs | 每话题一个运行对象、计时器、取消信号和事件序号 | send / stop / retry / snapshot；忙时拒绝，不建等待队列 |
 | runtime/history.mjs | 话题修订、对话、提交结果 | read / begin / finish；UI 和 Pi 都不能写文件 |
 | runtime/context.mjs | 已批准的可见输入与裁剪 | project(snapshot, user, memory, steps, budget)；无 I/O，不改入参 |
 | runtime/agent.mjs + provider.mjs | Pi 契约、协议、凭据、允许的目标 | runAgentLoop + 显式 streamFn；只在主进程使用 |
@@ -56,7 +57,8 @@ sequenceDiagram
 
 - scope = (agentId, topicId)，由主进程解析到本地注册项，禁止任意路径。仅允许受信主窗主框架；校验版本、字段白名单、长度和归属。模型用本地 profile；普通聊天 IPC 不接凭据。配置凭据走单独受限入口。
 - send 带唯一 requestId、所见 revision 与正文。先对同 scope 的活动任务及历史查重，再判断忙与版本。同 ID 同内容返回原状态，异文冲突；过期修订要求刷新。按真实话题键同步占位后再异步读写，磁盘内再核一次；不持有写锁等模型。新 ID 遇忙返回 BUSY，草稿原样保留。没有 accepted 前不得清空草稿；若输入又有修改只清已发送版本。
-- stop(scope, runId) 只作用于当前实例，重复调用幂等。事件带 scope、runId、单调 seq 和类型 text / tool / settled / unsaved。切话题仅解绑；重载先订阅再取 snapshot，按水位丢重复帧，有缺口重读。限制单帧、积压和快照大小，慢窗口合并文字，不让 UI 决定提交。非流式展示只改变刷新频率。
+- 主窗聊天只用 `desktop/preload.cjs` 的 `window.fold`：`send(scope, requestId, revision, user)`、`stop(scope, runId)`、`retry(scope, runId)`、`subscribe(fn)` 和 `snapshot(scope, revision)`。stop 只中止当前运行，retry 只重试保存，均不得再次派发。
+- `fold:changed` 是可合并的失效通知，不是逐字流。先订阅再取快照，每个 scope 同时最多读一次，读取中又收到通知则再读。按 scope 隔离，切回主动刷新，销毁时退订。相同 revision 可省略 turns，但仍要用最新 live 替换活动气泡；live 为 null 时移除，终稿只读 turns，不拼接两份。
 
 ## 3. 一份历史，两个提交点
 
@@ -86,11 +88,11 @@ sequenceDiagram
 
 ## 5. Pi 1.12.0 接入合同
 
-候选锁定 `@earendil-works/pi-agent-core@1.12.0` + `@earendil-works/pi-ai@1.12.0`，直接使用 schema 构造器时再显式声明匹配的 pi-schema。不是 pi-coding-agent、CLI、TUI 或全局单例。两包 ESM、Node ≥22.19.0；原 VChat 是 CommonJS，锁文件 Electron 44.9.3。验实际 Electron 内置 Node、动态 import 和打包产物，不拿系统 Node 版本代替。pi-ai 仍有多家 SDK 传递依赖，需量冷启、包体及许可证。
+骨架锁定 `@earendil-works/pi-agent-core@1.12.0` + `@earendil-works/pi-ai@1.12.0`，直接使用 schema 构造器时再显式声明匹配的 pi-schema。不是 pi-coding-agent、CLI、TUI 或全局单例。两包 ESM、Node ≥22.19.0；原 VChat 是 CommonJS，锁文件 Electron 44.9.3。验实际 Electron 内置 Node、动态 import 和打包产物，不拿系统 Node 版本代替。pi-ai 仍有多家 SDK 传递依赖，需量冷启、包体及许可证。
 
-### 5.1 最小离线接口探针（待执行）
+### 5.1 最小离线接口探针（接口示例）
 
-在未来独立实验目录安装上述精确版本后，以 `.mjs`、Node ≥22.19.0 运行。只用虚构文本，不接真实账户。这段只验证接口，不是产品实现。
+仓内回归见 `scripts/pi-probe.mjs` 与 `npm run probe`。下面的示例安装上述精确版本后，以 `.mjs`、Node ≥22.19.0 运行。只用虚构文本，不接真实账户。这段只验证接口，不是产品实现。
 
 ```js
 import assert from 'node:assert/strict';
@@ -143,12 +145,42 @@ assert.equal(events.filter(e => e === 'agent_end').length, 1);
 | 阶段 | 交付与依赖 | 必过场景 |
 |---|---|---|
 | H0 离线探针 | 精确锁版、Faux、一个假工具、捕获实际模型输入。失败先修适配，不动 UI | A01–A02 |
-| H1 本地文本闭环 | H0 后按 §2 合同并行做会话存储和窗口；合流跑真实 Electron 的发送、停止、重开 | A03–A06 |
-| H2 单协议直连 | H1 后接一个 profile 与兼容协议；本地回环测试，不用真人数据 | A07–A08 |
+| H1a 离线骨架 | H0 后用临时纯文本窗口验证会话、存储与受限 IPC。保留回归，不在这里扩建产品 UI | A03–A06 的离线用例，记录未覆盖项 |
+| H1b 迁入主窗 | 沿用 H1a 的会话与 IPC，迁入原布局、样式、主题、角色与话题。第一批 PR 就包含原前端文件和来源表 | U01–U02 |
+| H1c 接管交互 | H1b 后接草稿、流式气泡、富文本、附件预览与工作区侧栏，切换默认入口 | U03–U06；产品主窗复跑 A03–A06 |
+| H2 单协议直连 | 仅在 H1c 通过后接一个 profile 与兼容协议；本地回环测试，不用真人数据 | A07–A08 |
 | H3 可选记忆与只读能力 | H2 后分 PR 接本地召回、遗忘和只读工具；默认禁用，故障不破坏基本对话 | A09–A11 |
-| H4 独立包验收 | 只装产物，核许可证、网络、数据隔离及退出；回退只切构建，不覆盖旧数据根 | A12 并复跑前项 |
+| H4 独立包验收 | 只装产物，核许可证、网络、数据隔离及退出；回退只切构建，不覆盖旧数据根 | A01–A12、U01–U06 |
 
-### 验收矩阵（全部待执行）
+### 6.1 VChat 前端迁移清单
+
+下表左栏是原仓路径，`R/` 指 `modules/renderer/`，右栏目标均为规划。第一批从可复现的源提交提取文件，工作树增量单列，不复制用户数据。优先保留原 DOM、CSS 和纯展示逻辑；只在旧服务边界换实现。每批 PR 附源版本、原路径 → 目标路径、复用方式、改动说明和验证证据。不能复用某项时写明具体原因、替代及差异，不得默默删项。
+
+| VChat 源文件和依赖 | 处置与目标 |
+|---|---|
+| H1b · `main.html`、`style.css`、`styles/ui-system/index.css`、`styles/compact-sidebar.css`、`styles/themes.css` 与 `styles/themes/` | **直接迁移**主窗结构到 `desktop/vchat/main.html`，样式按相对结构迁入。保留层叠顺序、主题变量、原选择器和本地图标；沿 link、@import、url() 补齐依赖，剔除无关插件与旧脚本入口。 |
+| H1b · `modules/ui-system/theme-runtime.js`、`R/mainChatThemeOwner.js`、`modules/itemListManager.js`、`modules/topicListManager.js` | **改造复用**主题、角色和话题列表到 `desktop/vchat/`。去掉旧 electronAPI、自动未读和活动订阅。将 `desktop/main.cjs` 两个写死话题换成本地注册表；主进程提供受限的列表、新建和改名操作，按稳定 ID 校验归属，不以显示名拼路径。 |
+| H1c · `R/mainChatDraftOwner.js`、`R/mainChatSendOwner.js`、`R/mainChatComposition.js`、`R/mainChatSurfaceAdapter.js` | **复用输入交互，替换发送与流桥**。从 `desktop/page.js` 提取 §2 的快照和草稿逻辑到 `desktop/vchat/`；不引入 chatOperation、vcpStreamBridge、侧聊分派或第二个发送监听。 |
+| H1c · `modules/messageRenderer.js`、`R/contentPipeline.js`、`R/domBuilder.js`、`R/markdownPolicy.js`、`R/mathRenderer.js` | **拆出展示层**到 `desktop/vchat/render/`。保留 createMessageSkeleton、本地 marked、highlight、KaTeX 对应展示；不装配 hostedToolHistory、VCP 解析器与工具扫描。流中不执行不完整标记，最终 HTML 经允许列表净化后展示，禁用脚本、事件属性、嵌入文档和外部加载。 |
+| H1c · `R/mainChatAttachmentOwner.js`、`R/attachmentSortable.js`、`R/sidePaneWiring.js`、`modules/ui-system/side-pane/side-pane-controller.js`、`styles/ui-system/side-pane-*.css` | **复用预览、排序、侧栏与标签**到 `desktop/vchat/`。剥离 sideChatWiring 和 sidePaneWorkspaceServices 的 Git、终端与后台服务。仅展示用户所选对象；主进程按授权句柄限制范围、类型与大小，撤销时释放预览，不接任意路径读取。 |
+| H1c · `renderer.js`、`preload.js`、`modules/ipc/chatHandlers.js` | **不迁旧启动链**。由 Threadfold 主进程加载新主页，沿用沙箱和来源校验；目录与预览分别用专用受限接口，不给聊天命令扩权。原演示页 `desktop/index.html`、`desktop/page.js`、`desktop/page.css` 移入测试夹具或删除；同步切换 `scripts/smoke.cjs`。 |
+
+**切换顺序**：H1b 用独立 Electron 测试入口打开迁入主窗，以合成消息展示气泡和输入区布局，角色与话题走真实本地注册表。生产入口不接受外部传入的页面路径。H1c 同一 PR 切换默认加载页、可信页校验和烟测入口，移除旧演示页的生产引用；回退只切版本，不改写数据根。
+
+**随迁移保留许可信息**：VChat 根 LICENSE 为 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)。在许可覆盖的非商业用途中可直接复制和改编，随迁入内容保留上游署名、来源、许可链接和已有声明，标注修改，共享改编内容沿用相同许可。第三方字体、图标、库与素材按各自许可处理；不明确的单项先替换或隔离，不阻塞其他模块。
+
+### 6.2 主窗验收（H2 前置）
+
+| ID | 操作 | 通过条件 |
+|---|---|---|
+| U01 | 对照来源表，用同一组合成数据、窗口尺寸和缩放分别截取原版及迁入版，切换两套主题、收窄窗口 | 可追溯到原 HTML、CSS 与组件；角色栏、话题栏、气泡、输入区布局和主题切换可对照，差异逐项说明。仅相似截图不算迁移 |
+| U02 | 两个角色下新建同名话题，改名、切换、重开，尝试访问不属于该角色的话题（用隔离测试目录） | 原 `#agentList`、`#topicList` 使用真实本地列表，名称持久，历史隔离，越权拒绝；固定两页不算通过 |
+| U03 | 在 `#messageInput` 输入法选字、换行、发送、切页、停止、模拟保存失败后重试 | 不误发，忙时保留草稿；`#chatMessages` 只有一条对应终稿，重试只保存；重开与 history.json 一致 |
+| U04 | 同一消息含 Markdown、代码、公式、静态 HTML、本地表情、脚本、远程图和伪工具标记；比较流中、结束和重开 | 安全内容正常显示，脚本、网络、工具调用均为零；历史与下一轮输入保持原文，不含渲染产物 |
+| U05 | 在 `#attachmentPreviewArea` 预览、排序、移除本地图片；用 `#workspacePickerBtn` 切换只读工作区、打开标签再撤权 | 预览及侧栏可操作，撤权后旧句柄失效；无工程写入，捕获模型请求不含附件内容、路径或目录树 |
+| U06 | 离线运行 `npm start` 与 Electron 烟测，记录实际加载页、网络和 IPC；复跑 A03–A06，尚无的外部阶段用合成故障夹具 | 两个入口均加载迁入主窗，旧桥不可调用，不启动旧服务，无外连或重复写入。附截图、请求捕获和测试结果，临时窗口通过不能替代 |
+
+### 6.3 内核验收矩阵（按 PR 记录实测覆盖）
 
 | ID | 合成输入或故障 | 通过条件 |
 |---|---|---|
@@ -167,7 +199,7 @@ assert.equal(events.filter(e => e === 'agent_end').length, 1);
 
 ## 附录：迁移时查哪里
 
-以下是原 VChat 调查坐标，**不是本仓库的依赖，也不是待迁移模块**。旧版调查快照可查 PR #1 的首个提交。仅在需要复用体验时对照源码，按实际符号重核。
+§6.1 是必须落实的前端清单。以下坐标用于排除旧运行时依赖和旁路写入；按实际符号重核，旧版调查快照见 PR #1 首个提交。
 
 | 原有接缝 | 新版处理 |
 |---|---|
@@ -193,4 +225,4 @@ assert.equal(events.filter(e => e === 'agent_end').length, 1);
 - 源树调查基点：VChat HEAD `f8a647e8117dc96237adb28e737eb852a3812d12` **加当时本地未提交改动**。不能按这个 SHA 单独还原全部行号。工作树定点签名（CRLF→LF，逐 UTF-16 code unit 执行 FNV-1a 32，供漂移提示，不是完整性认证）：`modules/chatManager.js` 34d05431，`modules/services/topicMessageAdmissionHost.js` 9796abc7，`modules/services/topicMessageAdmission.js` c22e6c5d，`modules/services/historyMutationQueue.js` ac076aa1，`modules/chat/chatContextPipeline.js` 8eef3181，`modules/ipc/chatHandlers.js` e1379308。后续以授权源快照重跑调查，禁止直接套补丁。
 - 发布包：[Core 元数据](https://registry.npmjs.org/@earendil-works%2fpi-agent-core/1.12.0) · [Core 循环声明](https://unpkg.com/@earendil-works/pi-agent-core@1.12.0/dist/agent-loop.d.ts) · [Core 类型](https://unpkg.com/@earendil-works/pi-agent-core@1.12.0/dist/types.d.ts) · [pi-ai 导出表](https://unpkg.com/@earendil-works/pi-ai@1.12.0/package.json) · [Models](https://unpkg.com/@earendil-works/pi-ai@1.12.0/dist/models.d.ts) · [Faux](https://unpkg.com/@earendil-works/pi-ai@1.12.0/dist/providers/faux.d.ts) · [事件流](https://unpkg.com/@earendil-works/pi-ai@1.12.0/dist/utils/event-stream.d.ts) · [兼容协议声明](https://unpkg.com/@earendil-works/pi-ai@1.12.0/dist/api/openai-completions.d.ts)。
 - 机制对读：[Pi 循环实现](https://github.com/earendil-works/pi/blob/main/packages/agent/src/agent-loop.ts) · [Pi 消息与用量](https://github.com/earendil-works/pi/blob/main/packages/ai/src/types.ts) · [Nexon 的缓存与工件设计](https://github.com/JochenYang/Nexon/blob/main/docs/architecture.md)。主分支可变；实现阶段用锁定包的实际 JS 和测试裁决，不按主分支推断已发布行为。
-- **未证**：部分宽范围 mjs 检索达到命中上限，动态加载、原生子进程及插件运行时仍需断网审计；未安装 Pi、未运行上述样例或应用回归、未验证 ASAR、真实中转与账单、未执行数据迁移。本稿的验收项全部是未来工作。
+- **证据边界**：#2 验证了离线探针与临时窗口，不是 U01–U06 的凭据。部分宽搜达到上限，动态加载和子进程仍需断网审计；打包、真实中转、账单与缓存命中尚未验证。
