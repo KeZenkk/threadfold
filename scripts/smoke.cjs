@@ -34,6 +34,19 @@ async function exercise(root) {
   assert.equal(await js('typeof require'), 'undefined');
   assert.equal(await js('typeof process'), 'undefined');
   assert.equal(await js(`window.fold.snapshot('../other').then(r => r.error)`), 'INVALID');
+  const [a,b,x,y] = await js(`(async () => {
+    const r = window.foldRegistry;
+    const a = await r.createAgent('A'), b = await r.createAgent('B');
+    return [a,b,await r.createTopic(a.id,'same'),await r.createTopic(b.id,'same')];
+  })()`);
+  const select = (agent, topic) => js(`foldRegistry.select('${agent.id}','${topic.id}')`);
+  assert.equal((await select(b,x)).error, 'FORBIDDEN');
+  assert.equal((await select(a,x)).scope, x.scope);
+  assert.equal((await select(b,y)).scope, y.scope);
+  assert.notEqual(x.scope, y.scope);
+  await js(`foldRegistry.renameTopic('${a.id}','${x.id}','renamed')`);
+  await js(`fold.send('${x.scope}',crypto.randomUUID(),0,'registry')`);
+  await wait(`fold.snapshot('${x.scope}').then(s => s.turns?.[0]?.assistant === '离线回声 · registry')`);
   await type('长'.repeat(160));
   await click('send');
   await wait(running);
@@ -56,6 +69,11 @@ async function exercise(root) {
   assert.equal(await js(`document.querySelectorAll('#log b').length`), 0);
   await close();
   win = await openWindow(root, false);
+  assert.equal((await select(a,x)).name, 'renamed');
+  assert.equal((await select(b,y)).name, 'same');
+  assert.equal((await js(`fold.snapshot('${x.scope}')`)).turns[0].assistant, '离线回声 · registry');
+  assert.equal((await js(`fold.snapshot('${y.scope}')`)).turns.length, 0);
+  console.log('PASS registered scopes / ownership / rename / isolated history after reopen');
   await wait(`document.querySelector('.note')?.textContent === '已停止'`);
   assert.equal(await js(`document.querySelectorAll('.assistant').length`), 0);
   await switchTo('two');
