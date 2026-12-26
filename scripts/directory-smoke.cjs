@@ -91,9 +91,40 @@ async function exercise(root) {
   await close();
   win = await openShell(root);
   await checkRenamed();
-
+  const chat = `document.querySelector('#chatMessages').textContent`;
+  const send = async text => {
+    await js(`(() => { const input = document.querySelector('#messageInput');
+      input.value = ${JSON.stringify(text)}; input.dispatchEvent(new Event('input',{bubbles:true})); })()`);
+    await click('sendMessageBtn');
+    await wait(`${chat}.includes('${text}') && ${ready}`);
+  };
+  await send('ONLY_FIRST');
+  await submitDialog('newAgent', '助手丙');
+  await wait(`document.querySelectorAll('#agentList button').length === 2`);
+  await submitDialog('newTopic', '话题二');
+  await wait(`${hasTopicAndInput} && !${chat}.includes('ONLY_FIRST')`);
+  const other = (await js('foldRegistry.listAgents()')).find(row => row.id !== agent.id);
+  const [second] = await js(`foldRegistry.listTopics('${other.id}')`);
+  assert.equal(second.name, '话题二');
+  assert.notEqual(second.scope, topic.scope);
+  assert.equal((await js(`foldRegistry.select('${other.id}','${topic.id}')`)).error, 'FORBIDDEN');
+  assert.ok(!(await js(chat)).includes('ONLY_FIRST'));
+  await send('ONLY_SECOND');
+  const verify = async () => {
+    await wait(hasTopicAndInput);
+    for (const [name, own, foreign] of [['助手乙','ONLY_FIRST','ONLY_SECOND'], ['助手丙','ONLY_SECOND','ONLY_FIRST']]) {
+      await js(`Array.from(document.querySelectorAll('#agentList button')).find(b => b.textContent.trim() === '${name}').click()`);
+      await wait(`${chat}.includes('${own}') && ${ready}`);
+      assert.equal(await js(`document.querySelector('#topicList button').textContent.trim()`), '话题二');
+      assert.ok(!(await js(chat)).includes(foreign));
+    }
+  };
+  await verify();
   await close();
-  console.log('PASS empty directory shell / dialog create agent & topic / rename / stable IDs across reopen');
+  win = await openShell(root);
+  await verify();
+  await close();
+  console.log('PASS U02 directory creation, rename, stable IDs, ownership and same-name history isolation across reopen');
 }
 
 app.whenReady().then(async () => {
