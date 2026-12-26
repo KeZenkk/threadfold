@@ -1,0 +1,34 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { openRegistry } from '../runtime/registry.mjs';
+import { openHistory } from '../runtime/history.mjs';
+import { topicSessions } from '../runtime/topic-sessions.mjs';
+
+test('select shares one open, validates ownership even on cache hits and drains before exit', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'fold-pool-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const r = await openRegistry(root);
+  const a = await r.createAgent('A'), b = await r.createAgent('B');
+  const x = await r.createTopic(a.id, 'chat'), y = await r.createTopic(b.id, 'chat');
+  const topics = new Map();
+  let opens = 0;
+  const pool = topicSessions(root, r, topics, () => {}, path => { opens++; return openHistory(path); });
+  const { select } = pool.directory;
+  assert.deepEqual(await Promise.all([select(a.id, x.id), select(a.id, x.id)]), [x, x]);
+  assert.equal((await select(b.id, x.id)).error, 'FORBIDDEN');
+  assert.equal(opens, 1);
+  const before = topics.get(x.scope).snapshot();
+  const late = select(b.id, y.id);
+  const drained = pool.close();
+  assert.equal((await late).error, 'CLOSED');
+  assert.deepEqual(await drained, [true, true]);
+  assert.notEqual(topics.get(x.scope), topics.get(y.scope));
+  const next = new Map();
+  const reopened = topicSessions(root, await openRegistry(root), next, () => {});
+  await reopened.directory.select(a.id, x.id);
+  assert.deepEqual(next.get(x.scope).snapshot(), before);
+  await reopened.close();
+});

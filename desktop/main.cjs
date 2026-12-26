@@ -35,14 +35,16 @@ async function openWindow(root, visible = true) {
   wc.session.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] },
     (_, callback) => callback({ cancel: true }));
   const link = bridge(ipcMain, wc, url, topics);
+  const { topicSessions } = await import('../runtime/topic-sessions.mjs');
+  const pool = topicSessions(root, registry, topics, link.notify);
   let draining = false;
   win.on('closed', link.dispose);
-  win.on('closed', registryBridge(ipcMain, wc, url, registry));
+  win.on('closed', registryBridge(ipcMain, wc, url, pool.directory));
   win.on('close', async event => {
     event.preventDefault();
     if (draining) return;
     draining = true;
-    const saved = await Promise.all([...topics.values()].map(s => s.close()));
+    const saved = await pool.close();
     if (!saved.every(Boolean)) {
       const { response } = await dialog.showMessageBox(win, {
         type: 'warning', message: '尚有未保存的结果。', detail: '可以返回对应话题重试保存，再关闭并重开。直接退出将丢弃未保存结果。',
