@@ -3,8 +3,11 @@
   "version": "0.1.0-dev.0",
   "private": true,
   "type": "commonjs",
+  "main": "index.cjs",
   "engines": { "node": ">=22.19.0" },
   "scripts": {
+    "start": "electron .",
+    "smoke": "electron scripts/smoke.cjs",
     "test": "node --test",
     "probe": "electron scripts/probe.cjs"
   },
