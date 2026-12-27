@@ -16,8 +16,8 @@ function paint(entry, row) {
   entry.row = row;
 }
 
-/** Exclusive, initially empty scroll container. SEND owns ordering and unique row identities. */
-export function mountMessages(root) {
+/** Exclusive row root. The shell owns layout and supplies its scrollport. */
+export function mountMessages(root, viewport = root) {
   let entries = [];
 
   /** @param {readonly Row[]} rows */
@@ -26,7 +26,7 @@ export function mountMessages(root) {
     let follow;
     function beforeWrite() {
       // Match the original page's near-bottom rule; no layout read on snapshot replay.
-      follow ??= root.scrollHeight - root.clientHeight - root.scrollTop < 60;
+      follow ??= viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop < 60;
     }
 
     // Live text, settling and appending do not require a map of historical keys.
@@ -60,14 +60,14 @@ export function mountMessages(root) {
       for (const entry of remaining.values()) entry.messageItem.remove();
       if (tail.firstChild) root.append(tail);
     }
-    if (follow) root.scrollTop = root.scrollHeight;
+    if (follow) viewport.scrollTop = viewport.scrollHeight;
   }
 
   function dispose() {
     if (!root) return;
     root.replaceChildren();
     entries.length = 0;
-    root = null;
+    root = viewport = null;
   }
   return { update, dispose };
 }

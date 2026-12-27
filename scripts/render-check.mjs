@@ -144,9 +144,13 @@ function checkHistoryLayout() {
   const selection = window.getSelection();
   try {
     // 同样的无外部字体段落，首挂与回看时滚动范围应一致。
-    const rows = Array.from({ length: 80 }, (_, i) => ({
-      ...user('completed', i === 0 ? '**回看锚点**' : '**普通消息**'), runId: `history-${i}`
-    }));
+    const rows = Array.from({ length: 511 }, (_, i) => {
+      const runId = `history-${i}`;
+      return [
+        { ...user('completed', i === 0 ? '**回看锚点**' : '**普通消息**'), runId },
+        { ...assistant('completed', '已保存的回复'), runId },
+      ];
+    }).flat();
     show(view, ...rows);
     const height = root.scrollHeight;
     check(root.scrollTop > 0 && Math.abs(height - root.clientHeight - root.scrollTop) <= 1,
@@ -161,6 +165,26 @@ function checkHistoryLayout() {
     show(view, ...rows, user('pending'), assistant('running', '活动稿\n新增行'));
     check(root.scrollTop > before && Math.abs(root.scrollHeight - root.clientHeight - root.scrollTop) <= 1,
       '底部活动稿增高后未继续跟随');
+
+    // H1 上限：511 轮已保存 + 当前轮。只计 RENDER 更新与同步布局，不含生成、IPC 或绘制。
+    const first = root.firstElementChild, last = root.lastElementChild;
+    const samples = [];
+    const prefix = '活动稿\n新增行\n';
+    const full = (prefix + mixed.repeat(Math.ceil(8192 / mixed.length))).slice(0, 8192);
+    const history = [...rows, user('pending')];
+    for (let end = 32; end <= full.length; end += 32) {
+      const snapshot = [...history, assistant('running', full.slice(0, end))];
+      const start = performance.now();
+      view.update(snapshot);
+      const gap = root.scrollHeight - root.scrollTop - root.clientHeight;
+      samples.push(performance.now() - start);
+      check(Math.abs(gap) <= 1 && first === root.firstElementChild && last === root.lastElementChild &&
+        root.childElementCount === 1024, `流式更新丢失位置或重建气泡：${end}`);
+    }
+    check(last.querySelector('.md-content').textContent === full, '长流正文丢失');
+    samples.sort((a, b) => a - b);
+    return { updates: samples.length, rows: root.childElementCount, units: full.length,
+      p50: samples[Math.ceil(samples.length * .5) - 1], p95: samples[Math.ceil(samples.length * .95) - 1] };
   } finally {
     selection.removeAllRanges();
     close(view);
@@ -279,7 +303,18 @@ window.runRenderChecks = async function () {
   check(current.isConnected && root.childElementCount === 1, '旧视图卸载后又写入新挂载点');
 
   // U04：只变 state，不变正文，防止增量比较跳过终稿净化与排版。
-  const draft = show(view, question, assistant('running', mixed))[1];
+  // Split even inside VCP markers, Markdown fences, TeX, HTML and surrogate pairs.
+  const stream = mixed + '\n🌊';
+  let draft;
+  for (let end = 1; end <= stream.length; end++) {
+    const text = stream.slice(0, end);
+    const body = show(view, question, assistant('running', text))[1];
+    draft ??= body;
+    check(body === draft && !body.childElementCount && body.textContent === text,
+      `流式分片在第 ${end} 码元丢失、重复或提前解析`);
+  }
+  check(show(view, question, assistant('saving', mixed))[1] === draft, '保存不能重建活动稿');
+
   check(draft.textContent === mixed && !draft.childElementCount, '活动稿必须是完整纯文本');
   await settle();
   const rich = assistant('completed', mixed);
@@ -294,7 +329,7 @@ window.runRenderChecks = async function () {
   await settle();
   checkRich(reopened);
   close(view);
-  checkHistoryLayout();
+  const streamLayout = checkHistoryLayout();
   await settle();
-  return 'PASS';
+  return { status: 'PASS', boundaries: stream.length, streamLayout };
 };

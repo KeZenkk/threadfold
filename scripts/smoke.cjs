@@ -235,6 +235,31 @@ async function exercise(root) {
   assert.ok(!(await js(chat)).includes('A04_LEFT_'));
   console.log('PASS A04 BUSY, draft, reload and parallel scopes');
   await close();
+  // Exercise the actual JOIN scrollport (not just the standalone RENDER fixture).
+  const uuid = require('node:crypto').randomUUID;
+  const turns = Array.from({ length: 512 }, (_, i) => ({
+    runId: uuid(), requestId: uuid(), status: 'completed', user: `第 ${i + 1} 轮`,
+    assistant: i % 16 === 0 ? '**公式** $x^2$' : `回复 ${i + 1}`,
+  }));
+  await require('node:fs/promises').writeFile(join(dir, 'history.json'),
+    JSON.stringify({ version: 1, revision: 2 * turns.length, turns }));
+  win = await openWindow(root);
+  await wait(hasTopicAndInput);
+  await switchTo('助手丙');
+  await wait(`${chat}.includes('回复 512') && ${ready}`);
+  const tail = await js(`(async () => {
+    await document.fonts.ready;
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const log = document.getElementById('chatMessages');
+    const box = log.lastElementChild.getBoundingClientRect();
+    const port = log.parentElement.getBoundingClientRect();
+    return { count: log.childElementCount, top: box.top, bottom: box.bottom,
+      min: port.top, max: Math.min(port.bottom, document.querySelector('.chat-input-area').getBoundingClientRect().top) };
+  })()`);
+  assert.equal(tail.count, 1024);
+  assert.ok(tail.top >= tail.min && tail.bottom <= tail.max + 1, `latest reply outside chat: ${JSON.stringify(tail)}`);
+  console.log('PASS JOIN latest reply visible in 512-turn history', tail);
+  await close();
   // Restore the actual pending checkpoint captured before the failed save above.
   await require('node:fs/promises').writeFile(join(dir, 'history.json'), JSON.stringify(pending));
   let recovered;

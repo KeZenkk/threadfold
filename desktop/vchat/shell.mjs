@@ -39,7 +39,7 @@ export function mountShell({ agents, topics }, directory) {
   const retry = get('retry');
   const status = get('status');
   const log = get('chatMessages');
-  const messages = mountMessages(log);
+  const messages = mountMessages(log, log.parentElement);
   bindNavigation(signal);
   const agentList = get('agentList');
   const topicList = get('topicList');
