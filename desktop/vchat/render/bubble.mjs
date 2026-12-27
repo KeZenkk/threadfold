@@ -1,0 +1,48 @@
+// 改编自 lioensky/VCPChat 及其贡献者的 modules/renderer/domBuilder.js：
+// https://github.com/lioensky/VCPChat/blob/0f2b17ca3f55477ca3a1b3a6a3edcd3c44e66d29/modules/renderer/domBuilder.js
+// 原作及本改编沿用 CC BY-NC-SA 4.0：https://creativecommons.org/licenses/by-nc-sa/4.0/
+// Threadfold：只读行不含头像、时间或群聊资料；保留默认角色名，用独立节点显示状态。
+
+const stateLabels = {
+    cancelled: '已停止',
+    failed: '未能完成回复',
+    interrupted: '上次运行中断',
+    starting: '准备回复中',
+    running: '回复中',
+    saving: '保存中',
+    unsaved: '未保存'
+};
+
+export function createMessageSkeleton(document, row) {
+    const messageItem = document.createElement('div');
+    messageItem.classList.add('message-item', row.role, 'threadfold-message');
+
+    const contentDiv = document.createElement('div');
+    contentDiv.classList.add('md-content');
+
+    const nameTimeDiv = document.createElement('div');
+    nameTimeDiv.classList.add('name-time-block');
+
+    const senderNameDiv = document.createElement('div');
+    senderNameDiv.classList.add('sender-name');
+    senderNameDiv.textContent = row.role === 'user' ? '你' : 'AI';
+    nameTimeDiv.appendChild(senderNameDiv);
+
+    const stateSpan = document.createElement('span');
+    stateSpan.classList.add('message-state');
+    nameTimeDiv.appendChild(stateSpan);
+
+    const detailsAndBubbleWrapper = document.createElement('div');
+    detailsAndBubbleWrapper.classList.add('details-and-bubble-wrapper');
+    detailsAndBubbleWrapper.appendChild(nameTimeDiv);
+    detailsAndBubbleWrapper.appendChild(contentDiv);
+    messageItem.appendChild(detailsAndBubbleWrapper);
+
+    return { messageItem, contentDiv };
+}
+
+export function setMessageState(messageItem, row) {
+    messageItem.dataset.state = row.state;
+    // pending 由活动回答显示进度；切到 completed 时清除旧说明，不改正文。
+    messageItem.querySelector('.message-state').textContent = stateLabels[row.state] || '';
+}
