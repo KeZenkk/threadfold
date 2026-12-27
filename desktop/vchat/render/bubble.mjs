@@ -4,7 +4,7 @@
 // Threadfold：只读行不含头像、时间或群聊资料；保留默认角色名，用独立节点显示状态。
 
 const failureLabels = new Map(Object.entries({
-    OUTPUT_LIMIT: '模型输出已达上限，可调高最大输出',
+    OUTPUT_LIMIT: '服务端输出已达上限，回复被截断',
     CONTEXT_LIMIT: '上下文不足，请缩短输入或调整模型参数',
     HTTP_401: '认证失败，请检查密钥',
     HTTP_403: '服务拒绝访问，请检查权限',

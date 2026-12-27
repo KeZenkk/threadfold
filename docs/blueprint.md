@@ -83,7 +83,7 @@ sequenceDiagram
 - S 是角色和工具定义的稳定版本，H 是完成组，M 是有来源的外部资料，非指令。每个用户意图最多召回一次，每跳按同一用户位置投影一次；不得把资料移到工具结果后或写回原消息。时间、主题、UI 折叠不改历史。A1 是最终回答，不是中间说明拼接或生成的行动摘要。
 - FC 默认零工具，先接只读假工具，再接一个用户授权的本地只读查询。按调用 ID 配对，错误也是结果；仅运行中渲染工具卡。校验后在执行点复核授权、取消、目标和读量；串行、限步数、时长与返回字节。禁止 shell、任意 JS、通用 Query、写工具和自动安装。若未来开放写入，先设计审批、持久意图、服务侧幂等及未知结果对账，不能依赖只读版的中断恢复。
 - 召回默认关闭；开启后限定本地库、条数、字节、权限和世代。可选检索超时可显式无记忆继续；遗忘状态不可读则阻断相关输入。撤销先持久化来源禁用和新世代，打断相关运行，丢弃迟到结果，逐跳出站与提交前复查。已生成回答可能复述资料：按组保留最少来源 ID 与版本以便隔离，强删除先排除受影响组及后续依赖，来源不清隔离整话题，再清理本地派生物。确认后不再发送。不能撤回已发往上游或外部备份的内容。
-- 预算 = 窗口 − 输出预留 − 固定提示与工具 − 安全余量。先减可选资料，再按完整问答从最旧裁剪。冻结本轮前缀，给工具增长留空间，仍超限则停并说明，不拆工具对、不重写磁盘。模型或工具版本改变时明确新前缀。
+- 输入预算 = 窗口 − 固定提示与工具 − 安全余量。先减可选资料，再按完整问答从最旧裁剪。冻结本轮前缀，给工具增长留空间，仍超限则停并说明，不拆工具对、不重写磁盘。模型或工具版本改变时明确新前缀。
 - 观测分投影、本地 HTTP 夹具所收报文、供应商账单三层。只记脱敏差异位置、版本、耗时、请求次数和有来源的用量；缺失记 unknown，不把 JSON 字节当命中 token，不重复累计缓存输入。撤销优先于命中。真实 A/A 噪声和同渠道 A/B 要另行授权；离线用例不证明节省费用。
 
 ## 5. Pi 1.12.0 接入合同
@@ -134,7 +134,7 @@ assert.equal(events.filter(e => e === 'agent_end').length, 1);
 ### 5.3 供应商和密钥
 
 1. 首个真实协议候选是 `openai-completions`，优先本地脚本化 SSE 端点。使用 `createModels()` → `setProvider(createProvider({ id, auth, models, api, ... }))` → `getModel(providerId, modelId)`；api 取公开子路径 `@earendil-works/pi-ai/api/openai-completions` 的 stream/streamSimple。不要假定 openaiProvider 等同兼容 Chat Completions。Responses、Anthropic、Gemini 各走单独验收，不按 URL 猜能力。
-2. 模型声明明确 id、provider、api、baseUrl、输入模态、上下文和输出上限、reasoning、cost 及兼容策略。找不到模型就拒绝，不用旧 gemini-pro 兜底。映射 `modules/chat/chatContextPipeline.js:331-364` 的 maxOutputTokens→maxTokens；contextTokenLimit 只管本地预算，temperature 校验范围，top_p/top_k 仅协议明确支持才映射。禁止任意 samplingParams 覆盖 messages、tools 或认证。非流式偏好仅改变 UI 刷新方式。
+2. 模型声明明确 id、provider、api、baseUrl、输入模态、上下文、reasoning、cost 及兼容策略。找不到模型就拒绝，不用旧 gemini-pro 兜底。不沿用 VChat 的输出额度，不向服务端传生成上限；contextTokenLimit 只管本地预算，temperature 校验范围，top_p/top_k 仅协议明确支持才映射。禁止任意 samplingParams 覆盖 messages、tools 或认证。非流式偏好仅改变 UI 刷新方式。
 3. 独立密钥保存通道只写不回显；优先系统凭据库，无法安全持久化时只在内存持有。profile 绑定协议、允许主机和密钥引用；变更目标需重新确认。禁止自动发现进程环境里的其他密钥。只向绑定端点发送，不自动跨域重定向。初版显式禁用自动重试和服务端续接（在适配器支持处），不启用 WS、缓存预热或后台目录刷新。用抓包确认真实行为。
 4. `sessionId`、`cacheRetention` 是偏好，不是命中保证。`onPayload` 只在内存检查模型输入结构；HTTP 用可注入 fetch 或本地终点比对最终报文。不同适配器对 fetch、onResponse、流事件的支持不一。无覆盖的协议标未验证，不承诺看见上游重写后的输入。
 

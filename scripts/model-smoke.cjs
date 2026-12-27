@@ -280,13 +280,14 @@ async function exercise(root) {
   assert.equal(requests.length, 6);
   child = await open();
   assert(await js(child, `document.querySelector('#saved').options.length === 3 && !key.value`));
-  await js(child, `modelId.value='second-model'; contextWindow.value='2097152'; maxTokens.value='65536'`);
+  assert(await js(child, `!document.getElementById('maxTokens')`));
+  await js(child, `modelId.value='second-model'; contextWindow.value='2097152'`);
   const enabled = once(child.webContents, 'destroyed');
   await submit();
   await enabled;
   await wait(win, `runMode.innerText === 'second-model'`);
   await send('截断检查');
-  await wait(win, `chatMessages.querySelector('.message-item.user[data-state="failed"] .message-state')?.textContent.includes('输出已达上限')`);
+  await wait(win, `chatMessages.querySelector('.message-item.user[data-state="failed"] .message-state')?.textContent.includes('服务端输出已达上限')`);
   await idle();
   assert.equal(requests.length, 7);
   assert(await run(`!chatMessages.textContent.includes('部分回复')`));
@@ -296,10 +297,15 @@ async function exercise(root) {
   await wait(win, `chatMessages.textContent.includes('长答'.repeat(7000))`);
   await idle();
   assert.equal(requests.length, 8);
-  assert.equal(requests[7].max_tokens, 65536);
+  assert(!saved.includes('"maxTokens"'));
+  for (const body of requests) {
+    for (const field of ['max_tokens', 'max_completion_tokens', 'max_output_tokens']) {
+      assert(!Object.hasOwn(body, field), `unexpected output cap: ${field}`);
+    }
+  }
   assert.deepEqual(requests[7].messages.map(m => m.content), ['角色乙', longQuestion]);
   assert.equal(await run(`Array.from(chatMessages.querySelectorAll('.assistant .md-content')).at(-1).textContent.trim()`), longReply);
-  console.log('PASS model settings 2097152/65536 → question 12000 → reply 14000; no failed-turn replay');
+  console.log('PASS no output cap in settings or 8 POSTs → question 12000 → reply 14000; no failed-turn replay');
   child = await open();
   assert(await js(child, `!offline.hidden && modelId.value === 'second-model' && !key.value`));
   await dismiss();
