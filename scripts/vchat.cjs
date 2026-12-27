@@ -677,9 +677,18 @@ async function checkPage(wc, reopened) {
     await wait(idle);
     assert(await js(() => !document.querySelector('#attachmentPreviewArea canvas')));
     const win = BrowserWindow.fromWebContents(wc);
+    async function resize(width, height) {
+      // Fractional display scaling rounds both the native frame and its content.
+      win.setContentSize(width, height);
+      const [w, h] = win.getContentSize();
+      assert(Math.abs(width - w) <= 2 && Math.abs(height - h) <= 2, JSON.stringify({ width, height, w, h }));
+      await wait((x, y) => Math.abs(innerWidth - x) <= 1 && Math.abs(innerHeight - y) <= 1, w, h);
+      const actual = await js(() => [innerWidth, innerHeight, devicePixelRatio, matchMedia('(max-width: 768px)').matches]);
+      console.log('viewport', width, height, actual);
+      assert.equal(actual[3], width <= 768, '未覆盖侧栏响应式断点');
+    }
     for (const width of [1100, 769, 768, 480, 620]) {
-      win.setContentSize(width, 720);
-      await wait(w => Math.abs(innerWidth - w) <= 1, width);
+      await resize(width, 720);
       const hits = await js(async () => {
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         return ['toggleSidebarModeBtn', 'themeToggle', 'showTopics', 'quickNewTopicBtn', 'pickImage',
@@ -704,15 +713,13 @@ async function checkPage(wc, reopened) {
     await click('#hideInspector');
     await js(() => { document.getElementById('chatMessages').parentElement.scrollTop = 0; });
     await js(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    win.setContentSize(620, 540);
-    await wait(() => innerHeight <= 541);
+    await resize(620, 540);
     assert(await js(async () => {
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       const port = document.getElementById('chatMessages').parentElement;
       return port.scrollHeight > port.clientHeight && port.scrollTop === 0;
     }), '缩放打断了上翻阅读');
-    win.setContentSize(620, 720);
-    await wait(() => innerHeight >= 719);
+    await resize(620, 720);
     await checkSlide('sidebar', 'toggleSidebarModeBtn');
     await wait(() => !document.getElementById('sidebar').hidden);
     assert(await js(() => getComputedStyle(document.getElementById('sidebar')).backgroundColor !== 'rgba(0, 0, 0, 0)'),

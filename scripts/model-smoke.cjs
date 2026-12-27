@@ -184,5 +184,5 @@ async function exercise(root) {
 app.whenReady().then(async () => {
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
-  await exercise(join(app.getPath('userData'), 'synthetic'));
+  await exercise(join(await fs.realpath(app.getPath('userData')), 'synthetic'));
 }).then(() => app.exit(0), error => { console.error(error); app.exit(1); });

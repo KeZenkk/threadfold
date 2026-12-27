@@ -382,6 +382,10 @@ body:not(.chat-header-capsule) [id="chatAgentAvatar"] {
   interactivity: inert;
   pointer-events: none;
 }
+/* A global 1ms duration still interpolates flex-basis on the first drag frame. */
+@media (prefers-reduced-motion: reduce) {
+  #sidebar, #vcpSidePane { transition-property: none; }
+}
 @media (prefers-reduced-motion: no-preference) {
   #sidebar { transform-origin: left center; }
   #vcpSidePane { transform-origin: right center; }
