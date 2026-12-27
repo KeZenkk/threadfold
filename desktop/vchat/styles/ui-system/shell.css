@@ -6,6 +6,12 @@
  * 不复制主窗口结构选择器。
  */
 @layer vcp-ui.components {
+    html .vcp-ui-scope.chat-header {
+        height: var(--vcp-ui-shell-header-height);
+        min-height: var(--vcp-ui-shell-header-height);
+        box-sizing: border-box;
+    }
+
     html .next-ui-topbar.vcp-ui-scope .next-ui-relocated-action {
         display: none;
     }

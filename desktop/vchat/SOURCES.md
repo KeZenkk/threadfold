@@ -16,6 +16,8 @@
 
 本地图标和字体：[Material Symbols](assets/font/vcp-ui/Material-Symbols-LICENSE)、[Noto Sans SC](assets/font/vcp-ui/Noto-Sans-SC-LICENSE)。vendor/atom-one-*.css 为 highlight.js 样式，见 [BSD 许可](render/vendor/highlight.js.LICENSE)。原交接记录以下保留用于追踪贡献，不代表当前窗口外观。
 
+样式精简（基于 `8c6dc775`）：沿用上表来源和许可。主窗保留侧栏页签和列表，标题栏尺寸从通知表移入 `styles/ui-system/shell.css`；移除未迁入的全局设置、通知、侧聊、工具面板等样式及旧直链。当前设置由 `preferences.css` 和独立的 `../model/form.css` 负责。`styles/messageRenderer.css` 按本地渲染器保留表格、代码高亮和分隔线，公式仍由 KaTeX 样式提供。
+
 ## 初版上游与改动（历史）
 
 原作 [lioensky/VCPChat 及贡献者](https://github.com/lioensky/VCPChat)，主窗、样式及交互改编沿用 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)。取自本机 VCPChat-NAS 工作副本；[HEAD 7e73ac54](https://github.com/lioensky/VCPChat/tree/7e73ac542b5abd82bbef4b400d0082bccc41406e) **有未提交差异**，以下列出实读文件 SHA-256 前 16 位，不宣称与公开提交逐字一致。RENDER 与第三方库另见[其来源表](render/SOURCES.md)。
