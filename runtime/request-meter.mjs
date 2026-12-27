@@ -26,31 +26,33 @@ export function createRequestMeter(report) {
   const previous = new WeakMap();
   const key = randomBytes(32);
   return (scope, runId) => {
+    const requests = [];
     let request;
-    let usage = readUsage(null);
     let settled = false;
     return {
       request(body) {
         const { messages } = JSON.parse(body);
         const hashes = messages.map(row => createHmac('sha256', key).update(JSON.stringify(row)).digest('hex'));
-        const prior = previous.get(scope);
+        const prior = request?.hashes ?? previous.get(scope);
         let common = 0;
         if (prior) {
           while (common < hashes.length && hashes[common] === prior[common]) common++;
         }
-        request = { hashes, common: prior ? common : null };
+        request = { hashes, common: prior ? common : null, usage: readUsage(null) };
+        requests.push(request);
       },
       event(chunk) {
-        if (chunk?.usage != null) usage = readUsage(chunk.usage);
+        if (request && chunk?.usage != null) request.usage = readUsage(chunk.usage);
       },
       finish(outcome) {
         if (settled || !request) return;
         settled = true;
-        const { hashes, common } = request;
-        if (outcome === 'completed' && scope) previous.set(scope, hashes);
-        const sample = Object.freeze({ runId, outcome, messages: hashes.length, commonMessages: common, usage });
-        // A diagnostic consumer must never delay settlement or fail the run.
-        try { Promise.resolve(report(sample)).catch(() => {}); } catch { /* optional observer */ }
+        // Only the first hop can become a cross-run baseline.
+        if (outcome === 'completed' && scope) previous.set(scope, requests[0].hashes);
+        for (const [index, { hashes, common, usage }] of requests.entries()) {
+          const sample = Object.freeze({ runId, outcome, hop: index + 1, messages: hashes.length, commonMessages: common, usage });
+          try { Promise.resolve(report(sample)).catch(() => {}); } catch { /* optional observer */ }
+        }
       },
     };
   };

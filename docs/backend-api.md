@@ -21,7 +21,7 @@ const profile = createModelProfile({
 
 `runtime/agent.mjs` 导出 `createResponder(profile)`，返回可传给 `createSession(history, notify, execute)` 的执行器。原 `respond` 继续离线。一次运行输入 `{ history, runId, signal, delta }`，history 为已落盘 pending 的快照，delta 接收新增文本；成功返回 `Promise<string>` 完整终稿。Session 负责截止、取消、唯一提交和重试保存。只投影已完成问答和当前用户，不带草稿、预览及失败组。
 
-模型出口仅支持 `openai-completions`，文本 SSE，固定 POST 到 `<baseUrl>/chat/completions`。无自动重试、重定向、工具执行、服务端续接或凭据回退。禁止把上游响应体、原始异常、认证头放进历史或日志。缺失用量不得视为免费或缓存命中。A07/A08 使用本机 HTTP 服务核对最终报文与失败路径，不测试真实账单。
+模型出口仅支持 `openai-completions`，文本 SSE，固定 POST 到 `<baseUrl>/chat/completions`。默认无工具。无自动重试、重定向、服务端续接或凭据回退。禁止把上游响应体、原始异常、认证头放进历史或日志。缺失用量不得视为免费或缓存命中。A07/A08 使用本机 HTTP 服务核对最终报文与失败路径，不测试真实账单。
 
 ### 主进程接线与边界
 
@@ -37,9 +37,17 @@ const session = createSession(history, notify, execute);
 ```
 
 - `project(history, runId, config, snapshot?)` 不写历史。优先保留 system 与本轮 user（含显式托盘），预留 `maxTokens` 和 64 单位余量，每条文本按 UTF-8 字节数 + 16 做本地估算。由新往旧保留能放下的连续完成组，跳过未完成组，首个放不下的完成组及更早组不发送。估算不代表精确分词或账单。没有 config 时沿用 Faux 投影。
-- `INVALID_PREFIX` / `CONTEXT_LIMIT` 在发包前拒绝。每次执行独立限制为一个 POST，30 秒、响应体 2 MiB 上限；拒绝授权为 `FORBIDDEN`，非 200 为 `HTTP_<状态码>`，错误类型或无正文为 `INVALID_STREAM`，超过上限为 `STREAM_LIMIT`。VCP 若以 HTTP 200 包装上游失败，按流事件 `vcp_incomplete: true` 或已知 VCP 错误帧 ID 拒绝为 `GATEWAY_ERROR`，不将该帧正文交给窗口，不匹配普通回答中的错误字样。无结构标志的代理改写不能据此识别。只接收 `stop` 且具有有效正文的终稿。Pi 单独返回的 `thinking` 块不展示、不写历史、不进入后续请求或统计摘要；仅 `text_delta` 参与流式展示，仅 `text` 块组成最终正文。不依据正文标签猜测块类型。中途取消、断流、截断、只有推理而无正文、工具调用或未知块均不作为成功回答。Session 只持久化既有状态，不把内部错误转给窗口。
+- `INVALID_PREFIX` / `CONTEXT_LIMIT` 在发包前拒绝。默认每个 Run 仅一个 POST；每个 POST 限 30 秒、响应体 2 MiB；拒绝授权为 `FORBIDDEN`，非 200 为 `HTTP_<状态码>`，错误类型或无正文为 `INVALID_STREAM`，超过上限为 `STREAM_LIMIT`。VCP 若以 HTTP 200 包装上游失败，按流事件 `vcp_incomplete: true` 或已知 VCP 错误帧 ID 拒绝为 `GATEWAY_ERROR`，不将该帧正文交给窗口，不匹配普通回答中的错误字样。无结构标志的代理改写不能据此识别。只接收 `stop` 且具有有效正文的终稿。Pi 单独返回的 `thinking` 块不展示、不写历史、不进跨轮请求或统计摘要；同轮工具续跳见下节；仅 `text_delta` 参与流式展示，仅 `text` 块组成最终正文。不依据正文标签猜测块类型。中途取消、断流、截断、只有推理而无正文、工具调用或未知块均不作为成功回答。Session 只持久化既有状态，不把内部错误转给窗口。
 - 执行器仍只返回文本。主进程可按 H2.6-B/C 接收独立诊断；不是计费接口，不使用 SDK 补出的零值。
 - `node --test test/model-profile.test.mjs test/chat-provider.test.mjs test/session.test.mjs test/snapshots.test.mjs test/topic-sessions.test.mjs`：用实际 `createModelProfile` 与合成凭据核对回环报文、故障、撤销后零新增请求、错误目标拒绝和历史脱敏。
+
+### 同轮工具续跳（主进程显式启用）
+
+- `createResponder(profile, prompt?, onReport?, readers = [])` 的第四参数仅由受信主进程提供，最多 16 个 `{ name, description, parameters, read(args, signal) }`。parameters 用 Pi schema；read 是宿主负责授权的只读函数，不是沙箱，返回非空文本，最多 64 KiB，必须响应取消。不会从 IPC、角色卡、配置或工具文本加载函数。默认桌面仍离线。
+- 一次 Run 对应一个用户输入，可有多个 HTTP SSE 请求。Pi 串行执行，只有已声明的、参数完整且以 `tool_calls` 结束的批次才允许续跳；最多 8 批、16 次调用、9 个 POST。每次读取前检查授权，每个 POST 重新授权；读超时 30 秒，Session 总期限不重置。启用工具时额外按整个请求 UTF-8 字节数与 contextWindow - maxTokens - 64 比较，超出拒发，不裁剪中间轨迹。取消、截断、重复 ID、工具异常或授权失效禁止继续发送。撤销模型凭据时仍需停止在途 Run。
+- 每个 Run 独占 Chat Completions 续接状态。按批次拼接 `reasoning_content`、`reasoning`、`reasoning_text`，保留 `reasoning_opaque`；支持的 `reasoning_details` 由 Pi 1.12.0 聚合。按调用 ID 恢复原始参数串、`thought_signature` 或 `extra_content.google.thought_signature`，与 Pi 配对的工具结果一起发送。同轮快照不重新求值。此处不是对原生 Claude、Gemini 或其他 API 的支持声明。
+- 成功、失败或取消均释放续接状态。只把最终回答正文交给历史；新用户轮即使仍声明工具，也只继承已完成问答。不保存或补造旧推理、工具结果或签名；要求跨轮回传的渠道可能拒绝，按失败处理。此隔离不删除模型在正式回答中主动引用的文字。
+- `node --test test/chat-provider.test.mjs`：本机 HTTP 回环核对三跳报文、下一轮首包、磁盘、并发同 ID、撤权与限额；非真实渠道验证。
 
 ## H2.5 · 混合方案 v1（主进程，显式注入）
 
@@ -113,7 +121,7 @@ const execute = createResponder(profile, role); // 作为 createSession 的第�
 
 ## H2.6-B/C · 模型用量与请求前缀（主进程，可选）
 
-`createResponder(profile, prompt?, onReport?)`：省略回调时不启用统计；无模板时第二参数传 `undefined`。将执行器注入 `createSession`。调用方只接收冻结的摘要，不接收凭据、消息、URL、上游原始错误或摘要指纹。
+`createResponder(profile, prompt?, onReport?, readers?)`：省略回调时不启用统计；无模板时第二参数传 `undefined`。将执行器注入 `createSession`。调用方只接收冻结的摘要，不接收凭据、消息、URL、上游原始错误或摘要指纹。
 
 ```js
 const reports = [];
@@ -123,7 +131,7 @@ const execute = createResponder(profile, undefined, report => {
 });
 ```
 
-- 每次已授权 POST 尝试在执行器结算时至多回调一次。预算超限、授权失败、重复 ACK 和只重试写盘不产生新记录。`{ runId, outcome, messages, commonMessages, usage }`，`outcome` 为 `completed | failed | aborted`，表示执行器结果，不等于历史保存成功。回调应轻量，抛错或返回拒绝不改变回答，不等待异步处理。无落盘、无 IPC、无额外网络请求。
-- `messages` 是最终 POST 里消息条数。`commonMessages` 是与同一 Session、同一执行器最近一次成功出站请求从头起逐条相同的完整消息数；首轮、换实例或不带 Session 作用域时为 null，首条不同为 0。每个执行器随机密钥，仅用内存 HMAC 比对序列化消息，不保存原文。变化行内仍可能有可复用内容；不衡量 token、供应商分词、网关改写或远端命中。
+- 每次已授权 POST 尝试在执行器结算时至多回调一次。预算超限、授权失败、重复 ACK 和只重试写盘不产生新记录。`{ runId, outcome, hop, messages, commonMessages, usage }`，`hop` 从 1 开始，各跳用量独立，`outcome` 为 `completed | failed | aborted`，表示执行器结果，不等于历史保存成功。回调应轻量，抛错或返回拒绝不改变回答，不等待异步处理。无落盘、无 IPC、无额外网络请求。
+- `messages` 是最终 POST 里消息条数。`commonMessages` 是从头起逐条相同的完整消息数。首跳对比同一 Session、同一执行器最近成功 Run 的首跳（无基线为 null），续跳只对比本次 Run 上一跳，首条不同为 0。每个执行器随机密钥，仅用内存 HMAC 比对序列化消息，不保存原文。变化行内仍可能有可复用内容；不衡量 token、供应商分词、网关改写或远端命中。
 - `usage = { input, output, cacheRead, cacheWrite }` 单位为 token，取 Pi `onProviderStreamEvent` 最后一份非空 usage 快照，不累加，字段不跨帧补齐。读取 `prompt_tokens`、`completion_tokens`、`prompt_tokens_details.cached_tokens` 或 `prompt_cache_hit_tokens`、`prompt_tokens_details.cache_creation_tokens`。命中字段冲突、与 `prompt_cache_miss_tokens` 不符或超过输入时读取量为 null；未命中不等于写入。只接受非负安全整数，显式 0 保留；无数据为 null。只有输入大于 0 且读取量已知才可计算读取占比，不能推断真实账单或上游缓存策略。
 - `node --test test/request-meter.test.mjs test/chat-provider.test.mjs test/session.test.mjs`：核对同一执行器的两个独立 Session、动态托盘、截断、终止帧后的 usage、显式零与缺失、观察者异常和授权撤销。

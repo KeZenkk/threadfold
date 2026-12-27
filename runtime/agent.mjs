@@ -4,6 +4,7 @@ import { offlineProvider } from './provider.mjs';
 import { chatProvider } from './chat-provider.mjs';
 import { isText } from './history.mjs';
 import { createRequestMeter } from './request-meter.mjs';
+import { bindReaders, createToolRun } from './run-tools.mjs';
 
 // The desktop still injects no profile. No environment-driven fallback.
 export async function respond(input) {
@@ -12,7 +13,8 @@ export async function respond(input) {
   return run(input, projection, offlineProvider(projection.prompt));
 }
 
-export function createResponder(profile, prompt, onReport) {
+export function createResponder(profile, prompt, onReport, readers = []) {
+  const tools = bindReaders(readers, profile);
   const measure = typeof onReport === 'function' ? createRequestMeter(onReport) : null;
   const provider = chatProvider(profile);
   return async input => {
@@ -23,10 +25,11 @@ export function createResponder(profile, prompt, onReport) {
     if (signal.aborted) throw new Error(input.signal.aborted ? 'ABORTED' : 'FORBIDDEN');
     const projection = project(input.history, input.runId, profile.config, snapshot);
     const meter = measure?.(input.meterScope, input.runId);
-    const transport = provider.transport(signal, meter);
+    const toolRun = tools.length ? createToolRun(tools) : null;
+    const transport = provider.transport(signal, meter, toolRun);
     let outcome = 'failed';
     try {
-      const text = await run({ ...input, signal }, projection, { model: provider.model, stream: transport.stream });
+      const text = await run({ ...input, signal }, projection, { model: provider.model, stream: transport.stream }, toolRun);
       outcome = 'completed';
       return text;
     } catch {
@@ -34,15 +37,25 @@ export function createResponder(profile, prompt, onReport) {
       if (prompt?.signal?.aborted) throw new Error('FORBIDDEN');
       throw new Error(transport.failure() ?? 'INCOMPLETE');
     } finally {
+      toolRun?.clear();
       meter?.finish(signal.aborted ? 'aborted' : outcome);
     }
   };
 }
 
-async function run({ signal, delta }, { messages, prompt }, { model, stream }) {
-  const result = await runAgentLoop([prompt], { messages, tools: [] }, {
-    model, convertToLlm: items => items,
+async function run({ signal, delta }, { messages, prompt }, { model, stream }, toolRun) {
+  const result = await runAgentLoop([prompt], { messages, tools: toolRun?.tools ?? [] }, {
+    model, convertToLlm: items => items, toolExecution: 'sequential',
   }, event => {
+    if (event.type === 'message_end') {
+      const { message } = event;
+      if (message.role === 'assistant') {
+        if (toolRun) toolRun.accept(message);
+        else if (message.content.some(part => part.type === 'toolCall')) throw new Error('INCOMPLETE');
+      }
+      // Pi converts thrown reader errors to tool messages. Never forward diagnostics.
+      if (message.role === 'toolResult' && message.isError) throw new Error('INCOMPLETE');
+    }
     const part = event.assistantMessageEvent;
     if (event.type === 'message_update' && part?.type === 'text_delta') delta(part.delta);
   }, signal, stream);

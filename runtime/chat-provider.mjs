@@ -27,13 +27,17 @@ export function chatProvider(profile) {
   if (!model) throw new Error('INVALID_PROFILE');
 
   // One transport closure per run: the same profile may serve concurrent topics.
-  function transport(signal, meter) {
-    let sent = false;
+  function transport(signal, meter, toolRun) {
+    let sent = 0;
     let failure;
     async function post(url, init) {
-      if (sent || init?.method !== 'POST' || String(url) !== `${baseUrl}/chat/completions` ||
+      if (sent >= (toolRun?.allowedPosts() ?? 1) || init?.method !== 'POST' || String(url) !== `${baseUrl}/chat/completions` ||
           typeof init.body !== 'string') throw new Error('FORBIDDEN');
-      sent = true;
+      if (toolRun && Buffer.byteLength(init.body) > contextWindow - maxTokens - 64) {
+        failure = 'CONTEXT_LIMIT';
+        throw new Error(failure);
+      }
+      sent++;
       const bound = AbortSignal.any([signal, AbortSignal.timeout(30000), ...(init.signal ? [init.signal] : [])]);
       bound.throwIfAborted();
       let authorization;
@@ -65,12 +69,14 @@ export function chatProvider(profile) {
     return {
       stream: (_model, context) => models.stream(model, context, {
         fetch: post, signal, maxRetries: 0, timeoutMs: 30000, cacheRetention: 'none',
+        onPayload: toolRun?.restore,
         onProviderStreamEvent(chunk) {
           if (chunk?.vcp_incomplete === true ||
               (typeof chunk?.id === 'string' && gatewayErrorId.test(chunk.id))) {
             failure = 'GATEWAY_ERROR';
             throw new Error(failure);
           }
+          toolRun?.capture(chunk);
           meter?.event(chunk);
         },
         maxTokens, temperature,

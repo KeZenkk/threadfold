@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { obj } from '@earendil-works/pi-schema';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { chatProvider } from '../runtime/chat-provider.mjs';
@@ -26,7 +27,7 @@ async function fixture(t, reply) {
     req.setEncoding('utf8');
     for await (const part of req) body += part;
     requests.push({ url: req.url, method: req.method, headers: req.headers, body: JSON.parse(body) });
-    reply(res, requests.length);
+    reply(res, requests.length, requests.at(-1).body);
   });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -406,4 +407,132 @@ test('reasoning alongside text: only visible text streams, persists and replays'
   assert.deepEqual(reports.map(r => r.outcome), ['completed', 'completed', 'failed', 'failed']);
   assert.doesNotMatch(JSON.stringify({ chunks, reports, requests }) +
     await readFile(join(path, 'history.json'), 'utf8'), /private-fixture/);
+});
+
+const packet = (delta, finish_reason = null) => `data: ${JSON.stringify({
+  choices: [{ index: 0, delta, finish_reason }],
+})}\n\n`;
+const reader = read => ({ name: 'peek', description: 'Read fixture', parameters: obj({}), read });
+const call = (id, index = 0, args = '{ }') => ({ index, id, type: 'function', function: { name: 'peek', arguments: args } });
+function replyStream(res, data) {
+  res.writeHead(200, { 'content-type': 'text/event-stream' });
+  res.end(data + 'data: [DONE]\n\n');
+}
+const toolInput = (signal = AbortSignal.timeout(4000), user = 'go') => ({
+  history: { turns: [{ runId: 'r', status: 'pending', user }] }, runId: 'r', signal, delta() {},
+});
+
+test('tool run: two batches replay their own wire reasoning and signatures; next turn only sees final text', { timeout: 10000 }, async t => {
+  const details = [{ type: 'reasoning.text', text: 'private-detail', signature: 'private-seal', index: 0 }];
+  const google = { google: { thought_signature: 'private-google' } };
+  const { requests, profile } = await fixture(t, (res, i) => {
+    let data;
+    if (i === 1) {
+      data = packet({ reasoning_content: 'private-甲', reasoning: 'private-alias' }) +
+        packet({ reasoning_content: '\n乙 ', tool_calls: [{ ...call('a', 0, '{'), extra_content: google }] }) +
+        packet({ tool_calls: [{ index: 0, function: { arguments: ' }' } },
+          { ...call('b', 1), thought_signature: 'private-b' }] }, 'tool_calls');
+    } else if (i === 2) {
+      data = packet({ reasoning_details: details, reasoning_opaque: 'private-opaque', reasoning_text: 'private-second' }) +
+        packet({ tool_calls: [call('c')] }, 'tool_calls');
+    } else data = packet({ reasoning_content: 'private-final', content: 'OK' }, 'stop');
+    if (i !== 2) data += `data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: i * 10 } })}\n\n`;
+    replyStream(res, data);
+  });
+  const reports = [], chunks = [];
+  let count = 0;
+  const execute = createResponder(profile, undefined, r => reports.push(r), [reader(() => `private-result-${++count}`)]);
+  const root = await mkdtemp(join(tmpdir(), 'fold-tools-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const dir = join(root, 'topic');
+  const session = createSession(await openHistory(dir), undefined, input => execute({
+    ...input, delta: text => { chunks.push(text); input.delta(text); },
+  }));
+  t.after(() => session.close());
+  for (const user of ['first', 'next']) {
+    await session.send({ user, requestId: randomUUID(), revision: session.snapshot().revision });
+    await t.waitFor(() => assert.equal(session.snapshot().live, null), { interval: 5, timeout: 4000 });
+    assert.equal(session.snapshot().turns.at(-1).assistant, 'OK');
+  }
+  assert.equal(count, 3);
+  assert.equal(requests.length, 4);
+  assert.ok(requests.every(r => r.body.tools[0].function.name === 'peek'));
+  const [first, second, third, next] = requests.map(r => r.body.messages);
+  assert.deepEqual(second.slice(0, 2), first);
+  assert.deepEqual(second[2], { role: 'assistant', content: null, reasoning_content: 'private-甲\n乙 ',
+    reasoning: 'private-alias', tool_calls: [
+      { id: 'a', type: 'function', function: { name: 'peek', arguments: '{ }' }, extra_content: google },
+      { id: 'b', type: 'function', function: { name: 'peek', arguments: '{ }' }, thought_signature: 'private-b' },
+    ] });
+  assert.deepEqual(second.slice(3), ['a', 'b'].map((tool_call_id, i) => ({ role: 'tool', tool_call_id, content: `private-result-${i + 1}` })));
+  assert.deepEqual(third.slice(0, second.length), second);
+  assert.deepEqual(third[5], { role: 'assistant', content: null, reasoning_details: details,
+    reasoning_opaque: 'private-opaque', reasoning_text: 'private-second',
+    tool_calls: [{ id: 'c', type: 'function', function: { name: 'peek', arguments: '{ }' } }] });
+  assert.deepEqual(third[6], { role: 'tool', tool_call_id: 'c', content: 'private-result-3' });
+  assert.deepEqual(next, [...first, { role: 'assistant', content: 'OK' }, { role: 'user', content: 'next' }]);
+  assert.deepEqual(reports.map(r => [r.hop, r.usage.input, r.commonMessages]), [[1, 10, null], [2, null, 2], [3, 30, 5], [1, 40, 2]]);
+  assert.equal(chunks.join(''), 'OKOK');
+  assert.doesNotMatch(JSON.stringify({ chunks, reports, next }) + await readFile(join(dir, 'history.json'), 'utf8'), /private-|tool_calls|thought_signature|reasoning/);
+});
+
+test('no implicit tools; invalid, incomplete or duplicate calls never run; errors do not become messages', async t => {
+  const cases = [[call('x')], [call('x', 0, '{')], [call('x'), call('x', 1)],
+    [call('x')], [call('x')], [{ ...call('x'), function: { name: 'unknown', arguments: '{}' } }], [call('x')]];
+  const { requests, profile } = await fixture(t, (res, i) => replyStream(res,
+    packet({ tool_calls: cases[i - 1] }, i === 4 ? 'length' : i === 5 ? 'stop' : 'tool_calls')));
+  let reads = 0;
+  const execute = createResponder(profile, undefined, undefined, [reader(() => { reads++; throw Error('private-fault'); })]);
+  for (let i = 0; i < cases.length; i++) {
+    await assert.rejects((i ? execute : createResponder(profile))(toolInput()), { message: 'INCOMPLETE' });
+    assert.equal(reads, Number(i === cases.length - 1));
+    assert.equal(requests.length, i + 1);
+  }
+  assert.ok(!requests[0].body.tools);
+  assert.doesNotMatch(JSON.stringify(requests), /private-fault/);
+});
+
+test('reader cancellation, budget and authorization changes prevent the next POST', { timeout: 7000 }, async t => {
+  const { requests, profile } = await fixture(t, res => replyStream(res,
+    packet({ reasoning_content: 'private-state', tool_calls: [call('x')] }, 'tool_calls')));
+  const ctrl = new AbortController();
+  const run = read => createResponder(profile, undefined, undefined, [reader(read)]);
+  await assert.rejects(run(() => { ctrl.abort(); return new Promise(() => {}); })(toolInput(ctrl.signal)), { message: 'ABORTED' });
+  await assert.rejects(run(() => 'x'.repeat(4096))(toolInput()), { message: 'CONTEXT_LIMIT' });
+  await assert.rejects(run(() => { profile.revoke(); return 'private-value'; })(toolInput()), { message: 'FORBIDDEN' });
+  assert.equal(requests.length, 3);
+  assert.doesNotMatch(JSON.stringify(requests), /private-/);
+});
+
+
+test('concurrent runs may reuse tool IDs without sharing reasoning', { timeout: 7000 }, async t => {
+  const { requests, profile } = await fixture(t, (res, _, { messages }) => {
+    const user = messages[1].content;
+    replyStream(res, messages.length === 2
+      ? packet({ reasoning_content: `private-${user}`, tool_calls: [call('same')] }, 'tool_calls')
+      : frame(user, 'stop'));
+  });
+  const barrier = Promise.withResolvers();
+  let reads = 0;
+  const execute = createResponder(profile, undefined, undefined, [reader(async () => {
+    if (++reads === 2) barrier.resolve();
+    await barrier.promise;
+    return 'fixture';
+  })]);
+  const users = ['left', 'right'];
+  assert.deepEqual(await Promise.all(users.map(user => execute(toolInput(undefined, user)))), users);
+  assert.equal(requests.length, 4);
+  for (const { body: { messages } } of requests.slice(2)) {
+    assert.equal(messages[2].reasoning_content, `private-${messages[1].content}`);
+  }
+});
+
+test('eighth tool batch can finish; a ninth cannot execute or unlock another POST', async t => {
+  const { requests, profile } = await fixture(t, (res, i) => replyStream(res,
+    packet({ tool_calls: [call(`id-${i}`)] }, 'tool_calls')));
+  let reads = 0;
+  const execute = createResponder(profile, undefined, undefined, [reader(() => { reads++; return 'x'; })]);
+  await assert.rejects(execute(toolInput()), { message: 'INCOMPLETE' });
+  assert.equal(requests.length, 9);
+  assert.equal(reads, 8);
 });
