@@ -20,6 +20,8 @@ contextBridge.exposeInMainWorld('windowControls', {
 });
 
 contextBridge.exposeInMainWorld('foldModel', {
+  catalog: scope => ipcRenderer.invoke('fold:catalog', scope),
+  switchTo: (scope, token) => ipcRenderer.invoke('fold:switch', scope, token),
   select: (scope, online) => ipcRenderer.invoke('fold:select-model', scope, online),
   async configure(scope) {
     const dialog = document.getElementById('preferences');

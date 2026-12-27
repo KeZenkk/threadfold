@@ -59,7 +59,7 @@ function ownDataSnapshot(value, allowedKeys, exactCount) {
   return snapshot;
 }
 
-function snapshotAliases(value) {
+function snapshotArray(value, parse, keyOf) {
   if (!Array.isArray(value) || types.isProxy(value) || value.length > MAX_ALIASES) {
     fail('INVALID_SETTINGS');
   }
@@ -88,11 +88,11 @@ function snapshotAliases(value) {
       || Object.hasOwn(descriptor, 'get') || Object.hasOwn(descriptor, 'set')) {
       fail('INVALID_SETTINGS');
     }
-    const alias = descriptor.value;
-    if (!isBindingName(alias)) fail('INVALID_SETTINGS');
-    if (seen.has(alias)) fail('INVALID_SETTINGS');
-    seen.add(alias);
-    snapshot[index] = alias;
+    const item = parse(descriptor.value);
+    const identity = keyOf(item);
+    if (seen.has(identity)) fail('INVALID_SETTINGS');
+    seen.add(identity);
+    snapshot[index] = item;
   }
   for (let index = 0; index < value.length; index += 1) {
     if (!Object.hasOwn(snapshot, index)) fail('INVALID_SETTINGS');
@@ -112,18 +112,17 @@ function normalizeConfig(value) {
 }
 
 function snapshotSettings(value) {
-  const snapshot = ownDataSnapshot(value, new Set(['config', 'aliases']), 2);
-  return Object.freeze({
-    config: normalizeConfig(snapshot.config),
-    aliases: Object.freeze(snapshotAliases(snapshot.aliases))
-  });
-}
-
-function deepFreezeSettings(config, aliases) {
-  return Object.freeze({
-    config: Object.freeze({ ...config }),
-    aliases: Object.freeze([...aliases])
-  });
+  const snapshot = ownDataSnapshot(value, new Set(['config', 'aliases', 'models']));
+  const config = normalizeConfig(snapshot.config);
+  const aliases = snapshotArray(snapshot.aliases, name => {
+    if (!isBindingName(name)) fail('INVALID_SETTINGS');
+    return name;
+  }, name => name);
+  const settings = { config, aliases: Object.freeze(aliases) };
+  if (Object.hasOwn(snapshot, 'models')) {
+    settings.models = Object.freeze(snapshotArray(snapshot.models, normalizeConfig, m => m.baseUrl + ' ' + m.modelId));
+  }
+  return Object.freeze(settings);
 }
 
 function samePath(left, right) {
@@ -233,11 +232,9 @@ function decodeSettings(buffer) {
     fail('SETTINGS_STORAGE');
   }
   try {
-    const snapshot = ownDataSnapshot(parsed, new Set(['version', 'config', 'aliases']), 3);
-    if (snapshot.version !== 1) fail('SETTINGS_STORAGE');
-    const config = normalizeConfig(snapshot.config);
-    const aliases = snapshotAliases(snapshot.aliases);
-    return deepFreezeSettings(config, aliases);
+    const { version, ...fields } = ownDataSnapshot(parsed, new Set(['version', 'config', 'aliases', 'models']));
+    if (version !== (Object.hasOwn(fields, 'models') ? 2 : 1)) fail('SETTINGS_STORAGE');
+    return snapshotSettings(fields);
   } catch (error) {
     if (error instanceof Error && error.message === 'SETTINGS_STORAGE') throw error;
     fail('SETTINGS_STORAGE');
@@ -270,11 +267,7 @@ export async function openProfileStore(dir) {
 
   async function save(input) {
     const snapshot = snapshotSettings(input);
-    const serialized = JSON.stringify({
-      version: 1,
-      config: snapshot.config,
-      aliases: snapshot.aliases
-    });
+    const serialized = JSON.stringify({ version: snapshot.models ? 2 : 1, ...snapshot });
     const bytes = Buffer.from(serialized, 'utf8');
     if (bytes.byteLength > MAX_BYTES) fail('INVALID_SETTINGS');
     return run(async () => {

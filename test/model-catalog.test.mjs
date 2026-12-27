@@ -1,0 +1,61 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import { mkdtemp, rm, realpath, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { openProfileStore } from '../runtime/profile-store.mjs';
+import { discoverModels } from '../runtime/model-profile.mjs';
+import { connection, choices, savedModels, toSettings } from '../desktop/model-catalog.mjs';
+
+const config = { baseUrl: 'https://one.example/v1', modelId: 'alpha', contextWindow: 4096, maxTokens: 256 };
+const key = 'catalog-fixture-secret';
+test('read v1, remember multiple public models, independent live tickets and revoke', async t => {
+  const dir = await realpath(await mkdtemp(join(tmpdir(), 'tf-catalog-')));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const store = await openProfileStore(dir);
+  await store.save({ config, aliases: ['Alias'] });
+  const next = { ...config, modelId: 'beta', maxTokens: 512 };
+  const third = { ...config, baseUrl: 'https://two.example/v1' };
+  await store.save(toSettings(await store.load(), next, [third]));
+  const saved = await store.load();
+  assert.deepEqual(savedModels(saved), [next, config, third]);
+  assert.deepEqual(saved.aliases, ['Alias']);
+  await assert.rejects(store.save({ ...saved, models: [{ ...third, key }] }));
+  await assert.rejects(store.save({ ...saved, models: [third, third] }));
+  assert.throws(() => connection(next, key, ['bad id'], saved));
+  const { profile, models } = connection(next, key, ['alpha', 'beta'], saved);
+  const source = { model: profile, models };
+  const rows = choices(new Map([['a', source]]), source);
+  assert.deepEqual(rows.map(r => r.current), [true, false]);
+  assert(!JSON.stringify(rows).includes(key));
+  assert(!(await readFile(join(dir, 'profile.json'), 'utf8')).includes(key));
+  const other = models.get(rows[1].token).issue();
+  profile.revoke();
+  assert.deepEqual(other.config, config);
+  assert.equal(other.authorize(config.baseUrl + '/chat/completions'), 'Bearer ' + key);
+  assert.throws(() => other.authorize(third.baseUrl + '/chat/completions'));
+  other.revoke();
+});
+
+test('GET models only: sanitized, bounded, no redirects, caller abort', async t => {
+  let mode = 'list';
+  const paths = [];
+  const server = createServer((req, res) => {
+    paths.push(req.method + ' ' + req.url);
+    assert.equal(req.headers.authorization, 'Bearer ' + key);
+    if (mode === 'redirect') return res.writeHead(307, { location: '/elsewhere' }).end();
+    if (mode === 'big') return res.end(' '.repeat(1048577) + '{"data":[{"id":"ok"}]}');
+    res.end(JSON.stringify({ data: ['alpha', key, 'alpha', 'bad id', 'a/b'].map(id => ({ id })) }));
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const base = `http://127.0.0.1:${server.address().port}/v1`;
+  const get = () => discoverModels(base, key, new AbortController().signal);
+  assert.deepEqual(await get(), ['alpha', 'a/b']);
+  for (mode of ['redirect', 'big']) await assert.rejects(get());
+  await assert.rejects(discoverModels(base, key, AbortSignal.abort()));
+  assert.deepEqual(paths, Array(3).fill('GET /v1/models'));
+});

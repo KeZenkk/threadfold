@@ -74,7 +74,7 @@ function normalizeBaseUrl(raw) {
   return `${parsed.origin}/v1`;
 }
 
-function validateModelId(value) {
+export function validateModelId(value) {
   if (typeof value !== 'string' || !MODEL_ID_RE.test(value)) invalidProfile();
   return value;
 }
@@ -100,6 +100,33 @@ function validateApiKey(value) {
     if (code < 0x21 || code > 0x7e) invalidProfile();
   }
   return value;
+}
+
+// Discovery never receives a chat grant or a message body. No credential redirects.
+export async function discoverModels(base, key, caller) {
+  const url = normalizeBaseUrl(base) + '/models';
+  const signal = AbortSignal.any([caller, AbortSignal.timeout(8000)]);
+  const response = await fetch(url, { signal, redirect: 'error', cache: 'no-store',
+    headers: { Authorization: 'Bearer ' + validateApiKey(key), Accept: 'application/json' } });
+  if (!response.ok || !response.body) {
+    await response.body?.cancel();
+    throw new Error('DISCOVERY_FAILED');
+  }
+  const parts = [];
+  let size = 0;
+  for await (const bytes of response.body) {
+    if ((size += bytes.length) > 1024 * 1024) throw new Error('DISCOVERY_FAILED');
+    parts.push(bytes);
+  }
+  const payload = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(parts)));
+  if (!Array.isArray(payload?.data)) throw new Error('DISCOVERY_FAILED');
+  const ids = new Set();
+  for (const row of payload.data) {
+    if (typeof row?.id === 'string' && MODEL_ID_RE.test(row.id) && !row.id.includes(key)) ids.add(row.id);
+    if (ids.size === 512) break;
+  }
+  if (!ids.size) throw new Error('DISCOVERY_FAILED');
+  return [...ids];
 }
 
 // Trusted main-process configuration and in-memory credential holder.
