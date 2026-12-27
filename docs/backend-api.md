@@ -39,4 +39,41 @@ const session = createSession(history, notify, execute);
 - `project(history, runId, config)` 不写历史。当前固定 system 与本轮 user 优先保留，预留 `maxTokens` 和 64 单位余量，每条文本按 UTF-8 字节数 + 16 做本地估算。由新往旧保留能放下的连续完成组，跳过未完成组，首个放不下的完成组及更早组不发送。估算不代表精确分词或账单。没有 config 时沿用 Faux 投影。
 - `INVALID_PREFIX` / `CONTEXT_LIMIT` 在发包前拒绝。每次执行独立限制为一个 POST，30 秒、响应体 2 MiB 上限；拒绝授权为 `FORBIDDEN`，非 200 为 `HTTP_<状态码>`，错误类型或无正文为 `INVALID_STREAM`，超过上限为 `STREAM_LIMIT`。中途取消、断流、截断或非纯文本终稿不得作为成功回答。Session 只持久化既有状态，不把内部错误转给窗口。
 - 执行器只返回文本，不向调用者提供计费或命中统计；没有可信来源时用量一律视为未知，不采用 SDK 补出的零值。真实缓存命中和计费未验。
-- `node --test test/chat-provider.test.mjs test/session.test.mjs test/snapshots.test.mjs test/topic-sessions.test.mjs`：本机回环，核报文、故障和历史。使用授权替身的测试不等于 H2-A 联调；合流时还要用实际 `createModelProfile` 验证成功调用、撤销后零新增请求、错误目标拒绝和密钥不落盘。
+- `node --test test/model-profile.test.mjs test/chat-provider.test.mjs test/session.test.mjs test/snapshots.test.mjs test/topic-sessions.test.mjs`：用实际 `createModelProfile` 与合成凭据核对回环报文、故障、撤销后零新增请求、错误目标拒绝和历史脱敏。
+
+## H2.5 · 混合方案 v1（主进程，显式注入）
+
+Threadfold 独占聊天、历史和出站。无 VCP 时仍能跑本地模板；可选接入已授权的本地角色卡、TVStxt；可选外部数据只返回文本。不是重启 VCP 聊天链，也不自动导入环境变量、扫描角色目录、启用插件或联网。只给已批准向当前模型披露的模板和数据授权。接口不对 renderer 暴露。
+
+### H2.5-A · Codex Astra · Forge pvgu9 #35
+
+独占新增 `runtime/adapters/vcp-resources.mjs`、`test/vcp-resources.test.mjs`；不写其他文件。ESM 导出 `async openVcpResources({ root, files })` → 冻结的 `{ read, signal, revoke }`。以下是合流目标，文件适配器可独立交付。
+
+```js
+const resources = await openVcpResources({ root: approvedRoot, files: {
+  示例助手: 'Agent/demo.txt', VarRules: 'TVStxt/rules.txt'
+} });
+const text = await resources.read('示例助手', { signal: new AbortController().signal });
+resources.revoke();
+```
+
+- 主进程显式批准的绝对本地根目录；files 是 1–64 个自有可枚举数据字段的普通对象，防访问器、Proxy、原型污染，复制冻结映射。别名大小写敏感，1–64 个 Unicode 字母、数字、下划线或连字符，禁 Date / Time / Today / __proto__ / prototype / constructor。至多一项指向 Agent。只允许 `Agent/<单个文件名>.txt`、`TVStxt/<单个文件名>.txt`；拒绝绝对/盘符、路径回退、反斜杠、ADS、设备名及链接越界。不扫描目录，不从别名拼路径，不读 env。
+- 按引用懒读；`read(name, {signal})` 返回 Promise<string>，只读严格 UTF-8 普通文件，单文件最多 65536 字节，限制实际读取量，失败也关闭句柄。检查链接/重解析点、实际路径与已打开文件身份；记录平台局限，不承诺对抗恶意本地管理员。无跨轮内容缓存。只返回原文，禁止自行展开、发包或操作消息。
+- `signal` 是资源集生命周期 AbortSignal。`revoke()` 同步幂等触发它，之后所有读取及在途迟到结果均拒绝；单次调用方取消不影响其他读。无效配置 `INVALID_RESOURCES`；未授权/已撤销 `FORBIDDEN`；调用取消 `ABORTED`；不可读、非法内容或超限 `RESOURCE_UNAVAILABLE`。只用固定 Error 消息，不泄漏路径、正文或 cause。
+- 临时合成目录测试：中文别名、未引用缺失文件、映射变异、非法路径、链接、编码、大小边界、取消、撤销、脱敏。`node --test test/vcp-resources.test.mjs`。不读真实配置与角色卡。由溟月另做跨模块联调。
+
+### H2.5-B/C · 溟月 · 模板与投影
+
+`runtime/prompt/template.mjs` 导出 `createPrompt({ system, variables, resources, data, timeZone, now })`。仅 system 必填；variables 是受信模板字符串映射，data 是按别名注册的异步纯数据提供器，签名 `({signal}) => Promise<string>`。`now` 返回 Date，默认本地时钟，timeZone 默认 Asia/Shanghai。以 `createResponder(profile, prompt)` 显式接入，不传第二参数时保持旧行为。
+
+```js
+const prompt = createPrompt({
+  system: '你是示例助手。{{VarRules}}\n<---VCP记忆思维区Start--->{{TarSysPrompt}}<---VCP记忆思维区End--->',
+  variables: { VarRules: '回答要简明。', TarSysPrompt: '报告时间：{{Date}} {{Today}} {{Time}}，天气：{{Weather}}' },
+  data: { Weather: async ({ signal }) => { signal.throwIfAborted(); return '晴'; } }
+});
+const executeWithRole = createResponder(profile, prompt);
+```
+
+- 只在受信 system、变量和明确批准的资源模板中解析 `{{别名}}`，先内置时间，再查显式映射，最后才查授权文件；不解析用户、历史、模型或提供器返回的文本。保留 VCP `zh-CN` 时区语义及显式托盘标记。未放入托盘的时间仍在原位，可能改变前缀；外部 data 仅允许在托盘内。未实现 Sar 条件选择、自动识别全部 VCP 指令或服务连接。
+- `await prompt.snapshot(signal)` 每次运行一次，返回只读 `{system, tail}`，不把模板对象或数据交给 SDK。托盘仅追加在当前 user 的副本上，按原顺序拼接；无托盘则不改 user。计入上下文预算，绝不伪造额外角色或写回历史。模板资源信号也约束出站与流读取。撤销不能撤回已发送内容或擦除回答中的引用；强遗忘另按施工图 H3 执行。
