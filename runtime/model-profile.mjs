@@ -65,7 +65,8 @@ function normalizeBaseUrl(raw) {
   const hostLower = rawHost.toLowerCase();
   if (parsed.hostname !== hostLower) invalidProfile();
   if (scheme === 'http') {
-    if (hostLower !== '127.0.0.1' || rawPort === undefined) invalidProfile();
+    // localhost is an input alias only. Pin the actual destination; never resolve the name.
+    if (rawPort === undefined || (hostLower !== '127.0.0.1' && hostLower !== 'localhost')) invalidProfile();
     return `http://127.0.0.1:${rawPort}/v1`;
   }
   if (!rawHost.startsWith('[') && (hostLower.length > 253 || !HOST_LABEL_RE.test(hostLower))) {
@@ -104,28 +105,35 @@ function validateApiKey(value) {
 
 // Discovery never receives a chat grant or a message body. No credential redirects.
 export async function discoverModels(base, key, caller) {
-  const url = normalizeBaseUrl(base) + '/models';
+  let url, token;
+  try { url = normalizeBaseUrl(base) + '/models'; }
+  catch { throw new Error('DISCOVERY_ADDRESS'); }
+  try { token = validateApiKey(key); }
+  catch { throw new Error('DISCOVERY_KEY'); }
   const signal = AbortSignal.any([caller, AbortSignal.timeout(8000)]);
   const response = await fetch(url, { signal, redirect: 'error', cache: 'no-store',
-    headers: { Authorization: 'Bearer ' + validateApiKey(key), Accept: 'application/json' } });
-  if (!response.ok || !response.body) {
+    headers: { Authorization: 'Bearer ' + token, Accept: 'application/json' } });
+  if (!response.ok) {
     await response.body?.cancel();
-    throw new Error('DISCOVERY_FAILED');
+    throw new Error(`DISCOVERY_HTTP_${response.status}`);
   }
+  if (!response.body) throw new Error('DISCOVERY_FORMAT');
   const parts = [];
   let size = 0;
   for await (const bytes of response.body) {
-    if ((size += bytes.length) > 1024 * 1024) throw new Error('DISCOVERY_FAILED');
+    if ((size += bytes.length) > 1024 * 1024) throw new Error('DISCOVERY_SIZE');
     parts.push(bytes);
   }
-  const payload = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(parts)));
-  if (!Array.isArray(payload?.data)) throw new Error('DISCOVERY_FAILED');
+  let payload;
+  try { payload = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(parts))); }
+  catch { throw new Error('DISCOVERY_FORMAT'); }
+  if (!Array.isArray(payload?.data)) throw new Error('DISCOVERY_FORMAT');
   const ids = new Set();
   for (const row of payload.data) {
     if (typeof row?.id === 'string' && MODEL_ID_RE.test(row.id) && !row.id.includes(key)) ids.add(row.id);
     if (ids.size === 512) break;
   }
-  if (!ids.size) throw new Error('DISCOVERY_FAILED');
+  if (!ids.size) throw new Error('DISCOVERY_EMPTY');
   return [...ids];
 }
 
