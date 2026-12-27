@@ -205,6 +205,27 @@ async function exercise(root) {
   assert.equal((await js(ipcSend('changed'))).error, 'CONFLICT');
   assert.deepEqual(await disk(), completed);
   console.log('PASS A03 duplicate IPC, replay after reopen, conflict');
+  await verify();
+  const scopes = [topic.scope, second.scope];
+  const snapshots = () => js(`Promise.all(${JSON.stringify(scopes)}.map(s => fold.snapshot(s)))`);
+  const before = await snapshots();
+  const texts = ['A04_LEFT_', 'A04_RIGHT_'].map(s => s + 'x'.repeat(90));
+  const start = i => `fold.send(...${JSON.stringify([scopes[i], require('node:crypto').randomUUID(), before[i].revision, texts[i]])})`;
+  const runs = await js(`Promise.all([${start(0)}, ${start(1)}])`);
+  assert.ok(runs.every(r => r.runId && r.status === 'pending'));
+  assert.ok((await snapshots()).every(s => s.live));
+  await type('A04 draft');
+  assert.equal((await js(start(1))).error, 'BUSY');
+  assert.equal(await js('messageInput.value'), 'A04 draft');
+  await wait(`Promise.all(${JSON.stringify(scopes)}.map(s => fold.snapshot(s))).then(list => list.every(s => !s.live))`);
+  for (const [i, s] of (await snapshots()).entries()) {
+    assert.equal(s.turns.length, before[i].turns.length + 1);
+    const turn = s.turns.at(-1);
+    assert.equal(turn.runId, runs[i].runId);
+    assert.equal(turn.status, 'completed');
+    assert.equal(turn.assistant, '离线回声 · ' + texts[i]);
+  }
+  console.log('PASS A04 BUSY, draft and parallel scopes');
   await close();
   console.log('PASS U03 synthetic IME, newline, draft, stop, failed save, retry and reopen');
 }
