@@ -29,6 +29,7 @@ export function createInk(policy, revoked) {
         draft.bytes += bytes;
         draft.receipts.set(callId, { source, row, bytes });
       },
+      marked(callId) { return draft.receipts.has(callId); },
       rows(id) {
         if (adjacentUser !== true || revoked.aborted) return [];
         const records = saved.get(id);

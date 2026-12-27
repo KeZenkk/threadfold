@@ -56,9 +56,12 @@ const checkEntry = compile(entryParameters).check;
 
 // Pi owns the transcript. This Run alone owns accepted wire calls and the
 // current/next capability sets; the binding's catalog is never mutated.
-export function createToolRun(catalog, profile) {
+export function createToolRun(catalog, profile, runId, fold) {
   const revoked = profileRevocation(profile);
-  const calls = new Map();
+  const seen = new Set();
+  const groups = [];
+  let folded = 0;
+  let signed = false;
   let loaded = new Set([...catalog.values()].filter(pack => pack.loaded).map(pack => pack.id));
   const entry = {
     name: 'vability', label: 'VAbility',
@@ -91,6 +94,7 @@ export function createToolRun(catalog, profile) {
       if (typeof delta[key] !== 'string') invalid();
       fields[key] = (fields[key] ?? '') + delta[key];
     }
+    if (delta.reasoning_details != null) signed = true;
     if (typeof delta.reasoning_opaque === 'string') fields.reasoning_opaque = delta.reasoning_opaque;
     for (const part of delta.tool_calls ?? []) {
       const { index, id, type, function: fn } = part;
@@ -125,13 +129,14 @@ export function createToolRun(catalog, profile) {
     }
     if (!blocks.length || message.rawStopReason !== 'tool_calls' || message.stopReason !== 'toolUse' ||
         blocks.length !== pending.size ||
-        !canContinue || calls.size + blocks.length > 16) invalid();
+        !canContinue || seen.size + blocks.length > 16) invalid();
     revoked.throwIfAborted();
+    const calls = [];
     let changes;
     for (const [index, block] of blocks.entries()) {
       const call = pending.get(index);
       const tool = tools.find(item => item.name === block.name);
-      if (!call || !identifier(call.id) || calls.has(call.id) || call.id !== block.id ||
+      if (!call || !identifier(call.id) || seen.has(call.id) || call.id !== block.id ||
           call.name !== block.name || !tool || !isDeepStrictEqual(JSON.parse(call.args), block.arguments)) invalid();
       // Pi coerces arguments one call at a time. Authorize only the exact
       // wire types and the complete batch, before the first reader runs.
@@ -145,34 +150,95 @@ export function createToolRun(catalog, profile) {
           else changes.delete(ref);
         }
       }
-      calls.set(call.id, { ...call, fields });
+      seen.add(call.id);
+      calls.push(call);
     }
+    signed ||= calls.some(call => call.signature) || Object.keys(fields).length > 0;
+    groups.push({ message, calls, fields, results: [], bytes: 0,
+      keep: message.content.length !== blocks.length || calls.some(call => call.name === entry.name) });
     if (changes) next = { loaded: changes, tools: snapshot(changes) };
     pending.clear();
     fields = {};
   }
+  function result(message, marked) {
+    const group = groups.at(-1);
+    const call = group?.calls[group.results.length];
+    if (!call || message.toolCallId !== call.id || message.toolName !== call.name) invalid();
+    group.keep ||= marked;
+    group.results.push(message);
+    if (fold) group.bytes += Buffer.byteLength(message.content[0].text);
+  }
+  // Pi may synthesize missing results in convertToLlm. Check identity here,
+  // before conversion. Only this Run can retire a closed group, synchronously.
+  function project(items) {
+    if (!groups.length) return items;
+    let cursor = 0;
+    let output;
+    let start = 0;
+    for (const group of groups) {
+      const at = items.indexOf(group.message, cursor);
+      if (at < 0 || (!group.summary && group.results.length !== group.calls.length) ||
+          group.results.some((row, i) => row !== items[at + 1 + i])) invalid();
+      cursor = at + 1 + group.results.length;
+      if (group.summary) {
+        // A changed or deleted source must not resurrect either projection.
+        const current = fold.resolve({ runId, callIds: group.ids });
+        if (current?.summary !== group.summary.content[0].text) invalid();
+      } else if (fold && !signed && !group.keep && group !== groups.at(-1)) {
+        revoked.throwIfAborted();
+        const callIds = Object.freeze(group.calls.map(call => call.id));
+        const evidence = fold.resolve({ runId, callIds });
+        const text = evidence?.summary;
+        if ((evidence?.settled === true || group.bytes >= fold.thresholdBytes) &&
+            typeof text === 'string' && text.trim() && Buffer.byteLength(JSON.stringify(text)) < group.bytes) {
+          revoked.throwIfAborted();
+          group.summary = { ...group.message, content: [{ type: 'text', text }], stopReason: 'stop', rawStopReason: 'stop' };
+          group.ids = callIds;
+          group.calls = undefined;
+          group.fields = undefined;
+          folded++;
+        }
+      }
+      if (group.summary) {
+        output ??= [];
+        for (let i = start; i < at; i++) output.push(items[i]);
+        output.push(group.summary);
+        start = cursor;
+      }
+    }
+    return output ? output.concat(items.slice(start)) : items;
+  }
   function restore(payload) {
-    const remaining = new Set(calls.keys());
-    for (const row of payload.messages) {
-      if (row.role !== 'assistant' || !row.tool_calls) continue;
-      for (const tool of row.tool_calls) {
-        const call = calls.get(tool.id);
-        if (!remaining.delete(tool.id) || call.name !== tool.function.name) invalid();
-        Object.assign(row, call.fields);
+    const active = groups.filter(group => !group.summary);
+    let index = 0;
+    const rows = payload.messages;
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      if (row.role === 'tool') invalid();
+      if (!row.tool_calls) continue;
+      const group = active[index++];
+      if (row.role !== 'assistant' || !group || row.tool_calls.length !== group.calls.length) invalid();
+      Object.assign(row, group.fields);
+      for (const [j, tool] of row.tool_calls.entries()) {
+        const call = group.calls[j];
+        const receipt = rows[++i];
+        if (tool.id !== call.id || tool.function.name !== call.name || receipt?.role !== 'tool' ||
+            receipt.tool_call_id !== call.id || receipt.content !== group.results[j].content[0].text.toWellFormed()) invalid();
         Object.assign(tool, call.signatures);
         tool.function.arguments = call.args;
       }
     }
-    if (remaining.size) invalid();
+    if (index !== active.length) invalid();
   }
-  return { get tools() { return tools; }, capture, accept, restore,
-    get revokedDuringBatch() { return calls.size > 0 && revoked.aborted; },
+  return { get tools() { return tools; }, capture, accept, result, project, restore,
+    get foldedGroups() { return fold ? folded : undefined; },
+    get revokedDuringBatch() { return seen.size > 0 && revoked.aborted; },
     prepare(context) {
       if (!next) return;
       ({ loaded, tools } = next);
       next = undefined;
       return { context: { ...context, tools } };
     },
-    clear() { calls.clear(); pending.clear(); fields = {}; },
+    clear() { groups.length = 0; seen.clear(); pending.clear(); fields = {}; },
   };
 }

@@ -11,6 +11,7 @@ import { openVcpResources } from '../runtime/adapters/vcp-resources.mjs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { project } from '../runtime/context.mjs';
+import { bindAbilities, createToolRun } from '../runtime/run-tools.mjs';
 import { createResponder } from '../runtime/agent.mjs';
 import { createPrompt } from '../runtime/prompt/template.mjs';
 import { createSession } from '../runtime/session.mjs';
@@ -791,7 +792,7 @@ test('concurrent runs may reuse tool IDs without sharing reasoning', { timeout: 
   }
 });
 
-for (const action of ['retry', 'forget', 'deny', 'capacity']) {
+for (const action of ['retry', 'forget', 'deny', 'capacity', 'single-user']) {
   test(`ink: ${action} binds only one result to a durable turn and never survives reopen`, async t => {
     let reads = 0;
     const { profile, requests } = await fixture(t, (res, i) => replyStream(res, i === 1
@@ -801,7 +802,7 @@ for (const action of ['retry', 'forget', 'deny', 'capacity']) {
     t.after(() => rm(root, { recursive: true, force: true, maxRetries: 5 }));
     const dir = join(root, 'topic');
     let controller = new AbortController();
-    const ink = { capacity: action === 'capacity' ? 1 : 4096, adjacentUser: true,
+    const ink = { capacity: action === 'capacity' ? 1 : 4096, adjacentUser: action !== 'single-user',
       mark_history: ({ callId, tool }) => callId === 'keep' && tool === 'peek',
       resend: () => action !== 'deny' };
     const binding = { bindRun: () => ({ execute: run, revoked: controller.signal, ink }) };
@@ -830,7 +831,10 @@ for (const action of ['retry', 'forget', 'deny', 'capacity']) {
     assert.equal(JSON.stringify(rows).match(/SELECTED_TEXT/g)?.length ?? 0, expected);
     assert.doesNotMatch(JSON.stringify(rows), /OTHER_TEXT|tool_calls|tool_call_id/);
     assert.deepEqual(rows.filter(r => r.name !== 'threadfold_ink').map(r => r.content).slice(1), ['same', 'final', 'same']);
-    if (expected) assert.equal(rows.at(-2).name, 'threadfold_ink');
+    if (expected) {
+      assert.equal(rows.at(-2).name, 'threadfold_ink');
+      assert.deepEqual(rows.slice(-3).map(row => row.role), ['assistant', 'user', 'user']);
+    }
     assert.equal(reads, 2);
     await session.close();
     assert.doesNotMatch(await readFile(join(dir, 'history.json'), 'utf8'), /SELECTED_TEXT|OTHER_TEXT/);
@@ -842,12 +846,12 @@ for (const action of ['retry', 'forget', 'deny', 'capacity']) {
   });
 }
 
-async function lifecycle(t, reply, continuations, readers = [], revoked) {
+async function lifecycle(t, reply, continuations, readers = [], revoked, fold) {
   const { profile, requests } = await fixture(t, reply);
   const root = await mkdtemp(join(tmpdir(), 'fold-lifecycle-'));
   t.after(() => rm(root, { recursive: true, force: true, maxRetries: 5 }));
   const dir = join(root, 'topic');
-  const execute = createResponder(profile, undefined, undefined, readers);
+  const execute = createResponder(profile, undefined, undefined, readers, fold);
   const drafts = [];
   const session = createSession(await openHistory(dir), event => {
     if (event.type === 'text') drafts.push(session.snapshot().live.text);
@@ -974,6 +978,100 @@ test('plain hop cannot donate private fields to a later tool batch', { timeout: 
   assert.equal(requests.length, 3);
   assert.equal(requests[2].body.messages.find(row => row.tool_calls)?.reasoning_content, 'own');
 });
+
+test('fold: reject missing, reordered or substituted receipts before and after Pi conversion', async t => {
+  const { profile } = await fixture(t, () => assert.fail());
+  const run = createToolRun(bindAbilities([reader(() => 'ok')], profile), profile);
+  const calls = [call('a'), call('b', 1)];
+  const message = { role: 'assistant', stopReason: 'toolUse', rawStopReason: 'tool_calls',
+    content: calls.map(({ id }) => ({ type: 'toolCall', id, name: 'peek', arguments: {} })) };
+  run.capture({ choices: [{ delta: { tool_calls: calls } }] });
+  run.accept(message, true);
+  const [a, b] = calls.map(({ id }) => ({ role: 'toolResult', toolCallId: id, toolName: 'peek', content: [{ text: id }] }));
+  run.result(a); run.result(b);
+  for (const rows of [[a], [b, a], [a, { ...b }]]) assert.throws(() => run.project([message, ...rows]), /INVALID_TOOL_RUN/);
+  const wire = calls.map(({ id }) => ({ role: 'tool', tool_call_id: id, content: id }));
+  const restore = rows => run.restore({ messages: [{ role: 'assistant', tool_calls: calls }, ...rows] });
+  restore(wire);
+  for (const rows of [wire.slice(1), wire.toReversed(), [wire[0], { ...wire[1], content: 'forged' }]]) {
+    assert.throws(() => restore(rows), /INVALID_TOOL_RUN/);
+  }
+});
+
+test('fold: evidence withdrawn after retirement blocks the next POST', async t => {
+  const { profile, requests } = await fixture(t, (res, hop) => replyStream(res,
+    hop <= 3 ? toolReply(call('c' + hop)) : frame('unexpected', 'stop')));
+  let reads = 0;
+  const execute = createResponder(profile, undefined, undefined, [reader(() => { reads++; return 'x'.repeat(120); })],
+    { thresholdBytes: 50, resolve: () => reads < 3 ? { summary: 'known:v1' } : undefined });
+  await assert.rejects(execute(toolInput()), /INCOMPLETE/);
+  assert.equal(requests.length, 3);
+  assert.equal(reads, 3);
+});
+
+test('fold: A/A and repeated retirement keep latest steering in place without replay or disk leakage', async t => {
+  const sizes = [];
+  for (const enable of [false, false, true]) {
+    const gate = Promise.withResolvers();
+    let reads = 0;
+    const { session, runId, requests, idle, dir } = await lifecycle(t, (res, i) => {
+      replyStream(res, i <= 4 ? toolReply(call(`c${i}`)) : frame('final', 'stop'));
+    }, 1, [reader(async () => { reads++; await gate.promise; return 'x'.repeat(500); })], undefined,
+    enable ? { thresholdBytes: 400, resolve: ({ callIds }) => ({ summary: `verified:${callIds[0]}` }) } : undefined);
+    await t.waitFor(() => assert.equal(reads, 1));
+    const ack = session.steer({ runId, user: 'retain-me', inputId: randomUUID() });
+    assert.equal(ack.accepted, true);
+    gate.resolve();
+    await idle();
+    assert.deepEqual(await ack.delivery, { delivered: true });
+    assert.equal(requests.length, 5);
+    assert.equal(reads, 4);
+    assert.equal(session.snapshot().turns[0].assistant, 'final');
+    const rows = requests.at(-1).body.messages;
+    assert.deepEqual(rows.filter(r => r.role === 'user').map(r => r.content), ['start', 'retain-me']);
+    if (enable) assert.deepEqual(rows.slice(2, 6).map(r => r.content), ['verified:c1', 'retain-me', 'verified:c2', 'verified:c3']);
+    assert.doesNotMatch(await readFile(join(dir, 'history.json'), 'utf8'), /verified:|retain-me|xxx/);
+    sizes.push(requests.map(r => Buffer.byteLength(JSON.stringify(r.body))));
+  }
+  assert.deepEqual(sizes[0], sizes[1]);
+  assert.ok(Math.max(...sizes[2]) < Math.max(...sizes[0]));
+  t.diagnostic(`A/A/B request bytes: ${JSON.stringify(sizes)}`);
+});
+
+for (const mode of ['threshold', 'todo', 'both', 'signed', 'reuse', 'disabled', 'mixed']) {
+  test(`fold: ${mode} preserves exact ordered groups and never renews retired IDs`, async t => {
+    const { requests, profile } = await fixture(t, (res, hop) => replyStream(res,
+      hop === 1 ? packet({ ...(mode === 'mixed' ? { content: 'keep decision' } : {}),
+        tool_calls: [{ ...call('a'), ...(mode === 'signed' ? { thought_signature: 'seal' } : {}) }, call('b', 1)] }, 'tool_calls') :
+      hop === 2 ? toolReply(call('c')) : hop === 3 && mode === 'reuse' ? toolReply(call('a')) : frame('final', 'stop')));
+    let reads = 0;
+    const reports = [];
+    const fold = { thresholdBytes: mode === 'todo' ? 99999 : 1,
+      resolve: ({ runId, callIds }) => {
+        assert.equal(runId, 'r');
+        assert.deepEqual(callIds, ['a', 'b']);
+        return { settled: ['both', 'todo'].includes(mode), summary: 'src:42@v1 verified' };
+      } };
+    const execute = createResponder(profile, undefined, row => reports.push(row),
+      [reader(() => `fixture-${++reads}` + 'x'.repeat(320))], mode === 'disabled' ? undefined : fold);
+    if (mode === 'reuse') await assert.rejects(execute(toolInput()), /INCOMPLETE/);
+    else assert.equal(await execute(toolInput()), 'final');
+    const ids = rows => rows.filter(row => row.role === 'tool').map(row => row.tool_call_id);
+    assert.equal(requests.length, 3);
+    assert.equal(reads, 3);
+    assert.deepEqual(ids(requests[1].body.messages), ['a', 'b']);
+    const rows = requests[2].body.messages;
+    const keep = ['signed', 'mixed', 'disabled'].includes(mode);
+    assert.deepEqual(ids(rows), keep ? ['a', 'b', 'c'] : ['c']);
+    assert.equal(JSON.stringify(rows).split('src:42@v1').length, keep ? 1 : 2);
+    if (mode === 'signed') assert.equal(rows.find(row => row.tool_calls).tool_calls[0].thought_signature, 'seal');
+    if (!keep) {
+      assert.equal(reports[2].foldedGroups, 1);
+      assert.equal(reports[2].requestBytes, Buffer.byteLength(JSON.stringify(requests[2].body)));
+      assert.doesNotMatch(JSON.stringify(rows), /fixture-[12]/);
+    }
+  });
+}
 
 test('eighth tool batch can finish; a ninth cannot execute or unlock another POST', async t => {
   const { requests, profile } = await fixture(t, (res, i) => replyStream(res,

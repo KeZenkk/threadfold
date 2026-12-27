@@ -86,7 +86,7 @@ export function chatProvider(profile) {
       let authorization;
       try { authorization = profile.authorize(String(url)); }
       catch { failure = 'FORBIDDEN'; throw new Error(failure); }
-      meter?.request(body);
+      meter?.request(body, toolRun?.foldedGroups);
       batch?.dispatched();
       const res = await fetch(url, {
         method: 'POST', signal: bound, redirect: 'manual', credentials: 'omit', body,

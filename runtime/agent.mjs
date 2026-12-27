@@ -13,7 +13,7 @@ export async function respond(input) {
   return run(input, projection, offlineProvider(projection.prompt));
 }
 
-export function createResponder(profile, prompt, onReport, abilities = []) {
+export function createResponder(profile, prompt, onReport, abilities = [], fold) {
   const catalog = bindAbilities(abilities, profile);
   const measure = typeof onReport === 'function' ? createRequestMeter(onReport) : null;
   const provider = chatProvider(profile);
@@ -22,7 +22,7 @@ export function createResponder(profile, prompt, onReport, abilities = []) {
     const snapshot = await prompt?.snapshot(input.signal, pendingTurn(input.history, input.runId).user);
     const signal = prompt?.signal ? AbortSignal.any([input.signal, prompt.signal]) : input.signal;
     if (signal.aborted) throw new Error(input.signal.aborted ? 'ABORTED' : 'FORBIDDEN');
-    const toolRun = catalog.size ? createToolRun(catalog, profile) : null;
+    const toolRun = catalog.size ? createToolRun(catalog, profile, input.runId, fold) : null;
     const projection = project(input.history, input.runId, profile.config, snapshot, toolRun?.tools, input.ink);
     const meter = measure?.(input.meterScope, input.runId, projection.cuts);
     const transport = provider.transport(signal, meter, toolRun, projection);
@@ -44,7 +44,8 @@ export function createResponder(profile, prompt, onReport, abilities = []) {
 
 async function run({ signal, delta, inbox, ink }, { messages, prompt, transformContext, cuts }, { model, stream }, toolRun, turns) {
   const result = await runAgentLoop([prompt], { messages, tools: toolRun?.tools ?? [] }, {
-    model, transformContext, convertToLlm: items => items, toolExecution: 'sequential',
+    model, transformContext: toolRun ? items => toolRun.project(transformContext ? transformContext(items) : items) : transformContext,
+    convertToLlm: items => items, toolExecution: 'sequential',
     finishTurn: turns && (turn => turns.finish(turn, inbox)),
     getSteeringMessages: inbox && turns?.steering,
     prepareNextTurn: ({ context }) => {
@@ -68,6 +69,7 @@ async function run({ signal, delta, inbox, ink }, { messages, prompt, transformC
           const reason = ink.stage(message.toolCallId, message.toolName, text);
           if (reason) cuts.push({ source: 'ink', bytes: Buffer.byteLength(text), reason });
         }
+        toolRun.result(message, ink?.marked(message.toolCallId));
       }
     }
     const part = event.assistantMessageEvent;

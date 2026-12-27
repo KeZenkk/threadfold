@@ -30,7 +30,7 @@ export function createRequestMeter(report) {
     let request;
     let settled = false;
     return {
-      request(body) {
+      request(body, foldedGroups) {
         const { messages } = JSON.parse(body);
         const hashes = messages.map(row => createHmac('sha256', key).update(JSON.stringify(row)).digest('hex'));
         const prior = request?.hashes ?? previous.get(scope);
@@ -39,6 +39,7 @@ export function createRequestMeter(report) {
           while (common < hashes.length && hashes[common] === prior[common]) common++;
         }
         request = { hashes, common: prior ? common : null, usage: readUsage(null) };
+        if (foldedGroups !== undefined) request.fold = { foldedGroups, requestBytes: Buffer.byteLength(body) };
         requests.push(request);
       },
       event(chunk) {
@@ -49,8 +50,8 @@ export function createRequestMeter(report) {
         settled = true;
         // Only the first hop can become a cross-run baseline.
         if (outcome === 'completed' && scope) previous.set(scope, requests[0].hashes);
-        for (const [index, { hashes, common, usage }] of requests.entries()) {
-          const sample = { runId, outcome, hop: index + 1, messages: hashes.length, commonMessages: common, usage };
+        for (const [index, { hashes, common, usage, fold }] of requests.entries()) {
+          const sample = { runId, outcome, hop: index + 1, messages: hashes.length, commonMessages: common, usage, ...fold };
           if (index === 0 && cuts.length) {
             sample.cuts = Object.freeze(cuts.map(({ source, bytes, reason }) => Object.freeze({ source, bytes, reason })));
           }
