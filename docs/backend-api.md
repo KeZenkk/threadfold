@@ -37,7 +37,7 @@ const session = createSession(history, notify, execute);
 ```
 
 - `project(history, runId, config, snapshot?)` 不写历史。优先保留 system 与本轮 user（含显式托盘），预留 `maxTokens` 和 64 单位余量，每条文本按 UTF-8 字节数 + 16 做本地估算。由新往旧保留能放下的连续完成组，跳过未完成组，首个放不下的完成组及更早组不发送。估算不代表精确分词或账单。没有 config 时沿用 Faux 投影。
-- `INVALID_PREFIX` / `CONTEXT_LIMIT` 在发包前拒绝。每次执行独立限制为一个 POST，30 秒、响应体 2 MiB 上限；拒绝授权为 `FORBIDDEN`，非 200 为 `HTTP_<状态码>`，错误类型或无正文为 `INVALID_STREAM`，超过上限为 `STREAM_LIMIT`。VCP 若以 HTTP 200 包装上游失败，按流事件 `vcp_incomplete: true` 或已知 VCP 错误帧 ID 拒绝为 `GATEWAY_ERROR`，不将该帧正文交给窗口，不匹配普通回答中的错误字样。无结构标志的代理改写不能据此识别。中途取消、断流、截断或非纯文本终稿不得作为成功回答。Session 只持久化既有状态，不把内部错误转给窗口。
+- `INVALID_PREFIX` / `CONTEXT_LIMIT` 在发包前拒绝。每次执行独立限制为一个 POST，30 秒、响应体 2 MiB 上限；拒绝授权为 `FORBIDDEN`，非 200 为 `HTTP_<状态码>`，错误类型或无正文为 `INVALID_STREAM`，超过上限为 `STREAM_LIMIT`。VCP 若以 HTTP 200 包装上游失败，按流事件 `vcp_incomplete: true` 或已知 VCP 错误帧 ID 拒绝为 `GATEWAY_ERROR`，不将该帧正文交给窗口，不匹配普通回答中的错误字样。无结构标志的代理改写不能据此识别。只接收 `stop` 且具有有效正文的终稿。Pi 单独返回的 `thinking` 块不展示、不写历史、不进入后续请求或统计摘要；仅 `text_delta` 参与流式展示，仅 `text` 块组成最终正文。不依据正文标签猜测块类型。中途取消、断流、截断、只有推理而无正文、工具调用或未知块均不作为成功回答。Session 只持久化既有状态，不把内部错误转给窗口。
 - 执行器仍只返回文本。主进程可按 H2.6-B/C 接收独立诊断；不是计费接口，不使用 SDK 补出的零值。
 - `node --test test/model-profile.test.mjs test/chat-provider.test.mjs test/session.test.mjs test/snapshots.test.mjs test/topic-sessions.test.mjs`：用实际 `createModelProfile` 与合成凭据核对回环报文、故障、撤销后零新增请求、错误目标拒绝和历史脱敏。
 

@@ -48,10 +48,15 @@ async function run({ signal, delta }, { messages, prompt }, { model, stream }) {
   }, signal, stream);
   signal.throwIfAborted();
   const final = result.at(-1);
-  if (final?.role !== 'assistant' || final.stopReason !== 'stop' || final.content.some(p => p.type !== 'text')) {
-    throw new Error('INCOMPLETE');
+  if (final?.role !== 'assistant' || final.stopReason !== 'stop') throw new Error('INCOMPLETE');
+  // Some compatible providers emit a separate thinking block even in text mode.
+  // Match the text_delta allowlist above; never replay internal blocks.
+  let text = '';
+  for (const part of final.content) {
+    if (part.type === 'thinking') continue;
+    if (part.type !== 'text' || typeof part.text !== 'string') throw new Error('INCOMPLETE');
+    text += part.text;
   }
-  const text = final.content.map(p => p.text).join('');
   if (!isText(text)) throw new Error('INCOMPLETE');
   return text;
 }

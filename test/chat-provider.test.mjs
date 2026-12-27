@@ -374,3 +374,36 @@ test('VCP HTTP 200 error frames never become assistant text or successful histor
   assert.equal(await execute(input), '[UPSTREAM_ERROR] private-diagnostic');
   assert.equal(requests.length, cases.length + 1);
 });
+
+test('reasoning alongside text: only visible text streams, persists and replays', { timeout: 15000 }, async t => {
+  const { profile, requests } = await fixture(t, (res, i) => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    const delta = { reasoning_content: 'private-fixture' };
+    res.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason: null }] })}\n\n`);
+    if (i !== 3) res.write(frame('O') + frame('K'));
+    res.end(frame('', i === 4 ? 'length' : 'stop') + 'data: [DONE]\n\n');
+  });
+  const dir = await mkdtemp(join(tmpdir(), 'fold-visible-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const path = join(dir, 'topic');
+  const reports = [], chunks = [];
+  const execute = createResponder(profile, undefined, r => reports.push(r));
+  const session = createSession(await openHistory(path), undefined, input => execute({
+    ...input, delta: part => { chunks.push(part); input.delta(part); },
+  }));
+  t.after(() => session.close());
+  for (let i = 0; i < 4; i++) {
+    const ack = await session.send({ user: `case-${i}`, requestId: randomUUID(), revision: i * 2 });
+    assert.equal(ack.status, 'pending');
+    await t.waitFor(() => assert.equal(session.snapshot().live, null), { interval: 5, timeout: 3000 });
+    const turn = session.snapshot().turns.at(-1);
+    assert.equal(turn.status, i < 2 ? 'completed' : 'failed');
+    if (i < 2) assert.equal(turn.assistant, 'OK');
+    if (i === 1) assert.equal(chunks.join(''), 'OKOK');
+  }
+  assert.equal(requests.length, 4);
+  assert.deepEqual(requests[1].body.messages[2], { role: 'assistant', content: 'OK' });
+  assert.deepEqual(reports.map(r => r.outcome), ['completed', 'completed', 'failed', 'failed']);
+  assert.doesNotMatch(JSON.stringify({ chunks, reports, requests }) +
+    await readFile(join(path, 'history.json'), 'utf8'), /private-fixture/);
+});
