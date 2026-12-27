@@ -27,7 +27,7 @@ function makeSettings(overrides = {}) {
 }
 
 async function withDirectory(run) {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'threadfold-profile-'));
+  const dir = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), 'threadfold-profile-'));
   try {
     return await run(dir);
   } finally {

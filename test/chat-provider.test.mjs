@@ -6,7 +6,7 @@ import { once } from 'node:events';
 import { chatProvider } from '../runtime/chat-provider.mjs';
 import { createModelProfile } from '../runtime/model-profile.mjs';
 import { randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, readFile, realpath, writeFile } from 'node:fs/promises';
 import { openVcpResources } from '../runtime/adapters/vcp-resources.mjs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -236,7 +236,7 @@ test('wrong run never resolves a prompt; oversized tray and revoked resource nev
 });
 
 async function roleFiles(t) {
-  const root = await mkdtemp(join(tmpdir(), 'threadfold-role-'));
+  const root = await mkdtemp(join(await realpath(tmpdir()), 'threadfold-role-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   await mkdir(join(root, 'Agent'));
   await mkdir(join(root, 'TVStxt'));

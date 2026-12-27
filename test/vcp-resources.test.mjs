@@ -8,7 +8,8 @@ import { openVcpResources } from '../runtime/adapters/vcp-resources.mjs';
 const MAX_BYTES = 65536;
 
 async function withFixture(run) {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'threadfold-vcp-'));
+  // Windows runners can expose TMP through an 8.3 alias. Authorize the real root.
+  const root = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), 'threadfold-vcp-'));
   try {
     await fs.mkdir(path.join(root, 'Agent'));
     await fs.mkdir(path.join(root, 'TVStxt'));
