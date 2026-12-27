@@ -1,4 +1,5 @@
 'use strict';
+if (!process.versions.electron) return require('./run-smoke.cjs')(__filename);
 const { app } = require('electron');
 const assert = require('node:assert/strict');
 const { once } = require('node:events');

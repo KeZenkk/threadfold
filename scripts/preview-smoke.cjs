@@ -1,4 +1,5 @@
 'use strict';
+if (!process.versions.electron) return require('./run-smoke.cjs')(__filename);
 const { app, dialog } = require('electron');
 const requests = [];
 const provider = require('node:url').pathToFileURL(require.resolve('../runtime/provider.mjs')).href;
