@@ -3,12 +3,12 @@ import { isId, isText } from './history.mjs';
 import { respond } from './agent.mjs';
 
 // Never forward raw exceptions, response bodies or provider diagnostics.
-const publicFailures = new Set(['OUTPUT_LIMIT', 'CONTEXT_LIMIT', 'STREAM_LIMIT', 'INVALID_STREAM',
+const publicFailures = new Set(['OUTPUT_LIMIT', 'CONTEXT_LIMIT', 'INVALID_STREAM',
   'GATEWAY_ERROR', 'FORBIDDEN', 'INCOMPLETE', 'PROMPT_TIMEOUT', 'PROMPT_UNAVAILABLE',
   'HTTP_401', 'HTTP_403', 'HTTP_404', 'HTTP_429']);
 
 // One instance per registered scope. No writer other than this session.
-export function createSession(history, notify = () => {}, execute = respond, deadline = 30000) {
+export function createSession(history, notify = () => {}, execute = respond, deadline) {
   // Identity only; no topic name, path or durable telemetry ID.
   const meterScope = Object.freeze({});
   // Only overlay the cloned UI snapshot; never modify persisted turns.
@@ -47,14 +47,13 @@ export function createSession(history, notify = () => {}, execute = respond, dea
   }
   async function drive(run) {
     const { signal } = run.controller;
-    const timer = setTimeout(() => run.controller.abort('timeout'), deadline);
+    const timer = deadline == null ? undefined : setTimeout(() => run.controller.abort('timeout'), deadline);
     const aborted = Promise.withResolvers();
     const interrupt = () => aborted.resolve(null);
     signal.addEventListener('abort', interrupt, { once: true });
     function delta(chunk) {
       if (active !== run || signal.aborted || run.phase !== 'running') return;
       if (typeof chunk !== 'string') return run.controller.abort('invalid');
-      if (run.text.length + chunk.length > 8192) return run.controller.abort('limit');
       run.text += chunk;
       publish(run, 'text');
     }
@@ -68,7 +67,6 @@ export function createSession(history, notify = () => {}, execute = respond, dea
     } catch (error) {
       run.status = signal.reason === 'stop' ? 'cancelled' : 'failed';
       if (signal.reason === 'timeout') failures.set(run.runId, 'TIMEOUT');
-      else if (signal.reason === 'limit') failures.set(run.runId, 'TEXT_LIMIT');
       else if (!signal.aborted && error instanceof Error) {
         const code = error.message;
         if (publicFailures.has(code)) failures.set(run.runId, code);
