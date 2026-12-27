@@ -47,7 +47,7 @@ test('opens an existing directory and returns a frozen empty store', async () =>
   await withDirectory(async (dir) => {
     const store = await openProfileStore(dir);
     assert.equal(Object.isFrozen(store), true);
-    assert.deepEqual(Reflect.ownKeys(store).sort(), ['clear', 'list', 'load', 'save'].sort());
+    assert.deepEqual(Reflect.ownKeys(store).sort(), ['clear', 'list', 'load', 'remove', 'save'].sort());
     assert.equal(await store.load(), null);
   });
 });
@@ -289,6 +289,23 @@ test('rejects corrupt, unknown-version and oversized profile files', async () =>
 
     await fs.writeFile(file, Buffer.alloc(65537, 0x41));
     await assertCode(store.load(), 'SETTINGS_STORAGE');
+  });
+});
+
+test('remove deletes only the normalized target service and unlinks profile.json when empty', async () => {
+  await withDirectory(async dir => {
+    const store = await openProfileStore(dir);
+    assert.equal(await store.remove('https://missing.example/v1'), false);
+    const first = makeConfig({ baseUrl: 'https://one.example/v1', modelId: 'm1' });
+    const second = makeConfig({ baseUrl: 'https://two.example/v1', modelId: 'm2' });
+    await store.save({ config: first, aliases: ['Rule'], models: [second] });
+    delete second.maxTokens;
+    assert.equal(await store.remove('https://ONE.example:443/v1/'), true);
+    assert.deepEqual(await store.list(), [second]);
+    assert.equal(await store.remove('https://one.example/v1'), false);
+    assert.equal(await store.remove('https://two.example/v1'), true);
+    assert.equal(await store.load(), null);
+    await assertCode(store.remove('not-a-url'), 'INVALID_SETTINGS');
   });
 });
 

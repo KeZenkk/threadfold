@@ -1,13 +1,16 @@
 :root {
   color-scheme: light dark;
-  --ui-font: system-ui, 'PingFang SC', 'Microsoft YaHei UI', sans-serif;
-  --surface: light-dark(#ffffffb0, #ffffff0d);
-  --ink: light-dark(#102940, #edf3fa);
-  --muted: light-dark(#496178, #b3c3d4);
-  --line: color-mix(in srgb, var(--ink) 14%, transparent);
-  --accent: light-dark(#095cc7, #9acbff);
-  --wash: color-mix(in srgb, var(--accent) 9%, transparent);
-  --danger: light-dark(#ae3530, #ffa69e);
+  --ui-font: system-ui, -apple-system, 'PingFang SC', 'HarmonyOS Sans SC', 'Microsoft YaHei UI', 'Noto Sans CJK SC', sans-serif;
+  --surface: light-dark(rgb(255 255 255 / .66), rgb(14 28 50 / .52));
+  --surface-hover: light-dark(rgb(255 255 255 / .82), rgb(20 38 66 / .68));
+  --sheen: linear-gradient(145deg, light-dark(rgb(255 255 255 / .65), rgb(255 255 255 / .09)), transparent 42%);
+  --glass-rim: inset 0 1px 0 light-dark(rgb(255 255 255 / .78), rgb(255 255 255 / .14));
+  --ink: light-dark(#102940, #edf4fc);
+  --muted: light-dark(#496178, #a4bad2);
+  --line: light-dark(rgb(16 41 64 / .14), rgb(130 198 250 / .22));
+  --accent: light-dark(#0962cc, #6fd6ff);
+  --wash: color-mix(in srgb, var(--accent) 11%, transparent);
+  --danger: light-dark(#b83230, #ff9da6);
   background: transparent;
   color: var(--ink);
   accent-color: var(--accent);
@@ -81,36 +84,57 @@ input, select, textarea, button {
   font: inherit;
   font-weight: 400;
   color: inherit;
-  background: var(--surface);
+  background: var(--sheen), var(--surface);
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 11px;
+  box-shadow: var(--glass-rim);
+  transition: border-color 150ms ease, background-color 150ms ease, box-shadow 150ms ease, filter 150ms ease;
+}
+:where(input:not([type=checkbox], [type=radio]), select, textarea):hover:enabled {
+  background: var(--sheen), var(--surface-hover);
+  border-color: color-mix(in srgb, var(--accent) 36%, var(--line));
+}
+:where(input:not([type=checkbox], [type=radio]), select, textarea):focus {
+  outline: none;
+  border-color: color-mix(in srgb, var(--accent) 62%, var(--line));
+  box-shadow: var(--glass-rim), 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
 }
 :where(input:not([type=checkbox], [type=radio]), select, textarea) {
   display: block;
   width: 100%;
-  padding: 5px 9px;
+  padding: 5.5px 10px;
   margin-top: 3px;
 }
-select { min-height: 33px; text-overflow: ellipsis; cursor: pointer; }
+select { min-height: 34px; text-overflow: ellipsis; cursor: pointer; }
 textarea { resize: vertical; min-height: 3.5em; }
-input:is([type=checkbox], [type=radio]) { margin: 0; width: 15px; height: 15px; cursor: pointer; }
+input:is([type=checkbox], [type=radio]) { margin: 0; width: 15px; height: 15px; cursor: pointer; box-shadow: none; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-footer { border-top: 1px solid var(--line); padding: 10px 24px; }
+footer {
+  border-top: 1px solid var(--line);
+  padding: 10px 24px;
+  background: linear-gradient(180deg, transparent, light-dark(rgb(255 255 255 / .28), rgb(6 16 32 / .28)));
+}
 footer p:not(:empty) { margin-bottom: 10px; max-height: 24vh; overflow: auto; }
 #error, #offline { color: var(--danger); }
 #status { color: var(--accent); }
 .actions { justify-content: flex-end; }
 #offline { margin-right: auto; }
 button, .check { cursor: pointer; }
-button { padding: 7px 14px; font-weight: 550; }
-button.link { border: 0; background: transparent; color: var(--accent); padding: 3px 0; }
+button { padding: 7px 14px; font-weight: 550; border-radius: 999px; }
+button.link { border: 0; background: transparent; box-shadow: none; color: var(--accent); padding: 3px 0; border-radius: 6px; }
+button.danger-link { color: var(--danger); }
 button.remove-model { color: var(--muted); font-size: 13px; }
 button.remove-model:hover { color: var(--danger); }
-button.primary { color: light-dark(white, #071d35); background: var(--accent); border-color: transparent; }
-button:enabled:hover { border-color: currentColor; }
+button.primary {
+  color: light-dark(white, #05182c);
+  background: linear-gradient(180deg, color-mix(in srgb, white 18%, var(--accent)), var(--accent));
+  border-color: color-mix(in srgb, var(--accent) 75%, white);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .35), 0 4px 14px color-mix(in srgb, var(--accent) 26%, transparent);
+}
+button:enabled:hover { border-color: color-mix(in srgb, var(--accent) 52%, currentColor); }
 button.link:enabled:hover { text-decoration: underline; }
-button.primary:enabled:hover { filter: brightness(1.1); }
+button.primary:enabled:hover { filter: brightness(1.07); }
 button:disabled, form[inert] button { opacity: .55; cursor: default; }
 
 @media (max-width: 440px) {

@@ -10,7 +10,8 @@ export function bindPreferences(signal, configure) {
   const artTab = get('artTab');
   const modelTab = get('modelTab');
   const scene = get('agentScene');
-  artTab.disabled = modelTab.disabled = scene.disabled = true;
+  artTab.disabled = scene.disabled = true;
+  modelTab.disabled = !window.foldModel;
   let modelRequest;
 
   async function selectPage(button, preset) {
@@ -26,7 +27,14 @@ export function bindPreferences(signal, configure) {
     panel.textContent = '';
     const request = modelRequest = configure(preset);
     const result = await request;
-    if (modelRequest === request) panel.textContent = result.error ?? '';
+    if (modelRequest === request) {
+      if (result?.error) {
+        modelRequest = undefined;
+        panel.textContent = result.error;
+      } else {
+        panel.textContent = '';
+      }
+    }
   }
   for (const button of buttons) on(button, 'click', () => selectPage(button));
   on(nav, 'keydown', event => {
@@ -67,20 +75,28 @@ export function bindPreferences(signal, configure) {
   });
   signal.addEventListener('abort', () => dialog.close(), { once: true });
 
-  // Only these selects persist. The HTML options define both valid values and defaults.
-  function restore(select, key) {
+  // Persist across restarts via foldPrefs (window-state.json) with localStorage session mirror.
+  function readSaved(key) {
     try {
-      const saved = localStorage.getItem(key);
-      if (saved !== null) {
-        for (const option of select.options) {
-          if (option.value === saved) { option.selected = true; break; }
-        }
+      const fromHost = window.foldPrefs?.get(key);
+      if (fromHost !== null && fromHost !== undefined) return fromHost;
+      return localStorage.getItem(key);
+    } catch { return null; }
+  }
+  function restore(select, key) {
+    const saved = readSaved(key);
+    if (saved !== null) {
+      for (const option of select.options) {
+        if (option.value === saved) { option.selected = true; break; }
       }
-    } catch { /* Storage unavailable: keep the HTML default. */ }
+    }
   }
   function save(key, value) {
-    try { localStorage.setItem(key, value); }
-    catch { /* Keep the selection for this window. */ }
+    try {
+      window.foldPrefs?.set(key, value);
+      if (value === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, value);
+    } catch { /* Keep the selection for this window. */ }
   }
   function bind(select, apply) {
     const key = `threadfold.preferences.${select.id}`;
@@ -150,5 +166,15 @@ export function bindPreferences(signal, configure) {
     restore(scene, sceneKey);
     paintScene();
   }
-  return { selectAgent, openModel: preset => toggle(modelTab, preset) };
+  function removeAgent(id) {
+    save(`threadfold.preferences.agentScene.${id}`, null);
+  }
+  function clearAgent() {
+    sceneKey = undefined;
+    artTab.disabled = scene.disabled = true;
+    scene.value = 'auto';
+    delete document.body.dataset.scene;
+    document.body.style.removeProperty('--sky-hue');
+  }
+  return { selectAgent, removeAgent, clearAgent, openModel: preset => toggle(modelTab, preset) };
 }

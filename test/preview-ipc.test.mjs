@@ -139,9 +139,14 @@ test('preview IPC handles picker cancellation, selection, busy guard and dialog 
     nextDialog = async () => ({ canceled: false, filePaths: [] });
     assert.equal(await h.invoke({ v: 1, op: 'pickImage' }), null);
     assert.deepEqual(h.dialogCalls[2].options, {
-      properties: ['openFile'],
-      filters: [{ name: 'PNG / JPEG', extensions: ['png', 'jpg', 'jpeg'] }],
+      properties: ['openFile', 'multiSelections'],
+      filters: [{ name: 'PNG / JPEG / WebP / GIF', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif'] }],
     });
+
+    nextDialog = async () => ({ canceled: false, filePaths: [pic, pic] });
+    const multi = await h.invoke({ v: 1, op: 'pickImage' });
+    assert.equal(Array.isArray(multi.items), true);
+    assert.equal(multi.items.length, 2);
 
     const pending = deferred();
     nextDialog = () => pending.promise;

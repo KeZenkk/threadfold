@@ -377,10 +377,25 @@ app.whenReady().then(async () => {
     const { messages } = requests[0];
     assert.deepEqual(messages, [
       { role: 'system', content: 'Threadfold offline demo', timestamp: 0 },
-      { role: 'user', content: 'U05-only', timestamp: 1 },
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: 'U05-only' },
+          { type: 'image', mimeType: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=' },
+        ],
+        timestamp: 1,
+      },
     ]);
-    assert.doesNotMatch(JSON.stringify(requests), /fold-preview-|first\.md|<b>local|[ab]\.png|data:image|iVBORw0KGgo|next-/i);
-    console.log('PASS U05: only typed text reached offline Pi with both previews open');
+    assert.doesNotMatch(JSON.stringify(requests), /fold-preview-|first\.md|<b>local|next-/i);
+    assert.equal(await order(), '');
+    assert.equal(await js(`document.querySelectorAll('#chatMessages .message-image-thumb img').length`), 1);
+    assert.equal(await js(`Boolean(document.querySelector('#lightboxStage img'))`), false);
+    await click('.message-image-thumb', `Boolean(document.querySelector('#imageLightbox[open] #lightboxStage img')?.src)`);
+    assert.equal(await js(`document.querySelector('#lightboxCaption').textContent`), 'a.png');
+    await js(`document.querySelector('#closeLightbox').click()`);
+    for (let i = 0; i < 40 && await js(`Boolean(document.querySelector('#imageLightbox[open]'))`); i++) await delay(20);
+    assert.equal(await js(`Boolean(document.querySelector('#lightboxStage img'))`), false);
+    console.log('PASS U05: multimodal image attaches & previews via dynamic lightbox while read-only workspace stays local');
     await pick();
     assert.equal(await js(text),'');
     assert.equal(await js(`document.querySelector('.side-pane-tabs').childElementCount`),0);
@@ -388,7 +403,7 @@ app.whenReady().then(async () => {
     await click('#hideInspector',`document.querySelector('#vcpSidePane').hidden`);
     await click('#toggleInspector',`!document.querySelector('#vcpSidePane').hidden`);
     assert.equal(await js(text), 'second', '收起不可清空或撤权');
-    assert.equal(await order(), 'a.png');
+    assert.equal(await order(), '');
     await click('#closeSidePaneBtn',`document.querySelector('#vcpSidePane').hidden`);
     assert.equal(await js(text),'');
     console.log('PASS workspace text, cancel, switch and revoke UI');
@@ -411,6 +426,7 @@ app.whenReady().then(async () => {
     for (let i=0;i<100 && !await js(`document.querySelector('#status').textContent === '就绪'`);i++) await delay(30);
     await send('next', 3);
     assert.equal(await js('window.bad'), undefined);
+    assert.equal(requests[2].messages[1].content[1].type, 'image');
     assert.deepEqual(requests[2].messages.slice(-3).map(m => [m.role,m.content]), [
       ['user',raw], ['assistant', [{ type: 'text', text: '离线回声 · ' + raw }]], ['user','next'],
     ]);

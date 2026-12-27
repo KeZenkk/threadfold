@@ -12,6 +12,22 @@ app.on('session-created', session => {
   session.setSpellCheckerEnabled(false);
 });
 
+const PREF_KEY_PATTERN = /^(?:threadfold\.preferences\.(?:nightMode|messageMode|textScale|sendKey|sidebarWidth|inspectorWidth|agentScene\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}))$/i;
+
+function sanitizePreferences(raw) {
+  const clean = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return clean;
+  let count = 0;
+  for (const [key, value] of Object.entries(raw)) {
+    if (count >= 160) break;
+    if (PREF_KEY_PATTERN.test(key) && typeof value === 'string' && value.length <= 32) {
+      clean[key] = value;
+      count++;
+    }
+  }
+  return clean;
+}
+
 async function openWindow(root, displayRoot, modelRoot = root, testDisplay) {
   const { previewBridge } = await import('../runtime/preview-ipc.mjs');
   const { bindAgentArt } = await import('./agent-art.mjs');
@@ -30,10 +46,13 @@ async function openWindow(root, displayRoot, modelRoot = root, testDisplay) {
     }
   }
   if (testDisplay) saved = { ...saved, lastDisplayId: testDisplay.id };
+  const uiPreferences = sanitizePreferences(saved?.preferences);
   const { state, bounds, minWidth, minHeight, maximized } = restoreWindow(screen, saved);
+  state.preferences = uiPreferences;
+  const initialDark = uiPreferences['threadfold.preferences.nightMode'] === 'dark';
   const win = new BrowserWindow({
     title: '对话', frame: false, minWidth, minHeight, ...bounds,
-    show: false, focusable: !testDisplay, backgroundColor: '#faf8f1',
+    show: false, focusable: !testDisplay, backgroundColor: initialDark ? '#0c1220' : '#faf8f1',
     webPreferences: {
       preload: join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true, zoomFactor: state.manualZoom,
       nodeIntegration: false, webviewTag: false, spellcheck: false, partition: 'threadfold-offline',
@@ -66,10 +85,52 @@ async function openWindow(root, displayRoot, modelRoot = root, testDisplay) {
     'wallpaper/mingyue-shallows-light.png', 'wallpaper/moonfold.svg'].map(name => new URL('assets/' + name, base).href));
   wc.session.webRequest.onBeforeRequest(({ url: target, resourceType }, reply) => {
     const allowed = resourceType === 'mainFrame' ? target === url :
-      resourceType === 'image' ? images.has(target) :
+      resourceType === 'image' ? (images.has(target) || target.startsWith('blob:file:///')) :
       target.startsWith(base) && ['script', 'stylesheet', 'font'].includes(resourceType);
     reply({ cancel: !allowed });
   });
+  let stateWriteTail = Promise.resolve();
+  function persistWindowState() {
+    if (!displayFile) return Promise.resolve();
+    const snapshot = JSON.stringify(state);
+    stateWriteTail = stateWriteTail.then(async () => {
+      const temp = `${displayFile}.${require('node:crypto').randomUUID()}.tmp`;
+      try {
+        await fs.mkdir(displayRoot, { recursive: true });
+        await fs.writeFile(temp, snapshot, { flag: 'wx' });
+        await fs.rename(temp, displayFile);
+      } catch {
+        await fs.rm(temp, { force: true }).catch(() => {});
+        console.warn('无法保存窗口状态。');
+      }
+    });
+    return stateWriteTail;
+  }
+  function onPrefsSync(event) {
+    event.returnValue = (!win.isDestroyed() && fromMainFrame(event, wc, url)) ? { ...uiPreferences } : {};
+  }
+  ipcMain.on('fold:prefs-sync', onPrefsSync);
+  ipcMain.handle('fold:prefs-set', async (event, key, value) => {
+    if (win.isDestroyed() || !fromMainFrame(event, wc, url)) return false;
+    if (typeof key !== 'string' || !PREF_KEY_PATTERN.test(key)) return false;
+    if (value === null) {
+      delete uiPreferences[key];
+    } else if (typeof value === 'string' && value.length <= 32) {
+      uiPreferences[key] = value;
+    } else {
+      return false;
+    }
+    await persistWindowState();
+    return true;
+  });
+  function pushMaximized() {
+    if (!win.isDestroyed() && !wc.isDestroyed()) {
+      wc.send('fold:window-state', { maximized: win.isMaximized() });
+    }
+  }
+  win.on('maximize', pushMaximized);
+  win.on('unmaximize', pushMaximized);
+  wc.on('did-finish-load', pushMaximized);
   function control(event, op) {
     if (win.isDestroyed() || !fromMainFrame(event, wc, url)) return;
     if (op === 'minimize') win.minimize();
@@ -77,11 +138,23 @@ async function openWindow(root, displayRoot, modelRoot = root, testDisplay) {
     if (op === 'close') win.close();
   }
   ipcMain.on('fold:window', control);
-  win.once('closed', () => ipcMain.removeListener('fold:window', control));
+  win.once('closed', () => {
+    ipcMain.removeListener('fold:window', control);
+    ipcMain.removeListener('fold:prefs-sync', onPrefsSync);
+    ipcMain.removeHandler('fold:prefs-set');
+  });
   const link = bridge(ipcMain, wc, url, topics);
   const { topicSessions } = await import('../runtime/topic-sessions.mjs');
   const { modelBridge } = await import('./model-bridge.mjs');
-  const pool = topicSessions(root, registry, topics, link.notify, undefined, row => executorFor(row));
+  const pool = topicSessions(
+    root,
+    registry,
+    topics,
+    link.notify,
+    undefined,
+    row => executorFor(row),
+    scopes => executorFor?.dropScopes?.(scopes)
+  );
   const executorFor = modelBridge({ ipcMain, WebContentsView, dialog, shell, bindZoom, safeStorage }, win, url, root, pool.directory, topics, modelRoot);
   let draining = false;
   bindAgentArt({ ipcMain, dialog, nativeImage }, win, url, root, registry);
@@ -104,15 +177,7 @@ async function openWindow(root, displayRoot, modelRoot = root, testDisplay) {
     }
     if (displayFile) {
       remember();
-      const temp = `${displayFile}.${require('node:crypto').randomUUID()}.tmp`;
-      try {
-        await fs.mkdir(displayRoot, { recursive: true });
-        await fs.writeFile(temp, JSON.stringify(state), { flag: 'wx' });
-        await fs.rename(temp, displayFile);
-      } catch {
-        await fs.rm(temp, { force: true }).catch(error => console.warn(error.code));
-        console.warn('无法保存窗口状态。');
-      }
+      await persistWindowState();
     }
     win.destroy();
   });

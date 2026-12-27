@@ -1,4 +1,4 @@
-import { createMessageSkeleton, setMessageState } from './bubble.mjs';
+import { createMessageSkeleton, disposeMessageMedia, sameRowImages, setMessageImages, setMessageState } from './bubble.mjs';
 import { draftCard, mathBoundary, openCode, openTable, renderContent, restoreControls } from './content.mjs';
 import { svgDrawing } from './svg.mjs';
 
@@ -268,13 +268,23 @@ function replaceContent(body, final, activeTable) {
 
 function paint(entry, row) {
   const { messageItem, row: previous } = entry;
+  if (!previous || !sameRowImages(previous.images, row.images)) {
+    setMessageImages(messageItem, row.images);
+  }
   if (!previous || previous.text !== row.text || rich(previous) !== rich(row) ||
       ((!row.text || entry.stream?.svg || entry.stream?.card) && previous.state !== row.state)) {
-    if (rich(row)) {
-      const body = entry.contentDiv;
-      replaceContent(body, renderContent(body.ownerDocument, row.text, row.role));
+    if (row.role === 'user' && !row.text && row.images?.length) {
+      entry.contentDiv.replaceChildren();
+      entry.contentDiv.hidden = true;
       entry.stream = null;
-    } else preview(entry, row);
+    } else {
+      if (row.role === 'user') entry.contentDiv.hidden = false;
+      if (rich(row)) {
+        const body = entry.contentDiv;
+        replaceContent(body, renderContent(body.ownerDocument, row.text, row.role));
+        entry.stream = null;
+      } else preview(entry, row);
+    }
   }
   if (!previous || previous.state !== row.state || previous.activity !== row.activity || previous.failure !== row.failure ||
       (row.activity && !previous.text !== !row.text)) setMessageState(messageItem, row, previous);
@@ -312,7 +322,8 @@ export function mountMessages(root, viewport = root) {
       const prior = entries[i].row;
       const next = rows[i];
       if (!sameKey(prior, next)) break;
-      if (prior.text === next.text && prior.state === next.state && prior.activity === next.activity && prior.failure === next.failure) continue;
+      if (prior === next || (prior.text === next.text && prior.state === next.state && prior.activity === next.activity &&
+          prior.failure === next.failure && sameRowImages(prior.images, next.images))) continue;
       beforeWrite();
       paint(entries[i], next);
     }
@@ -334,7 +345,10 @@ export function mountMessages(root, viewport = root) {
         else root.insertBefore(entry.messageItem, cursor);
         entries.push(entry);
       }
-      for (const entry of remaining.values()) entry.messageItem.remove();
+      for (const entry of remaining.values()) {
+        disposeMessageMedia(entry.messageItem);
+        entry.messageItem.remove();
+      }
       if (tail.firstChild) root.append(tail);
     }
     if (follow !== undefined) {
@@ -347,6 +361,7 @@ export function mountMessages(root, viewport = root) {
     if (!root) return;
     layout.disconnect();
     viewport.removeEventListener('scroll', trackReading);
+    for (const entry of entries) disposeMessageMedia(entry.messageItem);
     root.replaceChildren();
     entries.length = 0;
     root = viewport = null;

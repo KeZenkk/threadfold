@@ -186,7 +186,7 @@ async function exercise(root) {
   await run('runMode.click()');
   assert(await run(`modelPicker.matches(':popover-open') && onlineChoice.hidden && !preferences.open &&
     offlineChoice.ariaPressed === 'true' && !modelPicker.querySelector('input') && !modelPicker.querySelector('.model-option:not([hidden])') &&
-    !modelHint.hidden && modelHint.textContent.includes('授权') && manageModels.getClientRects().length`));
+    !modelHint.hidden && modelHint.textContent.includes('所有助手通用') && manageModels.getClientRects().length`));
   await run('offlineChoice.click()');
   let child = await open('runMode.click(); manageModels.click()');
   assert(await run(`!modelPicker.matches(':popover-open')`));
@@ -387,13 +387,12 @@ async function exercise(root) {
   assert(await run(`getComputedStyle(usageText).whiteSpace === 'pre-line'`));
   await run(`topicList.querySelectorAll('button')[1].click()`);
   await idle();
-  assert(await run(`runMode.innerText === '离线回声' && usageRow.hidden && onlineChoice.closest('[data-pending]') && onlineChoice.ariaPressed === 'false' && onlineChoice.textContent === 'local-fixture'`));
-  assert((await run(`foldModel.select(${JSON.stringify(topic.scope)}, 'local-fixture')`)).error);
+  await wait(win, `runMode.innerText === 'local-fast · 高' && !usageRow.hidden && usageText.textContent === '暂无用量'`);
   const other = registry.listTopics(agent.id)[1];
   const otherFast = selectFast.replace(scope, JSON.stringify(other.scope));
-  assert((await run(otherFast)).error);
+  assert((await run(otherFast.replace('local-fast', 'not-granted'))).error);
   await menu();
-  assert(await run(`${options}[0].textContent === 'local-fast' && ${stars}[0].ariaPressed === 'true' && ${options}[1] === onlineChoice`));
+  assert(await run(`${options}[0].textContent === 'local-fast' && ${stars}[0].ariaPressed === 'true' && ${options}[1] === onlineChoice && !onlineChoice.closest('[data-pending]')`));
   const arrow = (target, key) => run(`${target}.dispatchEvent(new KeyboardEvent('keydown',{key:'${key}',bubbles:true}))`);
   await arrow('modelSearch', 'ArrowDown');
   assert(await run(`document.activeElement === ${options}[0]`));
@@ -401,30 +400,19 @@ async function exercise(root) {
   assert(await run(`document.activeElement === onlineChoice`));
   await arrow('document.activeElement', 'ArrowUp');
   assert(await run(`document.activeElement === ${options}[0]`));
-  child = await open('document.activeElement.click()');
-  assert(await js(child, `offline.hidden && document.getElementById('topic').textContent === '另一个话题' &&
-    modelRows.querySelectorAll('input[type=radio]')[1].checked`));
-  await dismiss();
-  assert(await run(`runMode.innerText === '离线回声' && onlineChoice.closest('[data-pending]') !== null`));
-  assert((await run(otherFast)).error);
+  await run('onlineChoice.click()');
+  await wait(win, `!modelPicker.matches(':popover-open') && runMode.innerText === 'local-fixture'`);
+  assert.equal(requests.length, 2);
   await menu();
   await run(`${stars}[0].click()`);
   assert(await run(`modelPicker.matches(':popover-open') && ${options}[0] === onlineChoice && ${options}[1].textContent === 'local-fast' &&
-    ${stars}[1].ariaPressed === 'false' && runMode.innerText === '离线回声'`));
-  child = await open(`${options}[1].click()`);
-  assert(await submit());
-  await wait(win, `!preferences.open && runMode.innerText === 'local-fast'`);
-  assert.equal(requests.length, 2);
-  child = await open();
-  const otherClosed = once(child.webContents, 'destroyed');
-  await js(child, 'offline.click()');
-  await otherClosed;
-  await wait(win, `!preferences.open && runMode.innerText === '离线回声'`);
-  assert((await run(otherFast)).error);
+    ${stars}[1].ariaPressed === 'false' && runMode.innerText === 'local-fixture'`));
+  await run('offlineChoice.click()');
+  await wait(win, `!modelPicker.matches(':popover-open') && runMode.innerText === '离线回声' && usageRow.hidden`);
   await run(`topicList.querySelector('button').click()`);
   await idle();
-  await wait(win, `runMode.innerText === 'local-fast · 高'`);
-  console.log('PASS grouped favorites / arrows / pending cancel / independent topic grant and revoke / no automatic chat');
+  await wait(win, `runMode.innerText === 'local-fast · 高' && usageText.textContent.includes('31')`);
+  console.log('PASS global model inheritance across topics / favorites / arrows / per-topic offline override / no automatic chat');
   child = await open();
   assert(await js(child, `!offline.hidden && modelId.value === 'local-fixture' && !system.value &&
     modelRows.querySelectorAll('input[type=radio]')[1].checked && reasoningEffort.value === 'high'`));
@@ -542,34 +530,46 @@ async function exercise(root) {
   win.reload();
   await loaded;
   await idle();
+  if (encrypted) {
+    await wait(win, `runMode.innerText === 'local-fixture'`);
+    await choose('offlineChoice');
+  }
   await send('重载');
   await idle();
   assert.equal(requests.length, 2);
   assert.equal(nativeTurns.length, 7);
   assert(await run(`chatMessages.textContent.includes('长答'.repeat(7000)) && ${partial}`));
   assert(await run(`chatMessages.textContent.includes('离线回声 · 重载')`));
+  if (encrypted) await choose('onlineChoice');
   await run(`createAgent.click(); entryName.value='123'; saveEntry.click()`);
   await wait(win, `currentChatAgentName.textContent === '123' && !directoryEditor.open`);
   await run(`messageInput.value='本助手第一问'; messageInput.dispatchEvent(new Event('input'))`);
   assert(await run(`!topicList.childElementCount && !modelTab.disabled && !artTab.disabled && modelPanel.hidden`), '空助手缺少模型设置');
   await wait(win, `!runMode.disabled && onlineChoice.textContent === 'local-fixture'`);
-  child = await open(`runMode.click(); ${options}[1].click()`);
-  assert(await js(child, `document.getElementById('agent').textContent === '123' && offline.hidden && !key.value && !system.value &&
+  if (encrypted) {
+    await wait(win, `runMode.innerText === 'local-fixture'`);
+    await run(`runMode.click(); ${options}[1].click()`);
+    await wait(win, `!modelPicker.matches(':popover-open') && runMode.innerText === 'local-fast · 高'`);
+    child = await open('runMode.click(); manageModels.click()');
+  } else {
+    child = await open(`runMode.click(); ${options}[1].click()`);
+  }
+  assert(await js(child, `document.getElementById('agent').textContent === '123' && !offline.hidden === ${encrypted} && !key.value && !system.value &&
     modelRows.querySelectorAll('input[type=radio]')[1].checked && modelRows.querySelectorAll('.model-id')[1].value === 'local-fast'`));
   await js(child, `modelRows.lastElementChild.querySelector('.remove-model').click()`);
   assert(await js(child, `!titleOption.hidden && !suggestTitle.checked && document.getElementById('topic').textContent.includes('新对话')`));
   await js(child, `key.value='demo-key'; document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))`);
-  await wait(win, `!preferences.open && !topicList.childElementCount && runMode.innerText === '离线回声'`);
+  await wait(win, `!preferences.open && !topicList.childElementCount && runMode.innerText === ${JSON.stringify(encrypted ? 'local-fast · 高' : '离线回声')}`);
   assert.equal(requests.length, 2);
-  child = await open(`runMode.click(); onlineChoice.click()`);
+  child = await open(encrypted ? 'runMode.click(); manageModels.click()' : 'runMode.click(); onlineChoice.click()');
   assert(await js(child, `!key.value && !suggestTitle.checked`));
-  await js(child, `baseUrl.value='${baseUrl}'; modelId.value='fresh-model'`);
+  await js(child, `baseUrl.value='${baseUrl}'; modelId.value='fresh-model'; modelRows.querySelector('input[type=radio]').click()`);
   if (encrypted) {
     assert(await js(child, `!key.required && !key.value && !forgetKey.hidden && !document.body.innerText.includes('demo-key')`));
     await js(child, `document.querySelector('#apply').click()`);
   } else assert(await submit());
   await wait(win, `!preferences.open && runMode.innerText === 'fresh-model' && !sendMessageBtn.disabled`);
-  assert(await run(`topicList.childElementCount === 1 && messageInput.value === '本助手第一问' && !chatMessages.childElementCount`));
+  assert(await run(`topicList.childElementCount === 0 && messageInput.value === '本助手第一问' && !chatMessages.childElementCount`));
   await run('sendMessageBtn.click()');
   await wait(win, `chatMessages.querySelector('.assistant[data-state="completed"]')`);
   await idle();
@@ -580,10 +580,10 @@ async function exercise(root) {
   await wait(win, `topicName.textContent === '本助手第一问'`);
   assert.equal(requests.length, 3);
   await run(`quickNewTopicBtn.click(); messageInput.value='鲸鱼为何迁徙'; messageInput.dispatchEvent(new Event('input'))`);
-  assert(await run(`!directoryEditor.open && topicList.childElementCount === 2 && !runMode.disabled && runMode.innerText === '离线回声' && !chatMessages.childElementCount &&
+  assert(await run(`!directoryEditor.open && topicList.childElementCount === 2 && !runMode.disabled && runMode.innerText === 'fresh-model' && !chatMessages.childElementCount &&
     topicList.querySelector('.active [aria-current]')?.title === '新话题' && topicName.textContent === '新话题'`));
-  child = await open(`runMode.click(); onlineChoice.click()`);
-  assert(await js(child, `modelId.value === 'fresh-model' && offline.hidden && !key.value && !system.value`));
+  child = await open(`runMode.click(); manageModels.click()`);
+  assert(await js(child, `modelId.value === 'fresh-model' && !offline.hidden && !key.value && !system.value`));
   assert(await js(child, `!titleOption.hidden && !suggestTitle.checked && titleOption.textContent.includes('可能计费')`));
   await js(child, `suggestTitle.click(); baseUrl.value=''; baseUrl.dispatchEvent(new Event('input'))`);
   assert(await js(child, `!suggestTitle.checked && key.required && forgetKey.hidden`));
@@ -662,7 +662,7 @@ async function exercise(root) {
   dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [ref] });
   child = await open();
   await js(child, `baseUrl.value='${baseUrl}'; baseUrl.dispatchEvent(new Event('input'));
-    modelId.value='local-references'; document.getElementById('references').click()`);
+    modelId.value='local-references'; modelRows.querySelector('input[type=radio]').click(); document.getElementById('references').click()`);
   await wait(child, '!retrieval.disabled && !searchReferences.disabled');
   assert(await js(child, `!retrieval.checked && !searchReferences.checked && !document.getElementById('system').value`));
   await js(child, `retrieval.click(); searchReferences.click()`);
@@ -689,9 +689,9 @@ async function exercise(root) {
   // This grant used a temporary key; reopening the same topic must not require retyping it.
   assert(!(await fs.readdir(root)).some(name => name.endsWith('.key')));
   child = await open();
-  assert(await js(child, `!key.required && !key.value && key.placeholder.includes('本话题') &&
+  assert(await js(child, `!key.required && !key.value && key.placeholder.includes('本次会话') &&
     !rememberKey.checked && forgetKey.hidden && !document.body.innerText.includes('demo-key')`),
-    '同一话题的临时授权应允许密钥留空，不回显也不默认保存');
+    '会话内临时授权应跨话题留空复用，不回显也不默认保存');
   assert(await js(child, `modelSetup.init().then(data => !JSON.stringify(data).includes('demo-key'))`));
   assert(await js(child, `modelSetup.discover('http://127.0.0.1:1/v1', null).then(data => !!data.error)`));
   const beforeLookup = listings.length;

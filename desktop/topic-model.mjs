@@ -102,8 +102,20 @@ export function createTopicModel(publish) {
     return true;
   }
 
+  function revokeProvider(address) {
+    const grant = grants.get(address);
+    if (!grant) return false;
+    grants.delete(address);
+    dispose(grant);
+    if (active === grant) {
+      active = grants.values().next().value ?? null;
+      notify();
+    }
+    return true;
+  }
+
   function revoke() {
-    if (!active) return;
+    if (!active && !grants.size) return;
     active = null;
     for (const grant of grants.values()) dispose(grant);
     grants.clear();
@@ -154,6 +166,7 @@ export function createTopicModel(publish) {
       efforts: Array.from(grant.models.values(), item => item.reasoningEffort ?? null) }));
   }
 
-  return { execute, suggestTitle, activate, select, revoke, state, configs, providers, sources, setSource,
+  return { execute, suggestTitle, activate, select, revoke, revokeProvider, state, configs, providers, sources, setSource,
+    hasGrant: address => grants.has(address),
     get identity() { return active?.controller.signal; }, get config() { return active?.profile.config; } };
 }

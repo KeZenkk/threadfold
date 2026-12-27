@@ -10,8 +10,23 @@ export function modelKeys(root, safeStorage) {
       (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text');
   }
   async function list(providers) {
-    const names = new Set((await readdir(root)).map(name => join(root, name)));
-    return providers.map(p => p.baseUrl).filter(url => names.has(file(url)));
+    if (!available() || !providers.length) return [];
+    let entries;
+    try {
+      entries = await readdir(root);
+    } catch {
+      return [];
+    }
+    const names = new Set(entries.map(name => join(root, name)));
+    const ready = [];
+    for (const { baseUrl } of providers) {
+      if (!names.has(file(baseUrl))) continue;
+      try {
+        await load(baseUrl);
+        ready.push(baseUrl);
+      } catch { /* Corrupt or foreign-machine ciphertext is not a usable key. */ }
+    }
+    return ready;
   }
   async function load(baseUrl) {
     try {

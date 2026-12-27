@@ -2,7 +2,7 @@ import { constants as fsConstants, promises as fs } from 'node:fs';
 import path from 'node:path';
 import { TextDecoder, types } from 'node:util';
 import { isBindingName } from './prompt/template.mjs';
-import { createModelProfile } from './model-profile.mjs';
+import { createModelProfile, normalizeBaseUrl } from './model-profile.mjs';
 
 const PROFILE_FILE = 'profile.json';
 const MAX_BYTES = 64 * 1024;
@@ -165,6 +165,24 @@ function savedDocument(previous, { config, aliases, models }) {
     : { version: 1, config, aliases };
 }
 
+function removedDocument(previous, targetUrl) {
+  if (!previous) return null;
+  if (previous.providers) {
+    const next = previous.providers.filter(item => item.baseUrl !== targetUrl);
+    if (next.length === previous.providers.length) return null;
+    if (!next.length) return 'EMPTY';
+    return next.length > 1 ? { version: 2, providers: next, aliases: previous.aliases }
+      : { version: 1, config: next[0], aliases: previous.aliases };
+  }
+  const all = [previous.config, ...(previous.models ?? [])];
+  const remaining = all.filter(item => item.baseUrl !== targetUrl);
+  if (remaining.length === all.length) return null;
+  if (!remaining.length) return 'EMPTY';
+  return remaining.length > 1
+    ? { version: 2, config: remaining[0], models: remaining.slice(1), aliases: previous.aliases }
+    : { version: 1, config: remaining[0], aliases: previous.aliases };
+}
+
 function samePath(left, right) {
   return path.relative(left, right) === '' && path.relative(right, left) === '';
 }
@@ -317,69 +335,94 @@ export async function openProfileStore(dir) {
     return Object.freeze(listProviders(await run(read)));
   }
 
+  async function writeDocument(data) {
+    const bytes = Buffer.from(JSON.stringify(data), 'utf8');
+    if (bytes.byteLength > MAX_BYTES) fail('INVALID_SETTINGS');
+    const file = profilePath(directory);
+
+    const temporary = path.join(
+      directory.path,
+      `.${PROFILE_FILE}.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2)}.tmp`
+    );
+    let handle;
+    let created = false;
+    try {
+      handle = await fs.open(temporary, 'wx', 0o600);
+      created = true;
+      await handle.writeFile(bytes);
+      await handle.sync();
+      await handle.close();
+      handle = undefined;
+      await fs.rename(temporary, file);
+    } catch (error) {
+      if (handle) {
+        try {
+          await handle.close();
+        } catch {
+          // Cleanup below remains best effort.
+        }
+      }
+      if (created) {
+        try {
+          await fs.unlink(temporary);
+        } catch {
+          // Preserve the fixed storage error even when cleanup races.
+        }
+      }
+      preserveStorageError(error);
+    }
+  }
+
+  async function unlinkProfile() {
+    await verifyDirectory(directory);
+    const file = profilePath(directory);
+    let stat;
+    try {
+      stat = await fs.lstat(file);
+    } catch (error) {
+      if (error?.code === 'ENOENT') return undefined;
+      fail('SETTINGS_STORAGE');
+    }
+    validateRegularProfileStat(stat);
+    try {
+      await fs.unlink(file);
+    } catch (error) {
+      if (error?.code === 'ENOENT') return undefined;
+      fail('SETTINGS_STORAGE');
+    }
+    return undefined;
+  }
+
   async function save(input) {
     const snapshot = snapshotSettings(input);
     return run(async () => {
       const data = savedDocument(await read(), snapshot);
-      const bytes = Buffer.from(JSON.stringify(data), 'utf8');
-      if (bytes.byteLength > MAX_BYTES) fail('INVALID_SETTINGS');
-      const file = profilePath(directory);
+      await writeDocument(data);
+    });
+  }
 
-      const temporary = path.join(
-        directory.path,
-        `.${PROFILE_FILE}.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2)}.tmp`
-      );
-      let handle;
-      let created = false;
-      try {
-        handle = await fs.open(temporary, 'wx', 0o600);
-        created = true;
-        await handle.writeFile(bytes);
-        await handle.sync();
-        await handle.close();
-        handle = undefined;
-        await fs.rename(temporary, file);
-      } catch (error) {
-        if (handle) {
-          try {
-            await handle.close();
-          } catch {
-            // Cleanup below remains best effort.
-          }
-        }
-        if (created) {
-          try {
-            await fs.unlink(temporary);
-          } catch {
-            // Preserve the fixed storage error even when cleanup races.
-          }
-        }
-        preserveStorageError(error);
+  async function remove(baseUrl) {
+    let target;
+    try {
+      target = normalizeBaseUrl(baseUrl);
+    } catch {
+      fail('INVALID_SETTINGS');
+    }
+    return run(async () => {
+      const next = removedDocument(await read(), target);
+      if (!next) return false;
+      if (next === 'EMPTY') {
+        await unlinkProfile();
+        return true;
       }
+      await writeDocument(next);
+      return true;
     });
   }
 
   async function clear() {
-    return run(async () => {
-      await verifyDirectory(directory);
-      const file = profilePath(directory);
-      let stat;
-      try {
-        stat = await fs.lstat(file);
-      } catch (error) {
-        if (error?.code === 'ENOENT') return undefined;
-        fail('SETTINGS_STORAGE');
-      }
-      validateRegularProfileStat(stat);
-      try {
-        await fs.unlink(file);
-      } catch (error) {
-        if (error?.code === 'ENOENT') return undefined;
-        fail('SETTINGS_STORAGE');
-      }
-      return undefined;
-    });
+    return run(unlinkProfile);
   }
 
-  return Object.freeze({ load, list, save, clear });
+  return Object.freeze({ load, list, save, remove, clear });
 }

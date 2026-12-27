@@ -53,6 +53,8 @@ function selectedFiles(previous, paths) {
     references: previous?.references ?? new Set() };
 }
 
+const isTextOrNonEmpty = s => typeof s === 'string' && /\S/.test(s);
+
 export function modelBridge({ ipcMain, WebContentsView, dialog, shell, bindZoom, safeStorage }, win, url, root, registry, topics, modelRoot = root) {
   // A separate credential store must never redirect role reads outside the topic data root.
   const filesFor = id => agentFiles(root, id, () => registry.listAgents().find(row => row.id === id).name);
@@ -60,14 +62,14 @@ export function modelBridge({ ipcMain, WebContentsView, dialog, shell, bindZoom,
   const wc = win.webContents;
   const entries = new Map();
   const windowConfigs = new Map();
-  let setup, storage, lookup, remembered;
+  const sessionKeys = new Map();
+  let setup, storage, lookup, remembered, globalChoice;
   function cancelLookup() {
     lookup?.abort();
     lookup = undefined;
   }
   const settings = () => storage ??= openProfileStore(modelRoot);
   async function publicProviders() {
-    // Only immutable public configs enter this directory, never topic grants.
     const saved = await (remembered ??= settings().then(store => store.list()).catch(error => {
       remembered = storage = undefined;
       throw error;
@@ -76,45 +78,185 @@ export function modelBridge({ ipcMain, WebContentsView, dialog, shell, bindZoom,
     for (const config of saved) if (!windowConfigs.has(config.baseUrl)) providers.push(config);
     return providers;
   }
-  function executorFor({ scope, agentId, id }) {
-    const model = createTopicModel(state => {
-      if (wc.isDestroyed() || wc.getURL() !== url) return;
-      const providers = model.providers();
-      wc.send('fold:mode', { scope, ...state, providers, provider: model.config?.baseUrl,
-        reasoningEffort: model.config?.reasoningEffort });
+  async function resolveKey(address, key) {
+    if (key !== null) return key;
+    const normalized = normalizeBaseUrl(address);
+    if (sessionKeys.has(normalized)) return sessionKeys.get(normalized);
+    return keys.load(normalized);
+  }
+  async function catalogSnapshot() {
+    const providers = await publicProviders();
+    const store = await settings();
+    const saved = await store.load();
+    const savedKeyList = await keys.list(providers);
+    const savedKeys = new Set(savedKeyList);
+    const items = providers.map(item => {
+      const map = modelConfigs(item, saved);
+      const modelIds = [...map.keys()];
+      const efforts = modelIds.map(id => map.get(id)?.reasoningEffort ?? null);
+      const ready = sessionKeys.has(item.baseUrl) || savedKeys.has(item.baseUrl);
+      return { ...item, modelIds, efforts, ready };
     });
-    const entry = { agentId, id, model, temporaryKeys: new Map() };
+    if (globalChoice !== false) {
+      const current = globalChoice && items.find(p => p.baseUrl === globalChoice.provider && p.ready);
+      if (!current || !current.modelIds.includes(globalChoice.modelId)) {
+        const first = items.find(p => p.ready);
+        globalChoice = first
+          ? { provider: first.baseUrl, modelId: first.modelId, reasoningEffort: first.reasoningEffort ?? null }
+          : null;
+      }
+    }
+    return {
+      providers: items,
+      saved,
+      savedKeys,
+      defaultModel: globalChoice || null,
+      globalOffline: globalChoice === false,
+    };
+  }
+  function sendMode(payload) {
+    if (!wc.isDestroyed() && wc.getURL() === url) wc.send('fold:mode', payload);
+  }
+  async function broadcastGlobal() {
+    try {
+      const snap = await catalogSnapshot();
+      sendMode({ global: true, providers: snap.providers, defaultModel: snap.defaultModel, globalOffline: snap.globalOffline });
+      return snap;
+    } catch {
+      return null;
+    }
+  }
+  function cleanVariantConfig(source, choice, modelIds) {
+    const nextConfig = {
+      baseUrl: source.baseUrl,
+      modelId: choice.modelId,
+      contextWindow: source.contextWindow,
+    };
+    if (source.temperature !== undefined) nextConfig.temperature = source.temperature;
+    if (modelIds?.length > 1) nextConfig.modelIds = modelIds;
+    if (choice.reasoningEffort != null) nextConfig.reasoningEffort = choice.reasoningEffort;
+    return nextConfig;
+  }
+  async function activateEntryFromCatalog(entry, choice, snap) {
+    if (!entry || !choice) return false;
+    if (entry.model.hasGrant(choice.provider)) {
+      const ok = entry.model.select(choice);
+      if (ok) entry.explicitOffline = false;
+      return ok;
+    }
+    const service = snap.providers.find(p => p.baseUrl === choice.provider && p.ready);
+    if (!service) return false;
+    const variants = modelConfigs(service, snap.saved);
+    const base = variants.get(choice.modelId);
+    if (!base) return false;
+    const nextConfig = cleanVariantConfig(base, choice, service.modelIds);
+    const secret = await resolveKey(choice.provider, null);
+    const role = await filesFor(entry.agentId);
+    const profile = createModelProfile(nextConfig, secret);
+    entry.model.activate(profile, role, null, [], snap.saved);
+    entry.explicitOffline = false;
+    return true;
+  }
+  async function persistChoiceSelection(choice, snap) {
+    const service = snap.providers.find(p => p.baseUrl === choice.provider);
+    if (!service) return;
+    const variants = modelConfigs(service, snap.saved);
+    const base = variants.get(choice.modelId);
+    if (!base) return;
+    const updated = cleanVariantConfig(base, choice, service.modelIds);
+    const normalized = createModelProfile(updated, 'persist-selection-check');
+    normalized.revoke();
+    if (windowConfigs.has(choice.provider)) {
+      windowConfigs.delete(choice.provider);
+      windowConfigs.set(choice.provider, normalized.config);
+    }
+    const diskList = await (await settings()).list();
+    if (diskList.some(p => p.baseUrl === choice.provider)) {
+      await (await settings()).save({ config: normalized.config, aliases: snap.saved?.aliases ?? [] });
+      remembered = undefined;
+    }
+  }
+  function ensureEntry(scope) {
+    if (entries.has(scope)) return entries.get(scope);
+    for (const agent of registry.listAgents()) {
+      const topicsList = registry.listTopics(agent.id);
+      if (Array.isArray(topicsList)) {
+        const hit = topicsList.find(t => t.scope === scope);
+        if (hit) {
+          executorFor(hit);
+          return entries.get(scope);
+        }
+      }
+    }
+    return undefined;
+  }
+  function executorFor({ scope, agentId, id }) {
+    if (entries.has(scope)) return entries.get(scope).execute;
+    const model = createTopicModel(state => {
+      const providers = model.providers();
+      sendMode({ scope, ...state, providers, provider: model.config?.baseUrl,
+        reasoningEffort: model.config?.reasoningEffort, explicitOffline: !!entry?.explicitOffline });
+    });
+    const entry = { scope, agentId, id, model, explicitOffline: false };
     entries.set(scope, entry);
     async function nameTopic(input, initial) {
-      let name = topicTitle(input.history.turns[0].user);
-      if (initial.approved && model.state().online && model.config === initial.config) {
+      const firstTurn = input.history.turns[0];
+      const fallbackSubject = firstTurn.user || firstTurn.images?.[0]?.name || '图片对话';
+      let name = topicTitle(fallbackSubject);
+      if (initial.approved && isTextOrNonEmpty(firstTurn.user) && model.state().online && model.config === initial.config) {
         try {
           const suggestion = await model.suggestTitle(input);
           if (suggestion && model.config === initial.config && model.state().online) name = topicTitle(suggestion);
         } catch { /* Title failure must not fail a completed answer; keep the local subject. */ }
       }
       const renamed = await registry.renameTopic(agentId, id, name, initial.name);
-      if (!renamed.error && !wc.isDestroyed() && wc.getURL() === url) wc.send('fold:mode', { renamed });
+      if (!renamed.error) sendMode({ renamed });
     }
-    return async input => {
+    const execute = async input => {
+      if (!entry.explicitOffline && !model.state().online) {
+        try {
+          const snap = await catalogSnapshot();
+          if (snap.defaultModel) await activateEntryFromCatalog(entry, snap.defaultModel, snap);
+        } catch { /* Locked or removed key degrades cleanly to offline responder. */ }
+      }
       const initial = entry.initial;
       delete entry.initial;
       if (initial && !model.state().online) initial.approved = false;
       const answer = await model.execute(input);
       if (initial && input.history.turns.length === 1) {
-        void nameTopic(input, initial).catch(() => {
-          if (!wc.isDestroyed() && wc.getURL() === url) wc.send('fold:mode', { scope, titleError: true });
-        });
+        void nameTopic(input, initial).catch(() => sendMode({ scope, titleError: true }));
       }
       return answer;
     };
+    entry.execute = execute;
+    return execute;
   }
   function revoke(scope) {
-    const { model, temporaryKeys } = entries.get(scope);
-    temporaryKeys.clear();
+    const entry = entries.get(scope);
+    if (!entry) return;
     const session = topics.get(scope);
-    if (model.state().online && session.activeRunId) session.stop(session.activeRunId);
-    model.revoke();
+    if (entry.model.state().online && session?.activeRunId) session.stop(session.activeRunId);
+    entry.explicitOffline = true;
+    entry.model.revoke();
+  }
+  function dropScopes(scopes) {
+    for (const scope of scopes) {
+      const entry = entries.get(scope);
+      if (entry) {
+        entry.model.revoke();
+        entries.delete(scope);
+      }
+    }
+  }
+  function revokeProviderEverywhere(address) {
+    for (const [scope, entry] of entries) {
+      if (!entry.model.hasGrant(address)) continue;
+      const session = topics.get(scope);
+      if (entry.model.config?.baseUrl === address && entry.model.state().online && session?.activeRunId) {
+        session.stop(session.activeRunId);
+      }
+      entry.model.revokeProvider(address);
+    }
   }
   function detach() {
     if (!setup) return;
@@ -128,8 +270,16 @@ export function modelBridge({ ipcMain, WebContentsView, dialog, shell, bindZoom,
   function reset() {
     detach();
     windowConfigs.clear();
+    sessionKeys.clear();
     remembered = undefined;
-    for (const scope of entries.keys()) revoke(scope);
+    globalChoice = undefined;
+    for (const [scope, entry] of entries) {
+      const session = topics.get(scope);
+      if (entry.model.state().online && session?.activeRunId) session.stop(session.activeRunId);
+      entry.explicitOffline = false;
+      delete entry.initial;
+      entry.model.revoke();
+    }
   }
   wc.on('render-process-gone', reset);
   wc.on('did-start-navigation', details => {
@@ -137,6 +287,7 @@ export function modelBridge({ ipcMain, WebContentsView, dialog, shell, bindZoom,
   });
   win.once('closed', () => {
     reset();
+    entries.clear();
     ipcMain.removeHandler('fold:configure');
     ipcMain.removeHandler('fold:catalog');
     ipcMain.removeListener('fold:panel', layout);
@@ -145,18 +296,51 @@ export function modelBridge({ ipcMain, WebContentsView, dialog, shell, bindZoom,
 
   ipcMain.handle('fold:catalog', async event => {
     if (!trusted(event, wc, url)) return denied;
-    try { return { providers: await publicProviders() }; }
-    catch { return { error: '无法读取已存的模型配置。' }; }
+    try {
+      const snap = await catalogSnapshot();
+      return { providers: snap.providers, defaultModel: snap.defaultModel, globalOffline: snap.globalOffline };
+    } catch { return { error: '无法读取已存的模型配置。' }; }
   });
 
-  ipcMain.handle('fold:select-model', (event, scope, choice) => {
+  ipcMain.handle('fold:select-model', async (event, scope, choice) => {
     if (!trusted(event, wc, url) || setup) return denied;
-    const entry = entries.get(scope);
-    if (!entry?.model.config) return denied;
-    if (topics.get(scope).activeRunId) return { error: '请等当前消息处理完毕后再切换模型。' };
-    try { return entry.model.select(choice) ? { ok: true } : denied; }
-    catch (error) {
-      if (error.message === 'INVALID_PROFILE') return denied;
+    if (choice !== false && (!choice || typeof choice !== 'object' || Object.keys(choice).length !== 3 ||
+        typeof choice.provider !== 'string' || typeof choice.modelId !== 'string')) return denied;
+    const entry = typeof scope === 'string' ? ensureEntry(scope) : null;
+    if (scope !== null && !entry) return denied;
+    if (entry && topics.get(scope)?.activeRunId) return { error: '请等当前消息处理完毕后再切换模型。' };
+    try {
+      if (choice === false) {
+        if (entry) {
+          entry.explicitOffline = true;
+          if (!entry.model.select(false)) {
+            sendMode({ scope, modelId: null, online: false, usage: null, providers: entry.model.providers(), explicitOffline: true });
+          }
+        } else {
+          globalChoice = false;
+          await broadcastGlobal();
+        }
+        return { ok: true };
+      }
+      const snap = await catalogSnapshot();
+      if (entry) {
+        const ok = await activateEntryFromCatalog(entry, choice, snap);
+        if (!ok) return denied;
+      } else {
+        const service = snap.providers.find(p => p.baseUrl === choice.provider && p.ready);
+        if (!service || !service.modelIds.includes(choice.modelId)) return denied;
+        const probe = createModelProfile({
+          ...modelConfigs(service, snap.saved).get(choice.modelId),
+          ...(choice.reasoningEffort == null ? {} : { reasoningEffort: choice.reasoningEffort }),
+        }, 'validate-choice');
+        probe.revoke();
+      }
+      globalChoice = { provider: choice.provider, modelId: choice.modelId, reasoningEffort: choice.reasoningEffort ?? null };
+      await persistChoiceSelection(globalChoice, snap);
+      await broadcastGlobal();
+      return { ok: true };
+    } catch (error) {
+      if (error.message === 'INVALID_PROFILE' || error.message === 'KEY_UNAVAILABLE') return denied;
       throw error;
     }
   });
@@ -180,13 +364,19 @@ export function modelBridge({ ipcMain, WebContentsView, dialog, shell, bindZoom,
   ipcMain.on('fold:panel', layout);
   ipcMain.handle('fold:configure', async (event, target, preset) => {
     if (!trusted(event, wc, url) || setup) return denied;
-    const entry = entries.get(target);
-    const agentId = entry ? entry.agentId : target?.agentId;
-    const rows = registry.listTopics(agentId);
-    if (rows.error) return denied;
+    let entry = typeof target === 'string' ? ensureEntry(target) : undefined;
+    const agentId = entry ? entry.agentId : (target && typeof target === 'object' ? target.agentId : null);
+    let rows = [];
+    let agent = '全局模型';
+    if (agentId) {
+      rows = registry.listTopics(agentId);
+      if (rows.error) return denied;
+      const agentRow = registry.listAgents().find(item => item.id === agentId);
+      if (!agentRow) return denied;
+      agent = agentRow.name;
+    }
     let row = entry && rows.find(item => item.id === entry.id);
-    const topic = row?.name ?? '新对话';
-    const agent = registry.listAgents().find(item => item.id === agentId).name;
+    const topic = agentId ? (row?.name ?? '新对话') : '所有助手通用';
     const child = setup = new WebContentsView({
       webPreferences: { preload, partition: 'model-setup', sandbox: true, contextIsolation: true,
         nodeIntegration: false, spellcheck: false, devTools: false },
@@ -210,71 +400,97 @@ export function modelBridge({ ipcMain, WebContentsView, dialog, shell, bindZoom,
     });
     frame.once('render-process-gone', () => { if (setup === child) detach(); });
 
-    // Only this topic's setup view can reuse a temporary grant. Never put it in windowConfigs.
-    function resolveKey(address, key) {
-      if (key !== null) return key;
-      const url = normalizeBaseUrl(address);
-      return entry?.temporaryKeys.get(url) ?? keys.load(url);
-    }
-
-    async function apply({ config, key, system, remember, rememberKey, suggestTitle, retrieval, search }) {
+    async function apply({ config, models, key, system, remember, rememberKey, suggestTitle, retrieval, search }) {
       if (typeof rememberKey !== 'boolean' || typeof retrieval !== 'boolean' || typeof search !== 'boolean') return denied;
       if ((retrieval || search) && !selection?.references.size) return denied;
       if (typeof system !== 'string' || typeof remember !== 'boolean' || typeof suggestTitle !== 'boolean' || (entry && suggestTitle)) return denied;
+      if (!agentId && (system.trim() || selection || suggestTitle || retrieval || search)) return denied;
+      if (row && topics.get(row.scope)?.activeRunId) return { error: '请等当前消息处理完毕后再切换模型。' };
       const secret = await resolveKey(config.baseUrl, key);
       if (setup !== child) return denied;
       const profile = createModelProfile(config, secret);
       let accepted = false;
       try {
         const { baseUrl } = profile.config;
+        let normalizedVariants;
+        if (models !== undefined) {
+          if (!Array.isArray(models)) return denied;
+          normalizedVariants = models.map(item => {
+            const p = createModelProfile({ ...item, baseUrl }, 'variant-check');
+            p.revoke();
+            return p.config;
+          }).filter(item => item.modelId !== profile.config.modelId);
+        }
         const resources = selection?.grant;
         if (selection?.address && selection.address !== baseUrl) return denied;
-        const { prompt: local, readers } = createLocalContext({ system, retrieval, search }, selection);
-        let prompt = local;
-        if (!system.trim()) {
-          const role = await filesFor(agentId);
-          await role.snapshot(lifetime.signal);
-          if (setup !== child) return denied;
-          // With no explicit template, local context contributes only reference data.
-          prompt = local ? {
-            signal: local.signal,
-            async snapshot(signal, user, activity) {
-              const base = await role.snapshot(signal);
-              const { tail } = await local.snapshot(signal, user, activity);
-              return { ...base, tail: [base.tail, tail].filter(Boolean).join('\n') };
-            },
-          } : role;
+        const hasTopicBindings = Boolean(system.trim() || selection || suggestTitle);
+        let prompt = null;
+        let readers = [];
+        if (agentId) {
+          const localCtx = createLocalContext({ system, retrieval, search }, selection);
+          prompt = localCtx.prompt;
+          readers = localCtx.readers;
+          if (!system.trim()) {
+            const role = await filesFor(agentId);
+            await role.snapshot(lifetime.signal);
+            if (setup !== child) return denied;
+            prompt = prompt ? {
+              signal: prompt.signal,
+              async snapshot(signal, user, activity) {
+                const base = await role.snapshot(signal);
+                const { tail } = await localCtx.prompt.snapshot(signal, user, activity);
+                return { ...base, tail: [base.tail, tail].filter(Boolean).join('\n') };
+              },
+            } : role;
+          }
         }
         const store = await settings();
-        const saved = await store.load();
+        let saved = await store.load();
         if (setup !== child) return denied;
-        if (remember || rememberKey) {
-          await store.save({ config: profile.config, aliases: saved?.aliases ?? [] });
-          remembered = undefined;
-          if (rememberKey && (key !== null || entry?.temporaryKeys.has(baseUrl))) await keys.save(baseUrl, secret);
-        }
-        if (setup !== child) return denied;
-        if (!row) {
+        if (!row && agentId && hasTopicBindings) {
           if (registry.listTopics(agentId).length !== rows.length) return { error: '话题已变化，请重新打开设置。' };
           const created = await registry.createTopic(agentId, topic);
           if (created.error) return { error: '新话题保存失败，未授权。' };
           row = created;
-          if (!wc.isDestroyed() && wc.getURL() === url) wc.send('fold:mode', { created });
+          sendMode({ created });
         }
-        if (!entry) {
+        if (row && !entry) {
           const selected = await registry.select(agentId, row.id);
           if (selected.error || setup !== child) return denied;
+          entry = ensureEntry(row.scope);
         }
-        if (topics.get(row.scope).activeRunId) return { error: '请等当前消息处理完毕后再切换模型。' };
-        const opened = entries.get(row.scope);
-        opened.model.activate(profile, prompt, resources, readers, saved);
-        if (rememberKey) opened.temporaryKeys.delete(baseUrl);
-        else if (key !== null) opened.temporaryKeys.set(baseUrl, secret);
+        if (row && topics.get(row.scope)?.activeRunId) return { error: '请等当前消息处理完毕后再切换模型。' };
+        if (remember || rememberKey) {
+          const otherSavedModels = saved?.models
+            ? [saved.config, ...saved.models].filter(m => m.baseUrl !== baseUrl)
+            : [];
+          const payload = { config: profile.config, aliases: saved?.aliases ?? [] };
+          if (normalizedVariants?.length || otherSavedModels.length) {
+            payload.models = [...(normalizedVariants ?? []), ...otherSavedModels];
+          }
+          await store.save(payload);
+          remembered = undefined;
+          saved = await store.load();
+          if (rememberKey && (key !== null || sessionKeys.has(baseUrl))) await keys.save(baseUrl, secret);
+        }
+        if (setup !== child) return denied;
+        if (rememberKey) sessionKeys.delete(baseUrl);
+        else if (key !== null) sessionKeys.set(baseUrl, secret);
         windowConfigs.delete(baseUrl);
         windowConfigs.set(baseUrl, profile.config);
-        if (!entry) opened.initial = { name: row.name, approved: suggestTitle, config: profile.config };
-        selection = undefined; // The topic now owns the resource grant.
-        accepted = true;
+        globalChoice = {
+          provider: baseUrl,
+          modelId: profile.config.modelId,
+          reasoningEffort: profile.config.reasoningEffort ?? null,
+        };
+        if (row && entry) {
+          entry.explicitOffline = false;
+          entry.model.activate(profile, prompt, resources, readers, saved);
+          if (suggestTitle) entry.initial = { name: row.name, approved: true, config: profile.config };
+          accepted = true;
+        }
+        if (resources && accepted) selection = undefined;
+        await broadcastGlobal();
         return { ok: true };
       } finally {
         if (!accepted) profile.revoke();
@@ -285,8 +501,12 @@ export function modelBridge({ ipcMain, WebContentsView, dialog, shell, bindZoom,
       if (setup !== child || !trusted(event, frame, page) || busy || !request) return denied;
       const listing = request.op === 'discover';
       const reference = request.op === 'references';
-      const fields = listing ? 3 : request.op === 'apply' ? 9 : reference || request.op === 'forget' ? 2 : 1;
-      if (Object.keys(request).length !== fields) return denied;
+      const keyCount = Object.keys(request).length;
+      const validCount = listing ? keyCount === 3
+        : request.op === 'apply' ? (keyCount === 9 || keyCount === 10)
+        : (reference || request.op === 'forget' || request.op === 'removeProvider') ? keyCount === 2
+        : keyCount === 1;
+      if (!validCount) return denied;
       cancelLookup();
       if (listing) {
         const controller = lookup = new AbortController();
@@ -307,9 +527,13 @@ export function modelBridge({ ipcMain, WebContentsView, dialog, shell, bindZoom,
       try {
         switch (request.op) {
           case 'init': {
-            const current = entry?.model.config;
-            const providers = await publicProviders();
-            const saved = await (await settings()).load();
+            const snap = await catalogSnapshot();
+            const current = entry?.model.config ?? (
+              !entry?.explicitOffline && snap.defaultModel
+                ? modelConfigs(snap.providers.find(p => p.baseUrl === snap.defaultModel.provider) ?? {}, snap.saved).get(snap.defaultModel.modelId) ?? null
+                : null
+            );
+            const { providers, saved, savedKeys } = snap;
             let config = current ?? providers[0] ?? null;
             if (preset && typeof preset === 'object' && Object.keys(preset).length === 2) {
               const match = providers.find(item => item.baseUrl === preset.provider);
@@ -317,43 +541,82 @@ export function modelBridge({ ipcMain, WebContentsView, dialog, shell, bindZoom,
                 config = modelConfigs(match, saved).get(preset.modelId);
               }
             }
-            return { topic, agent, config, current, providers, variants: saved?.models ? [saved.config, ...saved.models] : [], canSaveKey: keys.available(), savedKeys: await keys.list(providers),
-              temporary: entry ? [...entry.temporaryKeys.keys()] : [], local: entry?.model.configs() ?? [], active: !!current, first: !row,
-              sources: entry?.model.sources() ?? { tools: null, memory: null } };
+            return {
+              hasAgent: !!agentId,
+              topic,
+              agent,
+              config,
+              current: entry?.model.config ?? null,
+              defaultModel: snap.defaultModel,
+              providers,
+              variants: saved?.models ? [saved.config, ...saved.models] : (saved?.config ? [saved.config] : []),
+              canSaveKey: keys.available(),
+              savedKeys: [...savedKeys],
+              temporary: [...sessionKeys.keys()],
+              local: entry?.model.configs() ?? [],
+              active: !!entry?.model.config,
+              first: !!agentId && !row,
+              sources: entry?.model.sources() ?? { tools: null, memory: null },
+            };
           }
           case 'folder': {
+            if (!agentId) return denied;
             const folder = await (await filesFor(agentId)).check();
             if (setup !== child) return denied;
             return await shell.openPath(folder) ? { error: '无法打开角色目录。' } : { ok: true };
           }
           case 'allowNote': case 'denyNote': case 'allowRecall': case 'denyRecall': {
-            const model = entry?.model;
+            if (!row || !entry) return denied;
+            if (!entry.model.identity && !entry.explicitOffline) {
+              const snap = await catalogSnapshot();
+              if (snap.defaultModel) await activateEntryFromCatalog(entry, snap.defaultModel, snap);
+            }
+            const model = entry.model;
             const identity = model?.identity;
             if (!identity) return denied;
             const kind = request.op.endsWith('Note') ? 'tools' : 'memory';
             const session = topics.get(row.scope);
             if (request.op.startsWith('allow')) {
-              if (model.sources()[kind] || session.activeRunId) return denied;
+              if (model.sources()[kind] || session?.activeRunId) return denied;
               const { baseUrl, modelId, modelIds } = model.config;
               const target = `${baseUrl} · ${(modelIds ?? [modelId]).join('、')}`;
               const signal = AbortSignal.any([identity, lifetime.signal]);
               const value = await approveNote(win, dialog, `${agent} · ${topic}`, target, signal, kind);
-              if (setup !== child || signal.aborted || session.activeRunId) return denied;
+              if (setup !== child || signal.aborted || session?.activeRunId) return denied;
               if (value) model.setSource(identity, kind, value);
             } else if (model.sources()[kind]) {
-              if (model.state().online && session.activeRunId) session.stop(session.activeRunId);
+              if (model.state().online && session?.activeRunId) session.stop(session.activeRunId);
               model.setSource(identity, kind, null);
             }
             return { sources: model.sources() };
           }
-          case 'forget':
-            await keys.forget(normalizeBaseUrl(request.baseUrl));
+          case 'forget': {
+            const address = normalizeBaseUrl(request.baseUrl);
+            await keys.forget(address);
+            await broadcastGlobal();
             return { ok: true };
+          }
+          case 'removeProvider': {
+            const address = normalizeBaseUrl(request.baseUrl);
+            await keys.forget(address);
+            sessionKeys.delete(address);
+            windowConfigs.delete(address);
+            await (await settings()).remove(address);
+            remembered = undefined;
+            revokeProviderEverywhere(address);
+            if (globalChoice && globalChoice.provider === address) globalChoice = undefined;
+            await broadcastGlobal();
+            return { ok: true };
+          }
           case 'clear':
             for (const address of await keys.list(await publicProviders())) await keys.forget(address);
             await (await settings()).clear();
+            sessionKeys.clear();
             windowConfigs.clear();
             remembered = undefined;
+            globalChoice = null;
+            for (const scope of entries.keys()) revoke(scope);
+            await broadcastGlobal();
             return { ok: true };
           case 'resetFiles':
             selection?.grant.revoke();
@@ -361,6 +624,7 @@ export function modelBridge({ ipcMain, WebContentsView, dialog, shell, bindZoom,
             return { ok: true };
           case 'references':
           case 'files': {
+            if (!agentId) return denied;
             const address = reference ? normalizeBaseUrl(request.baseUrl) : selection?.address;
             if (selection?.address && selection.address !== address) return denied;
             const { canceled, filePaths } = await dialog.showOpenDialog(win, {
@@ -382,8 +646,13 @@ export function modelBridge({ ipcMain, WebContentsView, dialog, shell, bindZoom,
           case 'cancelDiscovery': return { ok: true };
           case 'close': wc.send('fold:close-preferences'); return { ok: true };
           case 'offline':
-            if (!entry) return denied;
-            revoke(row.scope);
+            if (row && entry) {
+              sessionKeys.delete(entry.model.config?.baseUrl);
+              revoke(row.scope);
+            } else {
+              globalChoice = false;
+            }
+            await broadcastGlobal();
             return { ok: true };
           case 'apply': return await apply(request);
           default: return denied;
@@ -406,5 +675,6 @@ export function modelBridge({ ipcMain, WebContentsView, dialog, shell, bindZoom,
       return { error: '模型设置未能打开。' };
     }
   });
+  executorFor.dropScopes = dropScopes;
   return executorFor;
 }

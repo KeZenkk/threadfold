@@ -2,7 +2,7 @@
 import { images } from '../attachments/images.mjs';
 const get = id => document.getElementById(id);
 
-export function mountPreview(api, signal) {
+export function mountPreview(api, signal, sharedTray) {
   const pane = get('vcpSidePane');
   const list = get('workspaceFiles');
   const strip = pane.querySelector('.side-pane-tabs');
@@ -10,8 +10,8 @@ export function mountPreview(api, signal) {
   const note = get('previewStatus');
   const picker = get('workspacePickerBtn');
   const image = get('pickImage');
-  const tray = images(get('attachmentPreviewArea'));
-  let scope, epoch = 0, busy = false, tabs = [], active;
+  const tray = sharedTray ?? images(get('attachmentPreviewArea'));
+  let scope, canAttach = false, epoch = 0, busy = false, tabs = [], active;
   const toggle = get('toggleInspector');
   const compact = matchMedia('(max-width:768px)');
   const home = get('inspectorHome');
@@ -50,12 +50,12 @@ export function mountPreview(api, signal) {
   get('inspectImage').addEventListener('click', () => image.click(), { signal });
   function buttons() {
     picker.disabled = busy || !scope;
-    image.disabled = picker.disabled || tray.full();
+    image.disabled = busy || (!scope && !canAttach) || tray.full();
     get('inspectFolder').disabled = picker.disabled;
     get('inspectImage').disabled = image.disabled;
-    get('clearPreview').disabled = !scope;
+    get('clearPreview').disabled = !scope && !tray.count();
   }
-  function reset() {
+  function reset(clearImages = false) {
     epoch++;
     tabs = [];
     active = undefined;
@@ -66,21 +66,21 @@ export function mountPreview(api, signal) {
     home.hidden = false;
     filesView.hidden = true;
     get('closeFile').disabled = true;
-    tray.clear();
+    if (clearImages) tray.clear();
     note.textContent = '';
     buttons();
     const at = epoch;
     api.clear().then(ok => { if (ok !== true) throw Error(); }).catch(() => { if (!signal.aborted && at === epoch) note.textContent = '撤权未确认，请关闭窗口。'; });
   }
-  async function run(task) {
-    if (busy || !scope || signal.aborted) return;
+  async function run(task, allowDraft = false) {
+    if (busy || (!scope && !(allowDraft && canAttach)) || signal.aborted) return;
     busy = true;
     buttons();
     const at = epoch;
     const valid = () => !signal.aborted && at === epoch;
     note.textContent = '';
     try { await task(valid); }
-    catch { if (valid()) note.textContent = '预览失败，请检查文件格式、大小或重新选择。'; }
+    catch { if (valid()) note.textContent = '图片或工作区读取失败，请检查格式（PNG/JPEG/WebP/GIF ≤ 4 MiB）后重试。'; }
     finally { busy = false; if (!signal.aborted) buttons(); }
   }
   function activateTab(tab) {
@@ -138,28 +138,38 @@ export function mountPreview(api, signal) {
     if (!files.length) list.textContent = '此目录顶层没有可预览的文本文件。';
   }), { signal });
   image.addEventListener('click', () => run(async valid => {
-    const grant = await api.pickImage();
-    if (!valid() || !grant) return;
-    if (grant.error) throw Error();
-    let result;
-    try { result = await api.read(grant.handle); }
-    finally { if (valid()) await api.revoke(grant.handle); }
-    if (!valid()) return;
-    if (!result?.dataUrl) throw Error();
-    await tray.add({ name: grant.name, dataUrl: result.dataUrl }, valid);
-  }), { signal });
+    const picked = await api.pickImage();
+    if (!valid() || !picked) return;
+    if (picked.error) throw Error();
+    const grants = picked.items ?? [picked];
+    for (const grant of grants) {
+      if (tray.full()) break;
+      let result;
+      try { result = await api.read(grant.handle); }
+      finally { if (valid()) await api.revoke(grant.handle); }
+      if (!valid()) return;
+      if (!result?.dataUrl) throw Error();
+      await tray.add({ name: grant.name, dataUrl: result.dataUrl }, valid);
+    }
+  }, true), { signal });
   get('attachmentPreviewArea').addEventListener('click', buttons, { signal });
   get('closeFile').addEventListener('click', closeTab, { signal });
   function clearAndClose() {
     show(false);
-    reset();
+    reset(true);
   }
   for (const id of ['clearPreview', 'closeSidePaneBtn']) get(id).addEventListener('click', clearAndClose, { signal });
-  signal.addEventListener('abort', reset, { once: true });
+  signal.addEventListener('abort', () => reset(true), { once: true });
   buttons();
-  return next => {
-    if (scope === next) return;
+  const updateScope = (next, hasActiveAgent = Boolean(next)) => {
+    canAttach = hasActiveAgent;
+    if (scope === next) {
+      buttons();
+      return;
+    }
     scope = next;
-    reset();
+    reset(false);
   };
+  updateScope.syncButtons = buttons;
+  return updateScope;
 }

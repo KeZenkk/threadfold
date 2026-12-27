@@ -21,8 +21,10 @@ function bridge(ipc, contents, url, topics) {
     if (!fromMainFrame(event, contents, url)) return { error: 'FORBIDDEN' };
     const keys = fields.get(input?.op);
     const session = topics.get(input?.scope);
-    if (!session || input.v !== 1 || !keys || Object.keys(input).length !== keys.length + 3 ||
-        !['op', 'scope', 'v', ...keys].every(k => Object.hasOwn(input, k))) return { error: 'INVALID' };
+    const hasOptionalImages = input?.op === 'send' && Object.hasOwn(input, 'images');
+    const expectedKeys = keys ? (hasOptionalImages ? [...keys, 'images'] : keys) : null;
+    if (!session || input.v !== 1 || !expectedKeys || Object.keys(input).length !== expectedKeys.length + 3 ||
+        !['op', 'scope', 'v', ...expectedKeys].every(k => Object.hasOwn(input, k))) return { error: 'INVALID' };
     const { scope, revision, runId } = input;
     switch (input.op) {
       case 'snapshot': {

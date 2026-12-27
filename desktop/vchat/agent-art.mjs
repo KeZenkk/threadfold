@@ -137,6 +137,16 @@ export function bindAgentArt(signal) {
     } else render('cover');
   }
 
+  function remove(id) {
+    const entry = agents.get(id);
+    if (!entry) return;
+    if (current === entry) select(null);
+    paint(entry.button, 'avatar', null);
+    if (entry.avatar.url) URL.revokeObjectURL(entry.avatar.url);
+    if (entry.cover?.url) URL.revokeObjectURL(entry.cover.url);
+    agents.delete(id);
+  }
+
   signal.addEventListener('abort', () => {
     select(null);
     for (const { button, avatar } of agents.values()) {
@@ -146,5 +156,5 @@ export function bindAgentArt(signal) {
     agents.clear();
     section.replaceChildren();
   }, { once: true });
-  return { register, select };
+  return { register, select, remove };
 }

@@ -1,7 +1,7 @@
 import { createClock, stepSpring } from './spring.mjs';
 import { mountPress } from './press.mjs';
 
-const settle = { omega: 19, zeta: .74 };
+const settle = { omega: 19, zeta: .74, eps: .12 };
 const arrive = { omega: 26, zeta: 1 };
 
 // Travel relative to the newly selected button. Its label and hit box never move.

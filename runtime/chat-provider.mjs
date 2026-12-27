@@ -18,7 +18,7 @@ export function chatProvider(profile) {
   const models = createModels();
   models.setProvider(createProvider({ id: providerId, api: completions, auth, models: [{
     id: modelId, name: modelId, provider: providerId, api: 'openai-completions', baseUrl,
-    input: ['text'], reasoning: false, contextWindow,
+    input: ['text', 'image'], reasoning: false, contextWindow,
     // Pi catalog metadata only. Never pass maxTokens as a stream option.
     maxTokens: contextWindow,
     // Pi requires catalog prices. No price is known; never publish SDK cost.
@@ -36,9 +36,12 @@ export function chatProvider(profile) {
     async function post(url, init) {
       if (sent >= (toolRun?.allowedPosts() ?? 1) || init?.method !== 'POST' || String(url) !== `${baseUrl}/chat/completions` ||
           typeof init.body !== 'string') throw new Error('FORBIDDEN');
-      if (toolRun && Buffer.byteLength(init.body) > contextWindow - 64) {
-        failure = 'CONTEXT_LIMIT';
-        throw new Error(failure);
+      if (toolRun) {
+        const textOnlyBody = init.body.replace(/data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+/g, 'IMAGE_ASSET');
+        if (Buffer.byteLength(textOnlyBody) > contextWindow - 64) {
+          failure = 'CONTEXT_LIMIT';
+          throw new Error(failure);
+        }
       }
       sent++;
       const bound = init.signal ? AbortSignal.any([signal, init.signal]) : signal;

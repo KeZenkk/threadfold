@@ -24,9 +24,12 @@ contextBridge.exposeInMainWorld('modelSetup', {
   files: () => invoke({ op: 'files' }),
   references: baseUrl => invoke({ op: 'references', baseUrl }),
   resetFiles: () => invoke({ op: 'resetFiles' }),
-  apply: ({ config, key, system, remember, rememberKey, suggestTitle, retrieval = false, search = false }) =>
-    invoke({ op: 'apply', config, key, system, remember, rememberKey, suggestTitle, retrieval, search }),
+  apply: ({ config, models, key, system, remember, rememberKey, suggestTitle, retrieval = false, search = false }) =>
+    invoke(models === undefined
+      ? { op: 'apply', config, key, system, remember, rememberKey, suggestTitle, retrieval, search }
+      : { op: 'apply', config, models, key, system, remember, rememberKey, suggestTitle, retrieval, search }),
   forget: baseUrl => invoke({ op: 'forget', baseUrl }),
+  removeProvider: baseUrl => invoke({ op: 'removeProvider', baseUrl }),
   offline: () => invoke({ op: 'offline' }),
   clear: () => invoke({ op: 'clear' }),
 });

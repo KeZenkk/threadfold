@@ -1,7 +1,7 @@
 // stepSpring: bilalgursen/liquid-glass (MIT, see SOURCES.md), TypeScript types removed.
 // https://github.com/bilalgursen/liquid-glass/blob/2107a389cc0afecacc98e94c3ebb935123eea4d9/src/components/liquid-glass/engine.ts
 /** Damped spring. `omega` = speed (rad/s), `zeta` = damping ratio (< 1 bounces). Returns true while moving. */
-export function stepSpring(s, target, { omega, zeta }, dt) {
+export function stepSpring(s, target, { omega, zeta, eps }, dt) {
   const d = s.x - target;
   if (zeta > 0.9995) {
     const b = s.v + omega * d;
@@ -20,7 +20,8 @@ export function stepSpring(s, target, { omega, zeta }, dt) {
   }
   // Thresholds scale with the target so pixel springs do not idle on an invisible tail.
   const scale = Math.max(1, Math.abs(target));
-  const settled = Math.abs(s.x - target) < 5e-4 * scale && Math.abs(s.v) < 0.005 * scale;
+  const threshold = eps ?? 5e-4 * scale;
+  const settled = Math.abs(s.x - target) < threshold && Math.abs(s.v) < threshold * 10;
   if (settled) {
     s.x = target;
     s.v = 0;

@@ -481,3 +481,68 @@ test('空助手不能向旧话题发送，旧快照迟到不回填，切回恢�
   assert.equal(s.state.text, '未发草稿');
   assert.equal(s.rows.length, 2);
 });
+
+test('多模态图片草稿：纯图可发、发送携带 images 并在确认后清空，历史行保留 images', async t => {
+  const sampleImg = { name: 'whale.png', mimeType: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=' };
+  let stored = empty;
+  const s = fixture(t, {
+    snapshot: () => stored,
+    send(scope, requestId, base, text, images) {
+      stored = {
+        revision: base + 2,
+        turns: [{ runId: 'r-img', user: text, images, status: 'completed', assistant: '看到小蓝鲸了' }],
+        live: null,
+      };
+      return { runId: 'r-img', revision: base + 1, status: 'pending' };
+    },
+  });
+  await s.select('A');
+  assert.equal(s.state.canSend, false);
+  s.setImages([sampleImg]);
+  assert.equal(s.state.canSend, true);
+  assert.equal(s.state.images.length, 1);
+  await s.send();
+  assert.equal(s.sends.length, 1);
+  assert.equal(s.sends[0][3], '');
+  assert.deepEqual(s.sends[0][4], [sampleImg]);
+  assert.equal(s.state.images, undefined);
+  assert.equal(s.rows[0].images.length, 1);
+  assert.equal(s.rows[0].images[0].name, 'whale.png');
+  assert.equal(s.rows[1].text, '看到小蓝鲸了');
+});
+
+test('resend：失败或中断轮次可一键重发原文与图片；运行中则仅回填草稿不抢发', async t => {
+  const sampleImg = { name: 'retry.png', mimeType: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=' };
+  let stored = {
+    revision: 2,
+    turns: [{ runId: 'r-fail', user: '帮我看图', images: [sampleImg], status: 'failed', partial: '', failure: 'TIMEOUT' }],
+    live: null,
+  };
+  const s = fixture(t, {
+    snapshot: () => stored,
+    send(scope, requestId, base, text, images) {
+      stored = {
+        revision: base + 2,
+        turns: [
+          ...stored.turns,
+          { runId: 'r-ok', user: text, images, status: 'completed', assistant: '重试成功' },
+        ],
+        live: null,
+      };
+      return { runId: 'r-ok', revision: base + 1, status: 'pending' };
+    },
+  });
+  await s.select('A');
+  await s.resend('帮我看图', [sampleImg]);
+  assert.equal(s.sends.length, 1);
+  assert.equal(s.sends[0][3], '帮我看图');
+  assert.deepEqual(s.sends[0][4], [sampleImg]);
+  assert.equal(s.rows.at(-1).text, '重试成功');
+
+  stored = { ...stored, revision: stored.revision + 1, live: live('忙碌中') };
+  await s.notify('A');
+  await s.resend('忙碌时回填', [sampleImg]);
+  assert.equal(s.sends.length, 1);
+  assert.equal(s.state.text, '忙碌时回填');
+  assert.equal(s.state.images.length, 1);
+});

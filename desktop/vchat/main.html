@@ -65,6 +65,7 @@
                     <div class="next-ui-agent-tools">
                         <button type="button" data-section="agents" aria-expanded="true" aria-controls="agentList">助手</button>
                         <button id="renameAgent" class="next-ui-topic-icon-trigger" type="button" title="改名当前助手" aria-label="改名当前助手" disabled=""><span class="vcp-ui-icon" aria-hidden="true">edit</span></button>
+                        <button id="deleteAgent" class="next-ui-topic-icon-trigger" type="button" title="删除当前助手" aria-label="删除当前助手" disabled=""><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg></button>
                         <button id="createAgent" type="button" title="新建助手" aria-label="新建助手" disabled><span class="vcp-ui-icon" aria-hidden="true">add</span></button>
                     </div>
                 </div>
@@ -75,6 +76,7 @@
                     <div class="next-ui-topic-tools">
                         <button type="button" data-section="topics" aria-expanded="true" aria-controls="topicList">话题</button>
                         <button id="renameTopic" class="next-ui-topic-icon-trigger" type="button" title="改名当前话题" aria-label="改名当前话题" disabled=""><span class="vcp-ui-icon" aria-hidden="true">edit</span></button>
+                        <button id="deleteTopic" class="next-ui-topic-icon-trigger" type="button" title="删除当前话题" aria-label="删除当前话题" disabled=""><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg></button>
                         <button id="createTopic" type="button" title="新建话题" aria-label="新建话题" disabled><span class="vcp-ui-icon" aria-hidden="true">add</span></button>
                     </div>
                 </div>
@@ -114,6 +116,12 @@
                 <p class="vcp-turn-nav-card-assistant"></p>
               </div>
             </nav>
+            <button id="jumpBottom" class="floating-glass-pill jump-bottom-pill" type="button" aria-label="回到底部" hidden>↓ 回到底部</button>
+            <button id="codeCopyBtn" class="floating-glass-pill code-copy-pill" type="button" aria-label="复制代码" hidden>复制代码</button>
+            <div id="msgActions" class="floating-msg-actions" role="toolbar" aria-label="消息操作" hidden>
+              <button id="copyMsgBtn" class="floating-glass-pill" type="button" title="复制消息原文">复制</button>
+              <button id="resendMsgBtn" class="floating-glass-pill is-accent" type="button" title="重新发送此轮消息" hidden>重试</button>
+            </div>
             <footer class="chat-input-area vcp-ui-scope" aria-label="消息输入区">
                 <div class="chat-input-card">
                     <span class="composer-tool-light" aria-hidden="true">
@@ -127,7 +135,7 @@
                         <button id="quickNewTopicBtn" disabled type="button" title="新建话题" aria-label="新建话题">
                             <span class="vcp-ui-icon" aria-hidden="true">add</span>
                         </button>
-                        <button id="pickImage" class="chat-attach-button" type="button" title="预览 PNG / JPEG · 不发送" aria-label="预览图片" disabled="">
+                        <button id="pickImage" class="chat-attach-button" type="button" title="添加图片（支持 Ctrl+V 粘贴或拖拽）" aria-label="添加图片" disabled="">
                             <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-paperclip-icon lucide-paperclip" aria-hidden="true">
                                 <path d="m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551"></path>
                             </svg>
@@ -155,7 +163,7 @@
                             <span class="vcp-ui-icon" aria-hidden="true">arrow_upward</span>
                         </button>
                     </div>
-                </div><small class="preview-status" id="previewStatus" role="status"></small><small class="notice">附件仅供预览，不会发送</small>
+                </div><small class="preview-status" id="previewStatus" role="status"></small>
             </footer>
           </main>
 
@@ -174,9 +182,9 @@
           <h3>本地预览</h3>
           <div class="local-actions">
             <button id="inspectFolder"><span class="vcp-ui-icon" aria-hidden="true">folder_open</span>打开工作区</button>
-            <button id="inspectImage"><span class="vcp-ui-icon" aria-hidden="true">image</span>预览图片</button>
+            <button id="inspectImage"><span class="vcp-ui-icon" aria-hidden="true">image</span>添加图片</button>
           </div>
-          <p>仅在本机查看，不发送给模型。切换话题后自动清除预览。</p>
+          <p>工作区文本仅在本机只读查看，不发送给模型；添加的图片可随消息发送。</p>
         </section>
         <section id="inspectorFiles" aria-label="只读工作区" hidden>
         <header class="side-pane-tab-bar">
@@ -196,11 +204,11 @@
     </div>
 
 <div id="modelPicker" popover="auto" role="group" aria-labelledby="modelPickerTitle">
-  <strong id="modelPickerTitle">当前话题模型</strong>
+  <strong id="modelPickerTitle">选择模型</strong>
   <button type="button" id="onlineChoice" class="model-option" hidden></button>
   <button type="button" id="offlineChoice" aria-pressed="true">离线回声</button>
   <button type="button" id="manageModels">管理模型</button>
-  <small id="modelHint">在设置 → 模型服务中授权</small>
+  <small id="modelHint">在设置 → 模型服务中添加（所有助手通用）</small>
 </div>
 <dialog id="preferences" class="fold-sheet" closedby="any" aria-labelledby="preferencesTitle">
     <header><h2 id="preferencesTitle">设置</h2><button id="closePreferences" aria-label="关闭设置" title="关闭设置"><svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" stroke-linecap="round" stroke-width="2" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
@@ -240,7 +248,15 @@
 <dialog id="directoryEditor" aria-labelledby="entryTitle">
       <label id="entryTitle" for="entryName"></label>
       <input id="entryName" maxlength="128" autocomplete="off" autofocus="" aria-describedby="directoryError">
+      <p id="directoryConfirmHint" hidden></p>
       <div role="alert" id="directoryError"></div>
       <footer><button id="cancelEntry">取消</button><button id="saveEntry">保存</button></footer>
     </dialog>
+<dialog id="imageLightbox" class="image-lightbox" closedby="any" aria-labelledby="lightboxCaption">
+  <header>
+    <span id="lightboxCaption"></span>
+    <button id="closeLightbox" type="button" aria-label="关闭大图" title="关闭大图">×</button>
+  </header>
+  <div id="lightboxStage"></div>
+</dialog>
 </body></html>

@@ -19,7 +19,7 @@
           <p class="context"><bdi id="agent"></bdi> · <bdi id="topic"></bdi></p>
           <span id="state">正在读取…</span>
         </div>
-        <p class="notice">仅授权当前话题。此服务下列出的模型共享授权后的在线对话、角色指令和单独授权的资料，不含离线消息或其他服务的对话。</p>
+        <p class="notice">模型服务与密钥添加一次，所有助手与话题通用。角色目录、自定义系统模板及本地参考资料仍按当前助手与话题严格隔离。</p>
       </header>
 
       <section id="sources" hidden aria-label="当前授权的文件快照">
@@ -33,12 +33,15 @@
       </section>
 
       <fieldset id="fields" disabled>
-        <label class="service">服务
-          <select id="provider" dir="ltr">
-            <option value="">＋ 新增服务</option>
-          </select>
-          <small>同地址替换，其他服务保留</small>
-        </label>
+        <div class="row service-header">
+          <label class="service">服务
+            <select id="provider" dir="ltr">
+              <option value="">＋ 新增服务</option>
+            </select>
+            <small>同地址更新，多服务并存，所有助手共享</small>
+          </label>
+          <button type="button" class="link danger-link" id="removeProvider" hidden>删除此服务</button>
+        </div>
         <div class="columns endpoint">
           <label>服务地址
             <input id="baseUrl" type="url" required placeholder="https://api.example.com/v1" dir="ltr">
@@ -91,30 +94,32 @@
             </select>
           </label>
         </div>
-        <div>
-          <div class="row">
-            <label for="system">自定义系统模板 <small>可选，不保存</small></label>
-            <button id="files" type="button" class="link">选择模板文件</button>
+        <div id="topicExtras">
+          <div>
+            <div class="row">
+              <label for="system">自定义系统模板 <small>仅当前话题，不保存</small></label>
+              <button id="files" type="button" class="link">选择模板文件</button>
+            </div>
+            <small id="systemHint">留空时自动使用各助手角色目录中的 system.md；填写后仅在当前话题以自定义模板替代。</small>
+            <textarea id="system" aria-describedby="systemHint" rows="2" placeholder="可编辑模板，例如：{{角色别名}}&#10;今天是 {{Date}}。"></textarea>
+            <p id="aliases" hidden></p>
           </div>
-          <small id="systemHint">留空时使用角色目录中的 system.md；填写后以自定义模板替代。</small>
-          <textarea id="system" aria-describedby="systemHint" rows="2" placeholder="可编辑模板，例如：{{角色别名}}&#10;今天是 {{Date}}。"></textarea>
-          <p id="aliases" hidden></p>
+          <section class="references" aria-label="本地参考资料">
+            <div class="row">
+              <strong>本地参考资料 <small>仅当前话题，不保存</small></strong>
+              <button id="references" type="button" class="link">选择参考资料</button>
+            </div>
+            <p id="referenceNames" hidden></p>
+            <div class="options">
+              <label class="check"><input id="retrieval" type="checkbox" disabled>按本轮问题自动检索</label>
+              <label class="check"><input id="searchReferences" type="checkbox" disabled>允许模型调用搜索工具</label>
+            </div>
+            <p>只检索上面单独选择的资料，不插入模板。勾选后仅本话题此服务下的模型可收到匹配的原文段落。</p>
+          </section>
         </div>
-        <section class="references" aria-label="本地参考资料">
-          <div class="row">
-            <strong>本地参考资料 <small>可选，不保存</small></strong>
-            <button id="references" type="button" class="link">选择参考资料</button>
-          </div>
-          <p id="referenceNames" hidden></p>
-          <div class="options">
-            <label class="check"><input id="retrieval" type="checkbox" disabled>按本轮问题自动检索</label>
-            <label class="check"><input id="searchReferences" type="checkbox" disabled>允许模型调用搜索工具</label>
-          </div>
-          <p>只检索上面单独选择的资料，不插入模板。勾选并授权后，本话题此服务下的模型可收到匹配的原文段落（单段可能是全文）。工具可自行选词多次搜索，可能额外计费。</p>
-        </section>
         <div class="row">
-          <label class="check"><input id="remember" type="checkbox">记住此服务的公开配置（重启后仍可选）</label>
-          <button id="clear" type="button" class="link" title="清除所有已存配置和密钥，不撤销当前话题授权">清除全部配置和密钥</button>
+          <label class="check"><input id="remember" type="checkbox">记住此服务的公开配置（重启后保留目录）</label>
+          <button id="clear" type="button" class="link" title="清除所有已存配置、密钥并退出在线状态">清除全部配置和密钥</button>
         </div>
         <div id="titleOption" hidden>
           <label class="check"><input id="suggestTitle" type="checkbox">让模型拟题（额外发送一次首问，可能计费）</label>
@@ -125,9 +130,9 @@
       <p id="error" role="alert"></p>
       <p id="status" role="status"></p>
       <div class="actions">
-        <button id="offline" type="button" hidden>撤销本话题全部授权</button>
+        <button id="offline" type="button" hidden>切回离线并撤权</button>
         <button id="retry" class="primary" type="button" hidden>重新读取</button>
-        <button id="apply" class="primary" type="button" disabled>授权并启用</button>
+        <button id="apply" class="primary" type="button" disabled>保存并启用</button>
       </div>
     </footer>
   </form>

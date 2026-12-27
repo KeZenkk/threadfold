@@ -128,25 +128,60 @@ export function bindNavigation(signal) {
   }
   signal.addEventListener('abort', () => observer.disconnect(), { once: true });
 
-  function resize(handle, pane, owner, property, direction) {
-    let origin, width;
+  function readStoredPx(key, min, max) {
+    try {
+      const raw = window.foldPrefs?.get(key) ?? localStorage.getItem(key);
+      if (!raw) return null;
+      const n = Number(raw);
+      return Number.isFinite(n) ? Math.round(Math.min(max, Math.max(min, n))) : null;
+    } catch { return null; }
+  }
+  function writeStoredPx(key, value) {
+    try {
+      window.foldPrefs?.set(key, value === null ? null : String(value));
+      if (value === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, String(value));
+    } catch { /* Keep width for current session. */ }
+  }
+  function resize(handle, pane, owner, property, direction, min, max, prefKey) {
+    const initial = readStoredPx(prefKey, min, max);
+    if (initial !== null) owner.style.setProperty(property, `${initial}px`);
+    let origin, width, latest = null;
     on(handle, 'pointerdown', event => {
       if (!event.isPrimary || event.button !== 0) return;
       origin = event.clientX;
       width = pane.getBoundingClientRect().width;
+      latest = null;
       handle.setPointerCapture(event.pointerId);
     });
     on(handle, 'pointermove', event => {
       if (!handle.hasPointerCapture(event.pointerId)) return;
       const delta = direction * (event.clientX - origin);
-      owner.style.setProperty(property, `${width + delta}px`);
+      latest = Math.round(Math.min(max, Math.max(min, width + delta)));
+      owner.style.setProperty(property, `${latest}px`);
+    });
+    on(handle, 'pointerup', () => {
+      if (latest !== null) writeStoredPx(prefKey, latest);
+      latest = null;
+    });
+    on(handle, 'dblclick', () => {
+      owner.style.removeProperty(property);
+      writeStoredPx(prefKey, null);
     });
   }
-  resize(get('resizerLeft'), sidebar, sidebar.parentElement, '--local-sidebar-width', 1);
+  resize(get('resizerLeft'), sidebar, sidebar.parentElement, '--local-sidebar-width', 1, 200, 460, 'threadfold.preferences.sidebarWidth');
   const inspector = get('vcpSidePane');
-  resize(get('resizerRight'), inspector, inspector, '--local-inspector-width', -1);
+  resize(get('resizerRight'), inspector, inspector, '--local-inspector-width', -1, 260, 560, 'threadfold.preferences.inspectorWidth');
   for (const command of ['minimize', 'maximize', 'close']) {
     const id = 'nextUi' + command[0].toUpperCase() + command.slice(1) + 'Btn';
     on(get(id), 'click', () => window.windowControls[command]());
+  }
+  const maxBtn = get('nextUiMaximizeBtn');
+  if (maxBtn && window.windowControls?.onState) {
+    const off = window.windowControls.onState(({ maximized }) => {
+      maxBtn.ariaPressed = String(!!maximized);
+      maxBtn.title = maxBtn.ariaLabel = maximized ? '还原窗口' : '最大化窗口';
+    });
+    signal.addEventListener('abort', off, { once: true });
   }
 }

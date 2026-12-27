@@ -274,6 +274,15 @@ async function exercise(root) {
   assert.equal(tail.count, 1024);
   assert.ok(tail.top >= tail.min && tail.bottom <= tail.max + 1, `latest reply outside chat: ${JSON.stringify(tail)}`);
   console.log('PASS JOIN latest reply visible in 512-turn history', tail);
+  await js(`(() => {
+    const port = document.getElementById('chatMessages').parentElement;
+    port.scrollTo({ top: 0, behavior: 'instant' });
+    port.dispatchEvent(new Event('scroll'));
+  })()`);
+  await wait(`!document.getElementById('jumpBottom').hidden`);
+  await click('jumpBottom');
+  await wait(`document.getElementById('jumpBottom').hidden`);
+  console.log('PASS scroll-to-bottom capsule shows on upward scroll and hides at tail');
   await type('第513轮');
   await enter();
   await wait(`${chat}.includes('离线回声 · 第513轮') && ${ready}`);
@@ -299,6 +308,31 @@ async function exercise(root) {
     recovered = state;
   }
   console.log('PASS A06 pending checkpoint interrupted once, no resend on two reopens');
+  win = await open();
+  await wait(hasTopicAndInput);
+  await switchTo('助手丙');
+  await wait(`${chat}.includes('ONLY_SECOND') && ${ready}`);
+  await js(`(() => {
+    const item = document.querySelector('#chatMessages > .message-item.user[data-state="interrupted"]');
+    item.scrollIntoView({ block: 'center', behavior: 'instant' });
+    item.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
+  })()`);
+  await wait(`!document.getElementById('msgActions').hidden && !document.getElementById('resendMsgBtn').hidden && !document.getElementById('copyMsgBtn').hidden`);
+  await click('resendMsgBtn');
+  await wait(`${chat}.includes(${JSON.stringify('离线回声 · ' + last.user)}) && ${ready}`);
+  await click('deleteTopic');
+  await wait(`Boolean(document.querySelector('dialog[open]'))`);
+  await click('saveEntry');
+  await wait(`!document.querySelector('dialog[open]') && document.querySelectorAll('#topicList button').length === 0`);
+  const fsStat = p => require('node:fs/promises').stat(p).then(() => true, () => false);
+  assert.equal(await fsStat(dir), false, '删除话题后磁盘目录须同步清理');
+  await click('deleteAgent');
+  await wait(`Boolean(document.querySelector('dialog[open]'))`);
+  await click('saveEntry');
+  await wait(`!document.querySelector('dialog[open]') && document.querySelectorAll('#agentList button').length === 1 && ${chat}.includes('ONLY_FIRST')`);
+  assert.equal(await fsStat(join(root, 'agents', other.id)), false, '删除助手后角色目录须同步清理');
+  await close();
+  console.log('PASS hover message actions, interrupted retry, and cascade topic/agent deletion');
   console.log('PASS U03 synthetic IME, newline, draft, stop, failed save, retry and reopen');
 }
 

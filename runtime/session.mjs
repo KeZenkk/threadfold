@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { isId, isText } from './history.mjs';
+import { hasImages, isId, isText, sameImages } from './history.mjs';
 import { respond } from './agent.mjs';
 
 // Never forward raw exceptions, response bodies or provider diagnostics.
@@ -92,17 +92,22 @@ export function createSession(history, notify = () => {}, execute = respond, dea
   }
   function send(input) {
     if (closing) return { error: 'CLOSED' };
-    const { requestId, user, revision } = input;
-    if (!isId(requestId) || !isText(user) || !Number.isSafeInteger(revision) || revision < 0) return { error: 'INVALID' };
-    if (active?.requestId === requestId) return active.user === user ? active.ack : { error: 'CONFLICT' };
-    const prior = history.receipt(requestId, user);
+    const { requestId, user, images, revision } = input;
+    const validContent = images === undefined
+      ? isText(user)
+      : (hasImages(images) && typeof user === 'string' && (isText(user) || user === ''));
+    if (!isId(requestId) || !validContent || !Number.isSafeInteger(revision) || revision < 0) return { error: 'INVALID' };
+    if (active?.requestId === requestId) {
+      return (active.user === user && sameImages(active.images, images)) ? active.ack : { error: 'CONFLICT' };
+    }
+    const prior = history.receipt(requestId, user, images);
     if (prior) return prior;
     if (active) return { error: active.phase === 'unsaved' ? 'UNSAVED' : 'BUSY' };
     if (revision !== history.revision) return { error: 'STALE' };
-    const run = { requestId, user, runId: randomUUID(), controller: new AbortController(),
+    const run = { requestId, user, ...(images ? { images } : {}), runId: randomUUID(), controller: new AbortController(),
       revision: revision + 1, phase: 'starting', seq: 0, text: '' };
     active = run;
-    run.ack = history.begin({ requestId, user, revision }, run.runId).then(() => {
+    run.ack = history.begin({ requestId, user, ...(images ? { images } : {}), revision }, run.runId).then(() => {
       run.phase = 'running';
       publish(run, 'started');
       run.done = drive(run);

@@ -9,6 +9,7 @@ export function registeredFold(fold, registry, topics) {
   const opened = new Set();
   return {
     ...fold,
+    forget: scope => opened.delete(scope),
     async snapshot(scope, revision) {
       if (!opened.has(scope)) {
         const topic = topics.find(t => t.scope === scope);

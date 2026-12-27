@@ -37,11 +37,10 @@ export async function openRegistry(root, io = fs) {
   }
 
   let tail = Promise.resolve();
-  function write(name, change) {
+  function commit(change) {
     const task = tail.then(async () => {
-      if (!validName(name)) return { error: 'INVALID' };
       const next = structuredClone(state);
-      const row = change(next, name.trim());
+      const row = change(next);
       if (!row) return { error: 'FORBIDDEN' };
       const tmp = `${path}.${randomUUID()}.tmp`;
       try {
@@ -61,10 +60,16 @@ export async function openRegistry(root, io = fs) {
         throw error;
       }
       state = next;
-      return { ...row };
+      return structuredClone(row);
     });
     tail = task.catch(() => {});
     return task;
+  }
+
+  function write(name, change) {
+    if (!validName(name)) return tail.then(() => ({ error: 'INVALID' }));
+    const trimmed = name.trim();
+    return commit(next => change(next, trimmed));
   }
 
   function rename(row, name) {
@@ -97,5 +102,30 @@ export async function openRegistry(root, io = fs) {
       if (expected !== undefined && row?.name !== expected) return;
       return rename(row, name);
     }),
+    deleteTopic: (agentId, id) => {
+      if (!isId(agentId) || !isId(id)) return tail.then(() => ({ error: 'INVALID' }));
+      return commit(doc => {
+        const index = doc.topics.findIndex(t => t.agentId === agentId && t.id === id);
+        if (index < 0) return;
+        const [row] = doc.topics.splice(index, 1);
+        return { deleted: true, id: row.id, agentId: row.agentId, scope: row.scope };
+      });
+    },
+    deleteAgent: id => {
+      if (!isId(id)) return tail.then(() => ({ error: 'INVALID' }));
+      return commit(doc => {
+        const index = doc.agents.findIndex(a => a.id === id);
+        if (index < 0) return;
+        doc.agents.splice(index, 1);
+        const removed = doc.topics.filter(t => t.agentId === id);
+        doc.topics = doc.topics.filter(t => t.agentId !== id);
+        return {
+          deleted: true,
+          id,
+          scopes: removed.map(t => t.scope),
+          topicIds: removed.map(t => t.id),
+        };
+      });
+    },
   };
 }

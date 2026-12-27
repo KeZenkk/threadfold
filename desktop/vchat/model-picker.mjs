@@ -9,7 +9,18 @@ export function bindModelPicker(signal, select, configure) {
   const offline = get('offlineChoice');
   const manage = get('manageModels');
   const hint = get('modelHint');
-  const stars = new Set();
+  const STARS_KEY = 'threadfold.models.stars';
+  const stars = new Set((() => {
+    try {
+      const raw = localStorage.getItem(STARS_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed.filter(x => typeof x === 'string') : [];
+    } catch { return []; }
+  })());
+  function saveStars() {
+    try { localStorage.setItem(STARS_KEY, JSON.stringify([...stars])); }
+    catch { /* In-memory fallback if storage is restricted. */ }
+  }
   const visibleOption = '.model-option:not([hidden])';
   let current;
 
@@ -43,8 +54,8 @@ export function bindModelPicker(signal, select, configure) {
   function paintStar(star, id, active) {
     star.ariaPressed = String(active);
     star.textContent = active ? '★' : '☆';
-    star.ariaLabel = `常用模型 · ${id}（本窗口）`;
-    star.title = `${active ? '取消常用' : '设为常用'} · ${id}（本窗口）`;
+    star.ariaLabel = `常用模型 · ${id}`;
+    star.title = `${active ? '取消常用' : '设为常用'} · ${id}`;
   }
 
   function orderRows(group) {
@@ -101,6 +112,7 @@ export function bindModelPicker(signal, select, configure) {
       const id = button.previousElementSibling.textContent;
       const key = JSON.stringify([group.dataset.provider, id]);
       if (!stars.delete(key)) stars.add(key);
+      saveStars();
       paintStar(button, id, stars.has(key));
       orderRows(group);
       return button.focus();
@@ -150,16 +162,29 @@ export function bindModelPicker(signal, select, configure) {
   signal.addEventListener('abort', () => picker.hidePopover(), { once: true });
 
   return function update(state, catalog) {
-    picker.hidePopover();
+    const wasOpen = picker.matches(':popover-open');
+    const savedQuery = wasOpen ? search.value : '';
     current = state;
     const { online, modelId, provider, providers: authorized = [], reasoningEffort } = state;
-    const providers = [...authorized];
+    const providers = [];
+    const seen = new Set();
     for (const item of catalog) {
-      const local = authorized.find(service => service.provider === item.baseUrl);
       const ids = item.modelIds ?? [item.modelId];
-      const missing = local ? ids.filter(id => !local.modelIds.includes(id)) : ids;
-      if (missing.length) providers.push({ provider: item.baseUrl, modelIds: missing, pending: true });
+      const local = authorized.find(service => service.provider === item.baseUrl);
+      const mergedIds = local ? [...new Set([...local.modelIds, ...ids])] : ids;
+      seen.add(item.baseUrl);
+      providers.push({
+        provider: item.baseUrl,
+        modelIds: mergedIds,
+        efforts: item.efforts ?? local?.efforts,
+        reasoningEffort: item.reasoningEffort,
+        pending: !item.ready && !local,
+      });
     }
+    for (const local of authorized) {
+      if (!seen.has(local.provider)) providers.push({ ...local, pending: false });
+    }
+    current = { ...state, providers };
     const label = online ? modelId : offline.textContent;
     trigger.firstElementChild.textContent = online && reasoningEffort ? `${label} · ${efforts[reasoningEffort]}` : label;
     trigger.title = trigger.ariaLabel = `选择模型 · ${label}` +
@@ -167,7 +192,7 @@ export function bindModelPicker(signal, select, configure) {
     offline.ariaPressed = String(!online);
     offline.autofocus = !providers.length;
     hint.hidden = !!providers.length;
-    search.value = '';
+    search.value = savedQuery;
     empty.hidden = true;
     list.style.height = '';
     list.replaceChildren();
@@ -187,7 +212,7 @@ export function bindModelPicker(signal, select, configure) {
       const heading = document.createElement('small');
       if (service.pending) group.dataset.pending = 'true';
       heading.title = service.provider;
-      heading.textContent = service.pending ? `需授权 · ${service.provider}` : service.provider;
+      heading.textContent = service.pending ? `需输入密钥 · ${service.provider}` : service.provider;
       group.append(heading);
       for (const [j, id] of service.modelIds.entries()) {
         const button = i === 0 && j === 0 ? first : document.createElement('button');
@@ -215,5 +240,6 @@ export function bindModelPicker(signal, select, configure) {
     }
     list.append(empty);
     picker.replaceChildren(title, search, list, offline, manage, strength, hint);
+    if (savedQuery) filter();
   };
 }

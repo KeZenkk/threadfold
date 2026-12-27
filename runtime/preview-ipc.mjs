@@ -35,10 +35,16 @@ export function previewBridge(ipc, win, url, dialog) {
       picking = true;
       try {
         const choice = await dialog.showOpenDialog(win, image ? {
-          properties: ['openFile'], filters: [{ name: 'PNG / JPEG', extensions: ['png', 'jpg', 'jpeg'] }],
+          properties: ['openFile', 'multiSelections'],
+          filters: [{ name: 'PNG / JPEG / WebP / GIF', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif'] }],
         } : { properties: ['openDirectory'] });
         if (ticket !== epoch) return denied;
-        if (choice.canceled || choice.filePaths.length !== 1) return null;
+        if (choice.canceled || !choice.filePaths.length || (!image && choice.filePaths.length !== 1)) return null;
+        if (image && choice.filePaths.length > 1) {
+          const items = [];
+          for (const p of choice.filePaths.slice(0, 8)) items.push(await preview.grantImage(p));
+          return ticket === epoch ? { items } : denied;
+        }
         const grant = await (image ? preview.grantImage : preview.grantWorkspace)(choice.filePaths[0]);
         return ticket === epoch ? grant : denied;
       } finally {

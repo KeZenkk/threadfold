@@ -51,7 +51,11 @@ class InlineHtml extends HTMLElement {
                 }
             });
         };
-        const schedule = () => { frame ||= requestAnimationFrame(layout); };
+        const schedule = event => {
+            if (event && (event.type === 'animationend' || event.type === 'transitionend') &&
+                event.target?.closest?.('.composer-tool-light, .reply-wait, .floating-glass-pill')) return;
+            frame ||= requestAnimationFrame(layout);
+        };
         const size = new ResizeObserver(schedule);
         size.observe(this);
         if (port) {

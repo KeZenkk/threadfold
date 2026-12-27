@@ -628,3 +628,36 @@ test('eighth tool batch can finish; a ninth cannot execute or unlock another POS
   assert.equal(requests.length, 9);
   assert.equal(reads, 8);
 });
+
+test('Vision image blocks serialize into OpenAI image_url data URIs across history and live turn', async t => {
+  const pngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+  const { requests, profile } = await fixture(t, res => {
+    res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8' });
+    res.end(frame('已识别图片', 'stop') + 'data: [DONE]\n\n');
+  });
+  const dir = await mkdtemp(join(tmpdir(), 'tf-vision-'));
+  const path = join(dir, 'topic');
+  const session = createSession(await openHistory(path), undefined, createResponder(profile, createPrompt({ system: 'Vision role' })), 4000);
+  t.after(async () => {
+    await session.close();
+    await rm(dir, { recursive: true, force: true, maxRetries: 3 });
+  });
+  const ack = await session.send({
+    requestId: randomUUID(),
+    revision: 0,
+    user: '这张图里有什么？',
+    images: [{ name: 'dot.png', mimeType: 'image/png', data: pngBase64 }],
+  });
+  assert.ok(ack.runId);
+  await t.waitFor(() => assert.equal(session.snapshot().live, null), { interval: 5, timeout: 4500 });
+  const reopened = await openHistory(path);
+  const turn = reopened.read().turns[0];
+  assert.equal(turn.status, 'completed');
+  assert.equal(turn.assistant, '已识别图片');
+  assert.equal(turn.images.length, 1);
+  assert.equal(turn.images[0].mimeType, 'image/png');
+  assert.deepEqual(requests[0].body.messages[1].content, [
+    { type: 'text', text: '这张图里有什么？' },
+    { type: 'image_url', image_url: { url: `data:image/png;base64,${pngBase64}` } },
+  ]);
+});

@@ -238,6 +238,22 @@ body:not(.chat-header-capsule) [id="chatAgentAvatar"] {
   color: var(--highlight-text);
 }
 
+#directoryConfirmHint {
+  margin: 12px 0 16px;
+  font-size: var(--label);
+  line-height: 1.55;
+  color: var(--muted);
+}
+
+#directoryEditor[data-mode="delete"] #saveEntry {
+  background: color-mix(in srgb, #dc3b3b 86%, var(--action-fill));
+  color: #fff;
+}
+
+#sidebar :is(#deleteAgent, #deleteTopic):not(:disabled):hover {
+  color: #dc3b3b;
+}
+
 [id="directoryEditor"] footer {
   display: flex;
   justify-content: flex-end;
@@ -822,6 +838,78 @@ body :is(button,select,input,[tabindex]):focus-visible {
   outline: 2px solid var(--action-fill);
   outline-offset: 1px;
 }
+
+/* Liquid-Glass O(1) Floating Overlays: Jump-to-Bottom, Code Copy, Message Copy & Retry */
+.floating-glass-pill {
+  appearance: none;
+  border: 1px solid var(--rim);
+  border-radius: var(--pill);
+  background: var(--next-material-sheen), color-mix(in srgb, var(--frost) 88%, var(--panel));
+  backdrop-filter: blur(16px) saturate(145%);
+  box-shadow: var(--glass-rim), 0 6px 20px rgb(6 18 38 / 20%);
+  color: var(--ink);
+  font: 500 12px/1.2 var(--ui-font);
+  padding: 5px 11px;
+  min-height: 26px;
+  cursor: pointer;
+  white-space: nowrap;
+  user-select: none;
+}
+.floating-glass-pill:hover {
+  border-color: color-mix(in srgb, var(--action-fill) 52%, var(--rim));
+  background: var(--next-material-sheen), color-mix(in srgb, var(--selection) 75%, var(--frost));
+  color: var(--action-fill);
+}
+.floating-glass-pill.is-accent {
+  border-color: color-mix(in srgb, var(--action-fill) 42%, var(--rim));
+  color: var(--action-fill);
+}
+.jump-bottom-pill {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9;
+  padding: 6px 14px;
+  min-height: 30px;
+  font-size: 12.5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.jump-bottom-pill[hidden],
+.code-copy-pill[hidden],
+.floating-msg-actions[hidden],
+.floating-msg-actions [hidden] {
+  display: none !important;
+}
+.jump-bottom-pill.is-streaming::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--action-fill);
+  box-shadow: 0 0 8px var(--action-fill);
+}
+.code-copy-pill {
+  position: absolute;
+  transform: translateX(-100%);
+  z-index: 9;
+}
+.floating-msg-actions {
+  position: absolute;
+  z-index: 9;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.floating-msg-actions[data-align="end"] {
+  transform: translateX(-100%);
+}
+body.sidebar-overlay:has(#sidebar:not([hidden])) :is(.jump-bottom-pill, .code-copy-pill, .floating-msg-actions) {
+  pointer-events: none;
+  opacity: 0;
+}
+
 @media (prefers-reduced-motion: no-preference) {
   body button:not(:disabled) { transition: scale var(--ui-ease), background-color var(--ui-ease); }
   body button:enabled:active { scale: .97; }
@@ -834,4 +922,60 @@ body :is(button,select,input,[tabindex]):focus-visible {
     backdrop-filter: none;
   }
   #nextUiMainPanel::before { background: var(--primary-bg); }
+}
+
+#nextUiMainPanel .chat-input-card.is-dragover {
+  border-color: var(--action-fill);
+  box-shadow: var(--glass-rim), 0 0 0 2px color-mix(in srgb, var(--action-fill) 32%, transparent);
+}
+
+dialog.image-lightbox[open] {
+  border: 1px solid var(--rim);
+  border-radius: var(--r-card);
+  padding: var(--s3);
+  max-width: min(90vw, 1080px);
+  max-height: 88vh;
+  background: var(--frost);
+  color: var(--ink);
+  backdrop-filter: var(--glass-filter);
+  box-shadow: var(--glass-rim), 0 24px 64px rgba(0, 0, 0, 0.36);
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: var(--s2);
+}
+
+dialog.image-lightbox::backdrop {
+  background: rgba(8, 12, 20, 0.56);
+  backdrop-filter: blur(8px);
+}
+
+dialog.image-lightbox > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+  font-size: var(--t-meta);
+  color: var(--muted);
+}
+
+dialog.image-lightbox > header > button {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--pill);
+  border: 1px solid var(--line);
+  background: var(--surface-soft);
+  color: var(--ink);
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+}
+
+dialog.image-lightbox img {
+  max-width: 100%;
+  max-height: calc(88vh - 72px);
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border-radius: calc(var(--r-card) - 6px);
+  margin: 0 auto;
 }
