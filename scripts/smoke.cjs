@@ -217,6 +217,10 @@ async function exercise(root) {
   await type('A04 draft');
   assert.equal((await js(start(1))).error, 'BUSY');
   assert.equal(await js('messageInput.value'), 'A04 draft');
+  const loaded = require('node:events').once(win.webContents, 'did-finish-load');
+  win.webContents.reload();
+  await loaded;
+  await wait(hasTopicAndInput);
   await wait(`Promise.all(${JSON.stringify(scopes)}.map(s => fold.snapshot(s))).then(list => list.every(s => !s.live))`);
   for (const [i, s] of (await snapshots()).entries()) {
     assert.equal(s.turns.length, before[i].turns.length + 1);
@@ -225,7 +229,10 @@ async function exercise(root) {
     assert.equal(turn.status, 'completed');
     assert.equal(turn.assistant, '离线回声 · ' + texts[i]);
   }
-  console.log('PASS A04 BUSY, draft and parallel scopes');
+  await verify();
+  assert.equal((await js(chat)).split('A04_RIGHT_').length - 1, 2);
+  assert.ok(!(await js(chat)).includes('A04_LEFT_'));
+  console.log('PASS A04 BUSY, draft, reload and parallel scopes');
   await close();
   console.log('PASS U03 synthetic IME, newline, draft, stop, failed save, retry and reopen');
 }

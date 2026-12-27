@@ -67,11 +67,15 @@ export function createSend(fold, onState, onRows) {
   }
 
   // 通知只标脏。读锁跟随话题，历史只属于这一次选页；A → B → A 也不能接收旧 A 的结果。
-  async function refresh(draft) {
+  function refresh(draft) {
     if (current !== draft) return;
     draft.dirty = true;
     if (draft.reading) return draft.reading.promise;
     draft.reading = Promise.withResolvers();
+    return drain(draft);
+  }
+
+  async function drain(draft) {
     try {
       while (current === draft && draft.dirty) {
         draft.dirty = false;
