@@ -275,6 +275,29 @@ async function checkHtmlPreview(win, js, display) {
     assert.equal(await guest.executeJavaScript(`document.querySelector('input').value`), '37');
     assert.deepEqual(prompts, [true, true, true], '气泡预览不再弹窗');
     console.log('PASS streaming HTML final state');
+
+    // Non-overlapping model picker popover must keep inline HTML visible and alive;
+    // modal settings sheet must temporarily hide clip without destroying guest state, then restore on close.
+    await js(`document.querySelector('#previewFixture fold-html').scrollIntoView({ block: 'start', behavior: 'instant' });
+      document.getElementById('modelPicker').showPopover()`);
+    await delay(60);
+    assert.equal(guest.isDestroyed(), false, '打开模型选择器不得销毁内联 HTML 沙箱');
+    assert.equal(clip.getVisible(), true, '不重叠的模型选择器不得隐藏内联 HTML 渲染');
+    await js(`document.getElementById('modelPicker').hidePopover()`);
+    for (let i = 0; i < 40 && await js(`document.getElementById('modelPicker').matches(':popover-open') || document.getElementById('modelPicker').getAnimations().length > 0`); i++) await delay(20);
+    assert.equal(clip.getVisible(), true);
+
+    await js(`document.getElementById('nextUiAccountSettingsBtn').click()`);
+    for (let i = 0; i < 40 && clip.getVisible(); i++) await delay(20);
+    assert.equal(await js(`document.getElementById('preferences').open`), true);
+    assert.equal(clip.getVisible(), false, '模态设置打开期间应临时隐藏原生预览层防穿透');
+    assert.equal(guest.isDestroyed(), false, '打开设置不得销毁内联 HTML 沙箱');
+    await js(`document.getElementById('closePreferences').click()`);
+    for (let i = 0; i < 60 && (!clip.getVisible() || await js(`document.getElementById('preferences').open || document.getElementById('preferences').getAnimations().length > 0`)); i++) await delay(20);
+    assert.equal(clip.getVisible(), true, '关闭设置后内联 HTML 预览必须自动恢复可见');
+    assert.equal(guest.isDestroyed(), false);
+    assert.equal(await guest.executeJavaScript(`document.querySelector('input').value`), '37', '关闭设置后内联 HTML 交互状态应无损保留');
+    console.log('PASS inline HTML survives model picker popover & preferences modal without teardown');
     const vh = await guest.executeJavaScript(`document.body.style.minHeight = 'calc(100vh + 40px)'; innerHeight + 40`);
     await expectHeight(vh);
     await delay(250);

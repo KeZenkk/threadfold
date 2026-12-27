@@ -179,10 +179,10 @@ async function openPreview({ BrowserWindow, View, WebContentsView }, parent, sou
         if (stopped) return;
         if (!rect) return clip.setVisible(false);
         const zoom = parent.webContents.getZoomFactor();
-        const [x, y, width, height, top, bottom] = rect.map(n => Math.round(n * zoom));
+        const [x, y, width, height, top, bottom, minX = 0, maxX = Infinity] = rect.map(n => Math.round(n * zoom));
         const [w, h] = parent.getContentSize();
-        const left = Math.max(0, x), start = Math.max(0, y, top);
-        const right = Math.min(w, x + width), end = Math.min(h, y + height, bottom);
+        const left = Math.max(0, x, minX), start = Math.max(0, y, top);
+        const right = Math.min(w, x + width, maxX), end = Math.min(h, y + height, bottom);
         if (right <= left || end <= start) return clip.setVisible(false);
         clip.setBounds({ x: left, y: start, width: right - left, height: end - start });
         child.setBounds({ x: x - left, y: y - start, width, height: Math.ceil(rect[3] * zoom) });
@@ -307,7 +307,7 @@ export function bindHtmlPreview(host, win, url) {
       current?.stop();
       return true;
     }
-    if (!Array.isArray(rect) || rect.length !== 6 || !rect.every(Number.isFinite)) return false;
+    if (!Array.isArray(rect) || (rect.length !== 6 && rect.length !== 8) || !rect.every(Number.isFinite)) return false;
     if (current) {
       current.rect = rect;
       current.place?.(rect);
