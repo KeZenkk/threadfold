@@ -4,6 +4,12 @@ const { join } = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { bridge } = require('../runtime/ipc.cjs');
 
+// Chromium may start dictionary downloads before the first window opens.
+app.on('session-created', session => {
+  session.setSpellCheckerDictionaryDownloadURL(pathToFileURL(join(__dirname, 'dictionaries') + '/').href);
+  session.setSpellCheckerEnabled(false);
+});
+
 async function openWindow(root) {
   const { previewBridge } = await import('../runtime/preview-ipc.mjs');
   await require('node:fs/promises').mkdir(root, { recursive: true, mode: 0o700 });
@@ -12,12 +18,13 @@ async function openWindow(root) {
   const registry = await openRegistry(root);
   const topics = new Map();
   const url = pathToFileURL(join(__dirname, 'vchat/main.html')).href;
+
   const win = new BrowserWindow({
     title: 'Threadfold · 折页', width: 880, height: 720, minWidth: 380, minHeight: 460,
     show: false, backgroundColor: '#faf8f1',
     webPreferences: {
       preload: join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true,
-      nodeIntegration: false, webviewTag: false, partition: 'threadfold-offline',
+      nodeIntegration: false, webviewTag: false, spellcheck: false, partition: 'threadfold-offline',
       additionalArguments: ['--threadfold-directory'],
     },
   });

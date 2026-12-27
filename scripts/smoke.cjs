@@ -14,6 +14,7 @@ const deadline = setTimeout(() => { console.error('directory smoke timeout'); ap
 async function exercise(root) {
   let win = await openWindow(root);
   const js = source => win.webContents.executeJavaScript(source);
+  assert.equal(win.webContents.session.isSpellCheckerEnabled(), false);
   const url = win.webContents.getURL();
   assert.equal(url, require('node:url').pathToFileURL(join(__dirname, '../desktop/vchat/main.html')).href);
   assert.equal(await js("typeof window.electronAPI"), 'undefined');
