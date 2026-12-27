@@ -148,3 +148,38 @@ test('rename with lost acknowledgement and stop during commit still produce one 
   assert.equal(s.snapshot().turns[0].assistant, 'answer');
   assert.equal(renames, 2);
 });
+
+for (const stage of ['before-text', 'after-text']) {
+  test(`A05: late ${stage} continuation cannot affect a new run`, async t => {
+    const gate = Promise.withResolvers();
+    const next = Promise.withResolvers();
+    const reached = Promise.withResolvers();
+    let calls = 0;
+    const s = await fixture(t, async ({ delta }) => {
+      if (++calls === 2) { delta('new'); return next.promise; }
+      if (stage === 'after-text') delta('partial');
+      reached.resolve();
+      await gate.promise; // Simulate a dependency that ignores AbortSignal.
+      delta('late');
+      return 'obsolete';
+    });
+    const old = await s.send(input());
+    await reached.promise;
+    assert.equal(s.stop(old.runId), true);
+    await s.idle();
+    const fresh = await s.send(input(s.snapshot().revision));
+    assert.equal(s.stop(old.runId), false);
+    const before = s.snapshot();
+    assert.equal(before.live.runId, fresh.runId);
+    gate.resolve();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(s.snapshot(), before);
+    next.resolve('new');
+    await s.idle();
+    assert.equal(calls, 2);
+    assert.deepEqual(s.events.filter(e => e.type === 'settled').map(e => e.runId), [old.runId, fresh.runId]);
+    const saved = (await openHistory(s.dir)).read();
+    assert.deepEqual(saved.turns.map(x => x.status), ['cancelled', 'completed']);
+    assert.equal(saved.turns[1].assistant, 'new');
+  });
+}
