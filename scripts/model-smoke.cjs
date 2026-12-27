@@ -57,8 +57,9 @@ async function exercise(root) {
   await fs.writeFile(role, '角色甲 · {{Date}}');
   const baseUrl = `http://127.0.0.1:${server.address().port}/v1`;
   let approved = false;
+  let targetTopic = '随想录';
   dialog.showMessageBox = async (_, opts) => {
-    assert((opts.message + opts.detail).includes(baseUrl) && opts.detail.includes('随想录'));
+    assert((opts.message + opts.detail).includes(baseUrl) && opts.detail.includes(targetTopic));
     return { response: Number(approved) };
   };
   const win = await openWindow(root);
@@ -232,6 +233,27 @@ async function exercise(root) {
   assert.equal(requests[5].model, 'choice-b');
   assert.deepEqual(requests[5].messages.map(m => m.content), ['角色乙', '切换后']);
   console.log('PASS model discovery / candidate isolation / favorites / filter / cancel / clean switch');
+  targetTopic = '另一个话题';
+  await run(`topicList.querySelectorAll('button')[1].click()`);
+  await idle();
+  assert(await run(`runMode.innerText === '离线回声'`));
+  await menu();
+  assert(await run(`modelList.querySelector('button').firstChild.data === 'choice-b'`));
+  await run(`modelSearch.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}))`);
+  assert(await run(`document.activeElement === modelList.querySelector('button')`));
+  await run(`document.activeElement.click()`);
+  await wait(win, `runMode.innerText === 'choice-b' && !preferences.open`);
+  assert.equal(requests.length, 6);
+  child = await open();
+  const otherClosed = once(child.webContents, 'destroyed');
+  await js(child, 'offline.click()');
+  await otherClosed;
+  await wait(win, `!preferences.open && runMode.innerText === '离线回声'`);
+  targetTopic = '随想录';
+  await run(`topicList.querySelector('button').click()`);
+  await idle();
+  assert(await run(`runMode.innerText === 'choice-b'`));
+  console.log('PASS independent topic grant / arrows / no automatic chat / independent revocation');
   child = await open();
   const revoked = once(child.webContents, 'destroyed');
   await js(child, 'offline.click()');

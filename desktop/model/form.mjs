@@ -130,6 +130,11 @@ address.oninput = () => {
 };
 key.oninput = () => { if (discovered.length) clearCandidates(); };
 search.oninput = display;
+search.onkeydown = event => {
+  if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229) return;
+  event.preventDefault();
+  candidates.querySelector('button')?.click();
+};
 model.oninput = display;
 form.addEventListener('invalid', event => {
   if (event.target.closest('details')) byId('advanced').open = true;
