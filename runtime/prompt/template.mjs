@@ -17,7 +17,7 @@ function checked(text) {
 }
 
 // Only trusted main-process registrations. Providers are capabilities, not templates.
-export function createPrompt({ system, variables = {}, data = {}, resources,
+export function createPrompt({ system, variables = {}, data = {}, resources, agentName,
   timeZone = 'Asia/Shanghai', now = () => new Date() }) {
   checked(system);
   if (!system.trim() || typeof now !== 'function' || typeof timeZone !== 'string') fail('INVALID_PROMPT');
@@ -56,6 +56,7 @@ export function createPrompt({ system, variables = {}, data = {}, resources,
     }
     async function resolve(name, target) {
       if (++references > 256 || stack.size >= 8) fail('PROMPT_LIMIT');
+      if (name === 'AgentName' && agentName !== undefined) return append(target, checked(agentName));
       if (stack.has(name)) fail('PROMPT_CYCLE');
       const binding = bindings.get(name);
       const external = typeof binding === 'function';

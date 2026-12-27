@@ -6,6 +6,7 @@ import { bindNavigation, bindTurns } from './navigation.mjs';
 import { bindPreferences } from './preferences.mjs';
 import { mountMotion } from './motion.mjs';
 import { createSend } from './composer/send.mjs';
+import { bindModelPicker } from './composer/model-picker.mjs';
 import { mountMessages } from './render/index.mjs';
 
 const get = id => document.getElementById(id);
@@ -122,18 +123,13 @@ export function mountShell({ agents, topics }, directory) {
   const modeButton = get('runMode');
   const preferences = get('preferences');
   const createForModel = get('createForModel');
-  const onlineChoice = get('onlineChoice');
   const offlineChoice = get('offlineChoice');
   let configureNew = false;
   function showModel() {
     const { modelId, online, usage } = modes.get(topic?.scope) ?? {};
     const label = online ? modelId : offlineChoice.textContent;
     picker.hidePopover();
-    onlineChoice.hidden = !modelId;
-    onlineChoice.textContent = modelId ?? '';
-    onlineChoice.ariaPressed = String(!!online);
     offlineChoice.ariaPressed = String(!online);
-    get('modelHint').hidden = !!modelId;
     modeButton.firstElementChild.textContent = label;
     modeButton.title = `选择模型 · ${label}`;
     modeButton.ariaLabel = modeButton.title;
@@ -153,14 +149,7 @@ export function mountShell({ agents, topics }, directory) {
       if (topic?.scope === scope) showModel();
     });
     signal.addEventListener('abort', unsubscribe, { once: true });
-    async function applyMode(request) {
-      const chosen = topic;
-      const result = await request;
-      if (result.error && topic === chosen) {
-        status.textContent = result.error;
-        status.classList.add('attention');
-      }
-    }
+    bindModelPicker(window.foldModel, () => topic?.scope, signal);
     preferences.addEventListener('toggle', async () => {
       if (!preferences.open || !topic) return;
       const panel = get('modelPanel');
@@ -173,14 +162,6 @@ export function mountShell({ agents, topics }, directory) {
       configureNew = true;
       get('directoryEditor').addEventListener('close', () => { configureNew = false; }, { once: true, signal });
       get('createTopic').click();
-    }, { signal });
-    picker.addEventListener('click', event => {
-      const choice = event.target.closest('button');
-      if (!choice) return;
-      picker.hidePopover();
-      modeButton.focus({ preventScroll: true });
-      if (choice.ariaPressed === 'true') return;
-      return applyMode(window.foldModel.select(topic.scope, choice === onlineChoice));
     }, { signal });
   }
   const byAgent = Map.groupBy(topics.map(t => ({ ...t })), t => t.agentId);

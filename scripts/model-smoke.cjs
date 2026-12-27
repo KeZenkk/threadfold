@@ -24,6 +24,14 @@ const server = createServer(async (req, res) => {
   let body = '';
   req.setEncoding('utf8');
   for await (const chunk of req) body += chunk;
+  if (req.url === '/v1/models') {
+    assert.equal(req.method, 'GET');
+    assert.equal(body, '');
+    assert.equal(req.headers.authorization, 'Bearer demo-key');
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ data: [{ id: 'local-fixture' }, { id: 'choice-b' }, { id: 'not-selected' }] }));
+    return;
+  }
   requests.push({ url: req.url, authorized: req.headers.authorization === 'Bearer demo-key', ...JSON.parse(body) });
   res.writeHead(200, { 'content-type': 'text/event-stream' });
   if (requests.length === 3) {
@@ -44,22 +52,22 @@ async function exercise(root) {
   const agent = await registry.createAgent('星野');
   const topic = await registry.createTopic(agent.id, '随想录');
   await registry.createTopic(agent.id, '另一个话题');
-  const role = join(root, 'Agent', '示例.txt');
-  await fs.mkdir(join(root, 'Agent'));
+  const role = join(root, 'agents', agent.id, 'system.md');
+  await fs.mkdir(join(root, 'agents', agent.id), { recursive: true });
   await fs.writeFile(role, '角色甲 · {{Date}}');
   const baseUrl = `http://127.0.0.1:${server.address().port}/v1`;
   let approved = false;
-  dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [role] });
+  let targetTopic = '随想录';
   dialog.showMessageBox = async (_, opts) => {
-    assert((opts.message + opts.detail).includes(baseUrl) && opts.detail.includes('随想录'));
+    assert((opts.message + opts.detail).includes(baseUrl) && opts.detail.includes(targetTopic));
     return { response: Number(approved) };
   };
   const win = await openWindow(root);
   const run = source => js(win, source);
   const idle = () => wait(win, `document.querySelector('#status').dataset.phase === 'idle'`);
-  async function open() {
+  async function open(viaPicker = false) {
     const ready = once(app, 'web-contents-created');
-    await run('nextUiAccountSettingsBtn.click()');
+    await run(viaPicker ? 'manageModels.click()' : 'nextUiAccountSettingsBtn.click()');
     const [, contents] = await ready;
     await wait(win, `preferences.open && !preferences.getAnimations().length`);
     const child = win.contentView.children.find(v => v.webContents === contents);
@@ -83,10 +91,10 @@ async function exercise(root) {
   await wait(win, `chatMessages.textContent.includes('离线回声 · LOCAL-ONLY')`);
   await idle();
   await run('runMode.click()');
-  assert(await run(`modelPicker.matches(':popover-open') && onlineChoice.hidden && !preferences.open &&
-    offlineChoice.ariaPressed === 'true' && !modelPicker.querySelector('input')`));
-  await run('offlineChoice.click()');
-  let child = await open();
+  await wait(win, `modelPicker.matches(':popover-open') && modelHint.textContent.includes('添加服务商')`);
+  assert(await run(`!modelList.childElementCount && !preferences.open && document.activeElement === modelSearch &&
+    offlineChoice.ariaPressed === 'true' && !modelPicker.querySelector('input:not([type=search])')`));
+  let child = await open(true);
   await run(`nightMode.value='dark'; nightMode.dispatchEvent(new Event('change'))`);
   await wait(child, `document.documentElement.style.colorScheme === 'dark'`);
   win.setContentSize(500, 560);
@@ -96,8 +104,14 @@ async function exercise(root) {
   win.setContentSize(1100, 760);
   await run(`nightMode.value='light'; nightMode.dispatchEvent(new Event('change'))`);
   await wait(child, `document.documentElement.style.colorScheme === 'light' && innerWidth > 500`);
-  await js(child, `baseUrl.value='${baseUrl}'; modelId.value='local-fixture'; remember.checked=true; files.click()`);
-  await wait(child, `document.querySelector('#system').value.includes('{{示例}}')`);
+  assert(await js(child, `!advanced.open && !!document.querySelector('#folder')`));
+  await js(child, `key.value='stale'; baseUrl.value='${baseUrl}'; baseUrl.dispatchEvent(new Event('input'))`);
+  assert(await js(child, `!key.value`));
+  await js(child, `key.value='demo-key'; remember.checked=true; discover.click()`);
+  await wait(child, `!setup.inert && candidates.childElementCount === 3`);
+  await js(child, `candidates.querySelector('button').click(); candidates.querySelectorAll('input')[1].click()`);
+  assert(await js(child, `modelId.value === 'local-fixture' && !catalog.hidden`));
+  assert(await js(child, `!document.querySelector('#system, #files, textarea') && !window.modelSetup.files`));
   const submit = () => js(child, `key.value='demo-key'; document.querySelector('#apply').click(); key.value === ''`);
   assert(await submit());
   await wait(child, `document.querySelector('#error').textContent.includes('取消')`);
@@ -108,19 +122,24 @@ async function exercise(root) {
   await closed;
   await wait(win, `runMode.innerText === 'local-fixture'`);
   const saved = await fs.readFile(join(root, 'profile.json'), 'utf8');
-  assert(!saved.includes('demo-key') && !saved.includes('示例'));
+  assert(!saved.includes('demo-key') && !saved.includes('示例') && saved.includes('choice-b') && !saved.includes('not-selected'));
   await wait(win, `!preferences.open && !preferences.getAnimations().length`);
-  async function choose(button) {
+  async function menu() {
     await run('runMode.click()');
-    await wait(win, `modelPicker.matches(':popover-open') && !modelPicker.getAnimations().length`);
+    await wait(win, `modelPicker.matches(':popover-open') && !modelPicker.getAnimations().length && modelList.childElementCount === 2`);
     assert(await run(`(() => {
       const menu = modelPicker.getBoundingClientRect(), anchor = runMode.getBoundingClientRect();
-      return !onlineChoice.hidden && onlineChoice.textContent === 'local-fixture' &&
-        ${button}.ariaPressed === 'false' && menu.bottom <= anchor.top && menu.left >= 0 &&
-        Math.abs(menu.right - anchor.right) < 2 && !preferences.open;
-    })()`), '轻选菜单未对齐模型按钮或候选不符');
-    await run(`${button}.click()`);
-    await wait(win, `!modelPicker.matches(':popover-open') && ${button}.ariaPressed === 'true'`);
+      return menu.bottom <= anchor.top && menu.left >= 0 && menu.top >= 0 &&
+        Math.abs(menu.right - anchor.right) < 2 && !preferences.open && !modelList.textContent.includes('not-selected');
+    })()`), '菜单未对齐或候选范围错误');
+  }
+  async function choose(button) {
+    await menu();
+    const local = button === 'offlineChoice';
+    const target = local ? 'offlineChoice' : `modelList.querySelector('button')`;
+    assert(await run(`modelList.querySelector('button').firstChild.data === 'local-fixture' && ${target}.ariaPressed === 'false'`));
+    await run(`${target}.click()`);
+    await wait(win, `!modelPicker.matches(':popover-open') && offlineChoice.ariaPressed === '${local}' && !modelList.childElementCount`);
   }
   await send('第一问');
   await wait(win, `chatMessages.textContent.includes('第一段') && document.querySelector('#status').dataset.phase === 'running'`);
@@ -150,12 +169,12 @@ async function exercise(root) {
   assert(await run(`getComputedStyle(usageText).whiteSpace === 'pre-line'`));
   await run(`topicList.querySelectorAll('button')[1].click()`);
   await idle();
-  assert(await run(`runMode.innerText === '离线回声' && usageRow.hidden && onlineChoice.hidden && !onlineChoice.textContent`));
+  assert(await run(`runMode.innerText === '离线回声' && usageRow.hidden && !modelList.childElementCount`));
   assert((await run(`foldModel.select(${JSON.stringify(topic.scope)}, 'local-fixture')`)).error);
   await run(`topicList.querySelector('button').click()`);
   await idle();
   child = await open();
-  assert(await js(child, `!offline.hidden && modelId.value === 'local-fixture' && !system.value`));
+  assert(await js(child, `!offline.hidden && modelId.value === 'local-fixture' && !document.querySelector('#system')`));
   const note = join(root, 'note.md');
   const memo = join(root, 'memo.txt');
   await fs.writeFile(note, 'NOTE_SNAPSHOT');
@@ -198,6 +217,43 @@ async function exercise(root) {
   const disk = await fs.readFile(join(root, `topic-${topic.agentId}-${topic.id}`, 'history.json'), 'utf8');
   assert.doesNotMatch(JSON.stringify(requests[4]) + disk, /RECALL_MATCH|NOTE_SNAPSHOT|PRIVATE_HOP/);
   console.log('PASS scoped note + recall / two-hop usage / independent revoke / clean next turn');
+  await menu();
+  await run(`modelList.querySelectorAll('.model-star')[1].click()`);
+  assert(await run(`modelList.querySelector('button').firstChild.data === 'choice-b'`));
+  approved = false;
+  await run(`modelSearch.value='CHOICE'; modelSearch.dispatchEvent(new Event('input'));
+    modelSearch.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))`);
+  await wait(win, `!modelPicker.inert && modelHint.textContent.includes('已取消')`);
+  assert(await run(`modelList.childElementCount === 1 && runMode.innerText === 'local-fixture'`));
+  approved = true;
+  await run(`modelList.querySelector('button').click()`);
+  await wait(win, `runMode.innerText === 'choice-b' && !modelPicker.matches(':popover-open')`);
+  await send('切换后');
+  await idle();
+  assert.equal(requests[5].model, 'choice-b');
+  assert.deepEqual(requests[5].messages.map(m => m.content), ['角色乙', '切换后']);
+  console.log('PASS model discovery / candidate isolation / favorites / filter / cancel / clean switch');
+  targetTopic = '另一个话题';
+  await run(`topicList.querySelectorAll('button')[1].click()`);
+  await idle();
+  assert(await run(`runMode.innerText === '离线回声'`));
+  await menu();
+  assert(await run(`modelList.querySelector('button').firstChild.data === 'choice-b'`));
+  await run(`modelSearch.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}))`);
+  assert(await run(`document.activeElement === modelList.querySelector('button')`));
+  await run(`document.activeElement.click()`);
+  await wait(win, `runMode.innerText === 'choice-b' && !preferences.open`);
+  assert.equal(requests.length, 6);
+  child = await open();
+  const otherClosed = once(child.webContents, 'destroyed');
+  await js(child, 'offline.click()');
+  await otherClosed;
+  await wait(win, `!preferences.open && runMode.innerText === '离线回声'`);
+  targetTopic = '随想录';
+  await run(`topicList.querySelector('button').click()`);
+  await idle();
+  assert(await run(`runMode.innerText === 'choice-b'`));
+  console.log('PASS independent topic grant / arrows / no automatic chat / independent revocation');
   child = await open();
   const revoked = once(child.webContents, 'destroyed');
   await js(child, 'offline.click()');
@@ -206,8 +262,9 @@ async function exercise(root) {
   assert((await run(`foldModel.select(${JSON.stringify(topic.scope)}, true)`)).error);
   await send('本地');
   await idle();
-  assert.equal(requests.length, 5);
+  assert.equal(requests.length, 6);
   child = await open();
+  assert(await js(child, `document.querySelector('#saved').options.length === 3 && !key.value`));
   await js(child, `modelId.value='second-model'`);
   const enabled = once(child.webContents, 'destroyed');
   await submit();
@@ -215,10 +272,7 @@ async function exercise(root) {
   await wait(win, `runMode.innerText === 'second-model'`);
   child = await open();
   assert(await js(child, `!offline.hidden && modelId.value === 'second-model' && !key.value`));
-  const cancelled = once(child.webContents, 'destroyed');
-  await js(child, `document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}))`);
-  await cancelled;
-  assert(await run('!preferences.open'));
+  await dismiss();
   assert(!win.contentView.children.includes(child));
   const loaded = once(win.webContents, 'did-finish-load');
   win.reload();
@@ -226,9 +280,9 @@ async function exercise(root) {
   await idle();
   await send('重载');
   await idle();
-  assert.equal(requests.length, 5);
+  assert.equal(requests.length, 6);
   assert(await run(`chatMessages.textContent.includes('离线回声 · 重载')`));
-  console.log('PASS H2: trusted setup / cancel / SSE / usage / scoped history / template refresh / revoke / reload');
+  console.log('PASS H2: trusted setup / cancel / SSE / usage / scoped history / role refresh / revoke / reload');
 }
 
 app.whenReady().then(async () => {
