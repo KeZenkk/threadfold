@@ -511,7 +511,115 @@ test('reasoning alongside text: only visible text streams, persists and replays'
 const packet = (delta, finish_reason = null) => `data: ${JSON.stringify({
   choices: [{ index: 0, delta, finish_reason }],
 })}\n\n`;
-const reader = read => ({ name: 'peek', description: 'Read fixture', parameters: obj({}), read });
+const reader = read => ({ id: 'notes', version: '1', manual: 'fixture manual', loaded: true,
+  readers: [{ name: 'peek', description: 'Read fixture', parameters: obj({}), read }] });
+const ability = (id, action, ref, index = 0) => ({ index, id, type: 'function',
+  function: { name: 'vability', arguments: JSON.stringify({ action, ref }) } });
+const toolReply = (...tool_calls) => packet({ tool_calls }, 'tool_calls');
+const names = req => req.body.tools.map(t => t.function.name).sort();
+
+test('VAbility: discovery, manual, load and retire match actual POST and dispatch', async t => {
+  let reads = 0;
+  const { profile, requests } = await fixture(t, (res, i) => replyStream(res, [
+    toolReply(ability('a', 'list')), toolReply(ability('b', 'get', 'notes')),
+    toolReply(ability('c', 'load', 'notes')), toolReply(call('d'), ability('e', 'unload', 'notes', 1)),
+    frame('ok', 'stop'),
+  ][i - 1]));
+  const pack = { ...reader(() => { reads++; return 'bound-value'; }), loaded: false };
+  assert.equal(await createResponder(profile, undefined, undefined, [pack])(toolInput()), 'ok');
+  assert.deepEqual(requests.map(names), [['vability'], ['vability'], ['vability'], ['peek', 'vability'], ['vability']]);
+  assert.doesNotMatch(JSON.stringify(requests[0]), /fixture manual|Read fixture/);
+  assert.match(requests[1].body.messages.at(-1).content, /notes/);
+  assert.match(requests[2].body.messages.at(-1).content, /fixture manual/);
+  assert.match(JSON.stringify(requests[4]), /bound-value/);
+  assert.equal(reads, 1);
+});
+
+test('VAbility: preflight the entire batch before reading, including schema and catalog keys', async t => {
+  let reads = 0;
+  const cases = [[ability('a', 'load', 'notes'), call('b', 1)],
+    [call('a'), call('b', 1, '{"forged":true}')], [call('a'), ability('b', 'load', 'unknown', 1)]];
+  const { profile, requests } = await fixture(t, (res, i) => replyStream(res, toolReply(...cases[i - 1])));
+  for (const i of cases.keys()) {
+    const pack = { ...reader(() => { reads++; return 'bad'; }), loaded: i !== 0 };
+    await assert.rejects(createResponder(profile, undefined, undefined, [pack])(toolInput()), /INCOMPLETE/);
+    assert.equal(reads, 0);
+    assert.equal(requests.length, i + 1);
+  }
+});
+
+test('VAbility: replace definition and executable together; other Runs retain their original grant', async t => {
+  const seen = [];
+  const a = reader(() => { seen.push('A'); return 'old'; });
+  const b = { ...reader(() => { seen.push('B'); return 'new'; }), id: 'next', loaded: false };
+  b.readers[0].description = 'Updated fixture';
+  const { profile, requests } = await fixture(t, (res, i, body) => {
+    const second = body.messages.some(m => m.content === 'second');
+    const done = body.messages.some(m => m.role === 'tool' && ['old', 'new'].includes(m.content));
+    replyStream(res, done ? frame('ok', 'stop') : second || body.messages.some(m => m.role === 'tool') ? toolReply(call('r')) :
+      toolReply(ability('u', 'unload', 'notes'), ability('l', 'load', 'next', 1)));
+  });
+  const run = createResponder(profile, undefined, undefined, [a, b]);
+  await Promise.all([run(toolInput()), run(toolInput(undefined, 'second'))]);
+  assert.deepEqual(seen.sort(), ['A', 'B']);
+  for (const { body } of requests) {
+    const switched = body.messages.some(m => m.tool_call_id === 'l');
+    assert.equal(body.tools.find(x => x.function.name === 'peek').function.description, switched ? 'Updated fixture' : 'Read fixture');
+  }
+});
+
+test('VAbility: reject numeric refs and contradictory signature fragments before any dispatch', async t => {
+  const cases = [toolReply(call('x'), ability('y', 'load', 42, 1)),
+    ...['top', 'google'].map(kind => {
+      const sig = s => kind === 'top' ? { thought_signature: s } : { extra_content: { google: { thought_signature: s } } };
+      return packet({ tool_calls: [call('x'), { ...call('y', 1, '{'), ...sig('A') }] }) +
+        toolReply({ index: 1, function: { arguments: '}' }, ...sig('B') });
+    })];
+  const { profile, requests } = await fixture(t, (res, i) => replyStream(res, cases[i - 1] ?? frame('unexpected', 'stop')));
+  const read = t.mock.fn(() => 'private');
+  const run = createResponder(profile, undefined, undefined, [reader(read), { id: '42', manual: 'data', version: '1' }]);
+  for (const i of cases.keys()) {
+    await assert.rejects(run(toolInput()), /INCOMPLETE/);
+    assert.equal(read.mock.callCount(), 0);
+    assert.equal(requests.length, i + 1);
+  }
+});
+
+test('VAbility: revoking the profile aborts an in-flight reader synchronously', async t => {
+  const { profile, requests } = await fixture(t, res => replyStream(res, toolReply(call('x'))));
+  let cancelled;
+  const pack = reader((_args, signal) => {
+    profile.revoke();
+    cancelled = signal.aborted;
+    return 'late';
+  });
+  await assert.rejects(createResponder(profile, undefined, undefined, [pack])(toolInput()), /FORBIDDEN/);
+  assert.equal(cancelled, true);
+  assert.equal(requests.length, 1);
+});
+
+test('VAbility: drop only optional recall when the new definition fills the window', async t => {
+  const pack = { ...reader(() => 'unused'), loaded: false };
+  pack.readers[0].description = 'x'.repeat(1800);
+  const { profile, requests } = await fixture(t, (res, i) => replyStream(res,
+    i === 1 ? toolReply(ability('a', 'load', 'notes')) : frame('ok', 'stop')));
+  const snapshot = t.mock.fn(() => ({ tail: 'required', optional: 'recall' + 'y'.repeat(2200) }));
+  const run = createResponder(profile, { snapshot }, undefined, [pack]);
+  assert.equal(await run(toolInput()), 'ok');
+  assert.equal(snapshot.mock.callCount(), 1);
+  assert.match(requests[0].body.messages[1].content, /recall/);
+  assert.match(requests[1].body.messages[1].content, /^go.*required/s);
+  assert.doesNotMatch(requests[1].body.messages[1].content, /recall/);
+  assert.deepEqual(names(requests[1]), ['peek', 'vability']);
+});
+
+test('VAbility: unloaded definitions do not cost first-hop budget; oversized load never gets a second POST', async t => {
+  const pack = { ...reader(() => 'unused'), loaded: false };
+  pack.readers[0].description = 'x'.repeat(4096);
+  const { profile, requests } = await fixture(t, res => replyStream(res, toolReply(ability('a', 'load', 'notes'))));
+  await assert.rejects(createResponder(profile, undefined, undefined, [pack])(toolInput()), /CONTEXT_LIMIT/);
+  assert.equal(requests.length, 1);
+});
 const call = (id, index = 0, args = '{ }') => ({ index, id, type: 'function', function: { name: 'peek', arguments: args } });
 function replyStream(res, data) {
   res.writeHead(200, { 'content-type': 'text/event-stream' });

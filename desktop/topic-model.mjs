@@ -40,11 +40,13 @@ export function createTopicModel(publish) {
         return { ...base, optional };
       },
     } : prompt;
-    const readers = note ? [{ ...note.reader, read(args, signal) {
-      const text = note.reader.read(args, signal);
-      grant.current.reads++;
-      return text;
-    } }] : [];
+    const abilities = note ? [{ id: 'note', version: '1', loaded: true, manual: note.reader.description,
+      readers: [{ ...note.reader, read(args, signal) {
+        const text = note.reader.read(args, signal);
+        grant.current.reads++;
+        return text;
+      } }],
+    }] : [];
     const run = createResponder(grant.profile, source, ({ runId, usage }) => {
       const row = grant.current;
       if (active !== grant || controller.signal.aborted || row?.id !== runId) return;
@@ -54,7 +56,7 @@ export function createTopicModel(publish) {
         row.total[key] = a == null || b == null || !Number.isSafeInteger(a + b) ? null : a + b;
       }
       row.requests++;
-    }, readers);
+    }, abilities);
     grant.controller?.abort();
     if (grant.memory !== memory) grant.memory?.revoke?.();
     Object.assign(grant, { controller, run, note, memory });

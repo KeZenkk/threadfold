@@ -4,7 +4,7 @@ import { offlineProvider } from './provider.mjs';
 import { chatProvider } from './chat-provider.mjs';
 import { isText } from './history.mjs';
 import { createRequestMeter } from './request-meter.mjs';
-import { bindReaders, createToolRun } from './run-tools.mjs';
+import { bindAbilities, createToolRun } from './run-tools.mjs';
 
 // The desktop still injects no profile. No environment-driven fallback.
 export async function respond(input) {
@@ -13,8 +13,8 @@ export async function respond(input) {
   return run(input, projection, offlineProvider(projection.prompt));
 }
 
-export function createResponder(profile, prompt, onReport, readers = []) {
-  const tools = bindReaders(readers, profile);
+export function createResponder(profile, prompt, onReport, abilities = []) {
+  const catalog = bindAbilities(abilities, profile);
   const measure = typeof onReport === 'function' ? createRequestMeter(onReport) : null;
   const provider = chatProvider(profile);
   return async input => {
@@ -22,9 +22,9 @@ export function createResponder(profile, prompt, onReport, readers = []) {
     const snapshot = await prompt?.snapshot(input.signal, pendingTurn(input.history, input.runId).user);
     const signal = prompt?.signal ? AbortSignal.any([input.signal, prompt.signal]) : input.signal;
     if (signal.aborted) throw new Error(input.signal.aborted ? 'ABORTED' : 'FORBIDDEN');
-    const projection = project(input.history, input.runId, profile.config, snapshot, tools);
+    const toolRun = catalog.size ? createToolRun(catalog, profile) : null;
+    const projection = project(input.history, input.runId, profile.config, snapshot, toolRun?.tools);
     const meter = measure?.(input.meterScope, input.runId, projection.cuts);
-    const toolRun = tools.length ? createToolRun(tools) : null;
     const transport = provider.transport(signal, meter, toolRun, projection);
     let outcome = 'failed';
     try {
@@ -33,7 +33,7 @@ export function createResponder(profile, prompt, onReport, readers = []) {
       return text;
     } catch (error) {
       if (input.signal.aborted) throw new Error('ABORTED');
-      if (prompt?.signal?.aborted) throw new Error('FORBIDDEN');
+      if (prompt?.signal?.aborted || toolRun?.revokedDuringBatch) throw new Error('FORBIDDEN');
       throw new Error(projection.failure ?? transport.failure() ?? (error?.message === 'OUTPUT_LIMIT' ? 'OUTPUT_LIMIT' : 'INCOMPLETE'));
     } finally {
       toolRun?.clear();
@@ -47,7 +47,10 @@ async function run({ signal, delta, inbox }, { messages, prompt, transformContex
     model, transformContext, convertToLlm: items => items, toolExecution: 'sequential',
     finishTurn: turns && (turn => turns.finish(turn, inbox)),
     getSteeringMessages: inbox && turns?.steering,
-    prepareNextTurn: () => { delta('', 'replace'); },
+    prepareNextTurn: ({ context }) => {
+      delta('', 'replace');
+      return toolRun?.prepare(context);
+    },
   }, event => {
     if (event.type === 'message_end') {
       const { message } = event;

@@ -137,6 +137,10 @@ export async function discoverModels(base, key, caller) {
   return [...ids];
 }
 
+// Keep the controller private and the profile's public three-key contract intact.
+const revocations = new WeakMap();
+export const profileRevocation = profile => revocations.get(profile);
+
 // Trusted main-process configuration and in-memory credential holder.
 export function createModelProfile(config, apiKey) {
   const values = readPlainConfig(config);
@@ -162,13 +166,17 @@ export function createModelProfile(config, apiKey) {
     return authHeader;
   }
 
+  const controller = new AbortController();
   function revoke() {
     authHeader = null;
+    controller.abort();
   }
 
-  return Object.freeze({
+  const profile = Object.freeze({
     config: frozenConfig,
     authorize: Object.freeze(authorize),
     revoke: Object.freeze(revoke),
   });
+  revocations.set(profile, controller.signal);
+  return profile;
 }

@@ -74,7 +74,22 @@ export function project({ turns }, runId, config, snapshot, tools = []) {
 
   // Chat Completions compatibility: one bounded user copy, never another Pi
   // input. The prompt identity belongs to this pending run, not its text.
-  const wire = { ...prompt, content: prompt.content + leaves.map(item => item.text).join('') };
+  let wire = { ...prompt, content: prompt.content + leaves.map(item => item.text).join('') };
+  const optional = leaves.find(item => item.source === 'optional');
+  if (optional) {
+    // Only the final Chat Completions encoding knows the cost of a newly
+    // loaded declaration and the preceding signed exchanges. Fail closed if
+    // the provider has changed the one-row-per-message prefix.
+    projection.dropOptional = body => {
+      const payload = JSON.parse(body);
+      const row = payload.messages[messages.length];
+      if (row?.role !== 'user' || row.content !== wire.content) throw new Error('INVALID_PREFIX');
+      row.content = wire.content.slice(0, -optional.text.length);
+      wire = { ...prompt, content: row.content };
+      delete projection.dropOptional;
+      return JSON.stringify(payload);
+    };
+  }
   projection.transformContext = items => {
     if (projection.failure) return [];
     const at = items.indexOf(prompt);

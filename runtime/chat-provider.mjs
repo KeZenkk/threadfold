@@ -62,9 +62,17 @@ export function chatProvider(profile) {
       if (projection?.failure) throw new Error(projection.failure);
       if (!permit || init?.method !== 'POST' || String(url) !== `${baseUrl}/chat/completions` ||
           typeof init.body !== 'string') throw new Error('FORBIDDEN');
-      if (Buffer.byteLength(init.body) > contextWindow - (toolRun ? 64 : 0)) {
-        failure = 'CONTEXT_LIMIT';
-        throw new Error(failure);
+      const limit = contextWindow - (toolRun ? 64 : 0);
+      let body = init.body;
+      if (Buffer.byteLength(body) > limit) {
+        if (projection?.dropOptional) {
+          try { body = projection.dropOptional(body); }
+          catch { failure = 'INVALID_PREFIX'; throw new Error(failure); }
+        }
+        if (body === init.body || Buffer.byteLength(body) > limit) {
+          failure = 'CONTEXT_LIMIT';
+          throw new Error(failure);
+        }
       }
       const { batch } = permit;
       permit = undefined;
@@ -74,10 +82,10 @@ export function chatProvider(profile) {
       let authorization;
       try { authorization = profile.authorize(String(url)); }
       catch { failure = 'FORBIDDEN'; throw new Error(failure); }
-      meter?.request(init.body);
+      meter?.request(body);
       batch?.dispatched();
       const res = await fetch(url, {
-        method: 'POST', signal: bound, redirect: 'manual', credentials: 'omit', body: init.body,
+        method: 'POST', signal: bound, redirect: 'manual', credentials: 'omit', body,
         headers: { authorization, 'content-type': 'application/json', accept: 'text/event-stream' },
       });
       if (res.status !== 200 || !res.body || !/^text\/event-stream(?:\s*;|$)/i.test(res.headers.get('content-type') ?? '')) {
