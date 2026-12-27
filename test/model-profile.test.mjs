@@ -89,8 +89,8 @@ test('accepts valid loopback and HTTPS profiles, normalizes baseUrl and optional
   const nullProto = Object.assign(Object.create(null), {
     baseUrl: 'https://api.example.test/v1',
     modelId: `0${'a._:/-'.repeat(21)}x`,
-    contextWindow: 1048576,
-    maxTokens: 8192,
+    contextWindow: 2_097_152,
+    maxTokens: 65_536,
     temperature: 2,
   });
   const maxKey = `${'!~#$%^&*()-_=+[]{}|;:\',.<>?/\\"'}${'k'.repeat(4066)}`;
@@ -98,8 +98,8 @@ test('accepts valid loopback and HTTPS profiles, normalizes baseUrl and optional
   assert.equal(maxKey.length, 4096);
   const boundary = createModelProfile(nullProto, maxKey);
   assert.equal(boundary.config.modelId, nullProto.modelId);
-  assert.equal(boundary.config.contextWindow, 1048576);
-  assert.equal(boundary.config.maxTokens, 8192);
+  assert.equal(boundary.config.contextWindow, 2_097_152);
+  assert.equal(boundary.config.maxTokens, 65_536);
   assert.equal(boundary.config.temperature, 2);
   const { authorize, revoke } = boundary;
   assert.equal(authorize('https://api.example.test/v1/chat/completions'), `Bearer ${maxKey}`);
@@ -415,12 +415,12 @@ test('rejects invalid baseUrl, modelId, numeric bounds and apiKey with INVALID_P
     assertExactError(() => createModelProfile(makeConfig({ modelId }), FAKE_KEY), 'INVALID_PROFILE');
   }
 
-  const badWindows = [255, 1048577, 0, -256, 512.5, NaN, Infinity, -Infinity, '32768', 32768n, null];
+  const badWindows = [255, Number.MAX_SAFE_INTEGER + 1, 0, -256, 512.5, NaN, Infinity, -Infinity, '32768', 32768n, null];
   for (const contextWindow of badWindows) {
     assertExactError(() => createModelProfile(makeConfig({ contextWindow, maxTokens: 1 }), FAKE_KEY), 'INVALID_PROFILE');
   }
 
-  const badMaxTokens = [0, -1, 8193, 10.5, NaN, Infinity, -Infinity, '512', 512n, null];
+  const badMaxTokens = [0, -1, Number.MAX_SAFE_INTEGER + 1, 10.5, NaN, Infinity, -Infinity, '512', 512n, null];
   for (const maxTokens of badMaxTokens) {
     assertExactError(() => createModelProfile(makeConfig({ maxTokens }), FAKE_KEY), 'INVALID_PROFILE');
   }

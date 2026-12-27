@@ -11,7 +11,7 @@ const publicFailures = new Set(['OUTPUT_LIMIT', 'CONTEXT_LIMIT', 'STREAM_LIMIT',
 export function createSession(history, notify = () => {}, execute = respond, deadline = 30000) {
   // Identity only; no topic name, path or durable telemetry ID.
   const meterScope = Object.freeze({});
-  // Bounded by the 512 turns in this topic. Only overlay the cloned UI snapshot.
+  // Only overlay the cloned UI snapshot; never modify persisted turns.
   const failures = new Map();
   let active;
   let closing = false;
@@ -100,7 +100,7 @@ export function createSession(history, notify = () => {}, execute = respond, dea
       return { runId: run.runId, revision: run.revision, status: 'pending' };
     }, error => {
       active = undefined;
-      return { error: error.code === 'ENOSPC' || error.message === 'FULL' ? 'FULL' : 'STORAGE' };
+      return { error: error.code === 'ENOSPC' ? 'FULL' : 'STORAGE' };
     });
     return run.ack;
   }

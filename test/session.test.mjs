@@ -222,3 +222,24 @@ for (const stage of ['before-text', 'after-text']) {
     assert.equal(saved.turns[1].assistant, 'new');
   });
 }
+
+test('history v1 reopens >2 MiB and appends a long 513th pair without losing data', async t => {
+  const { file, dir } = await fixture(t);
+  const turns = Array.from({ length: 512 }, () => ({
+    requestId: randomUUID(), runId: randomUUID(), user: '历史', assistant: '甲'.repeat(1500), status: 'completed',
+  }));
+  await fs.writeFile(file, JSON.stringify({ version: 1, revision: 1024, turns }));
+  assert.ok((await fs.stat(file)).size > 2 ** 21);
+  const history = await openHistory(dir);
+  const request = { ...input(1024), user: '长问题🦋'.repeat(4096) };
+  const runId = randomUUID(), answer = '长回复🐳'.repeat(4096);
+  await history.begin(request, runId);
+  await history.finish(runId, 1025, 'completed', answer);
+  const reopened = await openHistory(dir);
+  const doc = reopened.read();
+  assert.equal(doc.turns.length, 513);
+  assert.deepEqual(doc.turns.slice(0, 512), turns);
+  assert.equal(doc.turns.at(-1).user, request.user);
+  assert.equal(doc.turns.at(-1).assistant, answer);
+  assert.deepEqual(reopened.receipt(request.requestId, request.user), { runId, revision: 1026, status: 'completed' });
+});

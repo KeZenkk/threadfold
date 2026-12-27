@@ -3,13 +3,12 @@ import * as fs from 'node:fs/promises';
 import { join } from 'node:path';
 
 export const isId = value => typeof value === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value);
-export const isText = value => typeof value === 'string' && value.length <= 8192 && !!value.trim();
-const maxBytes = 2 * 1024 * 1024;
+export const isText = value => typeof value === 'string' && /\S/.test(value);
 
 function parse(raw) {
   const doc = JSON.parse(raw);
   const ids = new Set();
-  const valid = doc?.version === 1 && Array.isArray(doc.turns) && doc.turns.length <= 512 &&
+  const valid = doc?.version === 1 && Array.isArray(doc.turns) &&
     doc.revision === doc.turns.length * 2 - Number(doc.turns.at(-1)?.status === 'pending') &&
     doc.turns.every((t, i) => {
       if (!isId(t?.requestId) || !isId(t.runId) || ids.has(t.requestId) || ids.has(t.runId) ||
@@ -35,7 +34,7 @@ export async function openHistory(dir, io = fs) {
   }
   async function load() {
     const stat = await io.lstat(path);
-    if (!stat.isFile() || stat.size > maxBytes) throw new Error('INVALID_HISTORY');
+    if (!stat.isFile()) throw new Error('INVALID_HISTORY');
     return io.readFile(path, 'utf8');
   }
   let raw = await load();
@@ -45,9 +44,6 @@ export async function openHistory(dir, io = fs) {
     if (writing) throw new Error('BUSY');
     const next = { version: 1, revision: doc.revision + 1, turns };
     const data = JSON.stringify(next);
-    // Reserve space for the worst-case escaped final text before dispatch.
-    const room = turns.at(-1).status === 'pending' ? 6 * 8192 + 128 : 0;
-    if (turns.length > 512 || Buffer.byteLength(data) + room > maxBytes) throw new Error('FULL');
     const tmp = path + '.' + randomUUID() + '.tmp';
     writing = true;
     try {

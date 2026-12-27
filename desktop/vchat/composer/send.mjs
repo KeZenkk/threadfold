@@ -9,7 +9,7 @@ const labels = {
 };
 const errors = {
   BUSY: '当前页还在回复，已保留草稿。', STALE: '历史已更新，请确认后再发。',
-  STORAGE: '历史不可写或已更改，请检查文件。', FULL: '历史或磁盘已满。',
+  STORAGE: '历史不可写或已更改，请检查文件。', FULL: '磁盘空间不足，请清理后重试。',
   CLOSED: '正在关闭，请保存后重开。', UNSAVED: labels.unsaved,
 };
 
