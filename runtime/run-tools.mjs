@@ -82,7 +82,7 @@ export function createToolRun(catalog, profile, runId, fold) {
     },
   };
   function snapshot(ids) {
-    const tools = [...ids].flatMap(id => catalog.get(id).tools);
+    const tools = [...catalog.values()].flatMap(pack => ids.has(pack.id) ? pack.tools : []);
     if (tools.length > 16 || new Set(tools.map(tool => tool.name)).size !== tools.length) invalid();
     return [...tools, entry];
   }

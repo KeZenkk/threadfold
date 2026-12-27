@@ -627,6 +627,24 @@ test('project: no model-supplied query, operation, selector injection or stale g
   assert.equal(requests.length, 1);
 });
 
+test('VAbility: outbound declarations follow catalog order regardless of load order', async t => {
+  const pack = (id, name) => {
+    const base = reader(() => 'ok');
+    return { ...base, id, loaded: false, readers: [{ ...base.readers[0], name }] };
+  };
+  const catalog = [pack('zeta', 'z_read'), pack('alpha', 'a_read')];
+  async function load(first, second) {
+    const { profile, requests } = await fixture(t, (res, i) => replyStream(res, i === 1
+      ? toolReply(ability('one', 'load', first), ability('two', 'load', second, 1))
+      : frame('ok', 'stop')));
+    assert.equal(await createResponder(profile, undefined, undefined, catalog)(toolInput()), 'ok');
+    return requests[1].body.tools;
+  }
+  const forward = await load('zeta', 'alpha');
+  assert.deepEqual(forward.map(tool => tool.function.name), ['vability', 'z_read', 'a_read']);
+  assert.equal(JSON.stringify(await load('alpha', 'zeta')), JSON.stringify(forward));
+});
+
 test('VAbility: discovery, manual, load and retire match actual POST and dispatch', async t => {
   let reads = 0;
   const { profile, requests } = await fixture(t, (res, i) => replyStream(res, [
