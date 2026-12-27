@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>折页 · 由工程证据驱动的 Agent Loop</title>
+<style>
+*{box-sizing:border-box}body{margin:0;--paper:#f5f5ef;--panel:#fffefa;--ink:#152e35;--dim:#50646a;--line:#cbd5d1;--base:#225887;--baseBg:#eef4fc;--v:#006b59;--vBg:#e4f5ec;--warn:#97440b;--warnBg:#fff0db;--grid:#dce2dd;--wire:#637a79;background:var(--paper);color:var(--ink);font:15px/1.65 system-ui,"Microsoft YaHei",sans-serif}
+@media(prefers-color-scheme:dark){body{--paper:#101b21;--panel:#14252c;--ink:#eef4f3;--dim:#b2c6cd;--line:#38515a;--base:#9bcdfa;--baseBg:#1b3448;--v:#74e1c1;--vBg:#143d37;--warn:#ffc285;--warnBg:#453326;--grid:#283d44;--wire:#90aeaf}}
+main{max-width:1160px;margin:auto;padding:32px 32px 50px}h1,h2,h3,p{margin:0}h1{font-size:clamp(24px,3.35vw,38px);letter-spacing:-.04em;line-height:1.3;margin:12px 0 8px}h2{font-size:21px;letter-spacing:-.03em}h3{font-size:16px}a{color:var(--base);text-underline-offset:4px}button,select{font:inherit;color:inherit;cursor:pointer}button:focus-visible,select:focus-visible,a:focus-visible{outline:3px solid var(--base);outline-offset:4px}code,.mono,.mark,small{font:12px/1.5 ui-monospace,Consolas,monospace;letter-spacing:.03em}code{background:var(--paper);color:var(--v);padding:2px 4px;overflow-wrap:anywhere}.mast,.tools,.legend,.nodehead,.nav,.status{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.mast{color:var(--v);letter-spacing:.1em;font-weight:700}.brand{display:flex;align-items:center;gap:10px}.brand svg{width:32px;height:32px}.intro,.sub,.foot,small{color:var(--dim)}.intro{font-size:16px}.tools{margin:24px 0 12px}.legend{gap:16px;justify-content:flex-start;font-size:13px}.legend span{display:flex;align-items:center;gap:7px}.legend i{width:18px;border-top:3px solid var(--base)}.legend i.add{border-top:3px dashed var(--v)}.legend i.back{border-color:var(--warn)}select{appearance:auto;background:var(--panel);padding:8px 10px;border:1px solid var(--line);border-radius:8px;font-size:14px;max-width:100%}.tools label{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--dim);flex-wrap:wrap}.tools select{color:var(--ink)}
+.board{background:var(--panel);border:1px solid var(--line);border-radius:18px;overflow:hidden}.scope{background:radial-gradient(var(--grid) .8px,transparent .9px) 0 0/16px 16px;padding:20px 24px 24px}.status{margin-bottom:18px}.status>div{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.mark{font-weight:bold;color:var(--v);letter-spacing:.09em}.status .sub{font-size:13px}.path{display:grid;grid-template-columns:minmax(0,1fr) 9% minmax(0,1fr) 9% minmax(0,1fr);grid-template-areas:'n0 e1 n1 e2 n2' '. . fb . e3' 'n5 e5 n4 e4 n3';grid-template-rows:auto 76px auto;align-items:stretch}.node{position:relative;display:flex;flex-direction:column;text-align:left;gap:2px;border:1.5px solid var(--base);border-radius:12px;padding:13px 16px 15px;background:var(--baseBg);color:var(--ink);--tone:var(--base);--tint:var(--baseBg);min-width:0}.node.add{--tone:var(--v);--tint:var(--vBg);background:var(--tint);border:1.5px dashed var(--v)}.node[aria-pressed=true]{box-shadow:0 0 0 3px var(--panel),0 0 0 5px var(--tone)}.node:hover{background:color-mix(in srgb,var(--tone) 13%,var(--tint))}.nodehead{width:100%;font-weight:bold;color:var(--tone);font-family:ui-monospace,Consolas,monospace;font-size:12px;letter-spacing:.03em;gap:2px}.nodehead svg{width:30px;height:27px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}.node strong{font-size:clamp(16px,1.7vw,20px);margin:4px 0 0;line-height:1.4}.node .desc{font-size:14px;color:var(--dim);overflow-wrap:anywhere}.node .tag{font-size:12px;color:var(--tone);margin-top:auto;padding-top:7px;overflow-wrap:anywhere}.edge{position:relative;display:flex;align-items:center;justify-content:center;color:var(--wire);font-size:12px;line-height:1.3;min-width:0}.edge svg{position:absolute;width:calc(100% - 18px);height:18px;fill:none;stroke:currentColor;stroke-width:1.6}.edge span{position:relative;bottom:16px;white-space:nowrap;color:var(--dim)}.vertical svg{height:calc(100% - 18px);width:18px}.edge.vertical span{bottom:auto;left:48px}.edge.back,.back span{color:var(--warn)}.back span{font-weight:600}.edge.vertical.back span{left:61px}.edge.back svg{stroke-dasharray:4 3}.edge.back path{stroke-dasharray:none}.idle{opacity:.56}.edge.go svg{stroke-width:2.7;color:var(--v)}.edge.back.go svg{color:var(--warn)}.edge.go span{font-weight:bold}.detail{display:grid;grid-template-columns:1.02fr 1fr;gap:30px;border-top:1px solid var(--line);padding:18px 24px 20px}.detail p{font-size:14px;line-height:1.75;margin-top:5px}.detail h3{color:var(--base)}.detail .risk h3{color:var(--warn)}.nav{padding:12px 24px;border-top:1px solid var(--line);background:var(--paper);font-size:13px}.nav button{border:1px solid var(--line);border-radius:8px;padding:6px 14px;background:var(--panel);font-weight:600}.nav button:last-child{background:var(--ink);color:var(--panel);border-color:var(--ink)}.nav button:disabled{opacity:.42;cursor:default}.nav>div{display:flex;gap:8px}.nav #count{font-variant-numeric:tabular-nums}.strip{margin:18px 0 0;display:grid;grid-template-columns:1fr 1fr 1fr;border-block:1px solid var(--line);padding:16px 0;gap:20px}.strip div{font-size:14px;color:var(--dim)}.strip strong{display:block;color:var(--ink);font-size:15px;margin-bottom:3px}.strip strong b{color:var(--v);margin-right:5px}.part{margin-top:30px}.rows{margin-top:10px}.row{display:grid;grid-template-columns:20% 1fr 1.2fr;gap:15px;padding:13px 0;border-top:1px solid var(--line);font-size:14px}.row strong{color:var(--ink)}.row span:last-child{color:var(--dim)}.foot{border-top:1px solid var(--line);margin-top:20px;padding-top:15px;font-size:13px}.foot a{margin-right:8px}.part>p{margin-top:9px;font-size:14px}.tip{color:var(--dim);font-size:13px;margin-top:8px}.onlyphone{display:none}
+@media(max-width:850px){main{padding:20px}.scope{padding:16px}.node{padding:10px}.nodehead{font-size:11px}.nodehead svg{width:23px}.node .desc{font-size:13px}.path{grid-template-columns:minmax(0,1fr) 9% minmax(0,1fr) 9% minmax(0,1fr)}.edge.vertical span{left:42px}.detail{padding:17px;gap:16px}.edge span{font-size:11px}.node .tag{font-size:11px}}
+@media(max-width:660px){main{padding:18px 12px}.mast{font-size:13px}.mast small{font-size:11px}.intro{font-size:14px}.scope{padding:16px}.path{display:flex;flex-direction:column}.node{display:grid;grid-template-columns:1fr auto;gap:3px 6px;padding:10px 14px}.nodehead{grid-column:1/-1}.nodehead svg{height:20px;width:24px}.node .tag{font-size:12px;align-self:center;margin:0;padding:0}.node .desc{grid-column:1/-1;grid-row:3}.node strong{margin:0}.edge{height:36px}.edge svg{display:none}.edge:before{content:'↓';font-size:20px;margin-right:8px}.edge.back:before{content:'↶'}.edge span,.edge.vertical span,.edge.vertical.back span{left:auto;bottom:auto;font-size:12px}.onlyphone{display:inline}.detail,.strip,.row{grid-template-columns:1fr;gap:12px}.row{gap:4px}.nav{padding:12px 14px}.nav button{min-height:44px}.nav #count{width:100%}.tools{margin-top:15px}.tools select{font-size:16px;min-height:44px}.legend{gap:11px;font-size:12px}.status{gap:4px}.node .tag{max-width:128px}.part{margin-top:24px}.board{border-radius:12px}}
+@media print{body{--paper:white;--panel:white;--ink:#132e31;--dim:#40555c;--base:#134e73;--v:#036348;--warn:#863507;--baseBg:white;--vBg:white;--line:#bfcacb;--wire:#506067}.nav,.tools label,.tip{display:none}main{padding:0}.part,.board,.row{break-inside:avoid}.node[aria-pressed=true]{box-shadow:none}}
+</style>
+</head>
+<body>
+<main>
+<header class="mast"><div class="brand"><svg viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 6l14 6 16-8v22l-16 7-14-6zM17 12v21M8 3l13 6v17l8-4"/></svg>THREADFOLD　折页</div><small>AGENT KERNEL　/　设计提案 01</small></header>
+<h1>一个推理循环，两种完成条件</h1>
+<p class="intro">日常对话交付回答。工程任务还要确认，验收证据对当前代码仍然有效。</p>
+<div class="tools"><div class="legend"><span><i></i>已有内核</span><span><i class="add"></i>拟议接入</span><span><i class="back"></i>需要重新判断</span></div><label>查看路径<select id="scenario"><option>内核全景</option><option>示例 · 修复撤权竞态</option><option>测试后代码又变了</option><option>写入没有回执</option><option>用户说先别改</option><option>普通对话</option></select></label></div>
+<section class="board" aria-label="折页内核运行路径">
+<div class="scope"><div class="status"><div><span class="mark" id="mode">ENGINEERING</span><strong id="headline">工程模式 · 绑定一个获准的项目</strong></div><span class="sub" id="status">Session 管生命周期，Pi 负责推理</span></div>
+<div class="path" id="path"></div></div>
+<div class="detail" aria-live="polite"><div><h3 id="title"></h3><p id="normal"></p></div><div class="risk"><h3 id="boundary"></h3><p id="exception"></p></div></div>
+<div class="nav"><span id="count"></span><div><button type="button" id="prev">上一步</button><button type="button" id="next">下一步 →</button></div></div>
+</section>
+<div class="strip"><div><strong><b>01</b> 折页记住承诺</strong>用户原话、授权范围、当前指令与最终答复。纠偏约束后续动作，撤销既有修改需要单独指令。</div><div><strong><b>02</b> V 工程记录事实</strong>首页、Todo、修改批次和差异是跨会话线索。读取当前工作树复核，避免把历史记录当成现状。</div><div><strong><b>03</b> V 记忆补充经验</strong>按需召回，预算紧张时先舍弃。经验可以帮助选择方案，不能授予写权限或证明测试通过。</div></div>
+<section class="part"><h2>借五个做法，少建五套机制</h2>
+<p class="sub">每行左侧链接到参考源码。中间是借鉴点，右侧是折页的取舍。</p>
+<div class="rows">
+<div class="row"><strong><a href="https://github.com/MiniMax-AI/minimax-code/blob/83d6ef829e74471eef2ab0adfac9fad361c71967/packages/agent-core/src/pi-turn-runner/index.ts#L1-L16">MiniMax Code ↗</a></strong><span>由宿主装配单轮模型、工具和事件。</span><span>保留 Pi 的续跳和工具配对。Run 增加工程绑定，不再嵌套一个自动续跑的模型循环。</span></div>
+<div class="row"><strong><a href="https://github.com/MoonshotAI/kimi-code/blob/f7f4e2fccf0acfaa25c5ac68142e80d35e13e74f/packages/agent-core-v2/src/agent/contextMemory/compactionRetention.ts#L383-L410">Kimi Code ↗</a></strong><span>把工具调用和对应结果视作一个单元。</span><span>轮内保留协议配对，轮外保留可重查的代码位置和版本。大段源码随用随取。</span></div>
+<div class="row"><strong><a href="https://github.com/deepseek-ai/deepseek-harness/blob/a27af8b2726eccfcbdbffc1c79b5100248bb81bc/docs/architecture.zh.md#L125-L131">DeepSeek Harness ↗</a></strong><span>分别处理展示流、尝试记录和模型输入。</span><span>聊天历史留问答，V 工程留变更。只补一份最小操作记录，避免复制完整施工日志。</span></div>
+<div class="row"><strong><a href="https://github.com/zai-org/ZCode/blob/82a618d43999f50b22115cfba5d602ec2c6b9e8b/apps/zcode-cli/packages/core/src/runtime/methods/steering.ts#L506-L573">ZCode ↗</a></strong><span>区分本轮纠偏和下一项任务。</span><span>停止与撤权立即生效。补充信息在工具结果配对后进入，下一项任务留作独立输入。</span></div>
+<div class="row"><strong><a href="https://github.com/MayDay-wpf/snow-cli/blob/26d9f09f27faf9e6abbabb2de7d78868d06576f9/source/utils/task/goalManager.ts#L28-L49">Snow CLI ↗</a></strong><span>目标跨轮存在，工具可<a href="https://github.com/MayDay-wpf/snow-cli/blob/26d9f09f27faf9e6abbabb2de7d78868d06576f9/source/hooks/conversation/core/conversationSetup.ts#L35-L52">按需发现</a>。</span><span>工程首页与 Todo 已能承载进度。只向模型提供本步可用的动作，不常驻整本工具手册。</span></div>
+</div></section>
+<section class="part"><h2>真正新增的状态</h2><p>一份运行内的工程绑定，包含项目、可选 Todo、授权世代、当前目标和验收条件。普通聊天没有这份绑定。跨轮只保存无法从工程恢复的必要信息。</p>
+<div class="rows">
+<div class="row"><strong>操作记录</strong><span>写前保存操作 ID、计划摘要、目标文件与基线版本。</span><span>写后补回执与批次。若进程退出或未收到响应，先复核历史和实际文件。无法确认时明确挂起，禁止盲目重发。</span></div>
+<div class="row"><strong>验收记录</strong><span>验收项、检查命令、输入版本、退出码、实际运行数和结果。</span><span>校验前后核对相关源码、配置和依赖。范围无法确定时扩大复验范围。缺记录、零项执行、截断影响判断时均保留未验证状态。</span></div>
+<div class="row"><strong>恢复边界</strong><span>换角色或重开后，按当前授权重新绑定项目，加载首页、Todo 及最近差异。</span><span>共享工程进展，私有记忆、凭据和历史授权不随之转移。旧胶囊过期或内容漂移就重新预演。</span></div>
+</div></section>
+<p class="foot">本图是设计提案，交互仅演示状态变化。蓝色表示已有职责，绿虚线表示折页计划新增的接线或判断。工程侧已有的能力无需重写。现状参见 <a href="agent-kernel.md">内核指南</a><a href="backend-api.md">后端接口</a></p>
+</main>
+<script>
+'use strict';
+const get=id=>document.getElementById(id);
+const symbols=[
+'M5 4H25V19H15L9 24V19H5Z M10 9H20M10 14H17',
+'M3 9L15 3L27 9L15 15Z M3 14L15 20L27 14 M3 19L15 25L27 19',
+'M25 13A10 10 0 0 0 7 7L5 10 M5 5V10H10 M5 15A10 10 0 0 0 23 21L25 18 M25 23V18H20 M12 10L18 14L12 18Z',
+'M3 6H13L16 9H27V23H3Z M8 15H14 M11 12V18 M18 15H23',
+'M7 3H23V24H7Z M11 9L13 11L18 6 M11 16H19M11 20H17',
+'M4 7L15 3L26 7V20L15 24L4 20Z M4 7L15 11L26 7 M10 16L14 19L20 13'];
+const nodes=[
+['SESSION','接纳用户意图','目标、约束、验收条件','先绑定授权，再落盘','Session 只接纳一次输入','在首次异步等待前锁定本轮执行器与授权世代。拟议扩展把目标、约束、验收条件附在本轮，关联已授权的项目和可选 Todo。','纠偏的边界','“先别继续”立刻禁止后续写入。已经完成的批次保留。回滚需要独立、明确的操作意图。'],
+['CONTEXT','按需组装上下文','当前请求、历史、资料','代码按版本重查','上下文由当前任务决定','复用已有投影。增量读取工程首页、目标 Todo、最近相关差异，再按路径与符号取代码。代码引用携带版本和用途，预算不足先移除可选记忆。','旧结论可能失效','引用重用前检查内容版本。符号图仅用于定位，实际代码和运行结果优先。敏感资料必须符合当前模型的出站授权。'],
+['PI LOOP','模型决定下一步','回答或提出工具调用','单一推理循环','Pi 负责模型与工具交替','工具声明取当前授权和当前阶段的交集。沿用串行执行与现有调用上限。工具结果配对后，补充指令才能进入下一跳。','工具名不代表权限','模型只提议动作。宿主在每次出站与执行前重查授权。连续重复且无新证据时停止重试，报告卡点。'],
+['V FORGE','执行获准的动作','查证、预演、提交、测试','宿主控制写入','工程适配器只开放所需动作','读取通过限定范围的 Query。修改先 stageEdit，检查差异、截断和歧义，再由宿主用胶囊交给 EditCode。测试单独授权并记录实际结果。','无法确认写入时','写前持久化操作记录。回执丢失就查 q.history、q.diff 与实际文件。Bash 可以产生额外副作用，不能承诺随批次回滚。'],
+['EVIDENCE','核对验收证据','结果是否覆盖当前版本','有效才允许报完成','在工具结果返回时核对','宿主按验收项登记证据。绑定测试命令、相关输入版本、执行数量和结论。交付前再次检查。只重验受影响的项目，范围不明时扩大复验。','验收失败怎样继续','仍在工具轮次且有可行下一步，沿 05 → 02 更新可见证据，由 Pi 续跳。模型已经停下时，如实交付未完成项，不另开无限循环。'],
+['HISTORY','结算并交付','终稿、依据、待验项','Session 只结算一次','回答与工程验收分开','模型给出终稿后由 Session 提交。可以成功交付“修复已写入、测试尚未通过”的回答，同时保持工程 Todo 未完成。','保存失败只重试保存','保留已确认批次和结果，不重复执行模型与工程动作。重开会话后重新取得授权、核对未决操作。']];
+const edges=[['01','e1','目标'],['12','e2','输入'],['23','e3','提议'],['34','e4','回执'],['41','fb',''],['45','e5','结论']];
+const cases=[
+['工程模式 · 绑定一个获准的项目','Session 管生命周期，Pi 负责推理',[0,1,2,3,4,5]],
+['修复撤权后仍读取笔记的问题','合成示例 · 不操作真实工程',[0,1,2,3,4,5],['约定验收条件，撤权后读取次数必须为零，正常授权仍能读取。','查找 reader 真正被调用的位置，同时读取现有回归测试。','提议在执行前复查授权，并用可控屏障复现撤权时序。','预演源码与测试的同批修改。宿主核对授权与差异后提交，执行两条检查。','示例中两条检查都通过，相关文件在测试前后保持一致。','返回修改批次、验收结果和未覆盖范围。工程完成与回答保存分别确认。']],
+['测试后，有人修改了相关文件','合成示例 · 让旧证据失效',[3,4,1,2,3,4,5],['第一次验证基于版本 A，随后其他参与者改动了同一处实现。','交付前发现当前版本 B 与证据 A 不符，原有通过记录失效。','只取 A 到 B 的相关差异，同时保留用户目标和原有授权边界。','按差异判断应重跑哪些检查。没有必要重写原补丁。','针对版本 B 重跑受影响的检查，记录实际执行数与退出码。','检查结果覆盖 B，验收前后输入一致。','报告基于 B 的结论，明确旧版本的结果没有用于本次验收。']],
+['发出写入请求后，连接中断','合成示例 · 先核对再决定',[3,4,1,5],['已保存操作意图并发出提交，但没有收到可确认的回执。','标为结果未知，同时冻结相同写入。超时不能证明修改失败。','读取工程历史、对应批次差异和文件版本。若仍不能确定归属，就保留未决状态。','示例中证据不足，返回“写入状态待核实”。不重发、不自动回滚、不标记完成。']],
+['“先回答我，别再写了”','合成示例 · 纠偏保留成果',[0,3,4,5],['即时禁止后续写入，保留问题本身。当前指令改变了接下来允许的动作。','丢弃尚未提交的提议。已经发出的操作先核对结果，已确认批次不动。','列出已完成、尚未执行和状态未知的部分。未收到撤销要求。','仅回答用户的问题。没有新写入，没有回滚，工程进度保留。']],
+['普通对话 · 无工程绑定','同一个内核，跳过工程分支',[0,1,2,5],['接纳当前话题的一次输入，默认离线，在线模型按话题授权。','组装角色、已获准的问答和本轮可选记忆。不读取工程首页或代码。','模型给出最终答复。没有工程工具时，直接交还 Session。','提交本轮的最后回答，无需创建工程、Todo 或验收记录。']]
+];
+const board=get('path'), order=[0,1,2,3,4,5];
+for(const id of order){
+ const item=nodes[id], el=document.createElement('button');
+ el.className='node'+(id===3||id===4?' add':'');el.type='button';el.id='step'+id;el.style.gridArea='n'+id;
+ el.innerHTML='<span class="nodehead"><span>0'+(id+1)+' / '+item[0]+'</span><svg viewBox="0 0 30 28" aria-hidden="true"><path d="'+symbols[id]+'"/></svg></span><strong>'+item[1]+'</strong><span class="desc">'+item[2]+'</span><span class="tag">'+item[3]+'</span>';
+ el.addEventListener('click',()=>{const r=cases[scene][2];let s=r.indexOf(id);if(s<0){scene=0;s=id}position=s;paint()});board.append(el);
+ for(const [pair,area,label] of edges.filter(e=>Number(e[0][0])===id)){
+  const vertical=area==='fb'||area==='e3', reverse=area==='e4'||area==='e5'||area==='fb';
+  const line=document.createElement('div');line.className='edge'+(vertical?' vertical':'')+(area==='fb'?' back':'');line.style.gridArea=area;line.id='line'+pair;
+  line.innerHTML='<svg aria-hidden="true"><defs><marker id="head'+pair+'" orient="auto" markerUnits="userSpaceOnUse" refX="9" refY="5" markerWidth="10" markerHeight="10"><path d="M1 1 L9 5 L1 9" stroke-linejoin="round"/></marker></defs><line '+(vertical?'x1="50%" x2="50%" y1="'+(reverse?98:2)+'%" y2="'+(reverse?2:98)+'%"':'y1="50%" y2="50%" x1="'+(reverse?98:2)+'%" x2="'+(reverse?2:98)+'%"')+' marker-end="url(#head'+pair+')"/></svg><span>'+(area==='fb'?'补证据 · 回到 02':label)+'</span>';
+  board.append(line);
+ }
+}
+let scene=0,position=4;
+function paint(){
+ const [headline,status,route,trace]=cases[scene];const id=route[position],data=nodes[id];
+ get('scenario').selectedIndex=scene;get('mode').textContent=scene===5?'CHAT':scene===0?'ENGINEERING':'TRACE / 0'+scene;
+ get('headline').textContent=headline; get('status').textContent=status;
+ for(const n of order){const el=get('step'+n);el.setAttribute('aria-pressed',String(id===n));el.classList.toggle('idle',!route.includes(n));}
+ for(const [pair,area] of edges){const el=get('line'+pair);el.classList.toggle('go',scene!==0&&pair===''+id+route[position+1]);el.classList.toggle('idle',scene===5&&['e3','e4','e5','fb'].includes(area));}
+ get('title').textContent='0'+(id+1)+'　'+(trace?data[1]:data[4]);get('normal').textContent=trace?trace[position]:data[5];
+ get('boundary').textContent=scene===5?'工程侧保持关闭':data[6];get('exception').textContent=scene===5?'此次对话不发起 V 工程查询、写入或测试。日记召回仍需独立授权。':data[7];
+ get('count').textContent=trace?'第 '+(position+1)+' / '+route.length+' 步　'+route.map(n=>'0'+(n+1)).join(' → '):'选择节点查看职责与边界';
+ get('prev').disabled=position===0;get('next').textContent=position===route.length-1?'从头查看 ↺':'下一步 →';
+}
+get('prev').onclick=()=>{position=Math.max(0,position-1);paint()};
+get('next').onclick=()=>{position=(position+1)%cases[scene][2].length;paint()};
+get('scenario').onchange=e=>{scene=e.target.selectedIndex;position=scene===0?4:0;paint()};paint();
+</script>
+</body>
+</html>

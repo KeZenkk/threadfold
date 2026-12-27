@@ -16,7 +16,12 @@ export function bindPreferences(signal) {
     dialog.style.setProperty('--source-y', (y - innerHeight / 2) + 'px');
     dialog.showModal();
   };
-  on(trigger, 'click', toggle);
+  on(trigger, 'click', () => {
+    // Give showModal a stable return target even if the window was inactive.
+    // Ctrl+, still restores whichever editor was focused.
+    trigger.focus({ preventScroll: true });
+    toggle();
+  });
   on(get('closePreferences'), 'click', () => dialog.close());
   on(document, 'keydown', event => {
     if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;

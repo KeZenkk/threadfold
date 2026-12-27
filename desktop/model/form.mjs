@@ -30,11 +30,19 @@ async function run(action) {
 
 function showSources({ tools, memory }) {
   byId('noteAccess').textContent = tools ? '撤销全文工具' : '授权全文工具';
-  byId('recallAccess').textContent = memory ? '撤销关键词记忆' : '授权关键词记忆';
+  const diary = memory?.port != null;
+  byId('recallAccess').textContent = diary ? '撤销 VCP 日记' : memory ? '撤销关键词记忆' : '授权关键词记忆';
+  byId('diarySettings').hidden = !!memory;
+  if (memory) {
+    byId('vcp').reset();
+    byId('diarySettings').open = false;
+  }
   const hits = memory?.lines;
   const lines = hits == null ? '尚未检索' : hits.length ? `第 ${hits.join('、')} 行` : '未命中';
   byId('sourceInfo').textContent = [tools && `工具可读取全文：${tools}`,
-    memory && `每轮最多三行：${memory.name}（${lines}）`].filter(Boolean).join('；');
+    diary ? 'VCP · 127.0.0.1:' + memory.port + ' · ' + memory.name + '（' +
+      (memory.unavailable ? '本轮已跳过' : memory.hits == null ? '尚未检索' : '命中 ' + memory.hits + ' 条') + '）'
+      : memory && '每轮最多三行：' + memory.name + '（' + lines + '）'].filter(Boolean).join('；');
   byId('noteAccess').onclick = () => updateSource(() => api.note(!tools));
   byId('recallAccess').onclick = () => updateSource(() => api.recall(!memory));
 }
@@ -43,6 +51,20 @@ async function updateSource(action) {
   const result = await run(action);
   if (result) showSources(result.sources);
 }
+
+byId('vcp').onsubmit = event => {
+  event.preventDefault();
+  const secret = byId('diaryToken').value;
+  byId('diaryToken').value = '';
+  updateSource(() => api.vcp(byId('diaryPort').valueAsNumber, byId('diaryName').value.trim(), secret));
+};
+byId('forget').onclick = async () => {
+  const result = await run(() => api.forget());
+  if (!result?.isolated) return;
+  byId('vcp').reset();
+  showSources(result.sources);
+  status.textContent = '已隔离旧上下文，保留本地聊天记录。';
+};
 
 const address = byId('baseUrl');
 const model = byId('modelId');

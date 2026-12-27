@@ -17,6 +17,7 @@ export function createTopicModel(publish) {
     active = next;
     if (previous) {
       previous.controller.abort();
+      previous.memory?.revoke?.();
       previous.profile.revoke();
       previous.resources?.revoke();
     }
@@ -31,8 +32,12 @@ export function createTopicModel(publish) {
       signal: prompt?.signal,
       async snapshot(signal, user) {
         const base = await prompt?.snapshot(signal);
-        const hits = memory.recall(user, signal);
-        return { ...base, tail: [base?.tail, hits].filter(Boolean).join('\n') };
+        signal.throwIfAborted();
+        prompt?.signal?.throwIfAborted();
+        const optional = await memory.recall(user, signal);
+        signal.throwIfAborted();
+        if (typeof optional !== 'string') throw new Error('PROMPT_UNAVAILABLE');
+        return { ...base, optional };
       },
     } : prompt;
     const readers = note ? [{ ...note.reader, read(args, signal) {
@@ -51,6 +56,7 @@ export function createTopicModel(publish) {
       row.requests++;
     }, readers);
     grant.controller?.abort();
+    if (grant.memory !== memory) grant.memory?.revoke?.();
     Object.assign(grant, { controller, run, note, memory });
   }
 
@@ -71,6 +77,17 @@ export function createTopicModel(publish) {
     else throw new Error('INVALID_SOURCE');
   }
 
+  // No grant survives a restart. Clear the whole outbound prefix, including
+  // answers that might quote an earlier source or depend on such a quote.
+  function forget(signal) {
+    if (!active || signal !== active.controller.signal || signal.aborted) throw new Error('FORBIDDEN');
+    bind(active);
+    active.runs.clear();
+    active.current = undefined;
+    active.usage = null;
+    notify();
+  }
+
   function select(online) {
     active.online = online;
     notify();
@@ -80,17 +97,24 @@ export function createTopicModel(publish) {
     if (active) replace(null);
   }
 
-  async function execute(input) {
+  function bindRun() {
     const grant = active;
-    if (!grant?.online) return respond(input);
+    if (!grant?.online) return { mode: 'offline', execute: respond };
+    // Source changes mutate the grant in place. Pin this generation before begin.
+    const { run, controller: { signal: revoked } } = grant;
+    return { mode: 'online', revoked, execute: input => online(input, grant, run, revoked) };
+  }
+
+  async function online(input, grant, run, revoked) {
+    revoked.throwIfAborted();
 
     // Offline turns can sit between two online turns. Never replay them on resume.
     grant.runs.add(input.runId);
     const row = grant.current = { id: input.runId, requests: 0, reads: 0 };
-    const signal = AbortSignal.any([input.signal, grant.controller.signal]);
+    const signal = AbortSignal.any([input.signal, revoked]);
     let answer;
     try {
-      answer = await grant.run({
+      answer = await run({
         ...input, signal, history: { turns: input.history.turns.filter(turn => grant.runs.has(turn.runId)) },
         delta(chunk) { if (!signal.aborted) input.delta(chunk); },
       });
@@ -108,6 +132,6 @@ export function createTopicModel(publish) {
     return answer;
   }
 
-  return { execute, activate, select, revoke, state, sources, setSource,
+  return { bindRun, execute: input => bindRun().execute(input), activate, select, revoke, state, sources, setSource, forget,
     get identity() { return active?.controller.signal; }, get config() { return active?.profile.config; } };
 }

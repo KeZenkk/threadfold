@@ -16,13 +16,13 @@ export function bindReaders(readers, profile) {
       async execute(_id, args, parent) {
         const signal = AbortSignal.any([parent, AbortSignal.timeout(30000)]);
         signal.throwIfAborted();
-        profile.authorize(`${profile.config.baseUrl}/chat/completions`);
         const cancelled = Promise.withResolvers();
         const abort = () => cancelled.reject(new Error('ABORTED'));
         signal.addEventListener('abort', abort, { once: true });
         try {
           const text = await Promise.race([cancelled.promise, Promise.resolve().then(() => {
             signal.throwIfAborted();
+            profile.authorize(`${profile.config.baseUrl}/chat/completions`);
             return read(args, signal);
           })]);
           signal.throwIfAborted();
@@ -43,12 +43,8 @@ export function createToolRun(tools) {
   const pending = new Map();
   let fields = {};
   let batches = 0;
-  let finish;
   function capture(chunk) {
-    if (chunk.choices?.length > 1) invalid();
-    const choice = chunk.choices?.[0];
-    if (choice?.finish_reason != null) finish = choice.finish_reason;
-    const delta = choice?.delta;
+    const delta = chunk?.choices?.[0]?.delta;
     if (!delta) return;
     for (const key of ['reasoning_content', 'reasoning', 'reasoning_text']) {
       if (delta[key] == null) continue;
@@ -77,8 +73,9 @@ export function createToolRun(tools) {
   // Pi emits message_end before executing any tool, even on malformed stops.
   function accept(message) {
     const blocks = message.content.filter(part => part.type === 'toolCall');
-    if (!blocks.length && !pending.size) return;
-    if (finish !== 'tool_calls' || message.stopReason !== 'toolUse' || blocks.length !== pending.size ||
+    if (!blocks.length && !pending.size && message.stopReason !== 'toolUse') return;
+    if (!blocks.length || message.rawStopReason !== 'tool_calls' || message.stopReason !== 'toolUse' ||
+        blocks.length !== pending.size ||
         batches >= 8 || calls.size + blocks.length > 16) invalid();
     for (const [index, block] of blocks.entries()) {
       const call = pending.get(index);
@@ -87,7 +84,6 @@ export function createToolRun(tools) {
           !isDeepStrictEqual(JSON.parse(call.args), block.arguments)) invalid();
       calls.set(call.id, { ...call, fields });
     }
-    finish = undefined;
     batches++;
     pending.clear();
     fields = {};
@@ -107,6 +103,6 @@ export function createToolRun(tools) {
     if (remaining.size) invalid();
   }
   return { tools, capture, accept, restore, allowedPosts: () => batches + 1,
-    clear() { calls.clear(); pending.clear(); fields = {}; batches = 0; finish = undefined; },
+    clear() { calls.clear(); pending.clear(); fields = {}; batches = 0; },
   };
 }

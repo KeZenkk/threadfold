@@ -8,7 +8,9 @@ const publicFailures = new Set(['OUTPUT_LIMIT', 'CONTEXT_LIMIT', 'INVALID_STREAM
   'HTTP_401', 'HTTP_403', 'HTTP_404', 'HTTP_429']);
 
 // One instance per registered scope. No writer other than this session.
-export function createSession(history, notify = () => {}, execute = respond, deadline) {
+export function createSession(history, notify = () => {}, executor = respond, deadline) {
+  // Fixed executors (offline and tests) and a desktop binding share one dispatch path.
+  const bindRun = typeof executor === 'function' ? () => ({ execute: executor }) : executor.bindRun;
   // Identity only; no topic name, path or durable telemetry ID.
   const meterScope = Object.freeze({});
   // Only overlay the cloned UI snapshot; never modify persisted turns.
@@ -45,8 +47,11 @@ export function createSession(history, notify = () => {}, execute = respond, dea
       return false;
     }
   }
-  async function drive(run) {
+  async function drive(run, { execute, revoked }) {
     const { signal } = run.controller;
+    const revoke = () => run.controller.abort('stop');
+    if (revoked?.aborted) revoke();
+    else revoked?.addEventListener('abort', revoke, { once: true });
     const timer = deadline == null ? undefined : setTimeout(() => run.controller.abort('timeout'), deadline);
     const aborted = Promise.withResolvers();
     const interrupt = () => aborted.resolve(null);
@@ -75,6 +80,7 @@ export function createSession(history, notify = () => {}, execute = respond, dea
       run.text = '';
     } finally {
       clearTimeout(timer);
+      revoked?.removeEventListener('abort', revoke);
       signal.removeEventListener('abort', interrupt);
     }
     return commit(run);
@@ -88,13 +94,19 @@ export function createSession(history, notify = () => {}, execute = respond, dea
     if (prior) return prior;
     if (active) return { error: active.phase === 'unsaved' ? 'UNSAVED' : 'BUSY' };
     if (revision !== history.revision) return { error: 'STALE' };
+    const binding = bindRun();
     const run = { requestId, user, runId: randomUUID(), controller: new AbortController(),
       revision: revision + 1, phase: 'starting', seq: 0, text: '' };
     active = run;
     run.ack = history.begin({ requestId, user, revision }, run.runId).then(() => {
-      run.phase = 'running';
-      publish(run, 'started');
-      run.done = drive(run);
+      if (binding.revoked?.aborted || run.controller.signal.aborted) {
+        run.status = 'cancelled';
+        run.done = commit(run);
+      } else {
+        run.phase = 'running';
+        publish(run, 'started');
+        run.done = drive(run, binding);
+      }
       return { runId: run.runId, revision: run.revision, status: 'pending' };
     }, error => {
       active = undefined;
