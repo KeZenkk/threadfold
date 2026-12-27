@@ -713,13 +713,18 @@ test('VAbility: drop only optional recall when the new definition fills the wind
   const { profile, requests } = await fixture(t, (res, i) => replyStream(res,
     i === 1 ? toolReply(ability('a', 'load', 'notes')) : frame('ok', 'stop')));
   const snapshot = t.mock.fn(() => ({ tail: 'required', optional: 'recall' + 'y'.repeat(2200) }));
-  const run = createResponder(profile, { snapshot }, undefined, [pack]);
+  const reports = [];
+  const run = createResponder(profile, { snapshot }, r => reports.push(r), [pack]);
   assert.equal(await run(toolInput()), 'ok');
   assert.equal(snapshot.mock.callCount(), 1);
   assert.match(requests[0].body.messages[1].content, /recall/);
   assert.match(requests[1].body.messages[1].content, /^go.*required/s);
   assert.doesNotMatch(requests[1].body.messages[1].content, /recall/);
   assert.deepEqual(names(requests[1]), ['peek', 'vability']);
+  const [first, next] = requests.map(({ body }) => Buffer.byteLength(JSON.stringify(body.messages[1])));
+  assert.deepEqual(reports[0].cuts, [{ source: 'optional', bytes: first - next, reason: 'CONTEXT_LIMIT' }]);
+  assert.equal(reports[1].cuts, undefined);
+  assert.doesNotMatch(JSON.stringify(reports), /recall|required/);
 });
 
 test('VAbility: unloaded definitions do not cost first-hop budget; oversized load never gets a second POST', async t => {

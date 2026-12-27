@@ -59,7 +59,7 @@ export function project({ turns }, runId, config, snapshot, tools = [], ink) {
     if (snapshot?.optional) {
       const extra = reference(snapshot.optional);
       const bytes = jsonBytes(extra) - 2;
-      if (bytes <= available) leaves.push({ source: 'optional', text: extra });
+      if (bytes <= available) leaves.push({ source: 'optional', text: extra, bytes });
       else cuts.push({ source: 'optional', bytes, reason: 'CONTEXT_LIMIT' });
     }
     if (dropped) cuts.push({ source: 'history', bytes: dropped, reason: 'CONTEXT_LIMIT' });
@@ -107,6 +107,7 @@ export function project({ turns }, runId, config, snapshot, tools = [], ink) {
       if (row?.role !== 'user' || row.content !== wire.content) throw new Error('INVALID_PREFIX');
       row.content = wire.content.slice(0, -optional.text.length);
       wire = { ...prompt, content: row.content };
+      cuts.push({ source: 'optional', bytes: optional.bytes, reason: 'CONTEXT_LIMIT' });
       delete projection.dropOptional;
       return JSON.stringify(payload);
     };
