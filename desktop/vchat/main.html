@@ -199,6 +199,11 @@
             </header>
             <div class="chat-messages-container vcp-ui-scope" data-density="comfortable">
 
+                <section id="firstStep" hidden aria-labelledby="firstStepTitle">
+                    <h2 id="firstStepTitle">开始第一段对话</h2>
+                    <p id="firstStepHint">先给助手取个名字，之后可以随时修改。</p>
+                    <button id="firstStepAction" type="button">新建助手</button>
+                </section>
                 <div class="chat-messages" id="chatMessages" tabindex="0" aria-label="聊天记录"></div>
             </div>
 
@@ -210,7 +215,7 @@
                         <span class="composer-tool-light-half"><span class="composer-tool-light-travel"><span class="composer-tool-light-drop"></span></span></span>
                     </span>
                     <div class="attachment-preview-area" id="attachmentPreviewArea"></div>
-                    <textarea id="messageInput" placeholder="输入消息... (Shift+Enter 换行)" aria-label="消息内容" rows="1" disabled="" maxlength="8192"></textarea>
+                    <textarea id="messageInput" placeholder="输入消息，Shift + Enter 换行" aria-label="消息内容" rows="1" disabled="" maxlength="8192"></textarea>
                     <div class="chat-input-actions">
                         <button id="quickNewTopicBtn" disabled type="button" title="新建话题" aria-label="新建话题">
                             <span class="vcp-ui-icon" aria-hidden="true">add</span>
@@ -242,7 +247,7 @@
                             <span class="vcp-ui-icon" aria-hidden="true">arrow_upward</span>
                         </button>
                     </div>
-                </div><small class="preview-status" id="previewStatus" role="status"></small><small class="notice">离线回声 · 附件仅预览 · 仅本地运行</small>
+                </div><small class="preview-status" id="previewStatus" role="status"></small><small class="notice">本地离线回声 · 附件仅供预览，不会发送</small>
             </footer>
           </main>
 

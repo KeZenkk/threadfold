@@ -88,7 +88,8 @@ export function mountShell({ agents, topics }, directory) {
     if (!sidebar.hidden) sidebar.querySelector('.sidebar-tab-button.active')?.focus();
   }, { signal });
   document.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && !get('directoryEditor').open && compact.matches && !sidebar.hidden) {
+    if (event.key === 'Escape' && !event.isComposing && event.keyCode !== 229 && !event.defaultPrevented &&
+        !get('directoryEditor').open && compact.matches && !sidebar.hidden) {
       expand(false);
       toggle.focus();
     }
@@ -98,6 +99,9 @@ export function mountShell({ agents, topics }, directory) {
   }, { signal });
 
   let activeAgent, activeTopic, agent, topic;
+  const firstStep = get('firstStep');
+  const firstAction = get('firstStepAction');
+  firstAction.addEventListener('click', () => get(agent ? 'createTopic' : 'createAgent').click(), { signal });
   const byAgent = Map.groupBy(topics.map(t => ({ ...t })), t => t.agentId);
   const selected = new Map();
   function chooseTopic(button, item) {
@@ -106,6 +110,7 @@ export function mountShell({ agents, topics }, directory) {
     activeTopic?.removeAttribute('aria-current');
     activeTopic = button;
     topic = item;
+    firstStep.hidden = true;
     button.setAttribute('aria-current', 'true');
     get('topicName').textContent = item.name;
     get('renameTopic').disabled = !directory;
@@ -138,6 +143,10 @@ export function mountShell({ agents, topics }, directory) {
     if (!group.length) {
       get('renameTopic').disabled = input.disabled = true;
       get('topicName').textContent = '尚无话题';
+      get('firstStepTitle').textContent = '聊点什么？';
+      get('firstStepHint').textContent = '给第一个话题取个名字，消息会保存在本机。';
+      firstAction.textContent = '新建话题';
+      firstStep.hidden = !directory;
       preview?.(null);
       sender.select(null);
       return;
@@ -167,8 +176,12 @@ export function mountShell({ agents, topics }, directory) {
       topics.push(item);
       byAgent.get(item.agentId).push(item);
       chooseTopic(addTopic(item), item);
+      if (compact.matches) expand(false);
+      input.focus();
     } else {
       chooseAgent(addAgent(item), item);
+      if (compact.matches) expand(false);
+      firstAction.focus();
     }
     (isTopic ? activeTopic : activeAgent).scrollIntoView({ block: 'nearest' });
   }
@@ -178,7 +191,10 @@ export function mountShell({ agents, topics }, directory) {
     const button = addAgent(item);
     if (!activeAgent) chooseAgent(button, item);
   }
-  if (!activeAgent) status.textContent = '请先新建助手';
+  if (!activeAgent) {
+    status.textContent = '请先新建助手';
+    firstStep.hidden = !directory;
+  }
   if (directory) {
     get('createAgent').disabled = false;
     mountEditor(directory, () => ({ agent, topic }), apply, signal);

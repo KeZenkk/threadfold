@@ -4,7 +4,7 @@ export function bindNavigation(signal) {
   const on = (node, type, fn) => node.addEventListener(type, fn, { signal });
   const sidebar = get('sidebar');
   const tabs = [...sidebar.querySelectorAll('.sidebar-tab-button')];
-  function show(key) {
+  function show(key, focus = false) {
     for (const tab of tabs) {
       const selected = tab.dataset.tab === key;
       const panel = get(tab.getAttribute('aria-controls'));
@@ -14,25 +14,25 @@ export function bindNavigation(signal) {
       panel.classList.toggle('active', selected);
       panel.hidden = !selected;
       panel.setAttribute('aria-hidden', String(!selected));
+      if (selected && focus) tab.focus();
     }
   }
   for (const [i, tab] of tabs.entries()) {
     tab.setAttribute('role', 'tab');
     const name = tab.dataset.tab;
     tab.setAttribute('aria-controls', 'tabContent' + name[0].toUpperCase() + name.slice(1));
-    on(tab, 'click', () => show(name));
+    on(tab, 'click', () => show(name, true));
     on(tab, 'keydown', event => {
-      if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+      const positions = { Home: 0, End: tabs.length - 1, ArrowLeft: i - 1, ArrowRight: (i + 1) % tabs.length };
+      if (!Object.hasOwn(positions, event.key)) return;
       event.preventDefault();
-      const next = tabs[(i + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length];
-      next.click();
-      next.focus();
+      tabs.at(positions[event.key]).click();
     });
   }
   show('agents');
   function open(key) {
     if (sidebar.hidden) get('toggleSidebarModeBtn').click();
-    show(key);
+    show(key, true);
   }
   on(get('nextUiHomeTab'), 'click', () => get('messageInput').focus());
   on(get('showTopics'), 'click', () => open('topics'));

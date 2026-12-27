@@ -81,9 +81,9 @@ async function open(root, reopened) {
 async function checkPage(wc, reopened) {
   // 只传入固定的页面操作及 JSON 数据，不把测试能力挂到 window 上。
   const js = (fn, ...args) => wc.executeJavaScript(`(${fn})(...${JSON.stringify(args)})`);
-  async function wait(condition) {
+  async function wait(condition, ...args) {
     for (let i = 0; i < 160; i++) {
-      if (await js(condition)) return;
+      if (await js(condition, ...args)) return;
       await delay(50);
     }
     throw new Error(`等待超时: ${condition} / ${await js(() => document.querySelector('#status').textContent)}`);
@@ -303,6 +303,7 @@ async function checkPage(wc, reopened) {
     await change('createAgent', '临时');
     assert(await js(() => document.querySelector('#messageInput').disabled &&
       document.querySelector('#sendMessageBtn').disabled && !document.querySelector('#chatMessages').childElementCount));
+    await shot('first-topic');
     await change('renameAgent', '潮汐');
     await change('createTopic', '随想录');
     await wait(idle);
@@ -326,7 +327,21 @@ async function checkPage(wc, reopened) {
     await wait(idle);
     assert(await js(() => !document.querySelector('#attachmentPreviewArea canvas')));
     const win = BrowserWindow.fromWebContents(wc);
-    win.setContentSize(620, 720);
+    for (const width of [1100, 769, 768, 480, 620]) {
+      win.setContentSize(width, 720);
+      await wait(w => Math.abs(innerWidth - w) <= 1, width);
+      const hits = await js(async () => {
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        return ['toggleSidebarModeBtn', 'themeToggle', 'showTopics', 'quickNewTopicBtn', 'pickImage',
+          'workspacePickerBtn', 'sendMessageBtn'].map(id => {
+          const button = document.getElementById(id);
+          const { x, y, width, height } = button.getBoundingClientRect();
+          const target = document.elementFromPoint(x + width / 2, y + height / 2);
+          return { id, width, height, hit: button.contains(target) };
+        });
+      });
+      assert(hits.every(h => h.hit && h.width >= 36 && h.height >= 36), `${width}: ${JSON.stringify(hits)}`);
+    }
     await wait(() => innerWidth <= 760 && document.getElementById('sidebar').hidden);
     await shot('narrow');
     await click('#toggleSidebarModeBtn');
@@ -346,6 +361,21 @@ async function checkPage(wc, reopened) {
       assert(controls.every(item => item.reachable), JSON.stringify(controls));
     }
     await shot('narrow-sidebar');
+    await click('#showTopics');
+    assert(await js(() => {
+      const key = (key, isComposing = false) => document.activeElement.dispatchEvent(
+        new KeyboardEvent('keydown', { key, isComposing, bubbles: true, cancelable: true }));
+      const focused = name => document.activeElement.dataset.tab === name && document.activeElement.ariaSelected === 'true';
+      if (!focused('topics')) return false;
+      key('Home');
+      if (!focused('agents')) return false;
+      key('ArrowLeft');
+      if (!focused('settings')) return false;
+      key('Escape', true);
+      if (document.getElementById('sidebar').hidden) return false;
+      key('Escape');
+      return document.getElementById('sidebar').hidden && document.activeElement.id === 'toggleSidebarModeBtn';
+    }), '侧栏焦点、页签切换或输入法 Esc 异常');
     console.log('PASS narrow sidebar / preview cleared on scope change');
   }
 }

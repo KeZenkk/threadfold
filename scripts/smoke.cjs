@@ -65,13 +65,22 @@ async function exercise(root) {
   assert.equal(await js(`document.getElementById('messageInput').disabled`), true);
   assert.deepEqual(await js(`window.foldRegistry.listAgents()`), []);
 
-  await submitDialog('createAgent', agentName);
+  const firstAction = async label => assert.equal(await js(`(() => {
+    const action = document.getElementById('firstStepAction');
+    const r = action.getBoundingClientRect();
+    return action.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) && action.textContent;
+  })()`), label);
+  await firstAction('新建助手');
+  await submitDialog('firstStepAction', agentName);
   await wait(`document.querySelector('#agentList button')?.lastElementChild.textContent.trim() === ${JSON.stringify(agentName)}`);
   assert.equal(await js(`document.querySelectorAll('#topicList button').length`), 0);
   assert.equal(await js(`document.getElementById('messageInput').disabled`), true);
 
-  await submitDialog('createTopic', topicName);
+  await firstAction('新建话题');
+  assert.equal(await js('document.activeElement.id'), 'firstStepAction');
+  await submitDialog('firstStepAction', topicName);
   await wait(hasTopicAndInput);
+  assert.equal(await js("document.getElementById('firstStep').hidden && document.activeElement.id"), 'messageInput');
   assert.equal(await js(`document.querySelectorAll('#agentList button').length`), 1);
   assert.equal(await js(`document.querySelectorAll('#topicList button').length`), 1);
   assert.equal(await js(`document.querySelector('#agentList button').lastElementChild.textContent.trim()`), agentName);
