@@ -12,7 +12,6 @@ app.on('session-created', session => {
 
 async function openWindow(root) {
   const { previewBridge } = await import('../runtime/preview-ipc.mjs');
-  await require('node:fs/promises').mkdir(root, { recursive: true, mode: 0o700 });
   const { openRegistry } = await import('../runtime/registry.mjs');
   const { registryBridge } = await import('../runtime/registry-ipc.mjs');
   const registry = await openRegistry(root);
@@ -25,7 +24,6 @@ async function openWindow(root) {
     webPreferences: {
       preload: join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true,
       nodeIntegration: false, webviewTag: false, spellcheck: false, partition: 'threadfold-offline',
-      additionalArguments: ['--threadfold-directory'],
     },
   });
   win.setMenu(null);
