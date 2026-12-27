@@ -341,9 +341,25 @@ async function checkPage(wc, reopened) {
         });
       });
       assert(hits.every(h => h.hit && h.width >= 36 && h.height >= 36), `${width}: ${JSON.stringify(hits)}`);
+      const gap = await js(() => {
+        const log = document.getElementById('chatMessages');
+        return log.lastElementChild.getBoundingClientRect().bottom - log.parentElement.getBoundingClientRect().bottom;
+      });
+      assert(gap <= 1, `窗口 ${width}：末条超出视口 ${gap}px`);
     }
     await wait(() => innerWidth <= 760 && document.getElementById('sidebar').hidden);
     await shot('narrow');
+    await js(() => { document.getElementById('chatMessages').parentElement.scrollTop = 0; });
+    await js(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    win.setContentSize(620, 540);
+    await wait(() => innerHeight <= 541);
+    assert(await js(async () => {
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const port = document.getElementById('chatMessages').parentElement;
+      return port.scrollHeight > port.clientHeight && port.scrollTop === 0;
+    }), '缩放打断了上翻阅读');
+    win.setContentSize(620, 720);
+    await wait(() => innerHeight >= 719);
     await click('#toggleSidebarModeBtn');
     await wait(() => !document.getElementById('sidebar').hidden);
     assert(await js(() => getComputedStyle(document.getElementById('sidebar')).backgroundColor !== 'rgba(0, 0, 0, 0)'),

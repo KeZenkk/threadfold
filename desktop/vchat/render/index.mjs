@@ -19,6 +19,18 @@ function paint(entry, row) {
 /** Exclusive row root. The shell owns layout and supplies its scrollport. */
 export function mountMessages(root, viewport = root) {
   let entries = [];
+  const nearEnd = () => viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop < 60;
+  let pinned = true;
+  function trackReading() { pinned = nearEnd(); }
+  function followEnd() {
+    if (pinned) viewport.scrollTop = viewport.scrollHeight;
+  }
+  // Resizing the composer or loading fonts can reflow the last reply without a snapshot.
+  // Use the previous reading intent, not the gap after the resize.
+  const layout = new ResizeObserver(followEnd);
+  layout.observe(viewport);
+  if (root !== viewport) layout.observe(root);
+  viewport.addEventListener('scroll', trackReading, { passive: true });
 
   /** @param {readonly Row[]} rows */
   function update(rows) {
@@ -26,7 +38,7 @@ export function mountMessages(root, viewport = root) {
     let follow;
     function beforeWrite() {
       // Match the original page's near-bottom rule; no layout read on snapshot replay.
-      follow ??= viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop < 60;
+      follow ??= nearEnd();
     }
 
     // Live text, settling and appending do not require a map of historical keys.
@@ -60,11 +72,16 @@ export function mountMessages(root, viewport = root) {
       for (const entry of remaining.values()) entry.messageItem.remove();
       if (tail.firstChild) root.append(tail);
     }
-    if (follow) viewport.scrollTop = viewport.scrollHeight;
+    if (follow !== undefined) {
+      pinned = follow;
+      followEnd();
+    }
   }
 
   function dispose() {
     if (!root) return;
+    layout.disconnect();
+    viewport.removeEventListener('scroll', trackReading);
     root.replaceChildren();
     entries.length = 0;
     root = viewport = null;
