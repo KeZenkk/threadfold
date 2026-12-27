@@ -1,0 +1,118 @@
+#sidebar {
+  padding: var(--s2);
+  gap: var(--s2);
+  overflow-y: auto;
+  color: var(--ink);
+}
+
+#railSearch { flex: none; }
+#railQuery {
+  box-sizing: border-box;
+  width: 100%;
+  height: var(--control);
+  padding-inline: var(--s3);
+  border: 1px solid var(--edge);
+  border-radius: var(--corner);
+  background: var(--frost);
+  color: var(--ink);
+  font: var(--label) var(--ui-font);
+}
+#railQuery::placeholder { color: var(--muted); }
+
+/* Short assistant lists yield space to the topics; each list scrolls on its own. */
+#sidebar .sidebar-tab-content {
+  flex: 0 1 auto;
+  min-height: var(--control);
+  max-height: none;
+  overflow: hidden;
+  transform: none;
+  animation: none;
+}
+#sidebar:has(#topicList:not([hidden])) #tabContentAgents {
+  max-height: 50%;
+}
+#sidebar .sidebar-list-scroll:has(> [hidden]) {
+  height: 0;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+#sidebar .sidebar-list-scroll {
+  flex: 0 1 auto;
+  min-height: 0;
+  height: auto;
+  overflow-y: auto;
+  padding: 0;
+  scrollbar-color: var(--edge) transparent;
+}
+#sidebar :is(.agent-list, .topic-list) { padding: 0; }
+
+#sidebar :is(.agents-header, .topics-header-container) { flex: none; }
+#sidebar :is(.next-ui-agent-tools, .next-ui-topic-tools) {
+  width: 100%;
+  height: var(--control);
+  margin: 0;
+  gap: var(--s1);
+}
+#sidebar :is(.next-ui-agent-tools, .next-ui-topic-tools) button,
+#nextUiAccountSettingsBtn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: var(--control);
+  height: var(--control);
+  padding: 0;
+  gap: var(--s2);
+  border: 0;
+  border-radius: var(--corner);
+  color: var(--muted);
+  background: transparent;
+  font: 500 var(--label) var(--ui-font);
+  cursor: pointer;
+}
+#sidebar button[data-section], #sidebar > #nextUiAccountSettingsBtn {
+  justify-content: flex-start;
+  width: auto;
+  padding-inline: var(--s3);
+}
+#sidebar button[data-section] {
+  flex: 1;
+  font-weight: 600;
+}
+#sidebar button[data-section]::before {
+  content: '';
+  width: var(--s1);
+  height: var(--s1);
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  rotate: -45deg;
+}
+#sidebar button[aria-expanded="true"]::before { rotate: 45deg; }
+@media (prefers-reduced-motion: no-preference) {
+  #sidebar button[data-section]::before { transition: rotate var(--ui-ease); }
+  #sidebar .sidebar-list-scroll {
+    interpolate-size: allow-keywords;
+    transition: height var(--glide), opacity var(--ui-ease);
+  }
+  /* Keep the rows painted only during the closing clip. */
+  #sidebar .sidebar-list-scroll > ul { transition: display var(--glide) allow-discrete; }
+}
+#sidebar > #nextUiAccountSettingsBtn { margin-top: auto; }
+#sidebar button:disabled { cursor: default; opacity: .45; }
+#sidebar button:enabled:hover {
+  background: var(--selection);
+  color: var(--ink);
+}
+#sidebar button:focus-visible { outline-offset: -2px; }
+
+#sidebar :is(.agent-item, .topic-item), #sidebar li > button {
+  min-height: var(--control);
+  height: var(--control);
+}
+#sidebar li .avatar {
+  flex: none;
+  width: var(--s6);
+  height: var(--s6);
+}
+#sidebar li :is(.agent-name, .topic-name) { color: inherit; font: inherit; }

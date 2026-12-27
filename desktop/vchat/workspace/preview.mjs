@@ -12,9 +12,47 @@ export function mountPreview(api, signal) {
   const image = get('pickImage');
   const tray = images(get('attachmentPreviewArea'));
   let scope, epoch = 0, busy = false, tabs = [], active;
+  const toggle = get('toggleInspector');
+  const compact = matchMedia('(max-width:768px)');
+  const home = get('inspectorHome');
+  const filesView = get('inspectorFiles');
+  const hide = get('hideInspector');
+  function show(open) {
+    if (!open && pane.contains(document.activeElement)) toggle.focus();
+    pane.hidden = !open;
+    toggle.setAttribute('aria-expanded', String(open));
+    if (open) {
+      if (compact.matches && !get('sidebar').hidden) get('toggleSidebarModeBtn').click();
+      hide.focus({ preventScroll: true });
+    }
+  }
+  function updateDetails() {
+    get('detailAgent').textContent = get('currentChatAgentName').textContent;
+    get('detailTopic').textContent = get('topicName').textContent || '尚无话题';
+  }
+  // Watch only the two display names; never observe the streaming transcript.
+  const names = new MutationObserver(updateDetails);
+  for (const id of ['currentChatAgentName', 'topicName']) names.observe(get(id), { childList: true });
+  signal.addEventListener('abort', () => names.disconnect(), { once: true });
+  updateDetails();
+  toggle.addEventListener('click', () => show(pane.hidden), { signal });
+  hide.addEventListener('click', () => show(false), { signal });
+  get('toggleSidebarModeBtn').addEventListener('click', () => {
+    if (!pane.hidden && get('sidebar').hidden && compact.matches) show(false);
+  }, { signal });
+  document.addEventListener('keydown', e => {
+    if (!pane.hidden && e.key === 'Escape' && !e.isComposing && e.keyCode !== 229 && !e.defaultPrevented && !document.querySelector('dialog:modal')) {
+      e.preventDefault();
+      show(false);
+    }
+  }, { signal });
+  get('inspectFolder').addEventListener('click', () => picker.click(), { signal });
+  get('inspectImage').addEventListener('click', () => image.click(), { signal });
   function buttons() {
     picker.disabled = busy || !scope;
     image.disabled = picker.disabled || tray.full();
+    get('inspectFolder').disabled = picker.disabled;
+    get('inspectImage').disabled = image.disabled;
     get('clearPreview').disabled = !scope;
   }
   function reset() {
@@ -25,7 +63,9 @@ export function mountPreview(api, signal) {
     body.textContent = '';
     list.replaceChildren();
     get('workspaceName').textContent = '';
-    pane.hidden = true;
+    home.hidden = false;
+    filesView.hidden = true;
+    get('closeFile').disabled = true;
     tray.clear();
     note.textContent = '';
     buttons();
@@ -83,7 +123,9 @@ export function mountPreview(api, signal) {
     activateTab();
     list.replaceChildren();
     get('workspaceName').textContent = data.name;
-    pane.hidden = false;
+    home.hidden = true;
+    filesView.hidden = false;
+    show(true);
     const files = await api.list(data.handle);
     if (!valid()) return;
     if (!Array.isArray(files)) throw Error();
@@ -108,7 +150,11 @@ export function mountPreview(api, signal) {
   }), { signal });
   get('attachmentPreviewArea').addEventListener('click', buttons, { signal });
   get('closeFile').addEventListener('click', closeTab, { signal });
-  for (const id of ['clearPreview', 'closeSidePaneBtn']) get(id).addEventListener('click', reset, { signal });
+  function clearAndClose() {
+    show(false);
+    reset();
+  }
+  for (const id of ['clearPreview', 'closeSidePaneBtn']) get(id).addEventListener('click', clearAndClose, { signal });
   signal.addEventListener('abort', reset, { once: true });
   buttons();
   return next => {

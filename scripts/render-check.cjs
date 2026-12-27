@@ -73,7 +73,8 @@ async function exercise() {
     await win.loadFile(page);
     // 固定调用测试入口，不给页面注入任何主进程能力。
     const result = await contents.executeJavaScript('window.runRenderChecks()');
-    if (result !== 'PASS') errors.push('页面检查未完成');
+    if (result?.status !== 'PASS') errors.push('页面检查未完成');
+    else console.log('VCP-style UTF-16 splits:', result.boundaries, 'offline RENDER + layout (ms):', result.streamLayout);
   } catch (error) {
     errors.push(error.stack || String(error));
   } finally {

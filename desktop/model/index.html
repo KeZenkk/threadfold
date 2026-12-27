@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>模型设置</title>
+  <link rel="stylesheet" href="./form.css">
+  <script type="module" src="./form.mjs"></script>
+</head>
+<body>
+  <form id="setup" autocomplete="off" spellcheck="false">
+    <main>
+      <header>
+        <div class="row">
+          <h1 id="modelTitle">模型配置</h1>
+          <span id="state">正在读取…</span>
+        </div>
+        <p class="context"><bdi id="agent"></bdi> · <bdi id="topic"></bdi></p>
+        <p class="notice">仅发送本次授权的在线对话、系统模板及单独授权的资料，不含离线消息。</p>
+      </header>
+
+      <section id="sources" hidden aria-label="当前授权的文件快照">
+        <p id="recipient"></p>
+        <div class="row">
+          <button type="button" class="link" id="noteAccess">授权全文工具</button>
+          <button type="button" class="link" id="recallAccess">授权关键词记忆</button>
+        </div>
+        <p id="sourceInfo" role="status"></p>
+        <small>仅用所选快照（≤64 KiB）。重新授权模型将清除这些权限。撤销不收回已发送的内容或回答中的引用。</small>
+      </section>
+      <fieldset id="fields" disabled>
+        <label>服务地址
+          <input id="baseUrl" type="url" required placeholder="https://api.example.com/v1" dir="ltr">
+        </label>
+        <div class="columns">
+          <label>模型 ID
+            <input id="modelId" required placeholder="填写目标模型 ID" dir="ltr">
+          </label>
+          <label>API 密钥
+            <input id="key" type="password" autocomplete="off" required placeholder="仅本次授权，不保存" dir="ltr">
+          </label>
+        </div>
+        <div class="columns">
+          <label>上下文窗口
+            <input id="contextWindow" type="number" required value="32768">
+          </label>
+          <label>最大输出
+            <input id="maxTokens" type="number" required value="512">
+          </label>
+          <label>温度
+            <input id="temperature" type="number" step="any" placeholder="默认">
+          </label>
+        </div>
+        <div>
+          <div class="row">
+            <label for="system">系统模板 <small>可选，不保存</small></label>
+            <button id="files" type="button" class="link">选择模板文件</button>
+          </div>
+          <textarea id="system" rows="3" placeholder="可编辑模板，例如：{{角色别名}}&#10;今天是 {{Date}}。"></textarea>
+          <p id="aliases" hidden></p>
+        </div>
+        <div class="row">
+          <label class="check"><input id="remember" type="checkbox">仅记住公开配置</label>
+          <button id="clear" type="button" class="link">清除已存配置</button>
+        </div>
+      </fieldset>
+    </main>
+    <footer>
+      <p id="error" role="alert"></p>
+      <p id="status" role="status"></p>
+      <div class="actions">
+        <button id="offline" type="button" hidden>撤销授权</button>
+        <button id="retry" class="primary" type="button" hidden>重新读取</button>
+        <button id="apply" class="primary" type="submit" disabled>授权并启用</button>
+      </div>
+    </footer>
+  </form>
+</body>
+</html>

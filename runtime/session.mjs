@@ -101,5 +101,6 @@ export function createSession(history, notify = () => {}, execute = respond, dea
     return run.done ?? true;
   }
   function resume() { closing = false; }
-  return { snapshot, send, stop, retry, close, resume };
+  // Unlike the public snapshot, this includes the pending disk write before ACK.
+  return { snapshot, send, stop, retry, close, resume, get activeRunId() { return active?.runId; } };
 }

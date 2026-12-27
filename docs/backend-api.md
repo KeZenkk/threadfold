@@ -1,6 +1,6 @@
 # H2 后端接口 · v1
 
-[施工图 §5.3、A07–A08](blueprint.md) ｜ 首批为主进程内可注入模块，不开放新 IPC，不自动把已保存的离线历史送到外部。应用默认仍走 Faux。自动化测试只用合成数据和本机回环；真实通道仅在使用者另行指定并授权后手动验证，禁止使用私人历史。
+[施工图 §5.3、A07–A08](blueprint.md) ｜ 桌面通过[隔离设置视图](chat-contract.md)向主进程申请按话题授权，不自动外发已保存的离线历史。应用默认仍走 Faux。自动化测试只用合成数据和本机回环；真实通道仅在使用者另行指定并授权后手动验证，禁止使用私人历史。
 
 ## 配置与凭据（Codex Astra · H2-A）
 
@@ -43,6 +43,7 @@ const session = createSession(history, notify, execute);
 
 ### 同轮工具续跳（主进程显式启用）
 
+- 桌面 `TopicModel` 仅按授权变化绑定执行器。`snapshot(signal, user)` 的第二参数来自已核对的 pending 原文；本地关键词只附加到本轮 tail，不重新解释模板。单独授权的 `read_note` 只读内存快照。两者可分别撤权；撤权不删除可见回答。授权组合变化时重建前缀观测基线，不影响磁盘历史。
 - `createResponder(profile, prompt?, onReport?, readers = [])` 的第四参数仅由受信主进程提供，最多 16 个 `{ name, description, parameters, read(args, signal) }`。parameters 用 Pi schema；read 是宿主负责授权的只读函数，不是沙箱，返回非空文本，最多 64 KiB，必须响应取消。不会从 IPC、角色卡、配置或工具文本加载函数。默认桌面仍离线。
 - 一次 Run 对应一个用户输入，可有多个 HTTP SSE 请求。Pi 串行执行，只有已声明的、参数完整且以 `tool_calls` 结束的批次才允许续跳；最多 8 批、16 次调用、9 个 POST。每次读取前检查授权，每个 POST 重新授权；读超时 30 秒，Session 总期限不重置。启用工具时额外按整个请求 UTF-8 字节数与 contextWindow - maxTokens - 64 比较，超出拒发，不裁剪中间轨迹。取消、截断、重复 ID、工具异常或授权失效禁止继续发送。撤销模型凭据时仍需停止在途 Run。
 - 每个 Run 独占 Chat Completions 续接状态。按批次拼接 `reasoning_content`、`reasoning`、`reasoning_text`，保留 `reasoning_opaque`；支持的 `reasoning_details` 由 Pi 1.12.0 聚合。按调用 ID 恢复原始参数串、`thought_signature` 或 `extra_content.google.thought_signature`，与 Pi 配对的工具结果一起发送。同轮快照不重新求值。此处不是对原生 Claude、Gemini 或其他 API 的支持声明。

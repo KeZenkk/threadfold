@@ -28,15 +28,15 @@
 | `modules/itemListManager.js` 465341ca6801a33b、`modules/topicListManager.js` ba5c9d874f3b2407 | `shell.mjs` 将原列表项选择交互改为原生按钮和稳定 scope，不接旧活动订阅。头像为本地装饰，不伪造个人资料。 |
 | `modules/renderer/mainChatDraftOwner.js` d513605110f022b3、`mainChatSendOwner.js` 19b58938ba2ffa9f；Threadfold `desktop/page.js` | `composer/send.mjs` 与 `shell.mjs` 按话题维护草稿，仅当前页保留投影；提取原快照读锁与确认语义，按页面代次丢弃旧结果，只订阅 fold 一次。无旧桥、队列或模型输入改写。 |
 
-动效参考 [Math Curve Loaders](https://github.com/Paidax01/math-curve-loaders) 的曲线思路，独立绘制双环三次曲线，仅 CSS 描边偏移，不复制该库的代码或资源。
+动效参考 [Math Curve Loaders](https://github.com/Paidax01/math-curve-loaders) 参数曲线与傅里叶路径的思路，未复制其代码或资源。空会话沿书脊和卷页曲线分行绘制主题色点阵，原生 Web Animations 汇聚、CSS 退散；指针局部偏移复用主窗弹簧时钟，静止后停绘，不跟踪流式分片。
 
-### Liquid Glass UI · MIT（历史署名）
+`assets/portrait.svg`（折纸鲸）与 `assets/wallpaper/moonfold.svg`（月岭）为本项目绘制的本地矢量图，不包含个人立绘。主窗挂载 `motion.mjs`、`press.mjs` 和 `spring.mjs`，不恢复已移除的 `glass.mjs`。
 
-以下四个 JS 模块已随旧版主窗动效退役，保留来源与许可供历史版本追溯。
+### Liquid Glass UI · MIT
 
-[engine.ts · stepSpring](https://github.com/bilalgursen/liquid-glass/blob/2107a389cc0afecacc98e94c3ebb935123eea4d9/src/components/liquid-glass/engine.ts) → `spring.mjs`：保留原阻尼解与吸附阈值，移除类型标注。[physics.ts](https://github.com/bilalgursen/liquid-glass/blob/2107a389cc0afecacc98e94c3ebb935123eea4d9/src/components/liquid-glass/controls/glass/physics.ts) → `press.mjs`：沿用按压和横纵悬停弹簧参数，形变只作用于控件底片。`motion.mjs` 使用本地共享时钟协调选中底片与新消息，不对历史重放或流式每个字符做入场；降级或失焦时清除弹簧。主题用 Chromium 原生视图转场而非每帧重算整页色值。
+[engine.ts · stepSpring](https://github.com/bilalgursen/liquid-glass/blob/2107a389cc0afecacc98e94c3ebb935123eea4d9/src/components/liquid-glass/engine.ts) → `spring.mjs`：保留原阻尼解与吸附阈值，移除类型标注。[physics.ts](https://github.com/bilalgursen/liquid-glass/blob/2107a389cc0afecacc98e94c3ebb935123eea4d9/src/components/liquid-glass/controls/glass/physics.ts) → `press.mjs`：沿用按压和横纵悬停弹簧参数，仅变换图标和发送底片，热区不动。`motion.mjs` 的共享时钟协调列表选中与控件按压，失焦或减少动态效果时清除弹簧；不监听消息分片。
 
-[Liquid Glass UI](https://liquidglass.onemorethink.dev/) 的 [refractionMap.ts](https://github.com/bilalgursen/liquid-glass/blob/2107a389cc0afecacc98e94c3ebb935123eea4d9/src/components/liquid-glass/controls/glass/refractionMap.ts) → `glass.mjs`：仅移植圆角盒有符号距离、八次衰减与边缘平滑。针对输入框背后的已知光带做正向几何偏折，尺寸变化才重算。配合原生背景磨砂、高光和原有 textarea，不引入 React、WebGL 全页采样、第三方运行时或图像授权。降低动态效果、透明度和强制颜色时显示纯色输入框。
+参考 [Liquid Glass UI · Input](https://liquidglass.onemorethink.dev/docs/input) 的磨砂、细边、按压高光和状态切换，保留原生 textarea。`bindings.css` 使用局部 backdrop-filter 和 CSS 过渡，不采样整页。常规回复期间复用 VCPChat 的 `styles/animations.css` 双向光滴与 `main.html` 输入框结构，改用当前页状态、主题色和缓动；不按分片触发。`styles/themes.css` 和深海主题副本移除输入框光轨，`styles/layout.css` 移除旧版窄窗位移，交由主窗统一控制。
 
 MIT License
 

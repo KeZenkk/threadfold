@@ -1,0 +1,47 @@
+# 聊天接口交接：SEND ↔ Session ↔ 模型
+
+前端继续用 `createSend(fold, onState, onRows)`，Lutra 在主进程对接 `createSession(history, notify, execute, deadline)`。**模型不直连窗口、不写历史；发送确认不是模型成功。** 默认离线，显式授权后支持 Chat Completions 文本流，另可独立授权只读笔记和本地关键词记忆。
+
+## 前端：window.fold v1
+
+[preload](../desktop/preload.cjs) 封装 `fold:command` 的 `{v:1, scope, op, ...参数}`。[IPC](../runtime/ipc.cjs) 只接受受信主窗主框架、已打开的话题和精确字段。`scope` 是目录发放的不透明键，不是路径；正式窗口由 `registeredFold` 在首次快照前选中话题。
+
+| 调用 | 返回（除订阅外均为 Promise） |
+| --- | --- |
+| `snapshot(scope, revision = -1)` | 首读或修订不同：`{version:1, revision, turns, live}`；同修订：`{revision, live}`，保留旧 turns。 |
+| `send(scope, requestId, revision, user)` | 新请求先落盘，再确认 `{runId, revision, status:'pending'}`；历史去重返回原 runId、当前修订和已有状态。 |
+| `stop(scope, runId)` | 匹配当前 `running` 才中止并返回 `true`，否则 `false`；不等于已保存。 |
+| `retry(scope, runId)` | 只重试当前 `unsaved` 的保存；成功 `true`，不匹配或再次失败 `false`。不重新请求模型。 |
+| `subscribe(fn)` | 同步返回退订函数。`fn({scope, type, runId, seq})` 收到可合并的 `fold:changed` 通知，不是正文流。 |
+
+- `requestId` 用 `crypto.randomUUID()`，`runId` 由 Session 分配；发送用所见非负安全整数修订。`user` 和最终回答均为非纯空白字符串，最多 8192 个 UTF-16 码元，保留原文。
+- 拒绝为 `{error}`：`FORBIDDEN` 来源不符，`INVALID` 未打开话题、协议或参数无效，`CONFLICT` 同 ID 异文，`STALE` 需刷新，`BUSY` / `UNSAVED` 需等本轮结束或保存，`CLOSED` 正关闭，`FULL` / `STORAGE` 无法开始写入。每话题仅一个活动任务，不排队。
+- 只有收到 `runId` 才清掉对应版本草稿。收到 `{error}`、调用抛错或丢确认时保留草稿；人工原文重发沿用 requestId，改稿换 ID。同 ID 同文先去重，不再执行模型。读取失败禁止发送，重新选页刷新。
+
+## SEND 与数据流
+
+[createSend](../desktop/vchat/composer/send.mjs) 返回 `select(scope|null)`、`edit(text)`、`send()`、`stop()`、`retry()`、`dispose()`。先订阅再选页，按 scope 保留内存草稿；`select(null)` 清空展示，销毁时退订。界面用 `onState({scope,text,canSend,phase,status})` 控制输入和按钮，`status` 是提示文案，不是历史状态。
+
+1. [Session](../runtime/session.mjs) 先 `history.begin` 写入 `{requestId,runId,user,status:'pending'}`，修订 +1，再调用 `execute`。`started/text/unsaved/settled` 只标脏；按当前页串行拉快照，不逐条拼事件。
+2. `live` 是 `null` 或 `{runId,seq,phase,text}`，阶段为 `running/saving/unsaved`。`text` 是累计稿，同修订也要替换。`onRows(rows)` 给出整页只读行 `{scope,runId,role,text,state}`，按 `(scope,runId,role)` 更新，不能追加旧稿。
+3. `history.finish` 成功再 +1。只有 `completed` 有 `assistant`。若 turns 已结算而同 runId 的 live 仍在 `saving`，只显示历史，不追加残稿。`failed/cancelled/interrupted` 只保留用户行；重开遗留 pending 记 `interrupted`，不重发。保存失败留在 `unsaved`，可复制或重试。
+
+## H2：按话题授权
+
+主窗设置仅以已打开的 scope 请求配置，接收模型 ID、是否启用和用量。输入框轻选菜单只提交 scope 和是否使用授权模型的布尔值；主进程校验窗口、话题授权和运行状态。在设置面板内的[独立沙箱视图](../desktop/model/index.html)输入密钥，该视图使用单独的会话分区，关闭设置即销毁，[主进程](../desktop/model-bridge.mjs) 确认模型、目标及话题后注入 [执行器](../desktop/topic-model.mjs)。不接受普通聊天 IPC 传入的 URL、凭据、历史、模板路径或工具。附件、目录预览与已明确授权的模板是不同通道。
+
+默认执行离线 respond。执行器仅把本次授权实际选择在线的 runId 对应轮次交给主线 createResponder；临时切离线不撤权，恢复时不补发离线轮次；模型变更重新确认、重新划分边界。只选取完成的问答及当前提问。撤销、刷新或关闭窗口即结束授权；切换话题不转移授权。可选公开设置从本机加载，不恢复密钥或文件访问权。用量按整轮逐字段相加，任一跳缺失的字段显示未知，未知值不是零。详见 [后端接口](backend-api.md)。
+
+`delta(chunk)` 只送新增文本；返回完整终稿覆盖累计稿，不返回 SDK 对象。断流或不完整响应应抛错。透传 `AbortSignal` 并释放上游资源：`stop` → `cancelled`；超时（默认 30 秒）、非法分片、累计超限、异常或非法终稿 → `failed`。迟到分片和返回值不得复活本轮。不要自动重试或恢复失败请求；受权的原生工具续跳限同一 Run。
+
+## 离线验收
+
+已装项目依赖后，在仓库根运行：
+
+```sh
+node --test test/chat-contract.test.mjs test/topic-model.test.mjs
+node scripts/model-smoke.cjs
+npm test
+```
+
+[契约测试](../test/chat-contract.test.mjs) 的 `openChat(t, execute)` 可直接注入适配器，传输由 Node 模拟，真实 preload、IPC、Session、历史与 SEND 串联。H2 用合成上游驱动适配器，复查请求、终稿、失败、停止和保存重试。实窗预览隔离另跑 `node scripts/preview-smoke.cjs`（若宿主设置了 `ELECTRON_RUN_AS_NODE=1`，在 Git Bash 中给命令加前缀 `env -u ELECTRON_RUN_AS_NODE`）。这些不替代 [施工图](blueprint.md) 的 H2 前置验收及 A07–A08 回环协议、凭据与权限测试。

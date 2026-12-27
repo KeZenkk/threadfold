@@ -65,20 +65,19 @@
   .chat-input-card.has-streaming-reply::before { animation: none; }
 }
 
-.chat-input-card.has-parked-stream::before {
-  display: none;
-}
-
 .composer-tool-light {
   display: none;
   position: absolute;
-  inset: 0 7% auto;
-  height: 7px;
+  inset: -1px var(--glass-radius) auto;
+  height: 2px;
+  border-radius: var(--pill);
+  background: linear-gradient(90deg, transparent, var(--thread-sky), var(--action-fill), var(--thread-sky), transparent);
+  color: var(--thread-sky);
   pointer-events: none;
   z-index: 1;
 }
 
-.chat-input-card.has-parked-stream > .composer-tool-light {
+.chat-input-card:has(#status:is([data-phase="sending"], [data-phase="running"]):not(.attention)) > .composer-tool-light {
   display: block;
 }
 
@@ -103,38 +102,38 @@
 
 .composer-tool-light-drop {
   position: absolute;
-  top: 2px;
+  top: 0;
   left: 0;
-  width: clamp(14px, 5vw, 32px);
-  height: 3px;
-  border-radius: 999px;
+  width: 44%;
+  height: 100%;
+  border-radius: var(--pill);
   transform-origin: left center;
   transform: scale(.56, .68);
   opacity: .7;
-  background: linear-gradient(90deg, transparent, var(--highlight-text) 77%, transparent);
-  filter: drop-shadow(0 0 3px var(--highlight-text));
+  background: linear-gradient(90deg, transparent, var(--action-fill) 56%, var(--action-ink) 78%, currentColor 86%, transparent);
+  filter: drop-shadow(0 0 var(--s1) currentColor);
 }
 
 .composer-tool-light-seed {
   position: absolute;
   left: 50%;
-  top: 2px;
-  width: 34px;
-  height: 3px;
+  top: 0;
+  width: 32%;
+  height: 100%;
   border-radius: 50%;
-  background: radial-gradient(ellipse, var(--highlight-text), transparent 72%);
+  background: radial-gradient(ellipse, var(--action-ink), transparent 72%);
   opacity: 0;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .composer-tool-light-travel { animation: vcp-composer-split-out 2.5s cubic-bezier(.22, .58, .35, 1) infinite; }
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .composer-tool-light-travel { animation: vcp-composer-split-out 2.5s cubic-bezier(.38, .05, .25, 1) infinite; }
   .composer-tool-light-drop { animation: vcp-composer-split-taper 2.5s ease-out infinite; }
   .composer-tool-light-seed { animation: vcp-composer-split-seed 2.5s ease-in-out infinite; }
 }
 
 @keyframes vcp-composer-split-out {
   0%, 14% { transform: translateX(0); }
-  73%, 100% { transform: translateX(88%); }
+  92%, 100% { transform: translateX(88%); }
 }
 
 @keyframes vcp-composer-split-taper {
@@ -147,7 +146,7 @@
     opacity: .75;
     transform: scale(.6, .72);
   }
-  73%, 100% {
+  92%, 100% {
     opacity: 0;
     transform: scale(.19, .4);
   }

@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { openHistory } from './history.mjs';
 import { createSession } from './session.mjs';
 
-export function topicSessions(root, registry, topics, notify, open = openHistory) {
+export function topicSessions(root, registry, topics, notify, open = openHistory, executorFor) {
   const pending = new Map();
   let closing = false;
   async function select(agentId, id) {
@@ -14,7 +14,7 @@ export function topicSessions(root, registry, topics, notify, open = openHistory
       // Only validated registry IDs reach the filesystem, never the opaque scope.
       const path = join(root, `topic-${row.agentId}-${row.id}`);
       pending.set(scope, open(path).then(history => {
-        topics.set(scope, createSession(history, event => notify(scope, event)));
+        topics.set(scope, createSession(history, event => notify(scope, event), executorFor?.(row)));
       }).finally(() => pending.delete(scope)));
     }
     await pending.get(scope);
