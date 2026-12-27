@@ -102,3 +102,11 @@ const execute = createResponder(profile, role); // 作为 createSession 的第�
 - 授权绑定别名和路径，不是文件内容快照。只授权可信且受控的模板目录；下一轮将读到修改后的内容，修改角色正文也会改变前缀。不要预读后把正文复制到永久 system，否则撤权信号无法跟随。
 - Windows 仅接受盘符绝对根，拒绝 UNC、设备命名空间和无盘符根。宿主须确认不是映射网络盘。检查路径各级可识别链接、规范路径、普通文件单链接和打开前后设备号与文件号；句柄关闭后交付前再次检查撤权和取消。Node 路径 API 不能保证识别所有重解析点，也不能保证对抗父目录并发替换或文件原位改写。
 - `node --test test/vcp-resources.test.mjs test/prompt.test.mjs test/chat-provider.test.mjs`：合成目录、真实文件和本机 HTTP 回环。两轮之间重开历史并更新 `state.txt`，核对实际报文及磁盘原文；必需文件缺失、撤权后零新增 POST，流中撤权中止。不允许创建文件符号链接的 Windows 环境改测实际目录联接并打印诊断，不等于验证了文件符号链接。
+
+## H2.6-A · 本地配置存储（Codex Astra · #39，待实现）
+
+只新增 `runtime/profile-store.mjs` 和 `test/profile-store.test.mjs`。可信主进程调用 `const store = await openProfileStore(dir)`，dir 是应用独占的已存在本地目录。冻结返回 `{ load, save, clear }`，三个方法均异步；仅一个实例写该目录，按调用顺序串行，失败不阻塞后续调用。
+
+- 单份 `profile.json`，磁盘为 `{ version: 1, config, aliases }`，≤64 KiB。`save({ config, aliases })` 成功返回 undefined。config 仅为 H2-A 规范化公开字段，沿用 createModelProfile 校验（可用临时假 key，立即撤销）；aliases 只存无重复的资源别名字符串数组（最多 128 项，按模板可用名称），不存根目录、路径或文件内容。拒绝额外字段、访问器和代理，提交前固定输入副本。临时文件独占写、同目录原子改名，失败保留旧文件并清理临时文件。
+- `load()` 缺失返回 null，否则重新校验并返回深冻结的 `{ config, aliases }`；损坏、超限、链接或未知版本拒绝，不静默覆盖。`clear()` 幂等删除该配置，不能删除历史或资源。坏输入 `INVALID_SETTINGS`，坏档或 I/O 错误 `SETTINGS_STORAGE`，不输出敏感值。
+- 这是用户偏好，不是授权。载入后必须由宿主重新确认模型目标、重新提供内存密钥和资源授权。此包不做凭据落盘、网络、IPC 或自动装配。测试只用临时目录和假数据，覆盖往返、异步变异、串行、损坏、越界、清理和无凭据落盘。
