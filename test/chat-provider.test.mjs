@@ -683,6 +683,47 @@ test('tool run: two batches replay their own wire reasoning and signatures; next
   assert.doesNotMatch(JSON.stringify({ chunks, reports, next }) + await readFile(join(dir, 'history.json'), 'utf8'), /private-|tool_calls|thought_signature|reasoning/);
 });
 
+test('two batches share one snapshot; reopen with the same input and no capabilities', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'fold-leaf-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const dir = join(root, 'topic');
+  const { profile, requests } = await fixture(t, (res, i) => replyStream(res, i <= 2
+    ? packet({ tool_calls: [call(`lookup-${i}`)] }, 'tool_calls') : packet({ content: 'answer' }, 'stop')));
+  const user = 'same-question', queries = [];
+  let reads = 0;
+  const source = { snapshot(signal, question) {
+    signal.throwIfAborted();
+    queries.push(question);
+    return { tail: 'only-this-run' };
+  } };
+  const first = createResponder(profile, source, undefined, [reader(() => `private-result-${++reads}`)]);
+  for (const execute of [first, createResponder(profile)]) {
+    const session = createSession(await openHistory(dir), undefined, execute);
+    await session.send({ requestId: randomUUID(), revision: session.snapshot().revision, user });
+    await t.waitFor(() => assert.equal(session.snapshot().live, null));
+    assert.equal(session.snapshot().turns.at(-1).assistant, 'answer');
+    await session.close();
+  }
+  assert.deepEqual(queries, [user]);
+  assert.equal(reads, 2);
+  assert.equal(requests.length, 4);
+  for (const [hop, { body }] of requests.slice(0, 3).entries()) {
+    assert.deepEqual(body.tools.map(tool => tool.function.name), ['peek', 'vability']);
+    const wire = JSON.stringify(body.messages);
+    assert.equal(wire.split('only-this-run').length, 2);
+    assert.equal(wire.split(user).length, 2);
+    const ids = Array.from({ length: hop }, (_, i) => `lookup-${i + 1}`);
+    assert.deepEqual(body.messages.flatMap(m => m.tool_calls?.map(c => c.id) ?? []), ids);
+    assert.deepEqual(body.messages.filter(m => m.role === 'tool').map(m => m.tool_call_id), ids);
+  }
+  const next = requests[3].body;
+  assert.equal(next.tools, undefined);
+  assert.deepEqual(next.messages.slice(1).map(m => m.content), [user, 'answer', user]);
+  const disk = await readFile(join(dir, 'history.json'), 'utf8');
+  assert.doesNotMatch(disk + JSON.stringify(next), /only-this-run|private-result|lookup-|tool_calls/);
+  assert.deepEqual(JSON.parse(disk).turns.map(t => [t.user, t.assistant]), [[user, 'answer'], [user, 'answer']]);
+});
+
 test('a finish marker forbids later content or a conflicting reason before any tool read', async t => {
   const calls = { tool_calls: [call('x')] };
   const cases = [
