@@ -15,7 +15,7 @@ const wait = (win, condition) => js(win, `(async () => {
     await new Promise(resolve => setTimeout(resolve, 30));
   }
 })()`);
-const requests = [];
+const requests = [], queries = [];
 const longQuestion = '长问'.repeat(6000), longReply = '长答'.repeat(7000);
 const first = Promise.withResolvers();
 const frame = (content, finish_reason, usage) => 'data: ' + JSON.stringify({
@@ -25,6 +25,12 @@ const server = createServer(async (req, res) => {
   let body = '';
   req.setEncoding('utf8');
   for await (const chunk of req) body += chunk;
+  if (req.url === '/v1/memory/search') {
+    assert.equal(req.headers.authorization, 'Bearer fixture-read');
+    queries.push(JSON.parse(body));
+    res.writeHead(200, { 'content-type': 'application/json' });
+    return res.end(JSON.stringify({ direct: [{ diary: 'synthetic', text: 'DIARY_PRIVATE' }] }));
+  }
   if (req.url === '/v1/models') {
     assert.equal(req.method, 'GET');
     assert.equal(body, '');
@@ -177,7 +183,8 @@ async function exercise(root) {
   assert.match(requests[0].messages[0].content, /^角色甲 · (?!.*\{\{).+/);
   assert.equal(requests[1].messages[0].content, '角色乙');
   assert.deepEqual(requests[1].messages.map(m => m.role), ['system', 'user', 'assistant', 'user']);
-  const history = await fs.readFile(join(root, `topic-${topic.agentId}-${topic.id}`, 'history.json'), 'utf8');
+  const historyPath = join(root, `topic-${topic.agentId}-${topic.id}`, 'history.json');
+  const history = await fs.readFile(historyPath, 'utf8');
   assert(!/demo-key|角色甲|角色乙/.test(history));
   await run('toggleInspector.click()');
   await wait(win, `!vcpSidePane.hidden && !vcpSidePane.getAnimations().length`);
@@ -224,12 +231,27 @@ async function exercise(root) {
   assert(await js(child, `sourceInfo.textContent.includes('第 2 行')`));
   await change('noteAccess', '授权');
   await change('recallAccess', '授权');
+  assert(await run('!window.foldModel.vcp && !window.foldModel.forget'));
+  await js(child, "diarySettings.open=true; diaryPort.value='" + server.address().port +
+    "'; diaryName.value='synthetic'; diaryToken.value='fixture-read'; diaryAccess.click()");
+  await wait(child, "!setup.inert && recallAccess.textContent.includes('撤销 VCP') && !diaryToken.value");
+  assert.equal(queries.length, 0);
   await dismiss();
   await send('whale again');
   await idle();
   assert.equal(requests.length, 5);
   assert.equal(requests[4].tools, undefined);
-  const disk = await fs.readFile(join(root, `topic-${topic.agentId}-${topic.id}`, 'history.json'), 'utf8');
+  assert.deepEqual(queries, [{ query: 'whale again', diaries: ['synthetic'], k: 3, associate: false }]);
+  assert.match(requests[4].messages.at(-1).content, /DIARY_PRIVATE/);
+  assert.doesNotMatch(JSON.stringify(requests), /fixture-read/);
+  child = await open();
+  assert(await js(child, "sourceInfo.textContent.includes('命中 1 条') && !diaryToken.value"));
+  await js(child, "document.getElementById('forget').click()");
+  await wait(child, "!setup.inert && !diarySettings.hidden && !sourceInfo.textContent");
+  await dismiss();
+  assert.doesNotMatch(await fs.readFile(historyPath, 'utf8'), /DIARY_PRIVATE|fixture-read/);
+  console.log('PASS VCP one query, scoped authorization and isolation');
+  const disk = await fs.readFile(historyPath, 'utf8');
   assert.doesNotMatch(JSON.stringify(requests[4]) + disk, /RECALL_MATCH|NOTE_SNAPSHOT|PRIVATE_HOP/);
   console.log('PASS scoped note + recall / two-hop usage / independent revoke / clean next turn');
   await menu();
@@ -310,10 +332,36 @@ async function exercise(root) {
   assert(await js(child, `!offline.hidden && modelId.value === 'second-model' && !key.value`));
   await dismiss();
   assert(!win.contentView.children.includes(child));
-  const loaded = once(win.webContents, 'did-finish-load');
-  win.reload();
-  await loaded;
+  // Hold only this synthetic topic's first commit until main-frame navigation has revoked the model.
+  const { syncBuiltinESMExports } = require('node:module');
+  const { rename } = fs;
+  const writing = Promise.withResolvers(), release = Promise.withResolvers();
+  fs.rename = async (from, to) => {
+    if (to === historyPath) {
+      writing.resolve();
+      await release.promise;
+    }
+    return rename(from, to);
+  };
+  syncBuiltinESMExports();
+  try {
+    await send('保存中刷新');
+    await writing.promise;
+    const loaded = once(win.webContents, 'did-finish-load');
+    win.reload();
+    await loaded;
+  } finally {
+    fs.rename = rename;
+    syncBuiltinESMExports();
+    release.resolve();
+  }
+  await wait(win, `chatMessages.textContent.includes('保存中刷新')`);
   await idle();
+  const refreshed = JSON.parse(await fs.readFile(historyPath, 'utf8')).turns.filter(t => t.user === '保存中刷新');
+  assert.deepEqual(refreshed.map(t => t.status), ['cancelled']);
+  assert(!Object.hasOwn(refreshed[0], 'assistant'));
+  assert.equal(requests.length, 8);
+  console.log('PASS reload during begin → cancelled once, no POST or offline reply');
   await send('重载');
   await idle();
   assert.equal(requests.length, 8);

@@ -18,7 +18,8 @@ function paint(entry, row) {
 
 /** Exclusive row root. The shell owns layout and supplies its scrollport. */
 export function mountMessages(root, viewport = root) {
-  let entries = [];
+  const entries = [];
+  let history;
   const nearEnd = () => viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop < 60;
   let pinned = true;
   function trackReading() { pinned = nearEnd(); }
@@ -32,8 +33,9 @@ export function mountMessages(root, viewport = root) {
   if (root !== viewport) layout.observe(root);
   viewport.addEventListener('scroll', trackReading, { passive: true });
 
-  /** @param {readonly Row[]} rows */
-  function update(rows) {
+  /** @param {readonly Row[]} rows Immutable history or a complete legacy snapshot.
+   *  @param {Row} [draft] Cumulative text of the active reply. */
+  function update(rows, draft) {
     if (!root) return;
     let follow;
     function beforeWrite() {
@@ -41,25 +43,27 @@ export function mountMessages(root, viewport = root) {
       follow ??= nearEnd();
     }
 
-    // Live text, settling and appending do not require a map of historical keys.
-    let i = 0;
-    for (; i < entries.length && i < rows.length; i++) {
+    // SEND reuses its frozen history for the whole revision. Reconcile only
+    // the optional last row until a revised snapshot arrives.
+    const count = rows.length + Number(!!draft);
+    let i = rows === history ? rows.length : 0;
+    for (; i < entries.length && i < count; i++) {
       const prior = entries[i].row;
-      const next = rows[i];
+      const next = i < rows.length ? rows[i] : draft;
       if (!sameKey(prior, next)) break;
       if (prior.text === next.text && prior.state === next.state && prior.failure === next.failure) continue;
       beforeWrite();
       paint(entries[i], next);
     }
-    if (i !== entries.length || i !== rows.length) {
+    if (i !== entries.length || i !== count) {
       beforeWrite();
       const remaining = new Map();
       for (let j = i; j < entries.length; j++) remaining.set(key(entries[j].row), entries[j]);
       entries.length = i;
       let cursor = i ? entries[i - 1].messageItem.nextSibling : root.firstChild;
       const tail = root.ownerDocument.createDocumentFragment();
-      for (; i < rows.length; i++) {
-        const row = rows[i];
+      for (; i < count; i++) {
+        const row = i < rows.length ? rows[i] : draft;
         const id = remaining.size ? key(row) : null;
         const entry = remaining.get(id) ?? createMessageSkeleton(root.ownerDocument, row);
         remaining.delete(id);
@@ -72,6 +76,7 @@ export function mountMessages(root, viewport = root) {
       for (const entry of remaining.values()) entry.messageItem.remove();
       if (tail.firstChild) root.append(tail);
     }
+    if (history !== rows) history = Object.isFrozen(rows) ? rows : undefined;
     if (follow !== undefined) {
       pinned = follow;
       followEnd();
@@ -84,6 +89,7 @@ export function mountMessages(root, viewport = root) {
     viewport.removeEventListener('scroll', trackReading);
     root.replaceChildren();
     entries.length = 0;
+    history = undefined;
     root = viewport = null;
   }
   return { update, dispose };

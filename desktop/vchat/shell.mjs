@@ -77,10 +77,10 @@ export function mountShell({ agents, topics }, directory) {
   }
   const fold = registeredFold(window.fold, directory, topics);
   const updateTurns = bindTurns(signal);
-  const sender = createSend(fold, show, rows => {
-    messages.update(rows);
-    updateTurns(rows);
-  });
+  const sender = createSend(fold, show, (rows, draft) => {
+    messages.update(rows, draft);
+    updateTurns(rows, draft);
+  }, { splitDraft: true });
   input.addEventListener('input', () => sender.edit(input.value), { signal });
   input.addEventListener('keydown', event => {
     if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229 &&

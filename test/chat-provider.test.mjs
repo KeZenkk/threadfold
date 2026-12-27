@@ -153,7 +153,7 @@ test('long question and streamed answer survive >2 MiB SSE, settlement and repla
 test('Session → Pi → HTTP: stable prefix, one user, no failed group or SDK usage on disk', { timeout: 10000 }, async t => {
   const { requests, profile } = await fixture(t, (res, index) => {
     res.writeHead(200, { 'content-type': 'text/event-stream' });
-    if (index === 2) return res.end(frame('partial-secret', 'length') + 'data: [DONE]\n\n');
+    if (index === 2) return res.end(frame('partial-secret') + frame('', 'length') + frame('', 'stop') + 'data: [DONE]\n\n');
     res.end(frame('答') + frame(String(index), 'stop') + 'data: [DONE]\n\n');
   });
   const dir = await mkdtemp(join(tmpdir(), 'threadfold-chat-'));
@@ -256,6 +256,22 @@ test('two Session turns: stable system, transient data only on the current user,
   const disk = await readFile(join(path, 'history.json'), 'utf8');
   assert.doesNotMatch(disk, /角色固定|天气|00:00|本轮参考数据/);
   assert.deepEqual(JSON.parse(disk).turns.map(t => t.user), users);
+});
+
+test('projection reports only the cost of discarded material on the first hop', async t => {
+  const { requests, profile } = await fixture(t, (res, i) => replyStream(res, i === 1
+    ? packet({ tool_calls: [call('x')] }, 'tool_calls') : frame('answer', 'stop')));
+  const reports = [];
+  const prompt = { snapshot: () => ({ optional: 'PRIVATE'.repeat(700) }) };
+  const run = createResponder(profile, prompt, r => reports.push(r), [reader(() => 'ok')]);
+  await run(toolInput());
+  assert.equal(requests.length, 2);
+  assert.equal(reports[0].cuts.length, 1);
+  const [cut] = reports[0].cuts;
+  assert.deepEqual(cut, { source: 'optional', bytes: cut.bytes, reason: 'CONTEXT_LIMIT' });
+  assert.ok(cut.bytes > 4900 && Object.isFrozen(cut) && Object.isFrozen(reports[0].cuts));
+  assert.equal(reports[1].cuts, undefined);
+  assert.doesNotMatch(JSON.stringify([requests, reports]), /PRIVATE/);
 });
 
 test('wrong run never resolves a prompt; oversized tray and revoked resource never dispatch', async t => {
@@ -517,6 +533,61 @@ test('tool run: two batches replay their own wire reasoning and signatures; next
   assert.doesNotMatch(JSON.stringify({ chunks, reports, next }) + await readFile(join(dir, 'history.json'), 'utf8'), /private-|tool_calls|thought_signature|reasoning/);
 });
 
+test('a finish marker forbids later content or a conflicting reason before any tool read', async t => {
+  const calls = { tool_calls: [call('x')] };
+  const cases = [
+    [frame('ok', 'end'), 'INVALID_STREAM'],
+    [frame('ok', 'stop') + frame('private-late'), 'INVALID_STREAM'],
+    [frame('ok', 'stop') + frame('', 'end'), 'INVALID_STREAM'],
+    [packet(calls, 'stop') + packet({}, 'tool_calls'), 'INVALID_STREAM'],
+    [packet(calls, 'length') + packet({}, 'tool_calls'), 'OUTPUT_LIMIT'],
+    [packet({}, 'tool_calls') + packet(calls), 'INVALID_STREAM'],
+  ];
+  const { profile, requests } = await fixture(t, (res, i) => replyStream(res, cases[i - 1]?.[0] ?? frame('extra', 'stop')));
+  let reads = 0;
+  const execute = createResponder(profile, undefined, undefined, [reader(() => { reads++; return 'private-value'; })]);
+  for (const [index, [, message]] of cases.entries()) {
+    const chunks = [];
+    await assert.rejects(execute({ ...toolInput(), delta: text => chunks.push(text) }), { message });
+    assert.equal(requests.length, index + 1);
+    assert.equal(reads, 0);
+    assert.doesNotMatch(chunks.join(''), /private-/);
+  }
+});
+
+test('each POST has its own finish and final usage snapshot, with only one saved answer', async t => {
+  const usage = n => 'data: ' + JSON.stringify({ choices: [], usage: { prompt_tokens: n } }) + '\n\n';
+  const { profile, requests } = await fixture(t, (res, i) => replyStream(res, i === 1
+    ? packet({ tool_calls: [call('x')] }, 'tool_calls') + usage(10)
+    : frame('answer', 'stop') + packet({}, 'stop') + usage(18) + usage(20)));
+  const reports = [];
+  let reads = 0;
+  const execute = createResponder(profile, undefined, r => reports.push(r), [reader(() => { reads++; return 'data'; })]);
+  const root = await mkdtemp(join(tmpdir(), 'fold-hop-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const dir = join(root, 'topic');
+  const session = createSession(await openHistory(dir), undefined, execute, 4000);
+  t.after(() => session.close());
+  await session.send({ requestId: randomUUID(), revision: 0, user: 'go' });
+  await t.waitFor(() => assert.equal(session.snapshot().revision, 2), { interval: 5, timeout: 4500 });
+  assert.equal(reads, 1);
+  assert.equal(requests.length, 2);
+  assert.deepEqual(reports.map(r => [r.hop, r.usage.input, r.outcome]), [[1, 10, 'completed'], [2, 20, 'completed']]);
+  assert.deepEqual((await openHistory(dir)).read().turns.map(row => [row.status, row.assistant]), [['completed', 'answer']]);
+});
+
+test('revocation after POST but before reader dispatch blocks the read and continuation', async t => {
+  const { profile, requests } = await fixture(t, res => {
+    profile.revoke();
+    replyStream(res, packet({ tool_calls: [call('x')] }, 'tool_calls'));
+  });
+  let reads = 0;
+  const execute = createResponder(profile, undefined, undefined, [reader(() => { reads++; return 'private-value'; })]);
+  await assert.rejects(execute(toolInput()), { message: 'INCOMPLETE' });
+  assert.equal(reads, 0);
+  assert.equal(requests.length, 1);
+});
+
 test('no implicit tools; invalid, incomplete or duplicate calls never run; errors do not become messages', async t => {
   const cases = [[call('x')], [call('x', 0, '{')], [call('x'), call('x', 1)],
     [call('x')], [call('x')], [{ ...call('x'), function: { name: 'unknown', arguments: '{}' } }], [call('x')]];
@@ -525,7 +596,9 @@ test('no implicit tools; invalid, incomplete or duplicate calls never run; error
   let reads = 0;
   const execute = createResponder(profile, undefined, undefined, [reader(() => { reads++; throw Error('private-fault'); })]);
   for (let i = 0; i < cases.length; i++) {
-    await assert.rejects((i ? execute : createResponder(profile))(toolInput()), { message: 'INCOMPLETE' });
+    await assert.rejects((i ? execute : createResponder(profile))(toolInput()), {
+      message: i === 3 ? 'OUTPUT_LIMIT' : 'INCOMPLETE',
+    });
     assert.equal(reads, Number(i === cases.length - 1));
     assert.equal(requests.length, i + 1);
   }

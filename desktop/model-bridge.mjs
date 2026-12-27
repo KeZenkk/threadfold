@@ -2,6 +2,7 @@ import { agentFiles } from '../runtime/prompt/agent.mjs';
 import { fileURLToPath } from 'node:url';
 import { createTopicModel } from './topic-model.mjs';
 import { approveNote } from './note-tool.mjs';
+import { createVcpMemory } from '../runtime/vcp-memory.mjs';
 import { fromMainFrame as trusted } from '../runtime/ipc.cjs';
 import { choices, connection, savedModels, toSettings } from './model-catalog.mjs';
 import { discoverModels } from '../runtime/model-profile.mjs';
@@ -40,12 +41,10 @@ export function modelBridge({ ipcMain, WebContentsView, dialog, shell }, win, ur
       if (!wc.isDestroyed() && wc.getURL() === url) wc.send('fold:mode', { scope, ...state });
     });
     entries.set(scope, { agentId, id, model });
-    return model.execute;
+    return { bindRun: model.bindRun };
   }
   function revoke(scope) {
     const { model } = entries.get(scope);
-    const session = topics.get(scope);
-    if (model.state().online && session.activeRunId) session.stop(session.activeRunId);
     entries.get(scope).models = null;
     model.revoke();
   }
@@ -176,7 +175,7 @@ export function modelBridge({ ipcMain, WebContentsView, dialog, shell }, win, ur
 
     ipcMain.handle('fold:setup', async (event, request) => {
       if (setup !== child || !trusted(event, frame, page) || busy || !request ||
-          Object.keys(request).length !== (request.op === 'apply' ? 5 : request.op === 'discover' ? 3 : 1)) return denied;
+          typeof request.op !== 'string' || Object.keys(request).length !== ({ apply: 5, discover: 3, allowVcp: 4 }[request.op] ?? 1)) return denied;
       busy = true;
       try {
         switch (request.op) {
@@ -185,6 +184,44 @@ export function modelBridge({ ipcMain, WebContentsView, dialog, shell }, win, ur
             const saved = await (await settings()).load();
             const config = current ?? saved?.config ?? null;
             return { topic, agent, config, saved: savedModels(saved), active: !!current, sources: model.sources() };
+          }
+          case 'allowVcp': case 'forget': {
+            const identity = model.identity;
+            if (!identity) return denied;
+            const session = topics.get(scope);
+            const { baseUrl, modelId } = model.config;
+            const target = agent + ' · ' + topic + '\n' + baseUrl + ' · ' + modelId;
+            const valid = () => setup === child && !identity.aborted && !lifetime.signal.aborted;
+            if (request.op === 'forget') {
+              const { response } = await dialog.showMessageBox(win, {
+                type: 'question', message: '隔离这个话题的旧上下文？',
+                detail: target + '\n停止正在生成的在线回答，撤销记忆和笔记权限。之后只发送新对话与角色指令。保留本机记录，不删除原始资料，也不能收回已发送的内容。',
+                buttons: ['取消', '隔离旧上下文'], defaultId: 0, cancelId: 0,
+              });
+              if (!valid()) return denied;
+              if (response === 1) model.forget(identity);
+              return { sources: model.sources(), isolated: response === 1 };
+            }
+            if (session.activeRunId || model.sources().memory) return denied;
+            const { port, diary, token } = request;
+            const source = createVcpMemory({ port, diary, token });
+            let accepted = false;
+            try {
+              const { response } = await dialog.showMessageBox(win, {
+                type: 'question', message: '允许每轮在线提问查询本机 VCP 日记？',
+                detail: target + '\n只读服务：http://127.0.0.1:' + port + '/v1/memory/search\n日记库：' + diary +
+                  '\n本轮提问会发送给 VCP，可能经其配置的嵌入或重排服务处理。最多将 3 条、共 8 KiB 的命中内容发给当前模型。本应用只在授权期间保留只读令牌。',
+                buttons: ['取消', '授权本话题'], defaultId: 0, cancelId: 0,
+              });
+              if (!valid() || session.activeRunId) return denied;
+              if (response === 1) {
+                model.setSource(identity, 'memory', source);
+                accepted = true;
+              }
+              return { sources: model.sources() };
+            } finally {
+              if (!accepted) source.revoke();
+            }
           }
           case 'allowNote': case 'denyNote': case 'allowRecall': case 'denyRecall': {
             const identity = model.identity;
@@ -200,7 +237,6 @@ export function modelBridge({ ipcMain, WebContentsView, dialog, shell }, win, ur
               if (setup !== child || signal.aborted || session.activeRunId) return denied;
               if (value) model.setSource(identity, kind, value);
             } else if (model.sources()[kind]) {
-              if (model.state().online && session.activeRunId) session.stop(session.activeRunId);
               model.setSource(identity, kind, null);
             }
             return { sources: model.sources() };
@@ -233,6 +269,7 @@ export function modelBridge({ ipcMain, WebContentsView, dialog, shell }, win, ur
         }
       } catch (error) {
         if (request.op === 'discover') return { error: discoveryMessage(error) };
+        if (error.message === 'INVALID_SOURCE') return { error: '请检查本机端口、单个日记库名和只读令牌。' };
         if (error.message === 'CATALOG_LIMIT') return { error: '已存模型过多，请先整理列表。' };
         if (error.message === 'INVALID_PROFILE') return { error: '请检查地址（须以 /v1 结尾）、模型 ID、密钥与参数。' };
         if (/^(INVALID_AGENT|INVALID_PROMPT|PROMPT_)/.test(error.message)) return { error: '请检查角色目录中的 system.md。' };

@@ -12,6 +12,11 @@ const auth = { apiKey: {
   name: 'Bound transport', resolve: async () => ({ auth: { apiKey: 'transport-only' } }),
 } };
 
+function hasOutput(delta) {
+  return Object.values(delta ?? {}).some(value =>
+    value != null && value !== '' && (!Array.isArray(value) || value.length > 0));
+}
+
 export function chatProvider(profile) {
   const { baseUrl, modelId, contextWindow, temperature } = profile.config;
   const models = createModels();
@@ -57,8 +62,11 @@ export function chatProvider(profile) {
       }
       return new Response(res.body, { headers: { 'content-type': 'text/event-stream' } });
     }
-    return {
-      stream: (_model, context) => models.stream(model, context, {
+    function stream(_model, context) {
+      // Pi keeps the last finish_reason. Validate each hop before Pi consumes
+      // the delta, allowing repeated empty markers and trailing usage frames.
+      let finish;
+      return models.stream(model, context, {
         fetch: post, signal, maxRetries: 0, cacheRetention: 'none',
         onPayload: toolRun?.restore,
         onProviderStreamEvent(chunk) {
@@ -67,13 +75,23 @@ export function chatProvider(profile) {
             failure = 'GATEWAY_ERROR';
             throw new Error(failure);
           }
+          const choice = chunk?.choices?.[0];
+          const reason = choice?.finish_reason;
+          if (reason === 'length') failure = 'OUTPUT_LIMIT';
+          const conflict = finish != null && ((reason != null && reason !== finish) || hasOutput(choice?.delta));
+          const unknown = reason != null && !['stop', 'length', 'tool_calls'].includes(reason);
+          if (chunk?.choices?.length > 1 || conflict || unknown) {
+            failure ??= 'INVALID_STREAM';
+            throw new Error(failure);
+          }
+          finish ??= reason;
           toolRun?.capture(chunk);
           meter?.event(chunk);
         },
         temperature,
-      }),
-      failure: () => failure,
-    };
+      });
+    }
+    return { stream, failure: () => failure };
   }
   return { model, transport };
 }

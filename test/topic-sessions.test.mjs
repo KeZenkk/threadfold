@@ -41,10 +41,15 @@ test('cancel close preserves unsaved turn and restores topic access', async t =>
   const x = await r.createTopic(a.id, 'first'), y = await r.createTopic(a.id, 'other');
   const topics = new Map();
   let fail = true;
+  const unexpected = [];
   const pool = topicSessions(root, r, topics, () => {}, async path => {
     const h = await openHistory(path);
     return new Proxy(h, { get(target, key) {
-      if (fail && key === 'finish') return async () => { throw Error('disk full'); };
+      if (key === 'finish') return async (...args) => {
+        if (fail) throw Error('disk full');
+        try { return await target.finish(...args); }
+        catch (error) { unexpected.push(error); throw error; }
+      };
       return target[key];
     } });
   });
@@ -61,6 +66,16 @@ test('cancel close preserves unsaved turn and restores topic access', async t =>
   fail = false;
   assert.equal(await s.retry(runId), true);
   assert.equal(s.snapshot().turns.length, 1);
+  fail = true;
+  const second = await s.send(input());
+  assert.ok(second.runId);
+  assert.deepEqual(await pool.close(), [false, true]);
+  pool.resume();
+  fail = false;
+  assert.equal(await s.retry(second.runId), true);
+  assert.equal(s.snapshot().turns.length, 2);
   assert.ok((await s.send(input())).runId);
-  assert.deepEqual(await pool.close(), [true, true]);
+  const saved = await pool.close();
+  assert.deepEqual(unexpected, []);
+  assert.deepEqual(saved, [true, true]);
 });

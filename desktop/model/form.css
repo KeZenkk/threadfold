@@ -16,7 +16,10 @@
 * { box-sizing: border-box; }
 body, h1, p, fieldset { margin: 0; }
 body { font: 14px/1.5 var(--ui-font); }
-form { height: 100dvh; display: grid; grid-template-rows: minmax(0, 1fr) auto; }
+#setup { height: 100dvh; display: grid; grid-template-rows: minmax(0, 1fr) auto; }
+#diarySettings { margin-top: 8px; }
+#diarySettings .columns { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
+@media (max-width: 400px) { #diarySettings .columns { grid-template-columns: 1fr; } }
 main { overflow: auto; padding: 16px 24px; }
 #modelTitle { margin-right: auto; }
 .row, .actions, .check { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

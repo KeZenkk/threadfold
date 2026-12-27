@@ -1,6 +1,6 @@
 # 聊天接口交接：SEND ↔ Session ↔ 模型
 
-前端继续用 `createSend(fold, onState, onRows)`，Lutra 在主进程对接 `createSession(history, notify, execute, deadline)`。**模型不直连窗口、不写历史；发送确认不是模型成功。** 默认离线，显式授权后支持 Chat Completions 文本流，另可独立授权只读笔记和本地关键词记忆。
+前端通过 `createSend` 接入主进程的 `createSession`。模型不直连窗口、不写历史，发送确认只代表输入已接纳。默认离线，显式授权后支持 Chat Completions 文本流。笔记工具和召回分别授权，关键词与 VCP 日记二选一。
 
 ## 前端：window.fold v1
 
@@ -24,6 +24,7 @@
 
 1. [Session](../runtime/session.mjs) 先 `history.begin` 写入 `{requestId,runId,user,status:'pending'}`，修订 +1，再调用 `execute`。`started/text/unsaved/settled` 只标脏；按当前页串行拉快照，不逐条拼事件。
 2. `live` 是 `null` 或 `{runId,seq,phase,text}`，阶段为 `running/saving/unsaved`。`text` 是累计稿，同修订也要替换。`onRows(rows)` 给出整页只读行 `{scope,runId,role,text,state,failure?}`，按 `(scope,runId,role)` 更新，不能追加旧稿。
+   主窗传 `createSend(fold, onState, onRows, { splitDraft: true })`。`onRows(history, draft?)` 在同页同修订复用冻结的历史数组，累计稿单独更新。缺少 draft 时移除旧稿，终稿以历史为准。默认保留单参数回调。
 3. `history.finish` 成功再 +1。只有 `completed` 有 `assistant`。若 turns 已结算而同 runId 的 live 仍在 `saving`，只显示历史，不追加残稿。`failed/cancelled/interrupted` 只保留用户行；重开遗留 pending 记 `interrupted`，不重发。保存失败留在 `unsaved`，可复制或重试。
 
 ## H2：按话题授权
@@ -33,6 +34,8 @@
 仅在设置的[独立沙箱视图](../desktop/model/index.html)输入密钥。该视图使用独立会话分区，关闭即销毁。发现仅发认证 GET，不跟随重定向。主进程按注册表 ID 读取 `agents/<id>/system.md` 并注入[执行器](../desktop/topic-model.mjs)，不接受聊天 IPC 传入 URL、凭据、历史、模板内容、文件路径或工具。打开角色目录不向主窗回传路径。
 
 默认执行离线 respond。执行器仅把本次授权实际选择在线的 runId 对应轮次交给主线 createResponder；临时切离线不撤权，恢复时不补发离线轮次；模型变更重新确认、重新划分边界。只选取完成的问答及当前提问。撤销、刷新或关闭窗口即结束授权；切换话题不转移授权。可选公开设置从本机加载，不恢复密钥或文件访问权。用量按整轮逐字段相加，任一跳缺失的字段显示未知，未知值不是零。详见 [后端接口](backend-api.md)。
+
+设置页的 `modelSetup.vcp(port, diary, token)` 只申请本机单库检索，`recall(false)` 撤销当前召回。`forget()` 确认后还会撤销笔记、终止在线生成并隔离旧问答。聊天窗口拿不到日记令牌和召回正文，本机可见回答可能包含模型引用。
 
 `delta(chunk)` 只送新增文本；返回完整终稿覆盖累计稿，不返回 SDK 对象。断流或不完整响应应抛错。透传 `AbortSignal` 并释放上游资源：`stop` → `cancelled`；显式传入的 `deadline` 到期（毫秒，默认不设）、非法分片、异常或非法终稿 → `failed`。迟到分片和返回值不得复活本轮。不要自动重试或恢复失败请求；受权的原生工具续跳限同一 Run。
 

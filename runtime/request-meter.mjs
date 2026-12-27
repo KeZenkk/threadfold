@@ -25,7 +25,7 @@ export function readUsage(raw) {
 export function createRequestMeter(report) {
   const previous = new WeakMap();
   const key = randomBytes(32);
-  return (scope, runId) => {
+  return (scope, runId, cuts = []) => {
     const requests = [];
     let request;
     let settled = false;
@@ -50,7 +50,11 @@ export function createRequestMeter(report) {
         // Only the first hop can become a cross-run baseline.
         if (outcome === 'completed' && scope) previous.set(scope, requests[0].hashes);
         for (const [index, { hashes, common, usage }] of requests.entries()) {
-          const sample = Object.freeze({ runId, outcome, hop: index + 1, messages: hashes.length, commonMessages: common, usage });
+          const sample = { runId, outcome, hop: index + 1, messages: hashes.length, commonMessages: common, usage };
+          if (index === 0 && cuts.length) {
+            sample.cuts = Object.freeze(cuts.map(({ source, bytes, reason }) => Object.freeze({ source, bytes, reason })));
+          }
+          Object.freeze(sample);
           try { Promise.resolve(report(sample)).catch(() => {}); } catch { /* optional observer */ }
         }
       },

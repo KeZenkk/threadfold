@@ -22,8 +22,8 @@ export function createResponder(profile, prompt, onReport, readers = []) {
     const snapshot = await prompt?.snapshot(input.signal, pendingTurn(input.history, input.runId).user);
     const signal = prompt?.signal ? AbortSignal.any([input.signal, prompt.signal]) : input.signal;
     if (signal.aborted) throw new Error(input.signal.aborted ? 'ABORTED' : 'FORBIDDEN');
-    const projection = project(input.history, input.runId, profile.config, snapshot);
-    const meter = measure?.(input.meterScope, input.runId);
+    const projection = project(input.history, input.runId, profile.config, snapshot, tools);
+    const meter = measure?.(input.meterScope, input.runId, projection.cuts);
     const toolRun = tools.length ? createToolRun(tools) : null;
     const transport = provider.transport(signal, meter, toolRun);
     let outcome = 'failed';

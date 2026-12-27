@@ -1,12 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { once } from 'node:events';
+import { once, EventEmitter } from 'node:events';
+import { modelBridge } from '../desktop/model-bridge.mjs';
+import { topicSessions } from '../runtime/topic-sessions.mjs';
 import { createServer } from 'node:http';
 import { createTopicModel } from '../desktop/topic-model.mjs';
 import { createModelProfile } from '../runtime/model-profile.mjs';
 import { createPrompt } from '../runtime/prompt/template.mjs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openHistory } from '../runtime/history.mjs';
@@ -52,7 +54,7 @@ test('one session switches from offline to a fresh authorized history and back',
   const root = await mkdtemp(join(tmpdir(), 'fold-topic-model-'));
   t.after(() => rm(root, { recursive: true, force: true, maxRetries: 5 }));
   const history = await openHistory(join(root, 'topic'));
-  const session = createSession(history, undefined, topic.execute);
+  const session = createSession(history, undefined, topic);
   t.after(() => session.close());
   async function send(user) {
     const ack = await session.send({ requestId: randomUUID(), user, revision: history.revision });
@@ -69,6 +71,9 @@ test('one session switches from offline to a fresh authorized history and back',
   const resources = { signal: lifetime.signal, read: async () => 'private-role', revoke: () => lifetime.abort() };
   topic.activate(first, createPrompt({ system: '{{role}}', resources }), resources);
   assert.equal((await send('first')).assistant, 'answer-1');
+  topic.select(false);
+  assert.equal((await send('offline gap')).assistant, '离线回声 · offline gap');
+  topic.select(true);
   assert.equal((await send('failed')).status, 'failed');
   assert.equal((await send('next')).assistant, 'answer-3');
   assert.deepEqual(requests[0].messages, [
@@ -89,7 +94,144 @@ test('one session switches from offline to a fresh authorized history and back',
   assert.throws(() => second.authorize(second.config.baseUrl + '/chat/completions'), /FORBIDDEN/);
   assert.equal((await send('again')).assistant, '离线回声 · again');
   assert.equal(requests.length, 4);
-  assert.deepEqual(events, [{ modelId: 'one', online: true, usage: null }, { modelId: 'two', online: true, usage: null }, offline]);
+  assert.deepEqual(events, [...[true, false, true].map(online => ({ modelId: 'one', online, usage: null })),
+    { modelId: 'two', online: true, usage: null }, offline]);
+});
+
+async function authorizedPanel(t, profile) {
+  // Windows runners may expose TEMP via an alias; the profile store requires a canonical root.
+  const root = await mkdtemp(join(await realpath(tmpdir()), 'fold-refresh-'));
+  t.after(() => rm(root, { recursive: true, force: true, maxRetries: 5 }));
+  const row = { scope: 'chat', agentId: randomUUID(), id: randomUUID(), name: 'fixture' };
+  const registry = { select: () => row, listAgents: () => [{ id: row.agentId, name: 'fixture' }] };
+  const topics = new Map(), handlers = new Map();
+  const ipcMain = Object.assign(new EventEmitter(), {
+    handle: (key, fn) => handlers.set(key, fn), removeHandler: key => handlers.delete(key),
+  });
+  const url = 'file:///main.html';
+  const wc = Object.assign(new EventEmitter(), { mainFrame: { url }, isDestroyed: () => false, getURL: () => url, send() {} });
+  const win = Object.assign(new EventEmitter(), { webContents: wc, isDestroyed: () => false,
+    contentView: { addChildView() {}, removeChildView() {} } });
+  const panel = Object.assign(new EventEmitter(), { mainFrame: {}, setWindowOpenHandler() {},
+    session: { webRequest: { onBeforeRequest() {} }, setPermissionRequestHandler() {} },
+    loadURL(page) { this.mainFrame.url = page; }, close() { this.emit('destroyed'); } });
+  class WebContentsView { webContents = panel; setBackgroundColor() {} setVisible() {} }
+  const dialog = { showMessageBox: async () => ({ response: 1 }) };
+  const executorFor = modelBridge({ ipcMain, WebContentsView, dialog }, win, url, root, registry, topics);
+  const history = await openHistory(join(root, 'topic'));
+  const pool = topicSessions(root, registry, topics, () => {}, async () => history, executorFor);
+  t.after(() => pool.close());
+  await pool.directory.select(row.agentId, row.id);
+  const session = topics.get(row.scope);
+  const event = sender => ({ sender, senderFrame: sender.mainFrame });
+  assert.deepEqual(await handlers.get('fold:configure')(event(wc), row.scope), { ok: true });
+  assert.deepEqual(await handlers.get('fold:setup')(event(panel), {
+    op: 'apply', config: profile('one').config, ids: [], key: 'fixture', remember: false,
+  }), { ok: true });
+  const setup = (request, sender = panel) => handlers.get('fold:setup')(event(sender), request);
+  return { wc, session, history, root, dialog, setup };
+}
+
+// Exercise the actual navigation handler and topic pool while begin is suspended.
+for (const full of [false, true]) {
+  test('main-frame refresh during begin: ' + (full ? 'disk full' : 'accepted'), { timeout: 8000 }, async t => {
+    const { requests, profile } = await loopback(t, res => res.end(frame('unexpected', 'stop') + done));
+    const { wc, session, history } = await authorizedPanel(t, profile);
+
+    const gate = Promise.withResolvers();
+    const begin = history.begin;
+    t.mock.method(history, 'begin', async (...args) => {
+      await gate.promise;
+      if (full) throw Object.assign(new Error(), { code: 'ENOSPC' });
+      return begin(...args);
+    }, { times: 1 });
+    const read = t.mock.method(history, 'read');
+    const request = { revision: 0, requestId: randomUUID(), user: 'preserve me' };
+    const ack = session.send(request);
+    assert.equal(session.stop(session.activeRunId), false);
+    wc.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false });
+    gate.resolve();
+    const result = await ack;
+    await t.waitFor(() => assert.equal(session.activeRunId, undefined));
+    assert.equal(requests.length, 0);
+    // Every executor (including offline, recall and tools) requires this snapshot.
+    assert.equal(read.mock.callCount(), 0);
+    if (full) {
+      assert.deepEqual(result, { error: 'FULL' });
+      assert.deepEqual(history.read().turns, []);
+      assert.equal((await session.send(request)).status, 'pending');
+      await t.waitFor(() => assert.equal(session.activeRunId, undefined));
+      assert.equal(history.read().turns[0].assistant, '离线回声 · preserve me');
+    } else {
+      assert.equal(result.status, 'pending');
+      assert.deepEqual(history.read().turns, [{ requestId: request.requestId, runId: result.runId,
+        user: request.user, status: 'cancelled' }]);
+    }
+  });
+}
+
+test('VCP approval, ten distinct queries, late recall and context isolation after restart', { timeout: 12000 }, async t => {
+  const { requests, profile } = await loopback(t, (res, n) => res.end(frame(n === 10 ? 'quoted MARK_10!' : 'ok', 'stop') + done));
+  const { wc, session, history, root, dialog, setup } = await authorizedPanel(t, profile);
+  const late = Promise.withResolvers();
+  const queries = [];
+  const server = createServer(async (req, res) => {
+    let raw = '';
+    for await (const chunk of req) raw += chunk;
+    queries.push(JSON.parse(raw));
+    res.setHeader('content-type', 'application/json');
+    if (queries.length === 11) return late.resolve(res);
+    res.end(JSON.stringify({ direct: [{ diary: 'fixture', text: 'MARK_' + queries.length + '!' }] }));
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => { server.close(); server.closeAllConnections(); });
+  const request = { op: 'allowVcp', port: server.address().port, diary: 'fixture', token: 'read-fixture' };
+  assert.ok((await setup(request, wc)).error);
+  assert.ok((await setup({ ...request, url: 'elsewhere' })).error);
+  dialog.showMessageBox = async () => ({ response: 0 });
+  assert.equal((await setup(request)).sources.memory, null);
+  dialog.showMessageBox = async (_, options) => {
+    assert.doesNotMatch(JSON.stringify(options), /read-fixture/);
+    return { response: 1 };
+  };
+  const granted = await setup(request);
+  assert.equal(granted.sources.memory.port, request.port);
+  assert.doesNotMatch(JSON.stringify(granted), /read-fixture/);
+  assert.equal(queries.length, 0);
+  const send = user => session.send({ requestId: randomUUID(), revision: history.revision, user });
+  const idle = () => t.waitFor(() => assert.equal(session.activeRunId, undefined), { interval: 5, timeout: 3000 });
+  for (let i = 1; i <= 10; i++) {
+    await send('question-' + i);
+    await idle();
+    assert.equal(queries.length, i);
+    assert.equal(queries.at(-1).query, 'question-' + i);
+    assert.deepEqual(JSON.stringify(requests.at(-1)).match(/MARK_[0-9]+!/g), ['MARK_' + i + '!']);
+  }
+  assert.equal((await setup({ op: 'init' })).sources.memory.hits, 1);
+  await send('in flight');
+  const response = await late.promise;
+  assert.equal((await setup({ op: 'forget' })).sources.memory, null);
+  response.end(JSON.stringify({ direct: [{ diary: 'fixture', text: 'late' }] }));
+  await idle();
+  assert.equal(history.read().turns.at(-1).status, 'cancelled');
+  await send('fresh');
+  await idle();
+  assert.equal(requests.length, 11);
+  assert.equal(queries.length, 11);
+  assert.deepEqual(requests.at(-1).messages.slice(1), [{ role: 'user', content: 'fresh' }]);
+  assert.doesNotMatch(JSON.stringify(requests), /read-fixture/);
+  const reopened = await openHistory(join(root, 'topic'));
+  assert.deepEqual(JSON.stringify(reopened.read()).match(/MARK_[0-9]+!/g), ['MARK_10!']);
+  assert.doesNotMatch(JSON.stringify(reopened.read()), /read-fixture/);
+  const next = createTopicModel(() => {});
+  next.activate(profile('one'));
+  const fresh = createSession(reopened, undefined, next);
+  await fresh.send({ requestId: randomUUID(), revision: reopened.revision, user: 'after restart' });
+  await t.waitFor(() => assert.equal(fresh.activeRunId, undefined));
+  assert.deepEqual(requests.at(-1).messages.slice(1), [{ role: 'user', content: 'after restart' }]);
+  assert.equal(queries.length, 11);
+  next.revoke();
 });
 
 test('publish only changed usage, preserving zero and clearing missing counts and renewed grants', async t => {
@@ -182,6 +324,91 @@ test('one topic, two independent sources: continuation, ephemeral recall and who
   await topic.execute(input('clean'));
   assert.equal(requests[3].tools, undefined);
   topic.revoke();
+});
+
+test('one recall across two tool batches and a save retry, no transient data in history', async t => {
+  const { requests, profile } = await loopback(t, (res, i) => {
+    if (i > 2) return res.end(frame('answer', 'stop') + done);
+    const call = { index: 0, id: 'read-' + i, type: 'function', function: { name: 'read_note', arguments: '{}' } };
+    res.end('data: ' + JSON.stringify({ choices: [{ index: 0, delta: { tool_calls: [call] },
+      finish_reason: 'tool_calls' }] }) + '\n\n' + done);
+  });
+  const root = await mkdtemp(join(tmpdir(), 'fold-recall-'));
+  t.after(() => rm(root, { recursive: true, force: true, maxRetries: 5 }));
+  const dir = join(root, 'topic');
+  const history = await openHistory(dir);
+  t.mock.method(history, 'finish', async () => { throw new Error('no space'); }, { times: 1 });
+  const topic = createTopicModel(() => {});
+  const read = t.mock.fn(note.reader.read);
+  const recall = t.mock.fn(async user => user === 'whale' ? 'TEMP_ONLY {{Time}}' : '');
+  topic.activate(profile('one'));
+  topic.setSource(topic.identity, 'tools', { ...note, reader: { ...note.reader, read } });
+  topic.setSource(topic.identity, 'memory', { recall });
+  const session = createSession(history, undefined, topic, 4000);
+  t.after(() => session.close());
+  const send = user => session.send({ requestId: randomUUID(), revision: history.revision, user });
+  const ack = await send('whale');
+  await t.waitFor(() => assert.equal(session.snapshot().live?.phase, 'unsaved'));
+  assert.deepEqual(await send('blocked'), { error: 'UNSAVED' });
+  assert.equal(await session.retry(ack.runId), true);
+  assert.deepEqual([requests.length, read.mock.callCount(), recall.mock.callCount()], [3, 2, 1]);
+  for (const { messages } of requests) {
+    const users = messages.filter(row => row.role === 'user');
+    assert.equal(users.length, 1);
+    assert.match(users[0].content, /^whale[\s\S]*TEMP_ONLY \{\{Time\}\}/);
+    assert.equal(JSON.stringify(messages).split('TEMP_ONLY').length, 2);
+  }
+  await send('next');
+  await t.waitFor(() => assert.equal(session.activeRunId, undefined));
+  assert.deepEqual(requests[3].messages.slice(1).map(row => row.content), ['whale', 'answer', 'next']);
+  const disk = (await openHistory(dir)).read();
+  assert.deepEqual(disk.turns.map(row => row.user), ['whale', 'next']);
+  assert.doesNotMatch(JSON.stringify([disk, requests[3]]), /TEMP_ONLY|TOOL_ONLY/);
+});
+
+test('a new source generation cannot take over a starting run or send late recall', { timeout: 6000 }, async t => {
+  const { requests, profile } = await loopback(t, res => res.end(frame('unexpected', 'stop') + done));
+  const topic = createTopicModel(() => {});
+  const root = await mkdtemp(join(tmpdir(), 'fold-rebind-'));
+  t.after(() => rm(root, { recursive: true, force: true, maxRetries: 5 }));
+  const history = await openHistory(join(root, 'topic'));
+  const session = createSession(history, undefined, topic);
+  t.after(() => session.close());
+  topic.activate(profile('one'));
+  const gate = Promise.withResolvers(), started = Promise.withResolvers();
+  const recall = t.mock.fn(async (_user, signal) => { started.resolve(signal); return gate.promise; });
+  const send = () => session.send({ revision: history.revision, requestId: randomUUID(), user: 'hello' });
+  const first = send();
+  topic.setSource(topic.identity, 'memory', { recall });
+  await first;
+  await t.waitFor(() => assert.equal(session.activeRunId, undefined));
+  assert.equal(recall.mock.callCount(), 0);
+  await send();
+  const signal = await started.promise;
+  topic.setSource(topic.identity, 'memory', null);
+  assert.equal(signal.aborted, true);
+  await t.waitFor(() => assert.equal(session.activeRunId, undefined));
+  gate.resolve('late');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(requests.length, 0);
+  assert.deepEqual(history.read().turns.map(row => row.status), ['cancelled', 'cancelled']);
+});
+
+test('optional memory yields to tool space, mandatory data of the same size blocks dispatch', async t => {
+  const { requests, profile } = await loopback(t, res => res.end(frame('ok', 'stop') + done));
+  const topic = createTopicModel(() => {});
+  const data = 'x'.repeat(3500);
+  topic.activate(profile('one'));
+  topic.setSource(topic.identity, 'tools', note);
+  topic.setSource(topic.identity, 'memory', { recall: () => data });
+  const turn = input('original');
+  assert.equal(await topic.execute(turn), 'ok');
+  assert.equal(requests[0].messages.at(-1).content, 'original');
+  topic.activate(profile('two'), { snapshot: () => ({ tail: data }) });
+  topic.setSource(topic.identity, 'tools', note);
+  await assert.rejects(topic.execute(turn), /CONTEXT_LIMIT/);
+  assert.equal(turn.history.turns[0].user, 'original');
+  assert.equal(requests.length, 1);
 });
 
 test('removing a reader interrupts an active stream without revoking the model or memory', async t => {

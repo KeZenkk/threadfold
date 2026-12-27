@@ -21,6 +21,8 @@ contextBridge.exposeInMainWorld('modelSetup', {
   apply: ({ config, key, remember, ids = [] }) => invoke({ op: 'apply', config, key, remember, ids }),
   note: allow => invoke({ op: allow ? 'allowNote' : 'denyNote' }),
   recall: allow => invoke({ op: allow ? 'allowRecall' : 'denyRecall' }),
+  vcp: (port, diary, token) => invoke({ op: 'allowVcp', port, diary, token }),
+  forget: () => invoke({ op: 'forget' }),
   offline: () => invoke({ op: 'offline' }),
   clear: () => invoke({ op: 'clear' }),
 });
