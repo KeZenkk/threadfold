@@ -137,6 +137,15 @@ async function checkPage(wc, reopened) {
         .map(a => a.finished));
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     });
+    assert(await js(() => {
+      const picker = document.querySelector('#workspacePickerBtn');
+      const range = document.createRange();
+      range.selectNodeContents(picker);
+      const buttons = [...document.querySelectorAll('.chat-header button')].filter(b => b.offsetWidth);
+      const centers = buttons.map(b => { const r = b.getBoundingClientRect(); return r.y + r.height / 2; });
+      return Math.max(...centers) - Math.min(...centers) < 1 &&
+        (picker.hidden || range.getClientRects().length === 1);
+    }), `${name}: header actions wrapped`);
     console.log(name, await js(() => [innerWidth, innerHeight, devicePixelRatio]), 'zoom', wc.getZoomFactor());
     writeFileSync(join(shots, name + '.png'), (await wc.capturePage()).toPNG());
   }
