@@ -99,5 +99,6 @@ export function createSession(history, notify = () => {}, execute = respond, dea
     await run.ack;
     return run.done ?? true;
   }
-  return { snapshot, send, stop, retry, close };
+  function resume() { closing = false; }
+  return { snapshot, send, stop, retry, close, resume };
 }

@@ -63,8 +63,9 @@ test('同修订只替换活动稿，合并通知，终稿不重复，输入不�
   await s.send();
   assert.equal(s.sends.length, 0);
   const reading = s.notify('A');
-  s.notify('A');
-  s.notify('A');
+  const waiting = s.notify('A');
+  assert.ok(waiting instanceof Promise);
+  for (let i = 0; i < 10000; i++) assert.equal(s.notify('A'), waiting);
   s.notify('B');
   assert.equal(s.reads.length, 2);
   slow.resolve({ revision: 1, live: live('甲') });

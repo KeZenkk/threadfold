@@ -75,7 +75,8 @@ async function open(root, isolated, reopened) {
     sessions.set(scope, createSession(history, event => link.notify(scope, event)));
   }
   const win = new BrowserWindow({
-    width: 1100, height: 760, show: false,
+    width: 1100, height: 760, useContentSize: Boolean(shots), show: false,
+    frame: !shots,
     webPreferences: {
       session: isolated, preload: join(__dirname, '../desktop/preload.cjs'),
       sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, webviewTag: false
@@ -105,6 +106,7 @@ async function open(root, isolated, reopened) {
       return true;
     })`);
     if (!checking || shots) win.show();
+    if (shots) win.setContentSize(1100, 760);
     if (checking) await checkPage(wc, reopened);
     else await once(win, 'closed');
   } finally {
@@ -135,6 +137,16 @@ async function checkPage(wc, reopened) {
         .map(a => a.finished));
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     });
+    assert(await js(() => {
+      const picker = document.querySelector('#workspacePickerBtn');
+      const range = document.createRange();
+      range.selectNodeContents(picker);
+      const buttons = [...document.querySelectorAll('.chat-header button')].filter(b => b.offsetWidth);
+      const centers = buttons.map(b => { const r = b.getBoundingClientRect(); return r.y + r.height / 2; });
+      return Math.max(...centers) - Math.min(...centers) < 1 &&
+        (picker.hidden || range.getClientRects().length === 1);
+    }), `${name}: header actions wrapped`);
+    console.log(name, await js(() => [innerWidth, innerHeight, devicePixelRatio]), 'zoom', wc.getZoomFactor());
     writeFileSync(join(shots, name + '.png'), (await wc.capturePage()).toPNG());
   }
   const click = (selector, index = 0) => js((s, i) => document.querySelectorAll(s)[i].click(), selector, index);
@@ -324,6 +336,14 @@ async function checkPage(wc, reopened) {
     await click('#themeToggle');
     await wait(() => document.body.classList.contains('light-theme'));
     await shot('light');
+    if (shots) {
+      BrowserWindow.fromWebContents(wc).setContentSize(680, 760);
+      await wait(() => innerWidth <= 760);
+      await shot('light-narrow');
+      await click('#themeToggle');
+      await wait(() => document.body.classList.contains('dark-theme'));
+      await shot('dark-narrow');
+    }
   }
 }
 

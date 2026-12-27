@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'self'; style-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-src 'none'">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Threadfold · 折页</title>
   <link rel="stylesheet" href="render/vendor/katex.min.css">
@@ -11,6 +11,9 @@
   <script defer src="render/vendor/marked.min.js"></script>
   <script defer src="render/vendor/highlight.min.js"></script>
   <script defer src="render/vendor/katex.min.js"></script>
+  <script type="module" src="shell.mjs"></script>
+  <script type="module" src="attachments/images.mjs"></script>
+  <script type="module" src="attachments/workspace.mjs"></script>
 </head>
 <body class="light-theme">
   <!-- Adapted from VCPChat main.html; attribution and changes in SOURCES.md. -->
@@ -26,6 +29,12 @@
       </g>
     </defs>
   </svg>
+  <aside id="workspacePanel" hidden aria-label="本地只读工作区">
+    <button id="workspaceRevoke">撤销授权</button><strong></strong>
+    <p>本地只读 · 不发送给模型</p><output></output>
+    <div id="workspaceFiles"></div><div id="workspaceTabs"></div>
+    <pre tabindex="0"></pre>
+  </aside>
   <div class="container">
     <aside class="sidebar active vcp-ui-scope" id="sidebar" aria-label="会话导航">
       <div class="brand">
@@ -41,6 +50,8 @@
           <h2>话题</h2><ul class="topic-list" id="topicList"></ul>
         </section>
       </div>
+      <div id="directoryActions" hidden><button id="newAgent">新增助手</button> <button id="editAgent">助手改名</button> <button id="newTopic">新增话题</button> <button id="editTopic">话题改名</button></div>
+      <dialog id="directoryDialog"><form><h3 id="directoryTitle"></h3><select aria-label="助手" id="directoryOwner"></select><input required aria-label="名称" placeholder="名称"><p role="alert"></p><button type="submit">保存</button><button type="button">取消</button></form></dialog>
       <div class="session-note"><strong>离线回声</strong></div>
     </aside>
     <section id="nextUiMainPanel" class="next-ui-main-panel">
@@ -52,6 +63,8 @@
             </svg>
           </button>
           <div class="chat-agent-pill" id="chatAgentPill"><h3 id="currentChatAgentName" class="chat-agent-pill-name"></h3><span id="topicName"></span></div>
+          <div class="header-actions">
+          <button hidden id="workspacePickerBtn" aria-controls="workspacePanel">工作区</button>
           <button id="themeToggle" type="button" aria-label="浅色主题" aria-pressed="true" title="切换到深色主题">
             <svg class="lucide lucide-moon" viewBox="0 0 24 24" aria-hidden="true">
               <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
@@ -61,6 +74,7 @@
               <path d="M12 2v2 M12 20v2 M4.93 4.93l1.41 1.41 M17.66 17.66l1.41 1.41 M2 12h2 M20 12h2 M6.34 17.66l-1.41 1.41 M19.07 4.93l-1.41 1.41"/>
             </svg>
           </button>
+          </div>
         </header>
         <div class="chat-messages-container vcp-ui-scope" data-density="comfortable">
           <div class="chat-messages" id="chatMessages" tabindex="0" aria-label="聊天记录"></div>
@@ -105,6 +119,10 @@
           </section>
         </div>
         <footer class="chat-input-area vcp-ui-scope" aria-label="消息输入区">
+          <div id="localPreview" hidden>
+            <button type="button" id="pickLocalImage">图片预览</button> · 仅本地，不发送 <output></output>
+            <div id="attachmentPreviewArea"></div>
+          </div>
           <div class="chat-input-card">
             <svg class="scenery" aria-hidden="true"><path class="ribbon" fill="none" stroke="url(#mist)"/></svg>
             <textarea id="messageInput" rows="2" maxlength="8192" aria-label="消息" placeholder="输入消息…" aria-describedby="keys"></textarea>
