@@ -3,6 +3,8 @@ import * as completions from '@earendil-works/pi-ai/api/openai-completions';
 
 const providerId = 'threadfold-chat';
 const maxStreamBytes = 2 * 1024 * 1024;
+// VCP may encode an upstream failure as HTTP 200 + a normal-looking stop.
+const gatewayErrorId = /^chatcmpl-VCP-(?:error|upstream-error|stream-error|tool-upstream-error|context-budget|empty|stall)-\d+$/;
 
 // The SDK requires authentication before invoking fetch. Never give it the real
 // credential (or forward ambient SDK headers such as OpenAI-Organization).
@@ -63,7 +65,14 @@ export function chatProvider(profile) {
     return {
       stream: (_model, context) => models.stream(model, context, {
         fetch: post, signal, maxRetries: 0, timeoutMs: 30000, cacheRetention: 'none',
-        onProviderStreamEvent: meter?.event,
+        onProviderStreamEvent(chunk) {
+          if (chunk?.vcp_incomplete === true ||
+              (typeof chunk?.id === 'string' && gatewayErrorId.test(chunk.id))) {
+            failure = 'GATEWAY_ERROR';
+            throw new Error(failure);
+          }
+          meter?.event(chunk);
+        },
         maxTokens, temperature,
       }),
       failure: () => failure,

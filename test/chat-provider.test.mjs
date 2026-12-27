@@ -339,3 +339,38 @@ test('raw provider usage after stop, shared responder isolation and no sample fo
   assert.equal(lookup(other).commonMessages, null);
   assert.doesNotMatch(JSON.stringify(reports), /example-text|secret-one|test-only|127\.0\.0\.1/);
 });
+
+test('VCP HTTP 200 error frames never become assistant text or successful history', { timeout: 10000 }, async t => {
+  const cases = [
+    { id: 'chatcmpl-VCP-upstream-error-123' }, { id: 'chatcmpl-VCP-error-123' },
+    { id: 'chatcmpl-VCP-stream-error-123' }, { id: 'chatcmpl-VCP-tool-upstream-error-123' },
+    { id: 'chatcmpl-VCP-empty-123' }, { id: 'chatcmpl-VCP-final-stop-123', vcp_incomplete: true },
+  ];
+  const { profile, requests } = await fixture(t, (res, i) => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    const packet = { object: 'chat.completion.chunk', ...cases[i - 1],
+      choices: [{ index: 0, delta: { content: '[UPSTREAM_ERROR] private-diagnostic' }, finish_reason: 'stop' }] };
+    res.end(`data: ${JSON.stringify(packet)}\n\ndata: [DONE]\n\n`);
+  });
+  const dir = await mkdtemp(join(tmpdir(), 'fold-gateway-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const path = join(dir, 'topic');
+  const reports = [];
+  const session = createSession(await openHistory(path), undefined, createResponder(profile, undefined, r => reports.push(r)));
+  t.after(() => session.close());
+  await session.send({ user: 'only test', requestId: randomUUID(), revision: 0 });
+  await t.waitFor(() => assert.equal(session.snapshot().live, null), { interval: 5, timeout: 4500 });
+  assert.equal(session.snapshot().turns[0].status, 'failed');
+  assert.equal(reports[0].outcome, 'failed');
+  assert.doesNotMatch(await readFile(join(path, 'history.json'), 'utf8'), /private-diagnostic/);
+  const execute = createResponder(profile);
+  const runId = randomUUID();
+  const input = { runId, history: { turns: [{ runId, status: 'pending', user: 'question' }] },
+    signal: AbortSignal.timeout(4000), delta: chunk => chunks.push(chunk) };
+  const chunks = [];
+  for (let i = 1; i < cases.length; i++) await assert.rejects(execute(input), { message: 'GATEWAY_ERROR' });
+  assert.deepEqual(chunks, []);
+  // Text alone is not a protocol discriminator.
+  assert.equal(await execute(input), '[UPSTREAM_ERROR] private-diagnostic');
+  assert.equal(requests.length, cases.length + 1);
+});
