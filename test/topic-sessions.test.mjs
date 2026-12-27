@@ -9,7 +9,7 @@ import { topicSessions } from '../runtime/topic-sessions.mjs';
 
 test('select shares one open, validates ownership even on cache hits and drains before exit', async t => {
   const root = await mkdtemp(join(tmpdir(), 'fold-pool-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => rm(root, { recursive: true, force: true, maxRetries: 3 }));
   const r = await openRegistry(root);
   const a = await r.createAgent('A'), b = await r.createAgent('B');
   const x = await r.createTopic(a.id, 'chat'), y = await r.createTopic(b.id, 'chat');
@@ -35,7 +35,7 @@ test('select shares one open, validates ownership even on cache hits and drains 
 
 test('cancel close preserves unsaved turn and restores topic access', async t => {
   const root = await mkdtemp(join(tmpdir(), 'fold-return-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => rm(root, { recursive: true, force: true, maxRetries: 3 }));
   const r = await openRegistry(root);
   const a = await r.createAgent('A');
   const x = await r.createTopic(a.id, 'first'), y = await r.createTopic(a.id, 'other');

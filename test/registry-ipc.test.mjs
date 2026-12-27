@@ -8,7 +8,7 @@ import { registryBridge } from '../runtime/registry-ipc.mjs';
 
 test('registry IPC limits sender, fields, ownership and storage errors', async t => {
   const root = await mkdtemp(join(tmpdir(), 'fold-reg-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => rm(root, { recursive: true, force: true, maxRetries: 3 }));
   const registry = await openRegistry(root);
   const handlers = new Map();
   const frame = { url: 'file:///main.html' };

@@ -14,6 +14,7 @@ const auth = { apiKey: {
 
 export function chatProvider(profile) {
   const { baseUrl, modelId, contextWindow, temperature } = profile.config;
+  const reasoningEffort = Object.hasOwn(profile.config, 'reasoningEffort') ? profile.config.reasoningEffort : undefined;
   const models = createModels();
   models.setProvider(createProvider({ id: providerId, api: completions, auth, models: [{
     id: modelId, name: modelId, provider: providerId, api: 'openai-completions', baseUrl,
@@ -60,7 +61,10 @@ export function chatProvider(profile) {
     return {
       stream: (_model, context) => models.stream(model, context, {
         fetch: post, signal, maxRetries: 0, cacheRetention: 'none',
-        onPayload: toolRun?.restore,
+        onPayload(payload) {
+          toolRun?.restore(payload);
+          if (reasoningEffort !== undefined) payload.reasoning_effort = reasoningEffort;
+        },
         onProviderStreamEvent(chunk) {
           if (chunk?.vcp_incomplete === true ||
               (typeof chunk?.id === 'string' && gatewayErrorId.test(chunk.id))) {

@@ -107,6 +107,13 @@ export function bindNavigation(signal) {
       }
     }
   }
+  on(get('createTopic'), 'click', () => {
+    expand(sections.find(section => section.dataset.section === 'topics'), true);
+    if (search.value) {
+      search.value = '';
+      filter();
+    }
+  });
   on(search, 'input', filter);
   on(search, 'keydown', event => {
     if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229 || !search.value) return;

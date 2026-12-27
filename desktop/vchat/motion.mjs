@@ -46,47 +46,6 @@ function lens(clock) {
   return { move, reset };
 }
 
-// Each row follows a page from the spine to the outer edge. One path per row.
-function seedPages(weave) {
-  const rows = [];
-  for (const side of [-1, 1]) {
-    for (let i = 0; i <= 24; i++) {
-      const path = document.createElementNS(weave.namespaceURI, 'path');
-      const dots = [];
-      const v = i / 24;
-      const edge = i >= 23;
-      const width = 116 + v * 16;
-      const curl = side === 1 ? Math.max(0, 1 - i / 9) ** 2 : 0;
-      if (curl || i < 4) path.classList.add('crest');
-      else if (side === 1) path.classList.add('verso');
-      for (let j = 0; j <= 30; j++) {
-        const u = j / 30;
-        // A raised leaf on the right peels away from the sheet beneath it.
-        const x = side * (3 + u * (width - 41 * curl));
-        const y = -27 + 101 * v - 24 * u - 15 * Math.sin(Math.PI * u)
-          - 54 * curl * Math.sin(u * 1.7) + (edge ? 6 * (i - 22) : 0);
-        dots.push({ x, y, dx: { x: 0, v: 0 }, dy: { x: 0, v: 0 } });
-      }
-      const rest = points(dots);
-      path.setAttribute('d', rest);
-      path.setAttribute('stroke-width', edge ? 1.55 : 2.35 - .55 * v);
-      path.setAttribute('opacity', edge ? .5 : .9 - .48 * v);
-      path.style.setProperty('--scatter', 'translate(' + side * (48 + 3 * i) + 'px,' + (i - 12) * 6 + 'px) rotate(' + side * (i - 12) * 2 + 'deg)');
-      weave.append(path);
-      rows.push({ path, dots, rest, displaced: false, duration: 920 + i * 12 });
-    }
-  }
-  return rows;
-}
-
-function points(dots) {
-  let result = '';
-  for (const { x, y, dx, dy } of dots) {
-    result += 'M' + (x + dx.x).toFixed(2) + ' ' + (y + dy.x).toFixed(2) + 'h0';
-  }
-  return result;
-}
-
 export function mountMotion(signal) {
   const clock = createClock(window);
   const agents = lens(clock), topics = lens(clock);
@@ -109,51 +68,50 @@ export function mountMotion(signal) {
     tail.style.translate = `0 ${6 * (1 - progress.x)}px`;
     return true;
   }
-  const weave = document.querySelector('.thread-weave');
-  const gathering = [];
-  const surface = weave.parentElement;
-  let pages, pointer, empty = false;
-  function ripple(dt) {
-    if (!empty) return false;
-    const center = pointer && pointer.matrixTransform(weave.getScreenCTM().inverse());
-    let moving = false;
-    for (const row of pages) {
-      if (!center && !row.displaced) continue;
-      let displaced = false;
-      for (const dot of row.dots) {
-        const x = center ? dot.x - center.x : 0;
-        const y = center ? dot.y - center.y : 0;
-        const weight = center ? Math.max(0, 1 - (x * x + y * y) / 42 ** 2) ** 3 : 0;
-        if (!weight && !dot.dx.x && !dot.dy.x && !dot.dx.v && !dot.dy.v) continue;
-        const mx = stepSpring(dot.dx, (x - .38 * y) * weight, settle, dt);
-        const my = stepSpring(dot.dy, (y + .38 * x) * weight, settle, dt);
-        moving ||= mx || my;
-        displaced ||= weight > 0 || mx || my;
-      }
-      if (displaced || row.displaced) row.path.setAttribute('d', displaced ? points(row.dots) : row.rest);
-      row.displaced = displaced;
-    }
-    return moving;
+  const light = document.querySelector('.water-light path');
+  const surface = document.querySelector('.chat-messages-container');
+  const log = document.getElementById('chatMessages');
+  const status = document.getElementById('status');
+  // Source pixels: stars, orbital bead and reflections; the PNGs have different crests.
+  const highlights = [
+    ['moonfold.svg', 1600, 1000, [[514,205], [735,132], [1284,196], [1250,292], [958,530], [948,559], [975,600], [930,638]]],
+    ['mingyue-shallows-light.png', 1536, 1024, [[711,388], [873,439], [945,352], [1095,297], [623,466], [1275,616]]],
+    ['mingyue-abyss-dark.png', 1536, 1024, [[757,405], [817,419], [924,356], [1097,268], [582,536], [1232,594]]],
+  ];
+  function clearGlint() {
+    for (const animation of light.getAnimations()) animation.cancel();
   }
-  function follow(event) {
-    if (!empty || event.pointerType === 'touch') return;
-    pointer = event.type === 'pointermove' ? new DOMPoint(event.clientX, event.clientY) : null;
-    clock.wake(ripple);
-  }
-  function clearPages() {
-    for (const animation of gathering) animation.cancel();
-    gathering.length = 0;
-    pointer = null;
-    if (!empty) return;
-    for (const row of pages) {
-      if (!row.displaced) continue;
-      for (const { dx, dy } of row.dots) dx.x = dx.v = dy.x = dy.v = 0;
-      row.path.setAttribute('d', row.rest);
-      row.displaced = false;
+  function twinkle(event) {
+    if ((event.target !== surface && event.target !== log) || status.dataset.phase !== 'idle' ||
+        matchMedia('(prefers-reduced-transparency: reduce)').matches) return;
+    const style = getComputedStyle(document.body);
+    const art = highlights.find(([name]) => style.backgroundImage.includes(name));
+    if (!art) return;
+    // Match fixed background-size: cover including the sea themes' off-centre crops.
+    const [, width, height, points] = art;
+    const scale = Math.max(innerWidth / width, innerHeight / height);
+    const left = (innerWidth - width * scale) * parseFloat(style.backgroundPositionX) / 100;
+    const top = (innerHeight - height * scale) * parseFloat(style.backgroundPositionY) / 100;
+    let nearest, distance = 22;
+    for (const [u, v] of points) {
+      const x = left + u * scale, y = top + v * scale;
+      const delta = Math.hypot(event.clientX - x, event.clientY - y);
+      if (delta >= distance) continue;
+      const hit = document.elementFromPoint(x, y);
+      if (hit !== surface && hit !== log) continue;
+      nearest = `translate(${x}px, ${y}px)`;
+      distance = delta;
     }
+    if (!nearest) return;
+    clearGlint();
+    light.animate([
+      { transform: nearest + ' scale(.35)', opacity: 0 },
+      { transform: nearest + ' scale(1.25)', opacity: 1, offset: .26 },
+      { transform: nearest + ' scale(.55)', opacity: 0 },
+    ], { duration: 620, easing: 'ease-out' });
   }
   function stop() {
-    clearPages();
+    clearGlint();
     controls?.abort();
     controls = null;
     document.activeViewTransition?.skipTransition();
@@ -167,9 +125,8 @@ export function mountMotion(signal) {
     if (controls) return;
     controls = new AbortController();
     mountPress(document, clock, controls.signal);
-    for (const type of ['pointermove', 'pointerleave', 'pointercancel']) {
-      surface.addEventListener(type, follow, { signal: controls.signal, passive: true });
-    }
+    surface.addEventListener('click', twinkle, { signal: controls.signal, passive: true });
+    window.addEventListener('resize', clearGlint, { signal: controls.signal });
   }
   reduce.addEventListener('change', sync, { signal });
   document.addEventListener('visibilitychange', sync, { signal });
@@ -187,24 +144,7 @@ export function mountMotion(signal) {
         if (error.name !== 'AbortError') throw error;
       });
     },
-    leavePages(loading) {
-      clearPages();
-      empty = false;
-      if (loading) weave.setAttribute('hidden', '');
-    },
-    gather() {
-      clearPages();
-      pages ??= seedPages(weave);
-      empty = true;
-      weave.removeAttribute('hidden');
-      if (!controls) return;
-      for (const { path, duration } of pages) {
-        gathering.push(path.animate([
-          { transform: 'var(--scatter)', opacity: 0 },
-          { transform: 'none' },
-        ], { duration, easing: 'cubic-bezier(.26,.05,.18,1.04)' }));
-      }
-    },
+    clearGlint,
     hideSidebar() { agents.reset(); topics.reset(); },
     agent(from, to) { if (controls) agents.move(from, to); },
     topic(from, to) {

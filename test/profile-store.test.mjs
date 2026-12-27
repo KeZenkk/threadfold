@@ -31,7 +31,7 @@ async function withDirectory(run) {
   try {
     return await run(dir);
   } finally {
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 3 });
   }
 }
 
@@ -47,7 +47,7 @@ test('opens an existing directory and returns a frozen empty store', async () =>
   await withDirectory(async (dir) => {
     const store = await openProfileStore(dir);
     assert.equal(Object.isFrozen(store), true);
-    assert.deepEqual(Reflect.ownKeys(store).sort(), ['clear', 'load', 'save'].sort());
+    assert.deepEqual(Reflect.ownKeys(store).sort(), ['clear', 'list', 'load', 'save'].sort());
     assert.equal(await store.load(), null);
   });
 });
@@ -93,6 +93,120 @@ test('saves and reloads only normalized public config and resource aliases', asy
   });
 });
 
+test('lists only public configs, upgrades v1, replaces normalized addresses and clears all services', async () => {
+  await withDirectory(async dir => {
+    const store = await openProfileStore(dir);
+    assert.deepEqual(await store.list(), []);
+    const legacy = makeSettings();
+    await fs.writeFile(path.join(dir, 'profile.json'), JSON.stringify({ version: 1, ...legacy }));
+    delete legacy.config.maxTokens;
+    assert.deepEqual(await store.list(), [legacy.config]);
+    const second = { ...legacy.config, baseUrl: 'https://b.example/v1', modelId: 'b' };
+    const third = { ...legacy.config, baseUrl: 'https://c.example/v1', modelId: 'c' };
+    await Promise.all([second, third].map(config => store.save({ config, aliases: [] })));
+    assert.deepEqual(await store.list(), [third, second, legacy.config]);
+    const updated = { ...second, modelId: 'fast', modelIds: ['b', 'fast'], reasoningEffort: 'low' };
+    const pending = store.save({ config: { ...updated, baseUrl: 'https://B.example:443/v1/' }, aliases: [] });
+    updated.modelIds.push('not-saved');
+    await pending;
+    updated.modelIds.pop();
+    const reopened = await openProfileStore(dir);
+    const providers = await reopened.list();
+    assert.deepEqual(providers, [updated, third, legacy.config]);
+    assert.ok(Object.isFrozen(providers) && providers.every(Object.isFrozen));
+    assert.ok(Object.isFrozen(providers[0].modelIds));
+    assert.deepEqual(await reopened.load(), { config: updated, aliases: [] });
+    assert.deepEqual(JSON.parse(await readDisk(dir)), { version: 2, providers, aliases: [] });
+    await reopened.clear();
+    assert.deepEqual(await reopened.list(), []);
+    assert.equal(await reopened.load(), null);
+  });
+});
+
+test('v2 model limit holds for direct saves and implicit merges without corrupting the last valid file', async () => {
+  await withDirectory(async dir => {
+    const store = await openProfileStore(dir);
+    const config = makeConfig();
+    const models = Array.from({ length: 128 }, (_, i) => ({ ...config, modelId: `variant-${i}` }));
+    await store.save({ config, aliases: [], models });
+    const before = await readDisk(dir);
+    const extra = { ...config, modelId: 'overflow' };
+    await assert.rejects(store.save({ config, aliases: [], models: [...models, extra] }), /INVALID_SETTINGS/);
+    await assert.rejects(store.save({ config: extra, aliases: [] }), /INVALID_SETTINGS/);
+    assert.equal(await readDisk(dir), before);
+    assert.equal((await store.load()).models.length, models.length);
+  });
+});
+
+test('v2 keeps per-model settings across provider saves and groups only the directory', async () => {
+  await withDirectory(async dir => {
+    const store = await openProfileStore(dir);
+    const aliases = ['助手', 'VarRules'];
+    const config = { baseUrl: 'http://127.0.0.1:18080/v1', modelId: 'a', contextWindow: 8192, temperature: 0 };
+    const second = { ...config, modelId: 'b', contextWindow: 65536, temperature: 0.7, reasoningEffort: 'high' };
+    const other = { ...config, baseUrl: 'https://other.example/v1', modelIds: ['c', 'a'] };
+    const settings = { config, aliases, models: [second, other] };
+    const models = [{ ...second, baseUrl: 'http://localhost:18080/v1/' }, other];
+    const pending = store.save({ ...settings, models });
+    models[0].temperature = 1.7;
+    models.pop();
+    await pending;
+    assert.deepEqual(await store.load(), settings);
+    assert.deepEqual(JSON.parse(await readDisk(dir)), { version: 2, ...settings });
+    const providers = await store.list();
+    assert.deepEqual(providers, [{ ...config, modelIds: ['a', 'b'] }, other]);
+    assert.ok(Object.isFrozen(providers[0]) && Object.isFrozen(providers[0].modelIds));
+    const updated = { ...providers[0], temperature: 1, reasoningEffort: 'low' };
+    await store.save({ config: updated, aliases });
+    const reopened = await openProfileStore(dir);
+    const loaded = await reopened.load();
+    assert.deepEqual(loaded, { ...settings, config: updated });
+    assert.ok(Object.isFrozen(loaded.models) && loaded.models.every(Object.isFrozen));
+    await reopened.save({ config: second, aliases });
+    assert.deepEqual(await reopened.load(), { config: second, aliases, models: [updated, other] });
+    assert.deepEqual(await reopened.list(), [{ ...second, modelIds: ['b', 'a'] }, other]);
+  });
+});
+
+test('H2 v2 strips legacy caps without rewriting on read and retains providers on HEAD save', async () => {
+  await withDirectory(async dir => {
+    const store = await openProfileStore(dir);
+    const aliases = ['助手'];
+    const primary = { baseUrl: 'https://a.example/v1', modelId: 'a', contextWindow: 16384, reasoningEffort: 'low' };
+    const second = { ...primary, baseUrl: 'https://b.example/v1', modelIds: ['b', 'a'], temperature: 0.7 };
+    const disk = { version: 2, providers: [primary, second].map(item => ({ ...item, maxTokens: 512 })), aliases };
+    await fs.writeFile(path.join(dir, 'profile.json'), JSON.stringify(disk));
+    assert.deepEqual(await store.list(), [primary, second]);
+    const loaded = await store.load();
+    assert.deepEqual(loaded, { config: primary, aliases });
+    assert.deepEqual(JSON.parse(await readDisk(dir)), disk);
+    await store.save(loaded);
+    assert.deepEqual(JSON.parse(await readDisk(dir)), { version: 2, providers: [primary, second], aliases });
+    const extra = { ...primary, modelId: 'c', contextWindow: 4096 };
+    await store.save({ ...loaded, models: [extra] });
+    assert.deepEqual(await store.load(), { config: primary, models: [extra, second], aliases });
+    assert.deepEqual(await store.list(), [{ ...primary, modelIds: ['a', 'c'] }, second]);
+  });
+});
+
+test('rejects corrupt multi-service files without overwriting them or returning partial configs', async () => {
+  await withDirectory(async dir => {
+    const store = await openProfileStore(dir);
+    const config = makeConfig();
+    const other = makeConfig({ baseUrl: 'https://other.example/v1' });
+    for (const providers of [[], [config, { ...config, baseUrl: config.baseUrl + '/' }],
+      [config, { ...other, apiKey: FAKE_KEY }], [config, { ...other, resources: {} }],
+      [config, { ...other, history: [] }], [config, { ...other, system: 'private' }]]) {
+      const data = JSON.stringify({ version: 2, providers, aliases: [] });
+      await fs.writeFile(path.join(dir, 'profile.json'), data);
+      await assertCode(store.list(), 'SETTINGS_STORAGE');
+      await assertCode(store.load(), 'SETTINGS_STORAGE');
+      await assertCode(store.save(makeSettings()), 'SETTINGS_STORAGE');
+      assert.equal(await readDisk(dir), data);
+    }
+  });
+});
+
 test('serializes saves in call order and a failed call does not block later work', async () => {
   await withDirectory(async (dir) => {
     const store = await openProfileStore(dir);
@@ -134,7 +248,13 @@ test('rejects extra fields, accessors, proxies, duplicate aliases and invalid pu
       await assertCode(store.save(makeSettings({ aliases })), 'INVALID_SETTINGS');
     }
 
+    const item = makeConfig({ modelId: 'extra' });
+    for (const models of [[item, { ...item, baseUrl: 'http://localhost:18080/v1' }],
+      [item, { ...item, apiKey: FAKE_KEY }], new Array(1), new Proxy([item], {})]) {
+      await assertCode(store.save(makeSettings({ models })), 'INVALID_SETTINGS');
+    }
     for (const config of [
+      { ...makeConfig(), modelIds: ['other'] },
       { ...makeConfig(), apiKey: FAKE_KEY },
       { ...makeConfig(), baseUrl: 'not-a-url' },
       { ...makeConfig(), maxTokens: 32768 }

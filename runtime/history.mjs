@@ -14,6 +14,7 @@ function parse(raw) {
       if (!isId(t?.requestId) || !isId(t.runId) || ids.has(t.requestId) || ids.has(t.runId) ||
           t.requestId === t.runId || !isText(t.user)) return false;
       ids.add(t.requestId).add(t.runId);
+      if (Object.hasOwn(t, 'partial') && (t.status !== 'failed' || !isText(t.partial))) return false;
       if (t.status === 'completed') return isText(t.assistant);
       return !Object.hasOwn(t, 'assistant') && (['failed', 'cancelled', 'interrupted'].includes(t.status) ||
         (t.status === 'pending' && i === doc.turns.length - 1));
@@ -80,6 +81,7 @@ export async function openHistory(dir, io = fs) {
           (status === 'completed' && !isText(assistant))) throw new Error('INVALID');
       const turn = { ...last, status };
       if (status === 'completed') turn.assistant = assistant;
+      else if (status === 'failed' && isText(assistant)) turn.partial = assistant;
       await commit([...doc.turns.slice(0, -1), turn]);
     },
   };

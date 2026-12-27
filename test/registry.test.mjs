@@ -7,7 +7,7 @@ import { openRegistry } from '../runtime/registry.mjs';
 
 async function sandbox(t) {
   const root = await fs.mkdtemp(join(tmpdir(), 'threadfold-reg-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 3 }));
   return root;
 }
 
@@ -27,7 +27,10 @@ test('same names stay separate; renames survive reopening without changing scope
   r.listTopics(a.id)[0].name = 'mutated';
   assert.deepEqual(r.select(a.id, x.id), x);
   await r.renameAgent(a.id, 'new');
-  await r.renameTopic(a.id, x.id, 'renamed');
+  const manual = r.renameTopic(a.id, x.id, 'renamed');
+  const late = r.renameTopic(a.id, x.id, 'suggestion', x.name);
+  await manual;
+  assert.deepEqual(await late, { error: 'FORBIDDEN' });
   const reopened = await openRegistry(root);
   assert.deepEqual(reopened.listAgents(), [{ ...a, name: 'new' }, b]);
   assert.deepEqual(reopened.listTopics(a.id), [{ ...x, name: 'renamed' }]);

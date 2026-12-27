@@ -13,14 +13,15 @@ export function mountPress(root, clock, signal) {
   card.addEventListener('pointerdown', event => {
     if (!event.isPrimary || event.button !== 0) return;
     const rect = card.getBoundingClientRect();
-    card.style.setProperty('--glint', `${event.clientX - rect.left}px ${event.clientY - rect.top}px`);
+    const x = event.clientX - rect.left;
+    const reach = Math.max(x, rect.width - x);
+    card.style.setProperty('--glint', `${x}px ${event.clientY - rect.top}px`);
     ripple?.cancel();
     ripple = card.animate([
-      { transform: 'scale(.03,.22)', opacity: 0 },
-      { transform: 'scale(.22,.8)', opacity: .94, offset: .18 },
-      { transform: 'scale(.72,1)', opacity: .54, offset: .52 },
+      { transform: `scale(${rect.height / (reach + rect.height)},.44)`, opacity: 0, easing: 'ease-out' },
+      { transform: 'scale(.42,.95)', opacity: .76, offset: .24, easing: 'cubic-bezier(.23,.62,.32,1)' },
       { transform: 'scale(1)', opacity: 0 },
-    ], { pseudoElement: '::after', duration: 720, easing: 'cubic-bezier(.2,.62,.3,1)' });
+    ], { pseudoElement: '::after', duration: 680 + 10 * Math.sqrt(reach) });
   }, { signal });
   signal.addEventListener('abort', () => {
     ripple?.cancel();

@@ -24,6 +24,7 @@ export function createSession(history, notify = () => {}, execute = respond, dea
     const live = run && run.phase !== 'starting' ? {
       runId: run.runId, seq: run.seq, phase: run.phase, text: run.text,
     } : null;
+    if (live && run.activity) live.activity = run.activity;
     if (known !== undefined && known === history.revision) return { revision: known, live };
     const doc = history.read();
     for (const turn of doc.turns) {
@@ -49,17 +50,26 @@ export function createSession(history, notify = () => {}, execute = respond, dea
     const { signal } = run.controller;
     const timer = deadline == null ? undefined : setTimeout(() => run.controller.abort('timeout'), deadline);
     const aborted = Promise.withResolvers();
-    const interrupt = () => aborted.resolve(null);
+    function activity(label) {
+      if (active !== run || run.phase !== 'running' || (signal.aborted && label) || (run.activity ?? '') === label) return;
+      run.activity = label;
+      publish(run, 'activity');
+    }
+    const interrupt = () => {
+      aborted.resolve(null);
+      if (run.activity) activity('');
+    };
     signal.addEventListener('abort', interrupt, { once: true });
     function delta(chunk) {
       if (active !== run || signal.aborted || run.phase !== 'running') return;
       if (typeof chunk !== 'string') return run.controller.abort('invalid');
+      if (run.activity && chunk) run.activity = '';
       run.text += chunk;
       publish(run, 'text');
     }
     try {
       signal.throwIfAborted();
-      const answer = await Promise.race([aborted.promise, execute({ history: history.read(), runId: run.runId, signal, delta, meterScope })]);
+      const answer = await Promise.race([aborted.promise, execute({ history: history.read(), runId: run.runId, signal, delta, activity, meterScope })]);
       signal.throwIfAborted();
       if (!isText(answer)) throw new Error('INVALID_REPLY');
       run.text = answer;
@@ -72,8 +82,9 @@ export function createSession(history, notify = () => {}, execute = respond, dea
         if (publicFailures.has(code)) failures.set(run.runId, code);
         else if (typeof code === 'string' && /^HTTP_5\d\d$/.test(code)) failures.set(run.runId, 'HTTP_5XX');
       }
-      run.text = '';
+      if (run.status === 'cancelled') run.text = '';
     } finally {
+      if (run.activity) activity('');
       clearTimeout(timer);
       signal.removeEventListener('abort', interrupt);
     }

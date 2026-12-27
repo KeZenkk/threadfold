@@ -14,7 +14,6 @@ export function mountEditor(api, selection, apply, signal) {
   let submit, writing = false;
   const actions = {
     createAgent: (_, value) => api.createAgent(value),
-    createTopic: ({ agent }, value) => api.createTopic(agent.id, value),
     renameAgent: ({ agent }, value) => api.renameAgent(agent.id, value),
     renameTopic: ({ agent, topic }, value) => api.renameTopic(agent.id, topic.id, value),
   };

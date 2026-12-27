@@ -1,12 +1,13 @@
 // VCPChat list/theme wiring adapted for Threadfold; see SOURCES.md.
-import { registeredFold } from './registered.mjs';
+import { registeredFold, topicTitle } from './registered.mjs';
 import { mountEditor } from './sidebar/editor.mjs';
 import { mountPreview } from './workspace/preview.mjs';
 import { bindNavigation, bindTurns } from './navigation.mjs';
 import { bindPreferences } from './preferences.mjs';
+import { bindAgentArt } from './agent-art.mjs';
+import { bindModelPicker } from './model-picker.mjs';
 import { mountMotion } from './motion.mjs';
 import { createSend } from './composer/send.mjs';
-import { bindModelPicker } from './composer/model-picker.mjs';
 import { mountMessages } from './render/index.mjs';
 
 const get = id => document.getElementById(id);
@@ -45,7 +46,7 @@ export function mountShell({ agents, topics }, directory) {
   const log = get('chatMessages');
   const messages = mountMessages(log, log.parentElement);
   bindNavigation(signal);
-  const selectScene = bindPreferences(signal);
+  const art = bindAgentArt(signal);
   const motion = mountMotion(signal);
   const agentList = get('agentList');
   const topicList = get('topicList');
@@ -58,7 +59,7 @@ export function mountShell({ agents, topics }, directory) {
   };
   input.addEventListener('input', resizeInput, { signal });
 
-  function show({ scope, text, canSend, phase, status: label, attention }) {
+  function show({ text, canSend, phase, status: label, attention }) {
     if (input.value !== text) { input.value = text; resizeInput(); }
     if (submit.disabled === canSend) submit.disabled = !canSend;
     if (status.textContent !== label) {
@@ -66,8 +67,7 @@ export function mountShell({ agents, topics }, directory) {
       status.classList.toggle('attention', attention);
     }
     if (status.dataset.phase !== phase) {
-      if (phase === 'loading' || log.childElementCount) motion.leavePages(phase === 'loading');
-      else if (phase === 'idle' && scope && status.dataset.phase === 'loading') motion.gather();
+      if (phase !== 'idle') motion.clearGlint();
       status.dataset.phase = phase;
       if (phase !== 'idle') picker.hidePopover();
       stop.hidden = phase !== 'running';
@@ -76,6 +76,29 @@ export function mountShell({ agents, topics }, directory) {
     }
   }
   const fold = registeredFold(window.fold, directory, topics);
+  fold.subscribe = fn => {
+    // 与 VCPChat streamManager 的帧唤醒一致。主进程在 snapshot 前保持话题脏位，
+    // 推迟读取而不是排队每份完整正文。隐藏窗口没有稳定的动画帧，直接排空。
+    const pending = new Map();
+    let frame;
+    function flush() {
+      cancelAnimationFrame(frame);
+      frame = undefined;
+      for (const event of pending.values()) fn(event);
+      pending.clear();
+    }
+    const unsubscribe = window.fold.subscribe(event => {
+      if (event.type !== 'text' || document.hidden) return fn(event);
+      pending.set(event.scope, event);
+      frame ??= requestAnimationFrame(flush);
+    });
+    document.addEventListener('visibilitychange', flush, { signal });
+    return () => {
+      unsubscribe();
+      cancelAnimationFrame(frame);
+      pending.clear();
+    };
+  };
   const updateTurns = bindTurns(signal);
   const sender = createSend(fold, show, rows => {
     messages.update(rows);
@@ -121,48 +144,63 @@ export function mountShell({ agents, topics }, directory) {
   firstAction.addEventListener('click', () => get('createAgent').click(), { signal });
   const modes = new Map();
   const modeButton = get('runMode');
-  const preferences = get('preferences');
-  const createForModel = get('createForModel');
-  const offlineChoice = get('offlineChoice');
-  let configureNew = false;
+  const { selectAgent, openModel } = bindPreferences(signal, preset =>
+    window.foldModel.configure(topic?.scope ?? { agentId: agent.id }, preset));
+  let catalog = [];
+  const updatePicker = bindModelPicker(signal, async choice => {
+    const chosen = topic;
+    const result = await window.foldModel.select(chosen.scope, choice);
+    if (result.error && topic === chosen) {
+      status.textContent = result.error;
+      status.classList.add('attention');
+    }
+  }, openModel);
   function showModel() {
-    const { modelId, online, usage } = modes.get(topic?.scope) ?? {};
-    const label = online ? modelId : offlineChoice.textContent;
-    picker.hidePopover();
-    offlineChoice.ariaPressed = String(!online);
-    modeButton.firstElementChild.textContent = label;
-    modeButton.title = `选择模型 · ${label}`;
-    modeButton.ariaLabel = modeButton.title;
-    createForModel.hidden = !!topic;
-    createForModel.disabled = !agent;
-    get('modelPanel').hidden = !topic;
-    modeButton.disabled = !topic;
+    const state = modes.get(topic?.scope) ?? {};
+    const { modelId, online, usage } = state;
+    updatePicker(state, catalog);
+    modeButton.disabled = !topic && !catalog.length;
     get('modelDetail').textContent = online ? modelId : '本地离线回声';
     get('usageRow').hidden = !online;
     const hops = usage?.requests ? `\n请求 ${usage.requests} · 读取 ${usage.reads}` : '';
     get('usageText').textContent = usage ? `输入 ${usage.input ?? '—'} · 输出 ${usage.output ?? '—'} Token\n缓存读 ${usage.cacheRead ?? '—'} · 写 ${usage.cacheWrite ?? '—'}${hops}` : '暂无用量';
   }
   if (window.foldModel) {
-    const unsubscribe = window.foldModel.subscribe(({ scope, modelId, online, usage }) => {
-      if (modelId) modes.set(scope, { modelId, online, usage });
+    let latest;
+    async function refreshCatalog() {
+      const request = latest = window.foldModel.catalog();
+      const result = await request;
+      if (signal.aborted || latest !== request || !result.providers) return;
+      catalog = result.providers;
+      if (agent) showModel();
+    }
+    refreshCatalog();
+    const unsubscribe = window.foldModel.subscribe(({ scope, created, renamed, titleError, ...state }) => {
+      if (titleError) {
+        if (topic?.scope === scope) status.textContent = '标题未保存，可手动改名。';
+        return;
+      }
+      if (renamed) {
+        const group = byAgent.get(renamed.agentId);
+        const index = group.findIndex(row => row.id === renamed.id);
+        group[index].name = renamed.name;
+        if (agent.id === renamed.agentId) {
+          const node = topicList.children[index].firstElementChild;
+          node.title = node.lastElementChild.textContent = renamed.name;
+          if (topic?.scope === renamed.scope) get('topicName').textContent = renamed.name;
+        }
+        return;
+      }
+      if (created) {
+        if (registerTopic(created)) sender.select(created.scope, agent);
+        return;
+      }
+      if (state.modelId) modes.set(scope, state);
       else modes.delete(scope);
       if (topic?.scope === scope) showModel();
     });
     signal.addEventListener('abort', unsubscribe, { once: true });
-    bindModelPicker(window.foldModel, () => topic?.scope, signal);
-    preferences.addEventListener('toggle', async () => {
-      if (!preferences.open || !topic) return;
-      const panel = get('modelPanel');
-      panel.textContent = '';
-      const result = await window.foldModel.configure(topic.scope);
-      panel.textContent = result.error ?? '';
-    }, { signal });
-    createForModel.addEventListener('click', () => {
-      preferences.close();
-      configureNew = true;
-      get('directoryEditor').addEventListener('close', () => { configureNew = false; }, { once: true, signal });
-      get('createTopic').click();
-    }, { signal });
+    get('preferences').addEventListener('close', refreshCatalog, { signal });
   }
   const byAgent = Map.groupBy(topics.map(t => ({ ...t })), t => t.agentId);
   const selected = new Map();
@@ -172,32 +210,39 @@ export function mountShell({ agents, topics }, directory) {
     button.parentElement.classList.add('active');
     activeTopic?.removeAttribute('aria-current');
     activeTopic = button;
-    topic = item;
+    topic = item.scope ? item : null;
     showModel();
     button.setAttribute('aria-current', 'true');
     get('topicName').textContent = item.name;
-    get('renameTopic').disabled = false;
+    get('renameTopic').disabled = !topic;
     input.disabled = false;
     selected.set(item.agentId, item.scope);
     preview?.(item.scope);
   }
   function chooseTopic(button, item) {
     markTopic(button, item);
-    return sender.select(item.scope, agent);
+    if (item.scope) return sender.select(item.scope);
+    sender.compose(agent, createFirst);
   }
-  function registerTopic(item) {
+  function registerTopic(record) {
+    const group = byAgent.get(record.agentId);
+    // Only the last row can be an unregistered draft. Keep its object and button.
+    const draft = group.at(-1)?.scope === null ? group.at(-1) : null;
+    const item = Object.assign(draft ?? {}, record);
+    if (!draft) group.push(item);
     topics.push(item);
-    byAgent.get(item.agentId).push(item);
-    if (agent.id === item.agentId) return addTopic(item);
+    if (selected.get(item.agentId) === null) selected.set(item.agentId, item.scope);
+    if (agent.id !== item.agentId) return false;
+    const button = draft ? topicList.lastElementChild.firstElementChild : addTopic(item);
+    if (draft) button.title = button.lastElementChild.textContent = item.name;
+    if (topic) return false;
+    markTopic(button, item);
+    return true;
   }
-  async function createFirst(owner) {
-    const result = await directory.createTopic(owner.id, '新对话');
+  async function createFirst(owner, text) {
+    const result = await directory.createTopic(owner.id, topicTitle(text));
     if (result.error) throw new Error(result.error);
-    if (!signal.aborted) {
-      const item = { ...result };
-      const button = registerTopic(item);
-      if (button && !topic) markTopic(button, item);
-    }
+    if (!signal.aborted) registerTopic(result);
     return result.scope;
   }
   function addTopic(item) {
@@ -208,6 +253,19 @@ export function mountShell({ agents, topics }, directory) {
     };
     return button;
   }
+  get('createTopic').addEventListener('click', () => {
+    const group = byAgent.get(agent.id);
+    if (group.at(-1)?.scope !== null) {
+      const draft = { agentId: agent.id, scope: null, name: '新话题' };
+      group.push(draft);
+      addTopic(draft);
+    }
+    const button = topicList.lastElementChild.firstElementChild;
+    if (button !== activeTopic) chooseTopic(button, group.at(-1));
+    button.scrollIntoView({ block: 'nearest' });
+    if (compact.matches) expand(false);
+    input.focus();
+  }, { signal });
   function chooseAgent(button, item) {
     if (button === activeAgent) return;
     motion.agent(activeAgent, button);
@@ -216,7 +274,8 @@ export function mountShell({ agents, topics }, directory) {
     activeAgent?.removeAttribute('aria-current');
     activeAgent = button;
     agent = item;
-    selectScene(item.id, button.dataset.order);
+    selectAgent(item.id, button.dataset.order);
+    art.select(item.id);
     button.setAttribute('aria-current', 'true');
     get('currentChatAgentName').textContent = item.name;
     get('renameAgent').disabled = get('createTopic').disabled = get('quickNewTopicBtn').disabled = false;
@@ -224,17 +283,15 @@ export function mountShell({ agents, topics }, directory) {
     topicList.replaceChildren();
     activeTopic = topic = null;
     const group = byAgent.get(item.id);
+    const previous = selected.has(item.id) ? selected.get(item.id) : group[0]?.scope;
     if (!group.length) {
       showModel();
       get('renameTopic').disabled = true;
       input.disabled = false;
       get('topicName').textContent = '新对话';
       preview?.(null);
-      sender.compose(item, createFirst);
-      motion.gather();
-      return;
+      sender.compose(agent, createFirst);
     }
-    const previous = selected.get(item.id) ?? group[0].scope;
     for (const entry of group) {
       const node = addTopic(entry);
       if (entry.scope === previous) chooseTopic(node, entry);
@@ -244,6 +301,7 @@ export function mountShell({ agents, topics }, directory) {
     if (!byAgent.has(item.id)) byAgent.set(item.id, []);
     const button = listButton(agentList, 'agent', item.name);
     button.dataset.order = agentList.childElementCount;
+    art.register(item.id, button);
     button.onclick = () => {
       chooseAgent(button, item);
       if (!topic) {
@@ -262,13 +320,6 @@ export function mountShell({ agents, topics }, directory) {
       current.name = item.name;
       node.title = node.lastElementChild.textContent = item.name;
       get(isTopic ? 'topicName' : 'currentChatAgentName').textContent = item.name;
-    } else if (isTopic) {
-      const opened = chooseTopic(registerTopic(item), item);
-      if (configureNew) opened.then(() => {
-        if (topic === item && !signal.aborted) get('nextUiAccountSettingsBtn').click();
-      });
-      if (compact.matches) expand(false);
-      input.focus();
     } else {
       chooseAgent(addAgent(item), item);
       if (compact.matches) expand(false);

@@ -218,6 +218,8 @@ test('双击只发送一次，迟到确认不能清掉改回原文的新意图�
   s.edit('原文');
   const sending = s.send();
   assert.equal(s.state.phase, 'sending');
+  assert.equal(s.state.status, '发送中');
+  assert.equal(s.state.attention, false);
   await s.send();
   assert.equal(s.sends.length, 1);
   s.edit('新稿');
@@ -394,7 +396,7 @@ test('保存失败阻止发送，重试仅保存原 run，终态恢复草稿可�
   assert.equal(s.rows[1].state, 'completed');
 });
 
-test('空活动稿不造气泡，停止只传当前 run，取消/失败/中断只留用户行', async t => {
+test('首字前展示同键空草稿，停止只传当前 run，取消/失败/中断只留用户行', async t => {
   const stops = [];
   const turns = ['failed', 'interrupted'].map(status => ({ ...turn, runId: status, status }));
   const docs = [
@@ -405,8 +407,13 @@ test('空活动稿不造气泡，停止只传当前 run，取消/失败/中断�
   const s = fixture(t, { snapshot: () => docs.shift(), stop: (...args) => stops.push(args) });
   await s.select('A');
   assert.equal(s.state.phase, 'running');
-  assert.equal(s.rows.length, 3);
+  assert.equal(s.state.status, '正在回复');
+  assert.equal(s.state.attention, false);
+  assert.equal(s.rows.length, 4);
+  assert.deepEqual(s.rows.at(-1), { scope: 'A', runId: 'r', role: 'assistant', text: '', state: 'running' });
+  s.edit('下一问');
   await s.notify('A');
+  assert.equal(s.state.status, '正在回复');
   assert.equal(s.rows.length, 4);
   await s.stop();
   assert.equal(s.rows.length, 3);

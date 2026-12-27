@@ -62,9 +62,27 @@ export function createMessageSkeleton(document, row) {
     return { messageItem, contentDiv };
 }
 
-export function setMessageState(messageItem, row) {
+export function setMessageState(messageItem, row, previous) {
+    // 活动独立于 Markdown 正文和聊天模式会隐藏的名字栏。
+    if (row.activity || previous?.activity) {
+        const body = messageItem.querySelector('.md-content');
+        let status = previous?.activity && body.previousElementSibling;
+        if (row.activity) {
+            if (!status) {
+                status = messageItem.ownerDocument.createElement('small');
+                status.className = 'message-activity';
+                status.setAttribute('role', 'status');
+                body.before(status);
+            }
+            if (previous?.activity !== row.activity) status.textContent = row.activity;
+        } else status.remove();
+        const hidden = !!row.activity && !row.text;
+        if (body.hidden !== hidden) body.hidden = hidden;
+    }
+    if (previous?.state === row.state && previous.failure === row.failure) return;
+    const hint = row.state === 'failed' ? failureLabels.get(row.failure) : undefined;
     messageItem.dataset.state = row.state;
     // pending 由活动回答显示进度；切到 completed 时清除旧说明，不改正文。
-    const hint = row.state === 'failed' ? failureLabels.get(row.failure) : undefined;
-    messageItem.querySelector('.message-state').textContent = hint ?? stateLabels[row.state] ?? '';
+    messageItem.querySelector('.message-state').textContent = row.role === 'assistant' && row.state === 'failed'
+        ? '回复未完成 · 已保留收到的内容' : hint ?? stateLabels[row.state] ?? '';
 }

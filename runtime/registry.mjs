@@ -71,10 +71,12 @@ export async function openRegistry(root, io = fs) {
     if (row) row.name = name;
     return row;
   }
+  const hasAgent = agentId => state.agents.some(a => a.id === agentId);
   const owned = (doc, agentId, id) => doc.topics.find(t => t.agentId === agentId && t.id === id);
   return {
+    hasAgent,
     listAgents: () => structuredClone(state.agents),
-    listTopics: agentId => state.agents.some(a => a.id === agentId)
+    listTopics: agentId => hasAgent(agentId)
       ? structuredClone(state.topics.filter(t => t.agentId === agentId)) : { error: 'FORBIDDEN' },
     select: (agentId, id) => structuredClone(owned(state, agentId, id) ?? { error: 'FORBIDDEN' }),
     createAgent: name => write(name, (doc, name) => {
@@ -90,6 +92,10 @@ export async function openRegistry(root, io = fs) {
       doc.topics.push(row);
       return row;
     }),
-    renameTopic: (agentId, id, name) => write(name, (doc, name) => rename(owned(doc, agentId, id), name)),
+    renameTopic: (agentId, id, name, expected) => write(name, (doc, name) => {
+      const row = owned(doc, agentId, id);
+      if (expected !== undefined && row?.name !== expected) return;
+      return rename(row, name);
+    }),
   };
 }

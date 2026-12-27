@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { inspect } from 'node:util';
-import { createModelProfile } from '../runtime/model-profile.mjs';
+import { createModelProfile, isModelId, validateModelId, validateReasoningEffort, discoverModels } from '../runtime/model-profile.mjs';
 
 const FAKE_KEY = 'local-fixture-only';
 const SENTINEL_KEY = 'fixture-secret-sentinel-9f3a7c!';
@@ -103,6 +103,72 @@ test('accepts valid loopback and HTTPS profiles, normalizes baseUrl and optional
   const { authorize, revoke } = boundary;
   assert.equal(authorize('https://api.example.test/v1/chat/completions'), `Bearer ${maxKey}`);
   assert.equal(revoke(), undefined);
+});
+
+test('model directory preserves order and selection, rejects invalid entries without invoking hooks', () => {
+  const modelIds = ['vendor/one', 'fixture-chat', 'model:2'];
+  const { config } = createModelProfile(makeConfig({ modelIds, reasoningEffort: 'medium' }), FAKE_KEY);
+  modelIds.reverse();
+  assert.deepEqual(config.modelIds, ['vendor/one', 'fixture-chat', 'model:2']);
+  assert.equal(config.reasoningEffort, 'medium');
+  assert.ok(Object.isFrozen(config.modelIds));
+  assert.deepEqual(createModelProfile(config, FAKE_KEY).config, config);
+  assert.equal(Object.hasOwn(config, 'maxTokens'), false);
+  for (const id of config.modelIds) {
+    assert.equal(isModelId(id), true);
+    assert.equal(validateModelId(id), id);
+  }
+  let touched = false;
+  const touch = () => { touched = true; throw new Error('unexpected read'); };
+  const revoked = Proxy.revocable(['fixture-chat'], {});
+  revoked.revoke();
+  for (const ids of [null, 'fixture-chat', {}, [], ['other'], ['fixture-chat', 'a', 'a'],
+    ['fixture-chat', 'bad id'], ['fixture-chat', ''], ['fixture-chat', 1],
+    Object.assign(['fixture-chat'], { length: 2 }), Object.assign(['fixture-chat'], { length: 2, extra: 1 }),
+    Object.setPrototypeOf(['fixture-chat'], Object.create(Array.prototype)),
+    Object.defineProperty(['fixture-chat'], '0', { get: touch }),
+    Object.defineProperty(['fixture-chat'], '0', { enumerable: false }),
+    Object.defineProperty(['fixture-chat'], 'hidden', { value: 1 }),
+    Object.assign(['fixture-chat'], { [Symbol.iterator]: touch }),
+    new Proxy(['fixture-chat'], { get: touch, ownKeys: touch, getPrototypeOf: touch }), revoked.proxy,
+  ]) assertExactError(() => createModelProfile(makeConfig({ modelIds: ids }), FAKE_KEY), 'INVALID_PROFILE');
+  for (const key of ['modelIds', 'reasoningEffort']) {
+    const input = Object.defineProperty(makeConfig(), key, { enumerable: true, get: touch });
+    assertExactError(() => createModelProfile(input, FAKE_KEY), 'INVALID_PROFILE');
+  }
+  assert.equal(touched, false);
+});
+
+test('reasoning effort accepts exactly the public literals', () => {
+  for (const effort of ['low', 'medium', 'high']) assert.equal(validateReasoningEffort(effort), effort);
+  for (const reasoningEffort of [undefined, null, false, 1, '', 'none', 'HIGH', 'low ', ['low'], 'xhigh']) {
+    assertExactError(() => validateReasoningEffort(reasoningEffort), 'INVALID_PROFILE');
+    assertExactError(() => createModelProfile(makeConfig({ reasoningEffort }), FAKE_KEY), 'INVALID_PROFILE');
+  }
+  assertExactError(() => createModelProfile(makeConfig({ reasoning_effort: 'high' }), FAKE_KEY), 'INVALID_PROFILE');
+});
+
+test('discovery pins localhost, filters secrets and exposes only fixed errors', async t => {
+  const base = 'http://localhost:18080/v1/';
+  const signal = new AbortController().signal;
+  const get = () => discoverModels(base, FAKE_KEY, signal);
+  let response;
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(url, 'http://127.0.0.1:18080/v1/models');
+    assert.equal(options.redirect, 'error');
+    assert.equal(options.headers.Authorization, `Bearer ${FAKE_KEY}`);
+    return response;
+  });
+  await assert.rejects(discoverModels('http://remote.test/v1', FAKE_KEY, signal), { message: 'DISCOVERY_ADDRESS' });
+  await assert.rejects(discoverModels(base, 'bad key', signal), { message: 'DISCOVERY_KEY' });
+  response = Response.json({ data: ['ok', 'ok', 'bad id', `a-${FAKE_KEY}`, 'b/c'].map(id => ({ id })) });
+  assert.deepEqual(await get(), ['ok', 'b/c']);
+  for (const [body, error] of [[new Response(FAKE_KEY, { status: 401 }), 'DISCOVERY_HTTP_401'],
+    [new Response('{'), 'DISCOVERY_FORMAT'], [Response.json({ data: [] }), 'DISCOVERY_EMPTY'],
+    [new Response(' '.repeat(1048577)), 'DISCOVERY_SIZE']]) {
+    response = body;
+    await assert.rejects(get(), { message: error });
+  }
 });
 
 test('config and profile are frozen and isolated from caller mutation or target rebinding', () => {
@@ -410,6 +476,8 @@ test('rejects invalid baseUrl, modelId, numeric bounds and apiKey with INVALID_P
     'model?x', 'model#x', 'model@x', 'model\\x', '模型-1',
   ];
   for (const modelId of badModelIds) {
+    assert.equal(isModelId(modelId), false);
+    assertExactError(() => validateModelId(modelId), 'INVALID_PROFILE');
     assertExactError(() => createModelProfile(makeConfig({ modelId }), FAKE_KEY), 'INVALID_PROFILE');
   }
 

@@ -4,8 +4,9 @@
 const { join } = require('node:path');
 const { pathToFileURL } = require('node:url');
 
+const runSmoke = require('./run-smoke.cjs');
 if (!process.versions.electron) {
-  return require('./run-smoke.cjs')(__filename, { prefix: 'threadfold-render-', timeout: 60000 });
+  return runSmoke(__filename, { prefix: 'threadfold-render-', timeout: 60000 });
 }
 
 const { app, BrowserWindow, session } = require('electron');
@@ -28,7 +29,7 @@ function expected({ url, resourceType }) {
       return /^(?:[\w-]+\/)*[\w.-]+\.mjs$/.test(asset) ||
         /^vendor\/(marked|highlight|katex)\.min\.js$/.test(asset);
     case 'stylesheet':
-      return asset === 'bubble.css' || asset === 'vendor/katex.min.css';
+      return asset === 'bubble.css' || asset === 'content.css' || asset === 'vendor/katex.min.css';
     case 'font':
       return /^vendor\/(?:fonts\/)?KaTeX_[\w-]+\.(woff2?|ttf)$/.test(asset);
     default:
@@ -49,8 +50,9 @@ async function exercise() {
   });
   isolated.webRequest.onErrorOccurred(({ url, error }) => errors.push(`${url}: ${error}`));
 
+  const { x, y } = runSmoke.testDisplay().workArea;
   const win = new BrowserWindow({
-    show: false,
+    x, y, show: false,
     webPreferences: {
       session: isolated, sandbox: true, contextIsolation: true, nodeIntegration: false,
       webSecurity: true, webviewTag: false

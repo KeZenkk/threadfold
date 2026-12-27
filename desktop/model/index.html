@@ -6,6 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>模型设置</title>
   <link rel="stylesheet" href="./form.css">
+  <link rel="stylesheet" href="../vchat/glass-select.css">
   <script type="module" src="./form.mjs"></script>
 </head>
 <body>
@@ -15,10 +16,10 @@
         <div class="row">
           <h1 id="modelTitle">模型与权限</h1>
           <button id="folder" type="button" class="link">打开角色目录</button>
+          <p class="context"><bdi id="agent"></bdi> · <bdi id="topic"></bdi></p>
           <span id="state">正在读取…</span>
         </div>
-        <p class="context"><bdi id="agent"></bdi> · <bdi id="topic"></bdi></p>
-        <p class="notice">仅发送本次授权的在线对话、角色指令及单独授权的资料，不含离线消息。</p>
+        <p class="notice">仅授权当前话题。此服务下列出的模型共享授权后的在线对话、角色指令和单独授权的资料，不含离线消息或其他服务的对话。</p>
       </header>
 
       <section id="sources" hidden aria-label="当前授权的文件快照">
@@ -28,43 +29,95 @@
           <button type="button" class="link" id="recallAccess">授权关键词记忆</button>
         </div>
         <p id="sourceInfo" role="status"></p>
-        <small>仅用所选快照（≤64 KiB）。重新授权模型将清除这些权限。撤销不收回已发送的内容或回答中的引用。</small>
+        <small>仅用所选快照（≤64 KiB）。重新授权此服务将清除这些权限。撤销不收回已发送的内容或回答中的引用。</small>
       </section>
+
       <fieldset id="fields" disabled>
-        <label id="savedRow" hidden>已存连接
-          <select id="saved"></select>
+        <label class="service">服务
+          <select id="provider" dir="ltr">
+            <option value="">＋ 新增服务</option>
+          </select>
+          <small>同地址替换，其他服务保留</small>
         </label>
-        <label>服务地址
-          <input id="baseUrl" type="url" required placeholder="https://api.example.com/v1" dir="ltr">
-        </label>
-        <div class="connection">
-          <label>API 密钥
-            <input id="key" type="password" autocomplete="off" required placeholder="仅在本次运行中使用" dir="ltr">
+        <div class="columns endpoint">
+          <label>服务地址
+            <input id="baseUrl" type="url" required placeholder="https://api.example.com/v1" dir="ltr">
           </label>
-          <button type="button" id="discover" title="向此地址发送密钥，读取 /models，不发送聊天">获取模型</button>
+          <label>API 密钥
+            <input id="key" type="password" autocomplete="off" required placeholder="仅本次授权，不保存" dir="ltr">
+          </label>
         </div>
-        <label>启用模型
-          <input id="modelId" required placeholder="填写模型 ID，或从列表选择" dir="ltr">
-        </label>
-        <div id="catalog" hidden>
-          <input id="filter" type="search" placeholder="筛选模型" aria-label="筛选模型">
-          <small>点名称启用，勾选其他模型加入快切。</small>
-          <div id="candidates"></div>
+        <div class="row">
+          <label class="check"><input id="rememberKey" type="checkbox"><span id="keyLabel">本机加密记住密钥和配置</span></label>
+          <button type="button" class="link" id="forgetKey" hidden>忘记此密钥</button>
         </div>
-        <details id="advanced">
-          <summary>高级参数</summary>
-          <div class="columns">
+        <div>
+          <div class="row">
+            <label for="modelId">模型 ID</label>
+            <div class="actions">
+              <button id="discover" type="button" aria-controls="catalog" aria-expanded="false" title="使用上方地址和密钥查询目录，不发送对话或模板">获取可用模型</button>
+              <button id="addModel" type="button" class="link" title="可粘贴多个 ID，用换行或逗号分隔">＋ 手动添加</button>
+            </div>
+          </div>
+          <section id="catalog" aria-label="可用模型" hidden>
+            <input id="modelFilter" type="search" aria-label="搜索可用模型" placeholder="搜索模型 ID">
+            <div id="candidates"></div>
+            <div class="row">
+              <span id="matchCount" role="status"></span>
+              <button type="button" id="adopt" class="primary" disabled>添加所选</button>
+            </div>
+          </section>
+          <div id="modelRows">
+            <div class="model-row">
+              <input id="modelId" class="model-id" required aria-label="模型 ID" placeholder="输入或粘贴多个模型 ID" dir="ltr">
+              <label class="check"><input type="radio" name="defaultModel" checked>默认</label>
+              <button class="link remove-model" type="button">移除</button>
+            </div>
+          </div>
+        </div>
+        <div class="columns parameters">
           <label>上下文窗口
             <input id="contextWindow" type="number" required value="32768">
           </label>
           <label>温度
             <input id="temperature" type="number" step="any" placeholder="默认">
           </label>
+          <label>思考强度
+            <select id="reasoningEffort">
+              <option value="">默认</option>
+              <option value="low">低</option>
+              <option value="medium">中</option>
+              <option value="high">高</option>
+            </select>
+          </label>
+        </div>
+        <div>
+          <div class="row">
+            <label for="system">自定义系统模板 <small>可选，不保存</small></label>
+            <button id="files" type="button" class="link">选择模板文件</button>
           </div>
-        </details>
+          <small id="systemHint">留空时使用角色目录中的 system.md；填写后以自定义模板替代。</small>
+          <textarea id="system" aria-describedby="systemHint" rows="2" placeholder="可编辑模板，例如：{{角色别名}}&#10;今天是 {{Date}}。"></textarea>
+          <p id="aliases" hidden></p>
+        </div>
+        <section class="references" aria-label="本地参考资料">
+          <div class="row">
+            <strong>本地参考资料 <small>可选，不保存</small></strong>
+            <button id="references" type="button" class="link">选择参考资料</button>
+          </div>
+          <p id="referenceNames" hidden></p>
+          <div class="options">
+            <label class="check"><input id="retrieval" type="checkbox" disabled>按本轮问题自动检索</label>
+            <label class="check"><input id="searchReferences" type="checkbox" disabled>允许模型调用搜索工具</label>
+          </div>
+          <p>只检索上面单独选择的资料，不插入模板。勾选并授权后，本话题此服务下的模型可收到匹配的原文段落（单段可能是全文）。工具可自行选词多次搜索，可能额外计费。</p>
+        </section>
         <div class="row">
-          <label class="check"><input id="remember" type="checkbox">记住地址和模型参数，不含密钥</label>
-          <button id="clear" type="button" class="link">清除已存配置</button>
+          <label class="check"><input id="remember" type="checkbox">记住此服务的公开配置（重启后仍可选）</label>
+          <button id="clear" type="button" class="link" title="清除所有已存配置和密钥，不撤销当前话题授权">清除全部配置和密钥</button>
+        </div>
+        <div id="titleOption" hidden>
+          <label class="check"><input id="suggestTitle" type="checkbox">让模型拟题（额外发送一次首问，可能计费）</label>
         </div>
       </fieldset>
     </main>
@@ -72,9 +125,9 @@
       <p id="error" role="alert"></p>
       <p id="status" role="status"></p>
       <div class="actions">
-        <button id="offline" type="button" hidden>撤销授权</button>
+        <button id="offline" type="button" hidden>撤销本话题全部授权</button>
         <button id="retry" class="primary" type="button" hidden>重新读取</button>
-        <button id="apply" class="primary" type="submit" disabled>授权并启用</button>
+        <button id="apply" class="primary" type="button" disabled>授权并启用</button>
       </div>
     </footer>
   </form>

@@ -19,33 +19,53 @@ export function createResponder(profile, prompt, onReport, readers = []) {
   const provider = chatProvider(profile);
   return async input => {
     input.signal.throwIfAborted();
-    const snapshot = await prompt?.snapshot(input.signal, pendingTurn(input.history, input.runId).user);
+    if (prompt?.signal?.aborted) throw new Error('FORBIDDEN');
     const signal = prompt?.signal ? AbortSignal.any([input.signal, prompt.signal]) : input.signal;
-    if (signal.aborted) throw new Error(input.signal.aborted ? 'ABORTED' : 'FORBIDDEN');
-    const projection = project(input.history, input.runId, profile.config, snapshot);
-    const meter = measure?.(input.meterScope, input.runId);
-    const toolRun = tools.length ? createToolRun(tools) : null;
-    const transport = provider.transport(signal, meter, toolRun);
+    let showing = false;
+    function activity(label) {
+      if (signal.aborted) return;
+      showing = !!label;
+      input.activity?.(label);
+    }
+    function clear() {
+      if (showing) {
+        showing = false;
+        input.activity?.('');
+      }
+    }
+    signal.addEventListener('abort', clear, { once: true });
+    let transport, meter, toolRun;
     let outcome = 'failed';
     try {
-      const text = await run({ ...input, signal }, projection, { model: provider.model, stream: transport.stream }, toolRun);
+      const snapshot = await prompt?.snapshot(input.signal, pendingTurn(input.history, input.runId).user, activity);
+      if (signal.aborted) throw new Error(input.signal.aborted ? 'ABORTED' : 'FORBIDDEN');
+      const projection = project(input.history, input.runId, profile.config, snapshot);
+      meter = measure?.(input.meterScope, input.runId);
+      toolRun = tools.length ? createToolRun(tools) : null;
+      transport = provider.transport(signal, meter, toolRun);
+      const text = await run({ signal, activity, delta: input.delta }, projection, { model: provider.model, stream: transport.stream }, toolRun);
       outcome = 'completed';
       return text;
     } catch (error) {
       if (input.signal.aborted) throw new Error('ABORTED');
       if (prompt?.signal?.aborted) throw new Error('FORBIDDEN');
+      if (!transport) throw error;
       throw new Error(transport.failure() ?? (error?.message === 'OUTPUT_LIMIT' ? 'OUTPUT_LIMIT' : 'INCOMPLETE'));
     } finally {
+      signal.removeEventListener('abort', clear);
+      clear();
       toolRun?.clear();
       meter?.finish(signal.aborted ? 'aborted' : outcome);
     }
   };
 }
 
-async function run({ signal, delta }, { messages, prompt }, { model, stream }, toolRun) {
+async function run({ signal, delta, activity }, { messages, prompt }, { model, stream }, toolRun) {
   const result = await runAgentLoop([prompt], { messages, tools: toolRun?.tools ?? [] }, {
     model, convertToLlm: items => items, toolExecution: 'sequential',
   }, event => {
+    if (event.type === 'tool_execution_start') activity('正在调用工具');
+    if (event.type === 'tool_execution_end') activity(event.isError ? '工具调用失败' : '工具调用完成');
     if (event.type === 'message_end') {
       const { message } = event;
       if (message.role === 'assistant') {
@@ -56,7 +76,7 @@ async function run({ signal, delta }, { messages, prompt }, { model, stream }, t
       if (message.role === 'toolResult' && message.isError) throw new Error('INCOMPLETE');
     }
     const part = event.assistantMessageEvent;
-    if (event.type === 'message_update' && part?.type === 'text_delta') delta(part.delta);
+    if (event.type === 'message_update' && part?.type === 'text_delta' && !signal.aborted) delta(part.delta);
   }, signal, stream);
   signal.throwIfAborted();
   const final = result.at(-1);

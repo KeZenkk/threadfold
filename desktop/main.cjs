@@ -1,8 +1,10 @@
 'use strict';
-const { app, BrowserWindow, WebContentsView, ipcMain, dialog, shell } = require('electron');
+const { app, BrowserWindow, WebContentsView, View, ipcMain, dialog, shell, nativeImage, screen, safeStorage } = require('electron');
+const fs = require('node:fs/promises');
 const { join } = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { bridge, fromMainFrame } = require('../runtime/ipc.cjs');
+const { restoreWindow, trackWindow } = require('./window-state.cjs');
 
 // Chromium may start dictionary downloads before the first window opens.
 app.on('session-created', session => {
@@ -10,24 +12,51 @@ app.on('session-created', session => {
   session.setSpellCheckerEnabled(false);
 });
 
-async function openWindow(root) {
+async function openWindow(root, displayRoot, modelRoot = root, testDisplay) {
   const { previewBridge } = await import('../runtime/preview-ipc.mjs');
+  const { bindAgentArt } = await import('./agent-art.mjs');
   const { openRegistry } = await import('../runtime/registry.mjs');
   const { registryBridge } = await import('../runtime/registry-ipc.mjs');
   const registry = await openRegistry(root);
   const topics = new Map();
   const url = pathToFileURL(join(__dirname, 'vchat/main.html')).href;
 
+  const displayFile = displayRoot && join(displayRoot, 'window-state.json');
+  let saved;
+  if (displayFile) {
+    try { saved = JSON.parse(await fs.readFile(displayFile, 'utf8')); }
+    catch (error) {
+      if (error.code !== 'ENOENT') console.warn('无法恢复窗口状态，使用当前屏幕默认值。');
+    }
+  }
+  if (testDisplay) saved = { ...saved, lastDisplayId: testDisplay.id };
+  const { state, bounds, minWidth, minHeight, maximized } = restoreWindow(screen, saved);
   const win = new BrowserWindow({
-    title: '对话', frame: false, width: 1100, height: 760, minWidth: 480, minHeight: 480,
-    show: false, backgroundColor: '#faf8f1',
+    title: '对话', frame: false, minWidth, minHeight, ...bounds,
+    show: false, focusable: !testDisplay, backgroundColor: '#faf8f1',
     webPreferences: {
-      preload: join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true,
+      preload: join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true, zoomFactor: state.manualZoom,
       nodeIntegration: false, webviewTag: false, spellcheck: false, partition: 'threadfold-offline',
     },
   });
   win.setMenu(null);
+  const remember = trackWindow(screen, win, state, bounds);
   const wc = win.webContents;
+  function bindZoom(view) {
+    function step(delta) {
+      wc.setZoomLevel(delta ? wc.getZoomLevel() + delta : 0);
+      state.manualZoom = wc.getZoomFactor();
+    }
+    view.on('zoom-changed', (_, direction) => step(direction === 'in' ? 0.5 : -0.5));
+    view.on('before-input-event', (event, input) => {
+      if (input.type !== 'keyDown' || !(input.control || input.meta) || input.alt || input.isComposing) return;
+      const delta = ({ '+': 0.5, '=': 0.5, '-': -0.5, '0': 0 })[input.key];
+      if (typeof delta !== 'number') return;
+      event.preventDefault();
+      step(delta);
+    });
+  }
+  bindZoom(wc);
   wc.setWindowOpenHandler(() => ({ action: 'deny' }));
   wc.on('will-navigate', event => event.preventDefault());
   wc.session.setPermissionCheckHandler(() => false);
@@ -52,11 +81,14 @@ async function openWindow(root) {
   const link = bridge(ipcMain, wc, url, topics);
   const { topicSessions } = await import('../runtime/topic-sessions.mjs');
   const { modelBridge } = await import('./model-bridge.mjs');
-  const executorFor = modelBridge({ ipcMain, WebContentsView, dialog, shell }, win, url, root, registry, topics);
-  const pool = topicSessions(root, registry, topics, link.notify, undefined, executorFor);
+  const pool = topicSessions(root, registry, topics, link.notify, undefined, row => executorFor(row));
+  const executorFor = modelBridge({ ipcMain, WebContentsView, dialog, shell, bindZoom, safeStorage }, win, url, root, pool.directory, topics, modelRoot);
   let draining = false;
+  bindAgentArt({ ipcMain, dialog, nativeImage }, win, url, root, registry);
   win.on('closed', link.dispose);
   win.on('closed', previewBridge(ipcMain, win, url, dialog));
+  const { bindHtmlPreview } = await import('./html-preview.mjs');
+  bindHtmlPreview({ ipcMain, BrowserWindow, View, WebContentsView, dialog }, win, url);
   win.on('closed', registryBridge(ipcMain, wc, url, pool.directory));
   win.on('close', async event => {
     event.preventDefault();
@@ -70,10 +102,28 @@ async function openWindow(root) {
       });
       if (!response) { pool.resume(); draining = false; return; }
     }
+    if (displayFile) {
+      remember();
+      const temp = `${displayFile}.${require('node:crypto').randomUUID()}.tmp`;
+      try {
+        await fs.mkdir(displayRoot, { recursive: true });
+        await fs.writeFile(temp, JSON.stringify(state), { flag: 'wx' });
+        await fs.rename(temp, displayFile);
+      } catch {
+        await fs.rm(temp, { force: true }).catch(error => console.warn(error.code));
+        console.warn('无法保存窗口状态。');
+      }
+    }
     win.destroy();
   });
   await win.loadURL(url);
-  win.show();
+  if (testDisplay && screen.getDisplayMatching(win.getBounds()).id !== testDisplay.id) {
+    win.destroy();
+    throw new Error('测试屏已变动，未显示窗口');
+  }
+  if (maximized) win.maximize();
+  if (testDisplay) win.showInactive();
+  else win.show();
   return win;
 }
 
@@ -82,7 +132,7 @@ function start() {
   if (!app.requestSingleInstanceLock()) app.quit();
   else {
     app.on('window-all-closed', () => app.quit());
-    app.whenReady().then(() => openWindow(app.getPath('userData'))).catch(() => {
+    app.whenReady().then(() => openWindow(app.getPath('userData'), app.getPath('userData'))).catch(() => {
       dialog.showErrorBox('启动失败', '无法打开窗口或本地历史。请检查目录权限与 history.json，不会自动重置。');
       app.exit(1);
     });

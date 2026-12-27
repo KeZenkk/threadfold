@@ -10,8 +10,8 @@
   --travel: 460ms cubic-bezier(.42,0,.38,1);
   margin: auto;
   box-sizing: border-box;
-  width: min(480px, 100vw - 2 * var(--s4));
-  max-height: calc(100dvh - 2 * var(--s4));
+  width: min(900px, 100vw - 2 * var(--s4));
+  height: min(680px, 100dvh - 2 * var(--s4));
   padding: 0;
   border: 1px solid var(--rim);
   border-radius: var(--surface-radius);
@@ -94,43 +94,84 @@
   color: var(--ink);
 }
 
-#preferences:has(#modelPanel:not([hidden])) {
-  width: min(900px, 100vw - 2 * var(--s4));
-  height: min(680px, 100dvh - 2 * var(--s4));
-}
+#preferences [hidden] { display: none !important; }
+
 .pref-columns {
   display: grid;
-  min-height: 0;
-  flex: 1 1 auto;
+  grid-template-columns: 11em minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
+  flex: 1;
 }
-.pref-columns:has(#modelPanel:not([hidden])) {
-  grid-template-columns: minmax(0, 4fr) minmax(0, 6fr);
+
+.pref-nav {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  padding: var(--s3);
+  overflow: auto;
+  border-inline-end: 1px solid var(--edge);
+  background: var(--next-material-sheen), var(--glass);
 }
-#modelPanel {
-  border-inline-start: 1px solid var(--edge);
+.pref-nav button {
+  flex: none;
+  min-height: var(--action);
+  padding-inline: var(--s3);
+  border: 1px solid transparent;
+  border-radius: var(--corner);
+  background: transparent;
   color: var(--muted);
-  text-align: center;
-  padding-top: var(--s4);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
 }
-@media (width < 800px) {
-  .pref-columns:has(#modelPanel:not([hidden])) {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 2fr) minmax(0, 1fr);
-  }
-  #modelPanel { grid-row: 1; border: none; border-bottom: 1px solid var(--edge); }
+.pref-nav button:hover {
+  background: var(--frost);
+  color: var(--ink);
 }
+.pref-nav button[aria-current="page"] {
+  border-color: var(--rim);
+  background: var(--next-material-sheen), var(--selection);
+  box-shadow: var(--glass-rim);
+  color: var(--action-fill);
+  font-weight: 600;
+}
+.pref-nav button:focus-visible {
+  outline: 2px solid var(--action-fill);
+  outline-offset: 1px;
+}
+
 #preferences .pref-body {
   overflow: auto;
   padding-inline: var(--s6);
 }
+#modelPanel {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  color: var(--muted);
+  text-align: center;
+}
+
+@media (width < 700px) {
+  .pref-columns {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .pref-nav {
+    flex-direction: row;
+    padding: var(--s2);
+    border-inline-end: none;
+    border-bottom: 1px solid var(--edge);
+    white-space: nowrap;
+  }
+  .pref-nav button { min-height: var(--control); padding-inline: var(--s2); }
+}
 
 #preferences section { padding-block: var(--s4); }
-#preferences section + section { border-top: 1px solid var(--edge); }
 #preferences h3 {
-  margin: 0 0 var(--s2);
-  color: var(--muted);
-  font-size: var(--small);
+  margin: 0 0 var(--s4);
+  font-size: var(--body-size);
   font-weight: 600;
 }
 
@@ -160,6 +201,103 @@
 @media (width <= 400px) {
   #preferences .pref-body { padding-inline: var(--s4); }
   #preferences label { grid-template-columns: minmax(0, 1fr); gap: var(--s1); }
+}
+
+#agentArt { container-type: inline-size; }
+#agentArt .art-row {
+  display: grid;
+  grid-template-columns: calc(var(--s8) + var(--s6)) minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--s1) var(--s2);
+}
+#agentArt .art-row + .art-row { margin-top: var(--s3); }
+#agentArt button {
+  min-height: var(--control);
+  padding-inline: var(--s3);
+  border: 1px solid transparent;
+  border-radius: var(--s2);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+#agentArt button:where(#pickAvatar, #pickCover) {
+  border-color: var(--edge);
+  background: var(--glass);
+  color: var(--ink);
+}
+#agentArt .art-row button:enabled:hover {
+  background: var(--selection);
+  color: var(--ink);
+}
+#agentArt button:disabled { opacity: .5; cursor: default; }
+#agentArt [role="status"] {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-size: var(--small);
+}
+#agentArt [role="status"]:empty { position: absolute; }
+@container (width < 250px) {
+  #agentArt .art-row { grid-template-columns: 1fr 1fr; }
+  #agentArt button { padding-inline: var(--s1); }
+}
+
+#avatarPreview, #coverPreview {
+  display: grid;
+  place-items: center;
+  justify-self: center;
+  height: var(--action);
+  box-shadow: var(--glass-rim);
+}
+#avatarPreview {
+  width: var(--action);
+  border-radius: 50%;
+  background: var(--action-fill);
+  color: var(--action-ink);
+  --vcp-ui-icon-size: var(--s6);
+}
+#avatarPreview.has-agent-avatar > span { display: none; }
+#coverPreview {
+  width: min(100%, var(--s8) + var(--s6));
+  border-radius: var(--s2);
+  background: var(--selection) url('./assets/portrait.svg') center top / cover no-repeat;
+}
+body[data-scene="moonfold"] #coverPreview:not(.has-agent-cover) {
+  /* --next-wallpaper uses a URL relative to workspace/preview.css. */
+  background-image: url('./assets/wallpaper/moonfold.svg'),
+    linear-gradient(165deg, var(--zenith) 5%, var(--horizon) 58%, var(--zenith));
+  background-position: center;
+}
+
+/* Share one URL with future assistant rows without touching the message renderer. */
+#avatarPreview.has-agent-avatar,
+#sidebar #agentList button.has-agent-avatar .avatar,
+#chatMessages.has-agent-avatar .assistant .chat-avatar {
+  background: var(--selection) var(--agent-avatar) center / cover no-repeat;
+  -webkit-text-fill-color: transparent;
+}
+#coverPreview.has-agent-cover {
+  background: var(--selection) var(--agent-cover) center / contain no-repeat;
+}
+/* Size a custom portrait by its own proportions, not the landscape wallpaper. */
+#vcpSidePane #inspectorHome.has-agent-cover .portrait {
+  content: var(--agent-cover);
+  background: none;
+  position: relative;
+  left: 50%;
+  translate: -50%;
+  margin-inline: 0;
+  width: auto;
+  max-width: calc(100% + 2 * var(--s5));
+  height: auto;
+  max-height: 49%;
+  aspect-ratio: auto;
+  object-fit: contain;
+  object-position: center top;
+  mask-image: linear-gradient(black 36%, rgb(0 0 0 / .92) 46%, rgb(0 0 0 / .56) 62%,
+    rgb(0 0 0 / .14) 79%, transparent 93%),
+    linear-gradient(to right, transparent, black 10% 90%, transparent);
+  mask-composite: intersect;
 }
 
 /* Override the messenger theme's fixed 14px / 22px pair. */

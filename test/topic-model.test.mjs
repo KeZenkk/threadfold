@@ -43,6 +43,33 @@ function input(user, delta = () => {}) {
   return { runId, delta, signal: AbortSignal.timeout(4000), history: { turns: [{ runId, user, status: 'pending' }] } };
 }
 
+test('same model ID at two services never crosses grants', async t => {
+  const reply = res => res.end(frame('answer', 'stop') + done);
+  const a = await loopback(t, reply);
+  const b = await loopback(t, reply);
+  const one = a.profile('same'), two = b.profile('same');
+  const topic = createTopicModel(() => {});
+  const turns = [];
+  async function ask(text) {
+    const request = input(text);
+    request.history.turns.unshift(...turns);
+    const assistant = await topic.execute(request);
+    turns.push({ runId: request.runId, user: text, assistant, status: 'completed' });
+  }
+  topic.activate(one);
+  await ask('A only');
+  topic.activate(two);
+  await ask('B only');
+  assert.deepEqual(b.requests[0].messages.slice(1).map(x => x.content), ['B only']);
+  assert.equal(topic.configs().length, 2);
+  assert(topic.select({ provider: one.config.baseUrl, modelId: 'same', reasoningEffort: 'medium' }));
+  await ask('back to A');
+  assert.deepEqual(a.requests[1].messages.slice(1).map(x => x.content), ['A only', 'answer', 'back to A']);
+  assert.equal(a.requests[1].reasoning_effort, 'medium');
+  topic.revoke();
+  for (const p of [one, two]) assert.throws(() => p.authorize(p.config.baseUrl + '/chat/completions'), /FORBIDDEN/);
+});
+
 test('one session switches from offline to a fresh authorized history and back', { timeout: 10000 }, async t => {
   const { requests, profile } = await loopback(t, (res, index) => {
     res.end(frame(`answer-${index}`, index === 2 ? 'length' : 'stop') + done);

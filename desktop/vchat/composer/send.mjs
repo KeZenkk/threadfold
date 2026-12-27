@@ -4,7 +4,7 @@
 // Threadfold 只接 fold，不接旧桥、队列或 DOM。
 
 const labels = {
-  loading: '正在读页…', idle: '就绪', sending: '提交中…', running: '回复中 · 可继续写草稿',
+  loading: '正在读页…', idle: '就绪', sending: '发送中', running: '正在回复',
   saving: '正在保存…', unsaved: '未保存，请重试或先复制结果。',
 };
 const errors = {
@@ -13,24 +13,28 @@ const errors = {
   CLOSED: '正在关闭，请保存后重开。', UNSAVED: labels.unsaved,
 };
 
-function row(scope, runId, role, text, state, prior, failure) {
+function row(scope, runId, role, text, state, prior, activity, failure) {
   // select() clears history on scope changes. Never assume a revision is append-only.
   if (prior && prior.runId === runId && prior.role === role && prior.state === state && prior.text === text && prior.failure === failure) return prior;
-  return Object.freeze({ scope, runId, role, text, state, ...(failure ? { failure } : {}) });
+  const item = { scope, runId, role, text, state };
+  if (activity) item.activity = activity;
+  if (failure) item.failure = failure;
+  return Object.freeze(item);
 }
 
 function project(scope, turns, prior) {
   const rows = [];
-  for (const { runId, user, status, assistant, failure } of turns) {
-    rows.push(row(scope, runId, 'user', user, status, prior[rows.length], failure));
-    if (status === 'completed') rows.push(row(scope, runId, 'assistant', assistant, status, prior[rows.length]));
+  for (const { runId, user, status, assistant, partial, failure } of turns) {
+    rows.push(row(scope, runId, 'user', user, status, prior[rows.length], undefined, failure));
+    const text = status === 'completed' ? assistant : partial;
+    if (text) rows.push(row(scope, runId, 'assistant', text, status, prior[rows.length]));
   }
   return Object.freeze(rows);
 }
 
 // 只有最后一轮能活动。finish 先公布终态、live 后退出，同轮此时只显示历史。
 function showsDraft(last, run) {
-  return run?.text && (run.runId !== last?.runId || last.state === 'pending');
+  return (run?.phase === 'running' || run?.text || run?.activity) && (run.runId !== last?.runId || last.state === 'pending');
 }
 
 export function createSend(fold, onState, onRows) {
@@ -64,10 +68,10 @@ export function createSend(fold, onState, onRows) {
     readError = '';
     const stageChanged = previous?.runId !== live?.runId || previous?.phase !== live?.phase;
     if (stageChanged) operation = null;
-    if (changed || stageChanged || previous?.text !== live?.text) {
+    if (changed || stageChanged || previous?.text !== live?.text || previous?.activity !== live?.activity) {
       const last = history.at(-1);
       if (showsDraft(last, live)) {
-        const tail = row(scope, live.runId, 'assistant', live.text, live.phase);
+        const tail = row(scope, live.runId, 'assistant', live.text, live.phase, undefined, live.activity);
         onRows(Object.freeze(history.concat(tail)));
       } else if (changed || showsDraft(last, previous)) {
         onRows(history);
@@ -174,7 +178,7 @@ export function createSend(fold, onState, onRows) {
     let base = revision;
     if (draft.create) {
       try {
-        const scope = await draft.create(draft.owner);
+        const scope = await draft.create(draft.owner, text);
         if (disposed) return;
         attach(draft, scope);
         // Only a snapshot opens the registered scope. Never use another page's revision.

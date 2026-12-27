@@ -15,12 +15,18 @@ async function invoke(request) {
 
 contextBridge.exposeInMainWorld('modelSetup', {
   init: () => invoke({ op: 'init' }),
+  discover: (baseUrl, key) => invoke({ op: 'discover', baseUrl, key }),
+  cancelDiscovery: () => invoke({ op: 'cancelDiscovery' }),
   close: () => invoke({ op: 'close' }),
   folder: () => invoke({ op: 'folder' }),
-  discover: (baseUrl, key) => invoke({ op: 'discover', baseUrl, key }),
-  apply: ({ config, key, remember, ids = [] }) => invoke({ op: 'apply', config, key, remember, ids }),
   note: allow => invoke({ op: allow ? 'allowNote' : 'denyNote' }),
   recall: allow => invoke({ op: allow ? 'allowRecall' : 'denyRecall' }),
+  files: () => invoke({ op: 'files' }),
+  references: baseUrl => invoke({ op: 'references', baseUrl }),
+  resetFiles: () => invoke({ op: 'resetFiles' }),
+  apply: ({ config, key, system, remember, rememberKey, suggestTitle, retrieval = false, search = false }) =>
+    invoke({ op: 'apply', config, key, system, remember, rememberKey, suggestTitle, retrieval, search }),
+  forget: baseUrl => invoke({ op: 'forget', baseUrl }),
   offline: () => invoke({ op: 'offline' }),
   clear: () => invoke({ op: 'clear' }),
 });
