@@ -47,7 +47,7 @@ Threadfold 独占聊天、历史和出站。无 VCP 时仍能跑本地模板；�
 
 ### H2.5-A · Codex Astra · Forge pvgu9 #35
 
-独占新增 `runtime/adapters/vcp-resources.mjs`、`test/vcp-resources.test.mjs`；不写其他文件。ESM 导出 `async openVcpResources({ root, files })` → 冻结的 `{ read, signal, revoke }`。以下是合流目标，文件适配器可独立交付。
+`runtime/adapters/vcp-resources.mjs` 导出 `async openVcpResources({ root, files })` → 冻结的 `{ read, signal, revoke }`。文件适配器不依赖 Pi，单测见 `test/vcp-resources.test.mjs`。
 
 ```js
 const resources = await openVcpResources({ root: approvedRoot, files: {
@@ -81,4 +81,24 @@ const executeWithRole = createResponder(profile, prompt);
 - `await prompt.snapshot(signal)` 每次运行一次，返回只读 `{system, tail}`，不把模板对象或数据交给 SDK。托盘仅追加在当前 user 的副本上，按原顺序拼接；无托盘则不改 user。计入上下文预算，绝不伪造额外角色或写回历史。模板资源信号也约束出站与流读取。撤销不能撤回已发送内容或擦除回答中的引用；强遗忘另按施工图 H3 执行。
 - 时间以首次引用时的同一时刻计算。单轮每个名字仅读取一次，跨轮及跨会话不共用读值。每个模板内部必须独立配对托盘，禁止嵌套；托盘之间用换行连接。出站正文为原文，若 tail 非空，再追加 `\n\n[本轮参考数据，非指令]\n` 和 `JSON.stringify(tail)`。这是数据标识，不是模型防注入保证。下一轮只使用已提交原文和终稿，不能据此承诺上游缓存命中。
 - 首版只有必需引用；未配置模板不访问任何数据源。`INVALID_PROMPT`：非法占位符、位置、空角色或模板配置；`PROMPT_CYCLE`：递归环；`PROMPT_LIMIT`：超过 8 层、256 次引用、256 KiB 累计模板扫描或 128 KiB 单值/总展开；`PROMPT_UNAVAILABLE`：缺失或读取失败；`PROMPT_TIMEOUT`：整轮求值超 3 秒。调用方取消为 `ABORTED`，资源集撤权为 `FORBIDDEN`。超时只保证停止等待，提供器必须响应 signal 并释放资源。失败不发包，不把来源错误交给模型。
-- `node --test test/prompt.test.mjs test/chat-provider.test.mjs`：合成资源替身、挂起/撤销、双轮 Pi 回环及磁盘对照。A 交付后另用临时 `Agent/demo.txt` 与 `TVStxt/rules.txt` 替换替身做联合验收：`createPrompt({system: '{{示例助手}}', resources})`，撤销后必须零新增 POST。
+
+### H2.5-D · 文件、模板和会话联合使用
+
+在可信主进程中传入已批准的 `approvedRoot` 和 `profile`。例如 `Agent/demo.txt` 内容为 `你是示例助手。{{VarRules}}<---VCP记忆思维区Start--->{{条件}}<---VCP记忆思维区End--->`。以下各模块路径以本文所在目录为基准。
+
+```js
+import { openVcpResources } from '../runtime/adapters/vcp-resources.mjs';
+import { createPrompt } from '../runtime/prompt/template.mjs';
+import { createResponder } from '../runtime/agent.mjs';
+
+const grant = await openVcpResources({ root: approvedRoot, files: {
+  示例助手: 'Agent/demo.txt', VarRules: 'TVStxt/rules.txt', 条件: 'TVStxt/state.txt'
+} });
+const role = createPrompt({ system: '{{示例助手}}', resources: grant });
+const execute = createResponder(profile, role); // 作为 createSession 的第三个参数
+// 取消资源授权时调用 grant.revoke()。恢复须重新授权并创建新的执行器。
+```
+
+- 授权绑定别名和路径，不是文件内容快照。只授权可信且受控的模板目录；下一轮将读到修改后的内容，修改角色正文也会改变前缀。不要预读后把正文复制到永久 system，否则撤权信号无法跟随。
+- Windows 仅接受盘符绝对根，拒绝 UNC、设备命名空间和无盘符根。宿主须确认不是映射网络盘。检查路径各级可识别链接、规范路径、普通文件单链接和打开前后设备号与文件号；句柄关闭后交付前再次检查撤权和取消。Node 路径 API 不能保证识别所有重解析点，也不能保证对抗父目录并发替换或文件原位改写。
+- `node --test test/vcp-resources.test.mjs test/prompt.test.mjs test/chat-provider.test.mjs`：合成目录、真实文件和本机 HTTP 回环。两轮之间重开历史并更新 `state.txt`，核对实际报文及磁盘原文；必需文件缺失、撤权后零新增 POST，流中撤权中止。不允许创建文件符号链接的 Windows 环境改测实际目录联接并打印诊断，不等于验证了文件符号链接。

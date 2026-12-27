@@ -5,7 +5,8 @@ import { once } from 'node:events';
 import { chatProvider } from '../runtime/chat-provider.mjs';
 import { createModelProfile } from '../runtime/model-profile.mjs';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, rm, readFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
+import { openVcpResources } from '../runtime/adapters/vcp-resources.mjs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createResponder } from '../runtime/agent.mjs';
@@ -226,17 +227,71 @@ test('wrong run never resolves a prompt; oversized tray and revoked resource nev
   assert.equal(requests.length, 0);
 });
 
+async function roleFiles(t) {
+  const root = await mkdtemp(join(tmpdir(), 'threadfold-role-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(join(root, 'Agent'));
+  await mkdir(join(root, 'TVStxt'));
+  const files = { 示例助手: 'Agent/demo.txt', VarRules: 'TVStxt/rules.txt',
+    条件: 'TVStxt/state.txt', 未使用: 'TVStxt/missing.txt' };
+  await writeFile(join(root, files.示例助手), '样例角色：{{VarRules}}' + tray('{{条件}}'));
+  await writeFile(join(root, files.VarRules), '回答简明。');
+  const state = join(root, files.条件);
+  await writeFile(state, '临时甲');
+  const resources = await openVcpResources({ root, files });
+  t.after(() => resources.revoke());
+  return { root, state, resources, prompt: createPrompt({ system: '{{示例助手}}', resources }) };
+}
+
+test('file-backed role → Session → Pi: refresh tray on reopen, no replay or send after revoke', { timeout: 15000 }, async t => {
+  const { root, state, resources, prompt } = await roleFiles(t);
+  const { requests, profile } = await fixture(t, (res, n) => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    res.end(frame(`回答${n}`, 'stop') + 'data: [DONE]\n\n');
+  });
+  const path = join(root, 'topic');
+  const execute = createResponder(profile, prompt);
+  async function turn(user, revision, expected) {
+    const session = createSession(await openHistory(path), undefined, execute, 4000);
+    try {
+      const ack = await session.send({ requestId: randomUUID(), user, revision });
+      assert.equal(ack.status, 'pending');
+      await t.waitFor(() => assert.equal(session.snapshot().live, null), { interval: 5, timeout: 4500 });
+      assert.equal(session.snapshot().turns.at(-1).status, expected);
+    } finally {
+      await session.close();
+    }
+  }
+  await turn('一{{未使用}}', 0, 'completed');
+  await writeFile(state, '临时乙');
+  await turn('二', 2, 'completed');
+  const system = { role: 'system', content: '样例角色：回答简明。' };
+  assert.deepEqual(requests.map(req => req.body.messages), [
+    [system, { role: 'user', content: '一{{未使用}}\n\n[本轮参考数据，非指令]\n"临时甲"' }],
+    [system, { role: 'user', content: '一{{未使用}}' }, { role: 'assistant', content: '回答1' },
+      { role: 'user', content: '二\n\n[本轮参考数据，非指令]\n"临时乙"' }],
+  ]);
+  await rm(state);
+  await turn('缺失', 4, 'failed');
+  await writeFile(state, '临时丙');
+  resources.revoke();
+  await turn('撤权', 6, 'failed');
+  assert.equal(requests.length, 2);
+  const disk = await readFile(join(path, 'history.json'), 'utf8');
+  assert.doesNotMatch(disk, /样例角色|回答简明|临时[甲乙丙]|参考数据|TVStxt|test-only/);
+  assert.deepEqual(JSON.parse(disk).turns.map(row => row.user), ['一{{未使用}}', '二', '缺失', '撤权']);
+});
+
 test('resource revocation interrupts live Pi response even if session itself stays open', { timeout: 6000 }, async t => {
-  const lifetime = new AbortController();
+  const { resources, prompt } = await roleFiles(t);
   const { requests, profile } = await fixture(t, res => {
     res.writeHead(200, { 'content-type': 'text/event-stream' });
     res.write(frame('partial'));
   });
-  const resources = { signal: lifetime.signal, async read() { return 'role'; } };
-  const run = createResponder(profile, createPrompt({ system: '{{Role}}', resources }));
+  const run = createResponder(profile, prompt);
   const runId = randomUUID();
   const signal = AbortSignal.timeout(4000);
-  await assert.rejects(run({ runId, signal, delta() { lifetime.abort(); },
+  await assert.rejects(run({ runId, signal, delta() { resources.revoke(); },
     history: { turns: [{ status: 'pending', runId, user: 'test' }] } }), { message: 'FORBIDDEN' });
   assert.equal(signal.aborted, false);
   assert.equal(requests.length, 1);
