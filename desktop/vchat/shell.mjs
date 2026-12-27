@@ -74,7 +74,7 @@ export function mountShell({ agents, topics }, directory) {
       submit.hidden = !stop.hidden || !retry.hidden;
     }
   }
-  const fold = directory ? registeredFold(window.fold, directory, topics) : window.fold;
+  const fold = registeredFold(window.fold, directory, topics);
   const updateTurns = bindTurns(signal);
   const sender = createSend(fold, show, rows => {
     messages.update(rows);
@@ -145,7 +145,7 @@ export function mountShell({ agents, topics }, directory) {
     get('usageRow').hidden = !online;
     get('usageText').textContent = usage ? `输入 ${usage.input ?? '—'} · 输出 ${usage.output ?? '—'} Token\n缓存读 ${usage.cacheRead ?? '—'} · 写 ${usage.cacheWrite ?? '—'}` : '暂无用量';
   }
-  if (directory && window.foldModel) {
+  if (window.foldModel) {
     const unsubscribe = window.foldModel.subscribe(({ scope, modelId, online, usage }) => {
       if (modelId) modes.set(scope, { modelId, online, usage });
       else modes.delete(scope);
@@ -194,7 +194,7 @@ export function mountShell({ agents, topics }, directory) {
     showModel();
     button.setAttribute('aria-current', 'true');
     get('topicName').textContent = item.name;
-    get('renameTopic').disabled = !directory;
+    get('renameTopic').disabled = false;
     input.disabled = false;
     selected.set(item.agentId, item.scope);
     preview?.(item.scope);
@@ -237,7 +237,7 @@ export function mountShell({ agents, topics }, directory) {
     selectScene(item.id, button.dataset.order);
     button.setAttribute('aria-current', 'true');
     get('currentChatAgentName').textContent = item.name;
-    get('renameAgent').disabled = get('createTopic').disabled = get('quickNewTopicBtn').disabled = !directory;
+    get('renameAgent').disabled = get('createTopic').disabled = get('quickNewTopicBtn').disabled = false;
     firstStep.hidden = true;
     topicList.replaceChildren();
     activeTopic = topic = null;
@@ -245,13 +245,11 @@ export function mountShell({ agents, topics }, directory) {
     if (!group.length) {
       showModel();
       get('renameTopic').disabled = true;
-      input.disabled = !directory;
+      input.disabled = false;
       get('topicName').textContent = '新对话';
       preview?.(null);
-      if (directory) {
-        sender.compose(item, createFirst);
-        motion.gather();
-      } else sender.select(null);
+      sender.compose(item, createFirst);
+      motion.gather();
       return;
     }
     const previous = selected.get(item.id) ?? group[0].scope;
@@ -304,12 +302,10 @@ export function mountShell({ agents, topics }, directory) {
   }
   if (!activeAgent) {
     status.textContent = '请先新建助手';
-    firstStep.hidden = !directory;
+    firstStep.hidden = false;
   }
-  if (directory) {
-    get('createAgent').disabled = false;
-    mountEditor(directory, () => ({ agent, topic }), apply, signal);
-  }
+  get('createAgent').disabled = false;
+  mountEditor(directory, () => ({ agent, topic }), apply, signal);
 
   function dispose() {
     events.abort();
@@ -337,4 +333,4 @@ async function bootDirectory(registry) {
   }
 }
 
-if (globalThis.foldRegistry?.enabled) void bootDirectory(globalThis.foldRegistry);
+void bootDirectory(globalThis.foldRegistry);

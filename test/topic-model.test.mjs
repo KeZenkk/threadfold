@@ -6,6 +6,10 @@ import { createServer } from 'node:http';
 import { createTopicModel } from '../desktop/topic-model.mjs';
 import { createModelProfile } from '../runtime/model-profile.mjs';
 import { createPrompt } from '../runtime/prompt/template.mjs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { openHistory } from '../runtime/history.mjs';
 import { createSession } from '../runtime/session.mjs';
 
 const offline = { modelId: null, online: false, usage: null };
@@ -39,32 +43,22 @@ function input(user, delta = () => {}) {
   return { runId, delta, signal: AbortSignal.timeout(4000), history: { turns: [{ runId, user, status: 'pending' }] } };
 }
 
-test('one session switches from offline to a fresh authorized suffix and back', { timeout: 10000 }, async t => {
+test('one session switches from offline to a fresh authorized history and back', { timeout: 10000 }, async t => {
   const { requests, profile } = await loopback(t, (res, index) => {
     res.end(frame(`answer-${index}`, index === 2 ? 'length' : 'stop') + done);
   });
   const events = [];
   const topic = createTopicModel(s => events.push(s));
-  const turns = [];
-  const history = {
-    revision: 0,
-    read() { return { turns, revision: this.revision }; },
-    async begin({ user, requestId }, runId) {
-      turns.push({ user, requestId, runId, status: 'pending' });
-      this.revision++;
-    },
-    async finish(runId, revision, status, assistant) {
-      Object.assign(turns.at(-1), { status, assistant });
-      this.revision++;
-    },
-  };
+  const root = await mkdtemp(join(tmpdir(), 'fold-topic-model-'));
+  t.after(() => rm(root, { recursive: true, force: true, maxRetries: 5 }));
+  const history = await openHistory(join(root, 'topic'));
   const session = createSession(history, undefined, topic.execute);
   t.after(() => session.close());
   async function send(user) {
     const ack = await session.send({ requestId: randomUUID(), user, revision: history.revision });
     assert.equal(ack.status, 'pending');
     await t.waitFor(() => assert.equal(session.snapshot().live, null), { interval: 5, timeout: 4000 });
-    return turns.at(-1);
+    return history.read().turns.at(-1);
   }
 
   assert.deepEqual(topic.state(), offline);

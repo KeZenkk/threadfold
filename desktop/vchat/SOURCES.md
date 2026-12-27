@@ -30,6 +30,8 @@
 
 动效参考 [Math Curve Loaders](https://github.com/Paidax01/math-curve-loaders) 参数曲线与傅里叶路径的思路，未复制其代码或资源。空会话沿书脊和卷页曲线分行绘制主题色点阵，原生 Web Animations 汇聚、CSS 退散；指针局部偏移复用主窗弹簧时钟，静止后停绘，不跟踪流式分片。
 
+`assets/portrait.svg`（折纸鲸）与 `assets/wallpaper/moonfold.svg`（月岭）为本项目绘制的本地矢量图，不包含个人立绘。主窗挂载 `motion.mjs`、`press.mjs` 和 `spring.mjs`，不恢复已移除的 `glass.mjs`。
+
 ### Liquid Glass UI · MIT
 
 [engine.ts · stepSpring](https://github.com/bilalgursen/liquid-glass/blob/2107a389cc0afecacc98e94c3ebb935123eea4d9/src/components/liquid-glass/engine.ts) → `spring.mjs`：保留原阻尼解与吸附阈值，移除类型标注。[physics.ts](https://github.com/bilalgursen/liquid-glass/blob/2107a389cc0afecacc98e94c3ebb935123eea4d9/src/components/liquid-glass/controls/glass/physics.ts) → `press.mjs`：沿用按压和横纵悬停弹簧参数，仅变换图标和发送底片，热区不动。`motion.mjs` 的共享时钟协调列表选中与控件按压，失焦或减少动态效果时清除弹簧；不监听消息分片。

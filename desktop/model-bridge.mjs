@@ -1,6 +1,7 @@
 import { basename, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createTopicModel } from './topic-model.mjs';
+import { fromMainFrame as trusted } from '../runtime/ipc.cjs';
 import { createModelProfile } from '../runtime/model-profile.mjs';
 import { openProfileStore } from '../runtime/profile-store.mjs';
 import { openVcpResources } from '../runtime/adapters/vcp-resources.mjs';
@@ -9,7 +10,6 @@ import { createPrompt } from '../runtime/prompt/template.mjs';
 const page = new URL('./model/index.html', import.meta.url).href;
 const preload = fileURLToPath(new URL('./model/preload.cjs', import.meta.url));
 const denied = { error: '请求未获授权。' };
-const trusted = (event, wc, url) => event.sender === wc && event.senderFrame === wc.mainFrame && event.senderFrame?.url === url;
 
 // Only paths returned by the native picker can become template resources.
 function selectedFiles(previous, paths) {

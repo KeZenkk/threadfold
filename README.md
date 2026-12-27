@@ -31,7 +31,7 @@ npm start
 
 - `npm test`：Node 离线探针、会话、存储及 IPC 测试。
 - `npm run probe`：Electron 主进程运行 Pi 原生工具夹具（非应用可用工具）。
-- `node scripts/model-smoke.cjs`：独立配置窗与本机回环流式联调，使用合成数据和模拟确认，不访问真实供应商。
+- `node scripts/model-smoke.cjs`：单层设置面板内的隔离视图与本机回环流式联调，使用合成数据和模拟确认，不访问真实供应商。
 - `npm run smoke`：真实主窗临时目录测试，覆盖收发、草稿、停止、重开及保存异常。
 - `node scripts/vchat.cjs`：带合成示例的临时预览，退出清除；加 `--check` 检查主题、侧栏、富文本和切页。
 - `node scripts/render-check.cjs`、`node scripts/preview-smoke.cjs`：增量渲染及只读预览隔离检查。
