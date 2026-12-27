@@ -116,7 +116,7 @@ export function createTopicModel(publish) {
     try {
       answer = await run({
         ...input, signal, history: { turns: input.history.turns.filter(turn => grant.runs.has(turn.runId)) },
-        delta(chunk) { if (!signal.aborted) input.delta(chunk); },
+        delta(chunk, mode) { if (!signal.aborted) input.delta(chunk, mode); },
       });
     } finally {
       if (active === grant && grant.current === row && row.total && !signal.aborted) {

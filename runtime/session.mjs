@@ -99,21 +99,20 @@ export function createSession(history, notify = () => {}, executor = respond, de
     const aborted = Promise.withResolvers();
     const interrupt = () => aborted.resolve(null);
     signal.addEventListener('abort', interrupt, { once: true });
-    function delta(chunk) {
+    function delta(chunk, mode) {
       if (!running(run.runId)) return;
       if (typeof chunk !== 'string') return run.controller.abort('invalid');
-      run.text += chunk;
-      publish(run, 'text');
-    }
-    function nextDraft() {
-      if (!running(run.runId) || !run.text) return;
-      run.text = '';
+      if (mode === 'replace') {
+        if (run.text === chunk) return;
+        run.text = chunk;
+      } else run.text += chunk;
       publish(run, 'text');
     }
     try {
       signal.throwIfAborted();
-      const answer = await Promise.race([aborted.promise, execute({ history: history.read(), runId: run.runId,
-        signal, delta, meterScope, nextDraft, inbox: run.inbox })]);
+      const input = { history: history.read(), runId: run.runId, signal, delta, meterScope };
+      if (run.inbox) input.inbox = run.inbox;
+      const answer = await Promise.race([aborted.promise, execute(input)]);
       signal.throwIfAborted();
       if (!isText(answer)) throw new Error('INVALID_REPLY');
       run.text = answer;

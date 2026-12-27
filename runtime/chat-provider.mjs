@@ -34,7 +34,7 @@ export function chatProvider(profile) {
   if (!model) throw new Error('INVALID_PROFILE');
 
   // One transport closure per run: the same profile may serve concurrent topics.
-  function transport(signal, meter, toolRun) {
+  function transport(signal, meter, toolRun, projection) {
     // A transport belongs to one bound Run and authorization signal. A tool
     // batch, correction and explicit request can buy only ONE next POST.
     let remaining = 9;
@@ -59,6 +59,7 @@ export function chatProvider(profile) {
     };
     let failure;
     async function post(url, init) {
+      if (projection?.failure) throw new Error(projection.failure);
       if (!permit || init?.method !== 'POST' || String(url) !== `${baseUrl}/chat/completions` ||
           typeof init.body !== 'string') throw new Error('FORBIDDEN');
       if (Buffer.byteLength(init.body) > contextWindow - (toolRun ? 64 : 0)) {

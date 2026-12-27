@@ -25,7 +25,7 @@ export function createResponder(profile, prompt, onReport, readers = []) {
     const projection = project(input.history, input.runId, profile.config, snapshot, tools);
     const meter = measure?.(input.meterScope, input.runId, projection.cuts);
     const toolRun = tools.length ? createToolRun(tools) : null;
-    const transport = provider.transport(signal, meter, toolRun);
+    const transport = provider.transport(signal, meter, toolRun, projection);
     let outcome = 'failed';
     try {
       const text = await run({ ...input, signal }, projection, { model: provider.model, stream: transport.stream }, toolRun, transport.turns);
@@ -34,7 +34,7 @@ export function createResponder(profile, prompt, onReport, readers = []) {
     } catch (error) {
       if (input.signal.aborted) throw new Error('ABORTED');
       if (prompt?.signal?.aborted) throw new Error('FORBIDDEN');
-      throw new Error(transport.failure() ?? (error?.message === 'OUTPUT_LIMIT' ? 'OUTPUT_LIMIT' : 'INCOMPLETE'));
+      throw new Error(projection.failure ?? transport.failure() ?? (error?.message === 'OUTPUT_LIMIT' ? 'OUTPUT_LIMIT' : 'INCOMPLETE'));
     } finally {
       toolRun?.clear();
       meter?.finish(signal.aborted ? 'aborted' : outcome);
@@ -42,12 +42,12 @@ export function createResponder(profile, prompt, onReport, readers = []) {
   };
 }
 
-async function run({ signal, delta, inbox, nextDraft }, { messages, prompt }, { model, stream }, toolRun, turns) {
+async function run({ signal, delta, inbox }, { messages, prompt, transformContext }, { model, stream }, toolRun, turns) {
   const result = await runAgentLoop([prompt], { messages, tools: toolRun?.tools ?? [] }, {
-    model, convertToLlm: items => items, toolExecution: 'sequential',
+    model, transformContext, convertToLlm: items => items, toolExecution: 'sequential',
     finishTurn: turns && (turn => turns.finish(turn, inbox)),
     getSteeringMessages: inbox && turns?.steering,
-    prepareNextTurn: () => { nextDraft?.(); },
+    prepareNextTurn: () => { delta('', 'replace'); },
   }, event => {
     if (event.type === 'message_end') {
       const { message } = event;

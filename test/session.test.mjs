@@ -137,7 +137,7 @@ test('failure hints are bounded session-only codes, not exception strings or mod
 test('failed begin does not dispatch; failed finish freezes, retry persists without rerun', async t => {
   let calls = 0, fail = true;
   let lateDraft;
-  const s = await fixture(t, ({ nextDraft }) => { calls++; lateDraft = nextDraft; fail = true; return 'saved'; }, {
+  const s = await fixture(t, ({ delta }) => { calls++; lateDraft = delta; fail = true; return 'saved'; }, {
     ...fs, async rename(...args) {
       if (fail) throw Object.assign(new Error(), { code: 'ENOSPC' });
       await fs.rename(...args);
@@ -151,7 +151,7 @@ test('failed begin does not dispatch; failed finish freezes, retry persists with
   await t.waitFor(() => assert.equal(s.snapshot().live?.phase, 'unsaved'));
   assert.equal(s.snapshot().live.text, 'saved');
   assert.equal((await s.send(input())).error, 'UNSAVED');
-  lateDraft();
+  lateDraft('', 'replace');
   assert.equal(s.snapshot().live.text, 'saved');
   fail = false;
   assert.ok(await s.retry(ack.runId));

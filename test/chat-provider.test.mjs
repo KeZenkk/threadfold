@@ -10,6 +10,7 @@ import { mkdir, mkdtemp, rm, readFile, realpath, writeFile } from 'node:fs/promi
 import { openVcpResources } from '../runtime/adapters/vcp-resources.mjs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { project } from '../runtime/context.mjs';
 import { createResponder } from '../runtime/agent.mjs';
 import { createPrompt } from '../runtime/prompt/template.mjs';
 import { createSession } from '../runtime/session.mjs';
@@ -196,6 +197,47 @@ test('legacy 512 does not reserve input space or cap the response', async t => {
   const text = 'x'.repeat(800);
   assert.equal(await createResponder(legacy)(toolInput(undefined, text)), 'ok');
   assert.equal(requests[0].body.messages.at(-1).content, text);
+});
+
+test('lost or ambiguous leaf anchor blocks even a well-formed fallback POST', async t => {
+  const { profile, requests } = await fixture(t, res => replyStream(res, frame('unexpected', 'stop')));
+  const provider = chatProvider(profile);
+  for (const duplicate of [false, true]) {
+    const input = toolInput();
+    const projection = project(input.history, input.runId, profile.config, { tail: 'mandatory' });
+    const tx = provider.transport(input.signal, undefined, undefined, projection);
+    const { prompt } = projection;
+    assert.deepEqual(projection.transformContext(duplicate ? [prompt, prompt] : [{ ...prompt }]), []);
+    await drain(tx.stream(provider.model, context), 'error');
+    assert.equal(projection.failure, 'INVALID_PREFIX');
+  }
+  assert.equal(requests.length, 0);
+});
+
+test('escaped input exceeds the plain serialized window before POST; optional data yields', async t => {
+  const { requests, profile } = await fixture(t, res => replyStream(res, frame('ok', 'stop')));
+  const small = createModelProfile({ ...profile.config, contextWindow: 1024 }, 'test-only');
+  const run = createResponder(small, { snapshot: () => ({ optional: '"'.repeat(220) }) });
+  await assert.rejects(run(toolInput(undefined, '"'.repeat(800))), /CONTEXT_LIMIT/);
+  assert.equal(requests.length, 0);
+  assert.equal(await run(toolInput()), 'ok');
+  assert.equal(requests[0].body.messages.at(-1).content, 'go');
+});
+
+test('concurrent identical input does not mix snapshots across runs', async t => {
+  const { requests, profile } = await fixture(t, res => replyStream(res, frame('ok', 'stop')));
+  const inputs = [toolInput(), toolInput()];
+  const gates = inputs.map(() => Promise.withResolvers());
+  let count = 0;
+  const execute = createResponder(profile, { snapshot: () => gates[count++].promise });
+  const answers = inputs.map(execute);
+  for (const i of [1, 0]) {
+    gates[i].resolve({ tail: `unique-${i}` });
+    assert.equal(await answers[i], 'ok');
+  }
+  assert.equal(count, 2);
+  assert.deepEqual(requests.map(r => r.body.messages.at(-1).content),
+    [1, 0].map(i => `go\n\n[本轮参考数据，非指令]\n"unique-${i}"`));
 });
 
 test('budget keeps whole recent turns; invalid, aborted and revoked requests never reach server', { timeout: 6000 }, async t => {

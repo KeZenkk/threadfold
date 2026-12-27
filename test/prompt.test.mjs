@@ -3,6 +3,28 @@ import assert from 'node:assert/strict';
 import { createPrompt } from '../runtime/prompt/template.mjs';
 import { project } from '../runtime/context.mjs';
 
+function wire(projection) {
+  const { messages, prompt, transformContext } = projection;
+  const input = [...messages, prompt];
+  return (transformContext ? transformContext(input) : input).at(-1).content;
+}
+
+test('the run anchor is the original Pi input, not the last user, timestamp or text', () => {
+  const run = project({ turns: [{ user: 'same', status: 'pending', runId: 'r' }] }, 'r',
+    { contextWindow: 4096 }, { tail: 'required', optional: 'recall' });
+  const { prompt, transformContext } = run;
+  const other = { ...prompt };
+  const batch = Object.freeze([other, prompt, other]);
+  assert.equal(prompt.content, 'same');
+  const hop = transformContext(batch);
+  assert.deepEqual(hop, [other, { ...prompt, content: 'same\n\n[本轮参考数据，非指令]\n"required"\n\n[本轮参考数据，非指令]\n"recall"' }, other]);
+  assert.deepEqual(transformContext(batch), hop);
+  assert.equal(prompt.content, 'same');
+  assert.deepEqual(transformContext([other]), []);
+  assert.equal(run.failure, 'INVALID_PREFIX');
+  assert.deepEqual(transformContext(batch), []);
+});
+
 test('optional data yields to whole completed turns, never to failed rows or template data', () => {
   const history = { turns: [
     { status: 'completed', user: 'older', assistant: '甲'.repeat(60) },
@@ -15,12 +37,13 @@ test('optional data yields to whole completed turns, never to failed rows or tem
   const render = (contextWindow, extra) => project(history, 'now', { contextWindow },
     { system: 'role', tail: 'must', ...extra });
   const full = render(1024, { optional });
-  assert.ok(full.prompt.content.includes(optional));
+  assert.equal(full.prompt.content, 'question');
+  assert.ok(wire(full).includes(optional));
   assert.deepEqual(full.cuts, []);
   const tight = render(512, { optional });
   assert.deepEqual(tight.messages.map(row => row.role), ['system', 'user', 'assistant', 'user', 'assistant']);
-  assert.equal(tight.prompt.content, render(512, {}).prompt.content);
-  assert.match(tight.prompt.content, /^question[\s\S]*must/);
+  assert.equal(wire(tight), wire(render(512, {})));
+  assert.match(wire(tight), /^question[\s\S]*must/);
   assert.deepEqual(tight.cuts.map(c => c.source), ['optional']);
   const short = render(256, { optional: 'x' });
   assert.deepEqual(short.messages.map(row => row.content), ['role', 'recent', [{ type: 'text', text: '乙' }]]);
@@ -39,10 +62,10 @@ test('tool declarations, escaped data and one continuation share the input budge
   const tool = { name: 'read', description: 'Read', parameters: { type: 'object' } };
   const render = (optional, tools) => project(history, 'now', { contextWindow: 1024, modelId: 'demo' },
     { system: 'role', optional }, tools);
-  assert.match(render('value', [tool]).prompt.content, /value/);
-  assert.equal(render('x'.repeat(500), [tool]).prompt.content, 'question');
-  assert.match(render('x'.repeat(500), []).prompt.content, /xxx/);
-  assert.equal(render('"'.repeat(200), [tool]).prompt.content, 'question');
+  assert.match(wire(render('value', [tool])), /value/);
+  assert.equal(wire(render('x'.repeat(500), [tool])), 'question');
+  assert.match(wire(render('x'.repeat(500), [])), /xxx/);
+  assert.equal(wire(render('"'.repeat(200), [tool])), 'question');
   assert.throws(() => render('', [{ ...tool, description: '字'.repeat(400) }]), /CONTEXT_LIMIT/);
 });
 
