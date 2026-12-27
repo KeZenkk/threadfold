@@ -4,7 +4,7 @@ import { offlineProvider } from './provider.mjs';
 import { chatProvider } from './chat-provider.mjs';
 import { isText } from './history.mjs';
 import { createRequestMeter } from './request-meter.mjs';
-import { bindAbilities, createToolRun } from './run-tools.mjs';
+import { bindAbilities, createToolRun, ReaderStop } from './run-tools.mjs';
 
 // The desktop still injects no profile. No environment-driven fallback.
 export async function respond(input) {
@@ -15,12 +15,15 @@ export async function respond(input) {
 
 export function createResponder(profile, prompt, onReport, abilities = [], fold) {
   const catalog = bindAbilities(abilities, profile);
+  const grants = [prompt?.signal, ...abilities.map(pack => pack.signal)].filter(Boolean);
+  const revoked = grants.length ? AbortSignal.any(grants) : undefined;
   const measure = typeof onReport === 'function' ? createRequestMeter(onReport) : null;
   const provider = chatProvider(profile);
   return async input => {
     input.signal.throwIfAborted();
-    const snapshot = await prompt?.snapshot(input.signal, pendingTurn(input.history, input.runId).user);
-    const signal = prompt?.signal ? AbortSignal.any([input.signal, prompt.signal]) : input.signal;
+    const signal = revoked ? AbortSignal.any([input.signal, revoked]) : input.signal;
+    if (revoked?.aborted) throw new Error('FORBIDDEN');
+    const snapshot = await prompt?.snapshot(signal, pendingTurn(input.history, input.runId).user);
     if (signal.aborted) throw new Error(input.signal.aborted ? 'ABORTED' : 'FORBIDDEN');
     const toolRun = catalog.size ? createToolRun(catalog, profile, input.runId, fold) : null;
     const projection = project(input.history, input.runId, profile.config, snapshot, toolRun?.tools, input.ink);
@@ -33,7 +36,12 @@ export function createResponder(profile, prompt, onReport, abilities = [], fold)
       return text;
     } catch (error) {
       if (input.signal.aborted) throw new Error('ABORTED');
-      if (prompt?.signal?.aborted || toolRun?.revokedDuringBatch) throw new Error('FORBIDDEN');
+      if (revoked?.aborted || toolRun?.revokedDuringBatch) throw new Error('FORBIDDEN');
+      if (error instanceof ReaderStop) {
+        outcome = 'completed';
+        input.delta(error.message, 'replace');
+        return error.message;
+      }
       throw new Error(projection.failure ?? transport.failure() ?? (error?.message === 'OUTPUT_LIMIT' ? 'OUTPUT_LIMIT' : 'INCOMPLETE'));
     } finally {
       toolRun?.clear();
@@ -64,6 +72,7 @@ async function run({ signal, delta, inbox, ink }, { messages, prompt, transformC
       // Pi converts thrown reader errors to tool messages. Never forward diagnostics.
       if (message.role === 'toolResult') {
         if (message.isError) throw new Error('INCOMPLETE');
+        if (message.details instanceof ReaderStop) throw message.details;
         if (ink) {
           const text = message.content[0].text;
           const reason = ink.stage(message.toolCallId, message.toolName, text);

@@ -11,6 +11,7 @@ import { openVcpResources } from '../runtime/adapters/vcp-resources.mjs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { project } from '../runtime/context.mjs';
+import { projectAbility } from '../runtime/adapters/project.mjs';
 import { bindAbilities, createToolRun } from '../runtime/run-tools.mjs';
 import { createResponder } from '../runtime/agent.mjs';
 import { createPrompt } from '../runtime/prompt/template.mjs';
@@ -518,6 +519,113 @@ const ability = (id, action, ref, index = 0) => ({ index, id, type: 'function',
   function: { name: 'vability', arguments: JSON.stringify({ action, ref }) } });
 const toolReply = (...tool_calls) => packet({ tool_calls }, 'tool_calls');
 const names = req => req.body.tools.map(t => t.function.name).sort();
+
+const evidenceCall = (args, index = 0) => ({ index, id: `proof${index}`, type: 'function',
+  function: { name: 'project_evidence', arguments: JSON.stringify(args) } });
+const grant = (snapshot, signal = new AbortController().signal) => projectAbility({
+  projectId: 'alpha', todo: '55', goal: 'restore', constraints: 'read only', scope: 'kernel', signal, snapshot,
+});
+const proof = { command: 'node --test', scope: 'kernel', before: 'v3', after: 'v3',
+  executed: 2, passed: 2, skipped: 0, failed: 0, exitCode: 0, testExitCode: 0, truncated: false, complete: true };
+const facts = { projectId: 'alpha', todo: '55', version: 'v3', state: 'ready', operation: 'none', proof,
+  symbols: [{ ref: 'fn', coordinate: 'a.mjs:2', raw: 'private-fixture' }],
+  diffs: [{ ref: 'b1781', coordinate: 'a.mjs:3', raw: 'private-fixture' }], token: 'private-fixture' };
+
+test('project: unbound chat never polls; fresh empty-context binding reads only selected coordinates', async t => {
+  let reads = 0;
+  for (const [i, args] of [null, { view: 'overview' }, { view: 'symbol', ref: 'fn' }, { view: 'diff', ref: 'b1781' }].entries()) {
+    const { profile, requests } = await fixture(t, (res, n) => replyStream(res,
+      args && n === 1 ? toolReply(evidenceCall(args)) : frame('ok', 'stop')));
+    const pack = grant(async (binding, signal) => {
+      reads++;
+      assert.deepEqual(binding, { projectId: 'alpha', todo: '55' });
+      signal.throwIfAborted();
+      return facts;
+    });
+    const model = createModelProfile({ ...profile.config, modelId: `chat-${i}` }, 'test-only');
+    assert.equal(await createResponder(model, undefined, undefined, args ? [pack] : [])(toolInput()), 'ok');
+    assert.equal(reads, i);
+    assert.doesNotMatch(JSON.stringify(requests), /private-fixture/);
+    if (!args) { assert.equal(requests[0].body.tools, undefined); continue; }
+    assert.deepEqual(names(requests[0]), ['project_evidence', 'vability']);
+    const report = JSON.parse(requests[1].body.messages.at(-1).content);
+    assert.equal(report.verdict, 'verified');
+    assert.equal(report.goal, 'restore');
+    assert.equal(report.coordinate, [undefined, undefined, 'a.mjs:2', 'a.mjs:3'][i]);
+  }
+});
+
+test('project: task tick, rollback and partial or masked checks cannot stand in for current proof', async () => {
+  for (const change of [{ before: 'v2' }, { after: 'v4' }, { exitCode: 1 }, { executed: 0, passed: 0 },
+    { failed: 1 }, { testExitCode: 1 }, { executed: { token: 'private-fixture' } }, { skipped: 1 }, { passed: 1 }, { truncated: true }, { complete: false }, { scope: 'other' }, { command: '' }]) {
+    const pack = grant(() => ({ ...facts, done: true, proof: { ...proof, ...change } }));
+    const result = await pack.readers[0].read({ view: 'overview' }, new AbortController().signal);
+    assert.equal(JSON.parse(result).verdict, 'retest', JSON.stringify(change));
+    assert.doesNotMatch(result, /private-fixture/);
+  }
+});
+
+test('project: missing input, review, exhausted budget and unknown external result stop before later calls or POST', async t => {
+  for (const [change, reason] of [[{ state: 'missing' }, /资料/], [{ state: 'review' }, /人工/],
+    [{ state: 'stalled' }, /新证据/], [{ state: 'exhausted' }, /预算/], [{ operation: 'unknown' }, /对账/], [{ operation: undefined }, /对账/]]) {
+    let reads = 0;
+    const { profile, requests } = await fixture(t, res => replyStream(res,
+      toolReply(evidenceCall({ view: 'overview' }), evidenceCall({ view: 'overview' }, 1))));
+    const pack = grant(() => { reads++; return { ...facts, ...change }; });
+    assert.match(await createResponder(profile, undefined, undefined, [pack])(toolInput()), reason);
+    assert.equal(reads, 1);
+    assert.equal(requests.length, 1);
+  }
+});
+
+test('project: only verified settlement for this binding folds; same text after version drift blocks replay', async t => {
+  const { profile, requests } = await fixture(t, (res, hop) => replyStream(res, hop <= 3
+    ? toolReply({ ...evidenceCall({ view: 'overview' }), id: `q${hop}` }) : frame('unexpected', 'stop')));
+  let current = facts;
+  const pack = grant(() => {
+    if (requests.length === 3) current = { ...facts, version: 'v4', proof: { ...proof, before: 'v4', after: 'v4' } };
+    return current;
+  });
+  const fold = { resolve({ runId, callIds }) {
+    if (runId === 'r' && callIds.length === 1 && callIds[0] === 'q1') {
+      return { summary: 'alpha:55 checked', version: current.version, settled: true };
+    }
+  } };
+  await assert.rejects(createResponder(profile, undefined, undefined, [pack], fold)(toolInput()), /INCOMPLETE/);
+  assert.equal(requests.length, 3);
+  assert.equal(requests[2].body.messages.filter(m => m.content === 'alpha:55 checked').length, 1);
+});
+
+test('project: rebinding after an uncommitted external effect never dispatches it; different scope fails closed', async t => {
+  const { profile, requests } = await fixture(t, res => replyStream(res, toolReply(evidenceCall({ view: 'overview' }))));
+  const ledger = { ...facts, operation: 'unknown' };
+  for (const user of ['initial', 'empty-context handoff']) {
+    const execute = createResponder(profile, undefined, undefined, [grant(() => ledger)]);
+    assert.match(await execute(toolInput(undefined, user)), /对账/);
+  }
+  const other = grant(() => ({ ...facts, projectId: 'other' }));
+  await assert.rejects(createResponder(profile, undefined, undefined, [other])(toolInput()), /INCOMPLETE/);
+  assert.equal(requests.length, 3);
+  assert.doesNotMatch(JSON.stringify(requests), /private-fixture|alpha/);
+});
+
+test('project: no model-supplied query, operation, selector injection or stale grant', async t => {
+  for (const extra of [{ query: 'arbitrary' }, { projectId: 'other' }, { view: 'write' }, { action: 'retry' }]) {
+    const { profile, requests } = await fixture(t, res => replyStream(res, toolReply(
+      evidenceCall({ view: 'overview' }), evidenceCall({ view: 'overview', ...extra }, 1))));
+    let reads = 0;
+    const execute = createResponder(profile, undefined, undefined, [grant(() => { reads++; return facts; })]);
+    await assert.rejects(execute(toolInput()));
+    assert.equal(reads, 0);
+    assert.equal(requests.length, 1);
+  }
+  const { profile, requests } = await fixture(t, res => replyStream(res, toolReply(evidenceCall({ view: 'overview' }))));
+  const ctl = new AbortController();
+  const execute = createResponder(profile, undefined, undefined, [grant(() => { ctl.abort(); return facts; }, ctl.signal)]);
+  await assert.rejects(execute(toolInput()), /FORBIDDEN/);
+  await assert.rejects(execute(toolInput()), /FORBIDDEN/);
+  assert.equal(requests.length, 1);
+});
 
 test('VAbility: discovery, manual, load and retire match actual POST and dispatch', async t => {
   let reads = 0;

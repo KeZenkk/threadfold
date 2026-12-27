@@ -3,6 +3,9 @@ import { compile } from '@earendil-works/pi-schema';
 import { formats } from '@earendil-works/pi-schema/formats';
 import { profileRevocation } from './model-profile.mjs';
 
+// Local control only, never parsed from model text or tool content.
+export class ReaderStop extends Error {}
+
 const invalid = () => { throw new Error('INVALID_TOOL_RUN'); };
 const identifier = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(value);
 
@@ -39,6 +42,7 @@ function bindReaders(readers, profile) {
             return read(args, signal);
           })]);
           signal.throwIfAborted();
+          if (text instanceof ReaderStop) return { content: [], details: text };
           if (typeof text !== 'string' || !text.trim() || Buffer.byteLength(text) > 65536) invalid();
           return { content: [{ type: 'text', text }], details: {} };
         } finally {
@@ -183,7 +187,8 @@ export function createToolRun(catalog, profile, runId, fold) {
       if (group.summary) {
         // A changed or deleted source must not resurrect either projection.
         const current = fold.resolve({ runId, callIds: group.ids });
-        if (current?.summary !== group.summary.content[0].text) invalid();
+        if (current?.summary !== group.summary.content[0].text || current.version !== group.version ||
+            (group.settled && current.settled !== true)) invalid();
       } else if (fold && !signed && !group.keep && group !== groups.at(-1)) {
         revoked.throwIfAborted();
         const callIds = Object.freeze(group.calls.map(call => call.id));
@@ -194,6 +199,8 @@ export function createToolRun(catalog, profile, runId, fold) {
           revoked.throwIfAborted();
           group.summary = { ...group.message, content: [{ type: 'text', text }], stopReason: 'stop', rawStopReason: 'stop' };
           group.ids = callIds;
+          group.version = evidence.version;
+          group.settled = evidence.settled === true;
           group.calls = undefined;
           group.fields = undefined;
           folded++;

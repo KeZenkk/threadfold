@@ -364,6 +364,14 @@ test('one recall across two tool batches and a save retry, no transient data in 
   const disk = (await openHistory(dir)).read();
   assert.deepEqual(disk.turns.map(row => row.user), ['whale', 'next']);
   assert.doesNotMatch(JSON.stringify([disk, requests[3]]), /TEMP_ONLY|TOOL_ONLY/);
+  recall.mock.mockImplementation(async () => 'FRESH_ONLY');
+  await send('whale');
+  await t.waitFor(() => assert.equal(session.activeRunId, undefined));
+  assert.equal(recall.mock.callCount(), 3);
+  const repeated = requests[4].messages.filter(row => row.role === 'user');
+  assert.deepEqual(repeated.slice(0, -1).map(row => row.content), ['whale', 'next']);
+  assert.match(repeated.at(-1).content, /^whale[\s\S]*FRESH_ONLY/);
+  assert.doesNotMatch(JSON.stringify(requests[4]), /TEMP_ONLY|TOOL_ONLY/);
 });
 
 test('a new source generation cannot take over a starting run or send late recall', { timeout: 6000 }, async t => {
