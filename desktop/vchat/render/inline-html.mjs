@@ -20,13 +20,14 @@ function watchAnimations(node, schedule) {
 
 class InlineHtml extends HTMLElement {
     #hostStyle;
-    #backdropUrl;
+    #shadow;
     #prewarm;
     #ensureHostStyle() {
         if (!this.#hostStyle) {
             const sheet = new CSSStyleSheet();
-            sheet.insertRule(':host { background-repeat: no-repeat; }');
-            this.attachShadow({ mode: 'closed' }).adoptedStyleSheets = [sheet];
+            sheet.insertRule(':host { position: relative; overflow: clip; }');
+            this.#shadow = this.attachShadow({ mode: 'closed' });
+            this.#shadow.adoptedStyleSheets = [sheet];
             this.#hostStyle = sheet.cssRules[0].style;
         }
         return this.#hostStyle;
@@ -40,42 +41,30 @@ class InlineHtml extends HTMLElement {
     async #setBackdrop(snap, isActive) {
         const bytes = snap?.bytes;
         if (!bytes?.byteLength) return;
-        const url = URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' }));
         const img = new Image();
-        img.src = url;
+        img.alt = '';
+        img.draggable = false;
+        img.src = URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' }));
         try {
             await img.decode();
         } catch {
-            URL.revokeObjectURL(url);
             return;
+        } finally {
+            URL.revokeObjectURL(img.src);
         }
-        if (!this.isConnected || !isActive()) {
-            URL.revokeObjectURL(url);
-            return;
-        }
-        const style = this.#ensureHostStyle();
-        const prev = this.#backdropUrl;
-        this.#backdropUrl = url;
-        style.setProperty('background-image', `url("${url}")`);
-        if (snap.full) {
-            style.setProperty('background-position', '0 0');
-            style.setProperty('background-size', '100% 100%');
-        } else {
-            style.setProperty('background-position', `${snap.offsetX}px ${snap.offsetY}px`);
-            style.setProperty('background-size', `${snap.sliceW}px ${snap.sliceH}px`);
-        }
-        if (prev) URL.revokeObjectURL(prev);
+        if (!this.isConnected || !isActive()) return;
+        // Paint the decoded node itself; a CSS background may still be loading.
+        this.#ensureHostStyle();
+        Object.assign(img.style, {
+            position: 'absolute', pointerEvents: 'none',
+            left: snap.offsetX + 'px', top: snap.offsetY + 'px',
+            width: snap.full ? '100%' : snap.sliceW + 'px',
+            height: snap.full ? '100%' : snap.sliceH + 'px',
+        });
+        this.#shadow.replaceChildren(img);
     }
     #clearBackdrop() {
-        if (this.#backdropUrl) {
-            URL.revokeObjectURL(this.#backdropUrl);
-            this.#backdropUrl = undefined;
-        }
-        if (this.#hostStyle) {
-            this.#hostStyle.removeProperty('background-image');
-            this.#hostStyle.removeProperty('background-position');
-            this.#hostStyle.removeProperty('background-size');
-        }
+        this.#shadow?.replaceChildren();
     }
     connectedCallback() {
         const port = this.closest('.chat-messages-container');
@@ -88,7 +77,8 @@ class InlineHtml extends HTMLElement {
             const id = token;
             prewarmTimer = setTimeout(() => {
                 if (id !== token || !previous || previous === HIDDEN_RECT) return;
-                void bridge.captureHtml(id).then(snap => snap && this.#setBackdrop(snap, () => id === token));
+                const seq = suspendSeq;
+                void bridge.captureHtml(id).then(snap => snap && this.#setBackdrop(snap, () => id === token && seq === suspendSeq));
             }, 140);
         };
         const close = () => {
@@ -111,12 +101,15 @@ class InlineHtml extends HTMLElement {
                 void bridge.inlineHtml(id, HIDDEN_RECT);
                 return;
             }
+            const pending = () => id === token && previous === HIDDEN_RECT && seq === suspendSeq;
             bridge.captureHtml(id).then(async snap => {
-                if (snap && id === token) await this.#setBackdrop(snap, () => id === token);
+                if (!snap || !pending()) return;
+                await this.#setBackdrop(snap, pending);
+                // Decoding is not painting. Give the host a paint before removing
+                // the native surface, even when reduced motion skips transitions.
+                if (pending()) await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
             }).finally(() => {
-                if (id === token && previous === HIDDEN_RECT && seq === suspendSeq) {
-                    void bridge.inlineHtml(id, HIDDEN_RECT);
-                }
+                if (pending()) void bridge.inlineHtml(id, HIDDEN_RECT);
             });
         };
         const schedule = event => {
