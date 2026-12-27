@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { chatProvider } from '../runtime/chat-provider.mjs';
+import { createModelProfile } from '../runtime/model-profile.mjs';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -30,10 +31,7 @@ async function fixture(t, reply) {
   t.after(() => { server.close(); server.closeAllConnections(); });
   const baseUrl = `http://127.0.0.1:${server.address().port}/v1`;
   const config = { baseUrl, modelId: 'fixture-chat', contextWindow: 4096, maxTokens: 64, temperature: 0 };
-  const profile = { config, authorize(url) {
-    assert.equal(url, baseUrl + '/chat/completions');
-    return 'Bearer test-only';
-  } };
+  const profile = createModelProfile(config, 'test-only');
   const provider = chatProvider(profile);
   const start = (signal = AbortSignal.timeout(4000)) => {
     const transport = provider.transport(signal);
@@ -167,8 +165,9 @@ test('budget keeps whole recent turns; invalid, aborted and revoked requests nev
   assert.deepEqual(requests[0].body.messages.slice(1).map(m => m.content), ['a', 'b', 'c']);
   await assert.rejects(respond({ ...input, signal: AbortSignal.abort() }), { name: 'AbortError' });
   await assert.rejects(respond({ ...input, runId: randomUUID() }), /INVALID_PREFIX/);
-  const revoked = createResponder({ config: profile.config, authorize() { throw new Error('hidden'); } });
-  await assert.rejects(revoked(input), { message: 'FORBIDDEN' });
+  assert.throws(() => profile.authorize(profile.config.baseUrl + '/other'), { message: 'FORBIDDEN' });
+  profile.revoke();
+  await assert.rejects(respond(input), { message: 'FORBIDDEN' });
   input.history.turns.at(-1).user = '超'.repeat(1800);
   await assert.rejects(respond(input), /CONTEXT_LIMIT/);
   assert.equal(requests.length, 1);
