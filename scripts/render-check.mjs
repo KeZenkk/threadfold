@@ -253,6 +253,13 @@ window.runRenderChecks = async function () {
     check(prompt.closest('.message-item').textContent.includes(label), `缺少用户行状态：${state}`);
     check(!root.querySelector('.message-item.assistant'), `${state} 不应伪造回答`);
   }
+  const failed = user('failed');
+  const [node] = show(view, { ...failed, failure: 'OUTPUT_LIMIT' });
+  const label = node.closest('.message-item').querySelector('.message-state');
+  check(label.textContent.includes('输出已达上限'), '未提示模型截断');
+  check(show(view, { ...failed, failure: 'HTTP_429' })[0] === node && label.textContent.includes('请求受限'), '诊断未原位更新');
+  show(view, { ...failed, failure: 'private-secret' });
+  check(label.textContent === '未能完成回复', '未知诊断不应显示');
   const other = user('completed', '另一话题', 'local/two');
   const [first, second] = show(view, done, other);
   check(first.textContent.trim() === '提问' && second.textContent.trim() === '另一话题', '跨 scope 同 runId 串行');

@@ -2,7 +2,7 @@ import { createModels, createProvider } from '@earendil-works/pi-ai';
 import * as completions from '@earendil-works/pi-ai/api/openai-completions';
 
 const providerId = 'threadfold-chat';
-const maxStreamBytes = 2 * 1024 * 1024;
+
 // VCP may encode an upstream failure as HTTP 200 + a normal-looking stop.
 const gatewayErrorId = /^chatcmpl-VCP-(?:error|upstream-error|stream-error|tool-upstream-error|context-budget|empty|stall)-\d+$/;
 
@@ -38,7 +38,7 @@ export function chatProvider(profile) {
         throw new Error(failure);
       }
       sent++;
-      const bound = AbortSignal.any([signal, AbortSignal.timeout(30000), ...(init.signal ? [init.signal] : [])]);
+      const bound = init.signal ? AbortSignal.any([signal, init.signal]) : signal;
       bound.throwIfAborted();
       let authorization;
       try { authorization = profile.authorize(String(url)); }
@@ -53,22 +53,11 @@ export function chatProvider(profile) {
         await res.body?.cancel().catch(() => {});
         throw new Error(failure);
       }
-      let bytes = 0;
-      const limited = res.body.pipeThrough(new TransformStream({
-        transform(chunk, controller) {
-          bytes += chunk.byteLength;
-          if (bytes > maxStreamBytes) {
-            failure = 'STREAM_LIMIT';
-            throw new Error(failure);
-          }
-          controller.enqueue(chunk);
-        },
-      }));
-      return new Response(limited, { headers: { 'content-type': 'text/event-stream' } });
+      return new Response(res.body, { headers: { 'content-type': 'text/event-stream' } });
     }
     return {
       stream: (_model, context) => models.stream(model, context, {
-        fetch: post, signal, maxRetries: 0, timeoutMs: 30000, cacheRetention: 'none',
+        fetch: post, signal, maxRetries: 0, cacheRetention: 'none',
         onPayload: toolRun?.restore,
         onProviderStreamEvent(chunk) {
           if (chunk?.vcp_incomplete === true ||

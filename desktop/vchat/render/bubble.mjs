@@ -3,6 +3,23 @@
 // 原作及本改编沿用 CC BY-NC-SA 4.0：https://creativecommons.org/licenses/by-nc-sa/4.0/
 // Threadfold：只读行不含头像、时间或群聊资料；保留默认角色名，用独立节点显示状态。
 
+const failureLabels = new Map(Object.entries({
+    OUTPUT_LIMIT: '模型输出已达上限，可调高最大输出',
+    CONTEXT_LIMIT: '上下文不足，请缩短输入或调整模型参数',
+    HTTP_401: '认证失败，请检查密钥',
+    HTTP_403: '服务拒绝访问，请检查权限',
+    HTTP_404: '未找到接口或模型，请检查配置',
+    HTTP_429: '请求受限，请稍后重试或检查额度',
+    HTTP_5XX: '模型服务出错，请稍后重试',
+    GATEWAY_ERROR: '中转服务未完成回复',
+    INVALID_STREAM: '响应格式不符，请检查接口',
+    INCOMPLETE: '回复不完整，请重试',
+    FORBIDDEN: '授权已失效，请重新授权',
+    TIMEOUT: '等待响应超时，请重试',
+    PROMPT_TIMEOUT: '读取角色资料超时',
+    PROMPT_UNAVAILABLE: '角色资料不可用，请检查配置',
+}));
+
 const stateLabels = {
     cancelled: '已停止',
     failed: '未能完成回复',
@@ -48,5 +65,6 @@ export function createMessageSkeleton(document, row) {
 export function setMessageState(messageItem, row) {
     messageItem.dataset.state = row.state;
     // pending 由活动回答显示进度；切到 completed 时清除旧说明，不改正文。
-    messageItem.querySelector('.message-state').textContent = stateLabels[row.state] || '';
+    const hint = row.state === 'failed' ? failureLabels.get(row.failure) : undefined;
+    messageItem.querySelector('.message-state').textContent = hint ?? stateLabels[row.state] ?? '';
 }

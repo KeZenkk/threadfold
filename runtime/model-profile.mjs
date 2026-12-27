@@ -80,8 +80,8 @@ export function validateModelId(value) {
   return value;
 }
 
-function validateSafeIntRange(value, min, max) {
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < min || value > max) {
+function tokenCount(value, min) {
+  if (!Number.isSafeInteger(value) || value < min) {
     invalidProfile();
   }
   return value;
@@ -142,8 +142,8 @@ export function createModelProfile(config, apiKey) {
   const values = readPlainConfig(config);
   const baseUrl = normalizeBaseUrl(values.baseUrl);
   const modelId = validateModelId(values.modelId);
-  const contextWindow = validateSafeIntRange(values.contextWindow, 256, 1048576);
-  const maxTokens = validateSafeIntRange(values.maxTokens, 1, 8192);
+  const contextWindow = tokenCount(values.contextWindow, 256);
+  const maxTokens = tokenCount(values.maxTokens, 1);
   if (maxTokens >= contextWindow) invalidProfile();
 
   const normalized = { baseUrl, modelId, contextWindow, maxTokens };

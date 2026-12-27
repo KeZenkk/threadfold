@@ -105,19 +105,43 @@ test('stop while reading ends stream and result as aborted', { timeout: 6000 }, 
   assert.equal(requests.length, 1);
 });
 
-for (const [type, failureCode] of [['text/html', 'INVALID_STREAM'], ['text/event-stream', 'STREAM_LIMIT']]) {
-  test(`bound response: ${failureCode}`, { timeout: 6000 }, async t => {
-    const { start, requests } = await fixture(t, res => {
-      res.writeHead(200, { 'content-type': type });
-      res.end(frame('DO_NOT_ECHO' + 'x'.repeat(type === 'text/html' ? 0 : 2 ** 21), 'stop'));
-    });
-    const { stream, failure } = start();
-    const events = await drain(stream, 'error');
-    assert.equal(requests.length, 1);
-    assert.equal(failure(), failureCode);
-    assert.doesNotMatch(JSON.stringify(events), /DO_NOT_ECHO|test-only/);
+test('reject non-SSE without exposing its body', { timeout: 6000 }, async t => {
+  const { start, requests } = await fixture(t, res => {
+    res.writeHead(200, { 'content-type': 'text/html' });
+    res.end(frame('DO_NOT_ECHO', 'stop'));
   });
-}
+  const { stream, failure } = start();
+  const events = await drain(stream, 'error');
+  assert.equal(requests.length, 1);
+  assert.equal(failure(), 'INVALID_STREAM');
+  assert.doesNotMatch(JSON.stringify(events), /DO_NOT_ECHO|test-only/);
+});
+
+test('long question and streamed answer survive >2 MiB SSE, settlement and replay', { timeout: 15000 }, async t => {
+  const user = '长问题'.repeat(4000), part = '流式🐳'.repeat(3000);
+  const { requests, profile } = await fixture(t, res => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    res.write(frame(part));
+    // SSE framing and comments are not model output tokens.
+    res.write((': ' + 'x'.repeat(4096) + '\n\n').repeat(512));
+    res.end(frame('尾声', 'stop') + 'data: [DONE]\n\n');
+  });
+  const big = createModelProfile({ ...profile.config, contextWindow: 2_097_152, maxTokens: 65_536 }, 'test-only');
+  const dir = await mkdtemp(join(tmpdir(), 'long-run-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const path = join(dir, 'topic');
+  const session = createSession(await openHistory(path), undefined, createResponder(big));
+  t.after(() => session.close());
+  for (const [i, text] of [user, 'next'].entries()) {
+    const ack = await session.send({ revision: i * 2, user: text, requestId: randomUUID() });
+    assert.equal(ack.status, 'pending');
+    await t.waitFor(() => assert.equal(session.snapshot().live, null), { timeout: 6000, interval: 10 });
+    assert.equal(session.snapshot().turns.at(-1).assistant, part + '尾声');
+  }
+  assert.equal(requests[0].body.max_tokens, 65_536);
+  assert.deepEqual(requests[1].body.messages.slice(1).map(m => m.content), [user, part + '尾声', 'next']);
+  assert.deepEqual((await openHistory(path)).read().turns, session.snapshot().turns);
+});
 
 test('Session → Pi → HTTP: stable prefix, one user, no failed group or SDK usage on disk', { timeout: 10000 }, async t => {
   const { requests, profile } = await fixture(t, (res, index) => {
@@ -140,6 +164,8 @@ test('Session → Pi → HTTP: stable prefix, one user, no failed group or SDK u
     assert.equal((await session.send(send)).runId, ack.runId);
   }
   assert.equal(requests.length, 3);
+  assert.deepEqual(session.snapshot().turns.map(t => t.failure), [undefined, 'OUTPUT_LIMIT', undefined]);
+  assert.doesNotMatch(await readFile(join(path, 'history.json'), 'utf8'), /OUTPUT_LIMIT|failure/);
   assert.deepEqual(reports.map(r => [r.outcome, r.messages, r.commonMessages]), [
     ['completed', 2, null], ['failed', 4, 2], ['completed', 4, 2],
   ]);

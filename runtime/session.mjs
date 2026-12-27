@@ -2,10 +2,17 @@ import { randomUUID } from 'node:crypto';
 import { isId, isText } from './history.mjs';
 import { respond } from './agent.mjs';
 
+// Never forward raw exceptions, response bodies or provider diagnostics.
+const publicFailures = new Set(['OUTPUT_LIMIT', 'CONTEXT_LIMIT', 'INVALID_STREAM',
+  'GATEWAY_ERROR', 'FORBIDDEN', 'INCOMPLETE', 'PROMPT_TIMEOUT', 'PROMPT_UNAVAILABLE',
+  'HTTP_401', 'HTTP_403', 'HTTP_404', 'HTTP_429']);
+
 // One instance per registered scope. No writer other than this session.
-export function createSession(history, notify = () => {}, execute = respond, deadline = 30000) {
+export function createSession(history, notify = () => {}, execute = respond, deadline) {
   // Identity only; no topic name, path or durable telemetry ID.
   const meterScope = Object.freeze({});
+  // Only overlay the cloned UI snapshot; never modify persisted turns.
+  const failures = new Map();
   let active;
   let closing = false;
   function publish(run, type) {
@@ -17,7 +24,13 @@ export function createSession(history, notify = () => {}, execute = respond, dea
     const live = run && run.phase !== 'starting' ? {
       runId: run.runId, seq: run.seq, phase: run.phase, text: run.text,
     } : null;
-    return known !== undefined && known === history.revision ? { revision: known, live } : { ...history.read(), live };
+    if (known !== undefined && known === history.revision) return { revision: known, live };
+    const doc = history.read();
+    for (const turn of doc.turns) {
+      delete turn.failure;
+      if (turn.status === 'failed' && failures.has(turn.runId)) turn.failure = failures.get(turn.runId);
+    }
+    return { ...doc, live };
   }
   async function commit(run) {
     run.phase = 'saving';
@@ -34,13 +47,13 @@ export function createSession(history, notify = () => {}, execute = respond, dea
   }
   async function drive(run) {
     const { signal } = run.controller;
-    const timer = setTimeout(() => run.controller.abort('timeout'), deadline);
+    const timer = deadline == null ? undefined : setTimeout(() => run.controller.abort('timeout'), deadline);
     const aborted = Promise.withResolvers();
     const interrupt = () => aborted.resolve(null);
     signal.addEventListener('abort', interrupt, { once: true });
     function delta(chunk) {
       if (active !== run || signal.aborted || run.phase !== 'running') return;
-      if (typeof chunk !== 'string' || run.text.length + chunk.length > 8192) return run.controller.abort('limit');
+      if (typeof chunk !== 'string') return run.controller.abort('invalid');
       run.text += chunk;
       publish(run, 'text');
     }
@@ -51,8 +64,14 @@ export function createSession(history, notify = () => {}, execute = respond, dea
       if (!isText(answer)) throw new Error('INVALID_REPLY');
       run.text = answer;
       run.status = 'completed';
-    } catch {
+    } catch (error) {
       run.status = signal.reason === 'stop' ? 'cancelled' : 'failed';
+      if (signal.reason === 'timeout') failures.set(run.runId, 'TIMEOUT');
+      else if (!signal.aborted && error instanceof Error) {
+        const code = error.message;
+        if (publicFailures.has(code)) failures.set(run.runId, code);
+        else if (typeof code === 'string' && /^HTTP_5\d\d$/.test(code)) failures.set(run.runId, 'HTTP_5XX');
+      }
       run.text = '';
     } finally {
       clearTimeout(timer);
@@ -79,7 +98,7 @@ export function createSession(history, notify = () => {}, execute = respond, dea
       return { runId: run.runId, revision: run.revision, status: 'pending' };
     }, error => {
       active = undefined;
-      return { error: error.code === 'ENOSPC' || error.message === 'FULL' ? 'FULL' : 'STORAGE' };
+      return { error: error.code === 'ENOSPC' ? 'FULL' : 'STORAGE' };
     });
     return run.ack;
   }
