@@ -15,7 +15,7 @@ async function fixture(t, execute, io = fs, deadline = 5000) {
   const history = await openHistory(dir, io);
   const events = [];
   const session = createSession(history, e => events.push(e), execute, deadline);
-  t.after(async () => { await session.close(); await fs.rm(root, { recursive: true, force: true }); });
+  t.after(async () => { await session.close(); await fs.rm(root, { recursive: true, force: true, maxRetries: 5 }); });
   const idle = () => t.waitFor(() => assert.equal(session.snapshot().live, null), { timeout: 4000, interval: 5 });
   return { ...session, idle, dir, file: join(dir, 'history.json'), history, events };
 }

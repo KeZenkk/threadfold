@@ -686,7 +686,7 @@ test('concurrent runs may reuse tool IDs without sharing reasoning', { timeout: 
 async function lifecycle(t, reply, continuations, readers = [], revoked) {
   const { profile, requests } = await fixture(t, reply);
   const root = await mkdtemp(join(tmpdir(), 'fold-lifecycle-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => rm(root, { recursive: true, force: true, maxRetries: 5 }));
   const dir = join(root, 'topic');
   const execute = createResponder(profile, undefined, undefined, readers);
   const drafts = [];
