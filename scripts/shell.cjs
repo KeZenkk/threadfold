@@ -4,14 +4,14 @@ const { join } = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { access, mkdtemp, rm } = require('node:fs/promises');
 const { tmpdir } = require('node:os');
-const { openShell } = require('../desktop/main.cjs');
+const { openWindow } = require('../desktop/main.cjs');
 
 app.whenReady().then(async () => {
   const page = join(__dirname, '../desktop/vchat/main.html');
   await access(page);
   const root = await mkdtemp(join(tmpdir(), 'threadfold-shell-'));
   try {
-    const win = await openShell(root);
+    const win = await openWindow(root);
     const actual = win.webContents.getURL();
     console.log('SHELL:', actual);
     if (actual !== pathToFileURL(page).href) throw new Error('Unexpected shell URL');

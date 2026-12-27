@@ -18,7 +18,7 @@ require('node:module').registerHooks({
       }` };
   }
 });
-const { openShell } = require('../desktop/main.cjs');
+const { openWindow } = require('../desktop/main.cjs');
 const { mkdtemp, writeFile, rm } = require('node:fs/promises');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
@@ -35,7 +35,7 @@ app.whenReady().then(async () => {
     const files = ['a.png','b.png'].map(name => join(root,name));
     for (const file of files) await writeFile(file, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64'));
     dialog.showOpenDialog = async () => ({ canceled:false, filePaths:[files.shift()] });
-    win = await openShell(root);
+    win = await openWindow(root);
     const js = code => win.webContents.executeJavaScript(code);
     for (const [id, ready] of [['newAgent', '#agentList button'], ['newTopic', '#topicList button']]) {
       await js(`document.getElementById('${id}').click()`);
@@ -114,7 +114,7 @@ app.whenReady().then(async () => {
     await send(raw, 2);
     assert.equal(await js('window.bad'), undefined);
     const closed = once(win,'closed'); win.close(); await closed;
-    win = await openShell(root);
+    win = await openWindow(root);
     for (let i=0;i<100 && !await js(`document.querySelector('#status').textContent === '就绪'`);i++) await delay(30);
     await send('next', 3);
     assert.equal(await js('window.bad'), undefined);

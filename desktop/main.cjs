@@ -4,24 +4,14 @@ const { join } = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { bridge } = require('../runtime/ipc.cjs');
 
-const openWindow = (root, visible = true) => buildWindow(root, visible, 'index.html');
-const openShell = root => buildWindow(root, true, 'vchat/main.html');
-
-async function buildWindow(root, visible, page) {
+async function openWindow(root) {
   const { previewBridge } = await import('../runtime/preview-ipc.mjs');
-  const { createSession } = await import('../runtime/session.mjs');
-  const { openHistory } = await import('../runtime/history.mjs');
   await require('node:fs/promises').mkdir(root, { recursive: true, mode: 0o700 });
   const { openRegistry } = await import('../runtime/registry.mjs');
   const { registryBridge } = await import('../runtime/registry-ipc.mjs');
   const registry = await openRegistry(root);
   const topics = new Map();
-  for (const id of ['one', 'two']) {
-    const scope = 'local/' + id;
-    const history = await openHistory(join(root, 'local-' + id));
-    topics.set(scope, createSession(history, event => link.notify(scope, event)));
-  }
-  const url = pathToFileURL(join(__dirname, page)).href;
+  const url = pathToFileURL(join(__dirname, 'vchat/main.html')).href;
   const win = new BrowserWindow({
     title: 'Threadfold · 折页', width: 880, height: 720, minWidth: 380, minHeight: 460,
     show: false, backgroundColor: '#faf8f1',
@@ -61,11 +51,11 @@ async function buildWindow(root, visible, page) {
     win.destroy();
   });
   await win.loadURL(url);
-  if (visible) win.show();
+  win.show();
   return win;
 }
 
-module.exports = { openWindow, openShell, start };
+module.exports = { openWindow, start };
 function start() {
   if (!app.requestSingleInstanceLock()) app.quit();
   else {
