@@ -1,3 +1,4 @@
+import { webSearch } from './web-search.mjs';
 import { agentFiles } from '../runtime/prompt/agent.mjs';
 import { fileURLToPath } from 'node:url';
 import { createTopicModel } from './topic-model.mjs';
@@ -37,9 +38,26 @@ export function modelBridge({ ipcMain, WebContentsView, dialog, shell }, win, ur
   const filesFor = id => agentFiles(root, id, () => registry.listAgents().find(row => row.id === id).name);
   const settings = () => storage ??= openProfileStore(root);
   function executorFor({ scope, agentId, id }) {
+    const search = webSearch({
+      key: process.env.THREADFOLD_BRAVE_SEARCH_KEY,
+      async approve(query) {
+        const identity = model.identity;
+        const valid = () => identity && !identity.aborted && identity === model.identity && model.state().online &&
+          !wc.isDestroyed() && wc.getURL() === url && entries.get(scope)?.model === model;
+        if (!valid()) return false;
+        const topic = (await registry.select(agentId, id))?.name;
+        if (!topic || !valid()) return false;
+        const answer = await dialog.showMessageBox(win, {
+          type: 'question', buttons: ['取消', '仅允许这一次'], defaultId: 0, cancelId: 0,
+          message: '将以下搜索词发送给 Brave Search？',
+          detail: `${JSON.stringify(query)}\n\n话题：${topic}\n摘要将发给 ${model.config.modelId}。搜索可能计费，请勿发送隐私信息。`,
+        });
+        return answer.response === 1 && valid();
+      },
+    });
     const model = createTopicModel(state => {
       if (!wc.isDestroyed() && wc.getURL() === url) wc.send('fold:mode', { scope, ...state });
-    });
+    }, search);
     entries.set(scope, { agentId, id, model });
     return { bindRun: model.bindRun };
   }
