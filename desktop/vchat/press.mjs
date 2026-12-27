@@ -8,7 +8,25 @@ const pull = (delta, origin) => Math.max(-2.5, Math.min(2.5, origin + delta * .1
 
 export function mountPress(root, clock, signal) {
   if (signal.aborted) return;
-  for (const button of root.querySelectorAll('#themeToggle, #toggleSidebarModeBtn, .chat-input-actions button')) {
+  const card = root.querySelector('.chat-input-card');
+  let ripple;
+  card.addEventListener('pointerdown', event => {
+    if (!event.isPrimary || event.button !== 0) return;
+    const rect = card.getBoundingClientRect();
+    card.style.setProperty('--glint', `${event.clientX - rect.left}px ${event.clientY - rect.top}px`);
+    ripple?.cancel();
+    ripple = card.animate([
+      { transform: 'scale(.03,.22)', opacity: 0 },
+      { transform: 'scale(.22,.8)', opacity: .94, offset: .18 },
+      { transform: 'scale(.72,1)', opacity: .54, offset: .52 },
+      { transform: 'scale(1)', opacity: 0 },
+    ], { pseudoElement: '::after', duration: 720, easing: 'cubic-bezier(.2,.62,.3,1)' });
+  }, { signal });
+  signal.addEventListener('abort', () => {
+    ripple?.cancel();
+    card.style.removeProperty('--glint');
+  }, { once: true });
+  for (const button of root.querySelectorAll('#themeToggle, #toggleSidebarModeBtn, #toggleInspector, #hideInspector, #nextUiAccountSettingsBtn, #closePreferences, .chat-input-actions button')) {
     const { style } = button;
     const x = { x: 0, v: 0 }, y = { x: 0, v: 0 }, p = { x: 0, v: 0 };
     let hover = 0, down = null, dx = 0, dy = 0;

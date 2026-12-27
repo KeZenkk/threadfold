@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, dialog } = require('electron');
+const { app, BrowserWindow, WebContentsView, ipcMain, dialog } = require('electron');
 const { join } = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { bridge } = require('../runtime/ipc.cjs');
@@ -35,8 +35,8 @@ async function openWindow(root) {
   wc.session.setPermissionCheckHandler(() => false);
   wc.session.setPermissionRequestHandler((_, __, callback) => callback(false));
   const base = new URL('.', url).href;
-  const images = new Set(['svg/acrylic-noise.svg', 'wallpaper/mingyue-abyss-dark.png',
-    'wallpaper/mingyue-shallows-light.png'].map(name => new URL('assets/' + name, base).href));
+  const images = new Set(['portrait.svg', 'svg/acrylic-noise.svg', 'wallpaper/mingyue-abyss-dark.png',
+    'wallpaper/mingyue-shallows-light.png', 'wallpaper/moonfold.svg'].map(name => new URL('assets/' + name, base).href));
   wc.session.webRequest.onBeforeRequest(({ url: target, resourceType }, reply) => {
     const allowed = resourceType === 'mainFrame' ? target === url :
       resourceType === 'image' ? images.has(target) :
@@ -54,7 +54,9 @@ async function openWindow(root) {
   win.once('closed', () => ipcMain.removeListener('fold:window', control));
   const link = bridge(ipcMain, wc, url, topics);
   const { topicSessions } = await import('../runtime/topic-sessions.mjs');
-  const pool = topicSessions(root, registry, topics, link.notify);
+  const { modelBridge } = await import('./model-bridge.mjs');
+  const executorFor = modelBridge({ ipcMain, WebContentsView, dialog }, win, url, root, registry, topics);
+  const pool = topicSessions(root, registry, topics, link.notify, undefined, executorFor);
   let draining = false;
   win.on('closed', link.dispose);
   win.on('closed', previewBridge(ipcMain, win, url, dialog));

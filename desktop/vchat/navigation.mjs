@@ -1,108 +1,143 @@
 const get = id => document.getElementById(id);
 
+export function bindTurns(signal) {
+  const log = get('chatMessages'), port = log.parentElement;
+  const nav = get('turns'), list = nav.firstElementChild, card = nav.lastElementChild;
+  const users = log.getElementsByClassName('user');
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+  let current, rows;
+  function track() {
+    if (nav.hidden) return;
+    const line = port.getBoundingClientRect().top + port.clientHeight * .25;
+    let lo = 0, hi = users.length;
+    if (port.scrollTop + port.clientHeight >= port.scrollHeight - 1) lo = hi - 1;
+    while (lo + 1 < hi) {
+      const mid = (lo + hi) >> 1;
+      if (users[mid].getBoundingClientRect().top <= line) lo = mid;
+      else hi = mid;
+    }
+    const next = list.children[lo];
+    if (next === current) return;
+    current?.removeAttribute('aria-current');
+    current = next;
+    current.setAttribute('aria-current', 'location');
+    if (!list.matches(':hover,:focus-within')) current.scrollIntoView({ block: 'nearest', container: 'nearest' });
+  }
+  function hide() { card.hidden = true; }
+  function preview(event) {
+    const button = event.target.closest('button');
+    if (!button) return hide();
+    // Use the row source, not the KaTeX visual and accessibility trees together.
+    const index = Array.prototype.indexOf.call(log.children, users[button.dataset.turn]);
+    const reply = rows[index + 1];
+    card.firstElementChild.textContent = rows[index].text;
+    card.lastElementChild.textContent = reply?.role === 'assistant' ? reply.text : '';
+    card.hidden = false;
+    const y = button.getBoundingClientRect().top - nav.getBoundingClientRect().top + button.offsetHeight / 2;
+    const half = card.offsetHeight / 2;
+    card.style.top = Math.max(half, Math.min(y, nav.clientHeight - half)) + 'px';
+  }
+  function update(next) {
+    const previous = rows;
+    rows = next;
+    if (previous?.length === rows.length && previous.at(-1)?.runId === rows.at(-1)?.runId &&
+        previous.at(-1)?.state === rows.at(-1)?.state) return;
+    if (users.length === list.childElementCount) return;
+    hide();
+    card.firstElementChild.textContent = card.lastElementChild.textContent = '';
+    while (list.childElementCount > users.length) list.lastElementChild.remove();
+    for (let i = list.childElementCount; i < users.length; i++) {
+      const button = document.createElement('button');
+      button.className = 'vcp-turn-nav-item';
+      button.dataset.turn = i;
+      button.ariaLabel = `定位到第 ${i + 1} 次提问`;
+      button.appendChild(document.createElement('span')).className = 'vcp-turn-nav-bar';
+      list.append(button);
+    }
+    nav.hidden = !users.length;
+    track();
+  }
+  const size = new ResizeObserver(track);
+  size.observe(port);
+  port.addEventListener('scroll', track, { signal, passive: true });
+  for (const type of ['pointerover', 'focusin']) list.addEventListener(type, preview, { signal });
+  for (const type of ['pointerleave', 'focusout', 'scroll']) list.addEventListener(type, hide, { signal });
+  list.addEventListener('click', event => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    hide();
+    users[button.dataset.turn].scrollIntoView({ block: 'start', behavior: reduce.matches ? 'instant' : 'smooth', container: 'nearest' });
+  }, { signal });
+  signal.addEventListener('abort', () => size.disconnect(), { once: true });
+  return update;
+}
+
 export function bindNavigation(signal) {
   const on = (node, type, fn) => node.addEventListener(type, fn, { signal });
   const sidebar = get('sidebar');
-  const tabs = [...sidebar.querySelectorAll('.sidebar-tab-button')];
-  function show(key) {
-    for (const tab of tabs) {
-      const selected = tab.dataset.tab === key;
-      const panel = get(tab.getAttribute('aria-controls'));
-      tab.classList.toggle('active', selected);
-      tab.setAttribute('aria-selected', String(selected));
-      tab.tabIndex = selected ? 0 : -1;
-      panel.classList.toggle('active', selected);
-      panel.hidden = !selected;
-      panel.setAttribute('aria-hidden', String(!selected));
-    }
+  const sections = [...sidebar.querySelectorAll('button[data-section]')];
+  const lists = sections.map(section => get(section.getAttribute('aria-controls')));
+  function expand(section, open) {
+    section.setAttribute('aria-expanded', String(open));
+    get(section.getAttribute('aria-controls')).hidden = !open;
   }
-  for (const [i, tab] of tabs.entries()) {
-    tab.setAttribute('role', 'tab');
-    const name = tab.dataset.tab;
-    tab.setAttribute('aria-controls', 'tabContent' + name[0].toUpperCase() + name.slice(1));
-    on(tab, 'click', () => show(name));
-    on(tab, 'keydown', event => {
-      if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+  for (const [i, section] of sections.entries()) {
+    on(section, 'click', () => expand(section, lists[i].hidden));
+    on(section, 'keydown', event => {
+      const positions = { Home: 0, End: -1, ArrowUp: i - 1, ArrowDown: (i + 1) % sections.length };
+      if (!Object.hasOwn(positions, event.key)) return;
       event.preventDefault();
-      const next = tabs[(i + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length];
-      next.click();
-      next.focus();
+      sections.at(positions[event.key]).focus();
     });
   }
-  show('agents');
-  function open(key) {
+  on(get('showTopics'), 'click', () => {
     if (sidebar.hidden) get('toggleSidebarModeBtn').click();
-    show(key);
-  }
-  on(get('nextUiHomeTab'), 'click', () => get('messageInput').focus());
-  on(get('showTopics'), 'click', () => open('topics'));
+    const topics = sections.find(section => section.dataset.section === 'topics');
+    expand(topics, true);
+    topics.focus();
+  });
   on(get('quickNewTopicBtn'), 'click', () => get('createTopic').click());
-  for (const id of ['nextUiAccountSettingsBtn', 'nextUiAccountMenuTrigger', 'nextUiThemeStoreBtn']) {
-    on(get(id), 'click', () => { open('settings'); get('themeChoice').focus(); });
-  }
-  for (const key of ['Agent', 'Topic']) {
-    const kind = key.toLowerCase();
-    const header = get(kind + 'SearchInput').closest('.agents-header,.topics-header-container');
-    const trigger = get('nextUi' + key + 'SearchTrigger');
-    const input = get(kind + 'SearchInput');
-    const list = get(kind + 'List');
-    function filter() {
-      const query = input.value.trim().toLowerCase();
-      for (const li of list.children) li.hidden = !li.querySelector('button').title.toLowerCase().includes(query);
+
+  const search = get('railQuery');
+  function filter() {
+    const query = search.value.trim().toLowerCase();
+    for (const list of lists) {
+      for (const row of list.children) {
+        row.hidden = !!query && !row.firstElementChild.title.toLowerCase().includes(query);
+      }
     }
-    function search(active) {
-      header.classList.toggle('is-searching', active);
-      trigger.setAttribute('aria-expanded', String(active));
-      if (!active) { input.value = ''; filter(); }
-      (active ? input : trigger).focus();
-    }
-    on(trigger, 'click', () => search(true));
-    on(get('nextUi' + key + 'SearchClose'), 'click', () => search(false));
-    on(input, 'input', filter);
-    on(input, 'keydown', e => { if (e.key === 'Escape' && !e.isComposing) { e.stopPropagation(); search(false); } });
-    const observer = new MutationObserver(() => { if (input.value) filter(); });
-    observer.observe(list, { subtree: true, childList: true, attributes: true, attributeFilter: ['title'] });
-    signal.addEventListener('abort', () => observer.disconnect(), { once: true });
   }
-  const theme = get('themeToggle');
-  const night = get('nightMode');
-  function setNight(dark) {
-    document.body.classList.toggle('dark-theme', dark);
-    document.body.classList.toggle('light-theme', !dark);
-    document.body.dataset.vcpTheme = dark ? 'dark' : 'light';
-    night.checked = dark;
-    theme.setAttribute('aria-pressed', String(!dark));
-    theme.title = dark ? '切换到浅色主题' : '切换到深色主题';
-    theme.querySelector('span').textContent = dark ? 'light_mode' : 'dark_mode';
-  }
-  on(theme, 'click', () => setNight(!night.checked));
-  on(night, 'change', () => setNight(night.checked));
-  const choice = get('themeChoice');
-  const palettes = new Set([...choice.options].map(item => item.value));
-  const base = document.querySelector('link[href="style.css"]');
-  const themeSheet = () => [...base.sheet.cssRules].find(rule => rule.href?.endsWith('/styles/themes.css'))?.styleSheet;
-  const palette = get('palette');
-  on(choice, 'change', () => {
-    const value = choice.value;
-    if (!palettes.has(value)) return;
-    if (value === '深海溟月') {
-      palette.removeAttribute('href');
-      themeSheet().disabled = false;
-      return;
-    }
-    palette.href = `styles/themes/themes${encodeURIComponent(value)}.css`;
+  on(search, 'input', filter);
+  on(search, 'keydown', event => {
+    if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229 || !search.value) return;
+    event.preventDefault();
+    search.value = '';
+    filter();
   });
-  on(palette, 'load', () => { if (palette.hasAttribute('href')) themeSheet().disabled = true; });
-  on(palette, 'error', () => { choice.value = '深海溟月'; themeSheet().disabled = false; });
-  on(get('messageMode'), 'change', e => document.body.classList.toggle('chat-presentation-messenger', e.target.value === 'messenger'));
-  const resizer = get('resizerLeft');
-  on(resizer, 'pointerdown', e => { if (e.button === 0) resizer.setPointerCapture(e.pointerId); });
-  on(resizer, 'pointermove', e => {
-    if (resizer.hasPointerCapture(e.pointerId)) {
-      const px = Math.max(212, Math.min(innerWidth * 0.42, e.clientX));
-      document.documentElement.style.setProperty('--local-sidebar-width', `${px}px`);
-    }
-  });
+  // Switching assistants replaces the topic rows; renaming updates the button title.
+  const observer = new MutationObserver(() => { if (search.value) filter(); });
+  for (const list of lists) {
+    observer.observe(list, { subtree: true, childList: true, attributeFilter: ['title'] });
+  }
+  signal.addEventListener('abort', () => observer.disconnect(), { once: true });
+
+  function resize(handle, pane, owner, property, direction) {
+    let origin, width;
+    on(handle, 'pointerdown', event => {
+      if (!event.isPrimary || event.button !== 0) return;
+      origin = event.clientX;
+      width = pane.getBoundingClientRect().width;
+      handle.setPointerCapture(event.pointerId);
+    });
+    on(handle, 'pointermove', event => {
+      if (!handle.hasPointerCapture(event.pointerId)) return;
+      const delta = direction * (event.clientX - origin);
+      owner.style.setProperty(property, `${width + delta}px`);
+    });
+  }
+  resize(get('resizerLeft'), sidebar, sidebar.parentElement, '--local-sidebar-width', 1);
+  const inspector = get('vcpSidePane');
+  resize(get('resizerRight'), inspector, inspector, '--local-inspector-width', -1);
   for (const command of ['minimize', 'maximize', 'close']) {
     const id = 'nextUi' + command[0].toUpperCase() + command.slice(1) + 'Btn';
     on(get(id), 'click', () => window.windowControls[command]());

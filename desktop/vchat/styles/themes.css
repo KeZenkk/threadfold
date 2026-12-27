@@ -740,8 +740,7 @@ body:is(.light-theme, [data-vcp-theme="light"]) .message-item .md-content ::sele
 }
 
 /* =================================================================
- * Native CSS Motion Signature (Scrollbar / Hydrostatic Light-Rail / Streaming Halo)
- * 摒弃旋转环流框：聚焦时顶部水密光轨自中央平滑展开并呼吸，不改 overflow。
+ * Native CSS Motion Signature (Scrollbar / Streaming Halo)
  * ================================================================= */
 ::-webkit-scrollbar-thumb {
     background: linear-gradient(180deg, #5ce1ff, #8e8aff 55%, #f2a6c4);
@@ -755,39 +754,7 @@ body:is(.light-theme, [data-vcp-theme="light"]) ::-webkit-scrollbar-thumb {
     background: linear-gradient(180deg, #16a8c7, #3b82c4 55%, #e07a9a);
 }
 
-@keyframes mingyue-rail-breathe {
-    0%, 100% {
-        opacity: 0.72;
-        filter: drop-shadow(0 0 6px rgb(92 225 255 / 55%));
-    }
 
-    50% {
-        opacity: 1;
-        filter: drop-shadow(0 0 10px rgb(242 166 196 / 62%));
-    }
-}
-
-html main.main-content > .chat-input-area.vcp-ui-scope .chat-input-card::after {
-    content: "";
-    position: absolute;
-    top: 0;
-    left: 10%;
-    right: 10%;
-    height: 2px;
-    border-radius: 999px;
-    background: var(--my-horizon);
-    transform: scaleX(0.24);
-    transform-origin: center;
-    opacity: 0.28;
-    pointer-events: none;
-    transition: transform 0.36s var(--my-ease-tide), opacity 0.3s var(--my-ease-tide);
-}
-
-html main.main-content > .chat-input-area.vcp-ui-scope .chat-input-card:focus-within::after {
-    transform: scaleX(1);
-    opacity: 0.96;
-    animation: mingyue-rail-breathe 3.2s ease-in-out infinite;
-}
 
 @keyframes mingyue-sonar-halo {
     0%, 100% {
@@ -817,7 +784,7 @@ html main.main-content > .chat-input-area.vcp-ui-scope .chat-input-card:focus-wi
     .message-item .md-content,
     .chat-input-card,
     html[data-ui-mode="next"] .vcp-ui-scope :is(.vcp-tool-row-toggle, .vcp-tool-process-toggle),
-    html main.main-content > .chat-input-area.vcp-ui-scope .chat-input-card::after,
+
     .message-item.streaming .chat-avatar {
         transition: none;
         animation: none;

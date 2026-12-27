@@ -28,6 +28,11 @@ function project(scope, turns, prior) {
   return Object.freeze(rows);
 }
 
+// 只有最后一轮能活动。finish 先公布终态、live 后退出，同轮此时只显示历史。
+function showsDraft(last, run) {
+  return run?.text && (run.runId !== last?.runId || last.state === 'pending');
+}
+
 export function createSend(fold, onState, onRows) {
   const drafts = new Map();
   let current, revision, history, live, operation, readError;
@@ -35,18 +40,18 @@ export function createSend(fold, onState, onRows) {
   let disposed = false;
 
   function canSend() {
-    return revision >= 0 && !readError && !current.sending && !live && !!current.text.trim();
+    return (current.create || revision >= 0) && !readError && !current.sending && !live && !!current.text.trim();
   }
 
   function publish() {
     const { scope, text, sending, error } = current;
     let phase = sending ? 'sending' : 'idle';
     if (error) phase = 'error';
-    if (revision < 0) phase = 'loading';
+    if (!current.create && revision < 0) phase = 'loading';
     if (readError) phase = 'error';
     if (live) phase = live.phase;
-    const status = readError || operation?.error || (phase === 'error' ? error : labels[phase]);
-    onState({ scope, text, canSend: canSend(), phase, status });
+    const issue = readError || operation?.error || (phase === 'error' && error);
+    onState({ scope, text, canSend: canSend(), phase, status: issue || labels[phase], attention: !!issue });
   }
 
   function apply(doc) {
@@ -60,8 +65,13 @@ export function createSend(fold, onState, onRows) {
     const stageChanged = previous?.runId !== live?.runId || previous?.phase !== live?.phase;
     if (stageChanged) operation = null;
     if (changed || stageChanged || previous?.text !== live?.text) {
-      const tail = live?.text && row(scope, live.runId, 'assistant', live.text, live.phase);
-      onRows(tail ? Object.freeze(history.concat(tail)) : history);
+      const last = history.at(-1);
+      if (showsDraft(last, live)) {
+        const tail = row(scope, live.runId, 'assistant', live.text, live.phase);
+        onRows(Object.freeze(history.concat(tail)));
+      } else if (changed || showsDraft(last, previous)) {
+        onRows(history);
+      }
     }
     publish();
   }
@@ -103,18 +113,39 @@ export function createSend(fold, onState, onRows) {
     if (current?.scope === scope) return refresh(current);
   });
 
-  function select(scope) {
+  // A local draft is keyed by the assistant object, never an IPC scope.
+  function compose(owner, create) {
+    if (disposed) return;
+    if (!drafts.has(owner)) drafts.set(owner, { owner, create, text: '' });
+    activate(drafts.get(owner));
+  }
+
+  function attach(draft, scope) {
+    drafts.delete(draft.owner);
+    delete draft.owner;
+    delete draft.create;
+    draft.scope = scope;
+    drafts.set(scope, draft);
+  }
+
+  function select(scope, owner) {
     if (disposed) return;
     if (scope === null) {
       generation++;
       current = history = live = operation = null;
       onRows([]);
-      onState({ scope, text: '', canSend: false, phase: 'empty', status: '请先新建话题' });
+      onState({ scope, text: '', canSend: false, phase: 'empty', status: '请先新建话题', attention: false });
       return;
     }
     if (current?.scope === scope) return refresh(current);
+    if (owner && current?.owner === owner && !current.sending) attach(current, scope);
     if (!drafts.has(scope)) drafts.set(scope, { scope, text: '' });
-    current = drafts.get(scope);
+    activate(drafts.get(scope));
+    return refresh(current);
+  }
+
+  function activate(draft) {
+    current = draft;
     generation++;
     revision = -1;
     history = Object.freeze([]);
@@ -122,7 +153,6 @@ export function createSend(fold, onState, onRows) {
     readError = '';
     onRows(history);
     publish();
-    return refresh(current);
   }
 
   function edit(text) {
@@ -140,8 +170,30 @@ export function createSend(fold, onState, onRows) {
     draft.sending = true;
     draft.error = '';
     publish();
+    const text = draft.text;
+    let base = revision;
+    if (draft.create) {
+      try {
+        const scope = await draft.create(draft.owner);
+        if (disposed) return;
+        attach(draft, scope);
+        // Only a snapshot opens the registered scope. Never use another page's revision.
+        const page = generation;
+        const doc = await fold.snapshot(scope, -1);
+        if (disposed) return;
+        if (doc.error) throw new Error(doc.error);
+        base = doc.revision;
+        if (current === draft && generation === page) apply(doc);
+      } catch {
+        draft.sending = false;
+        if (draft.create) draft.error = '新建话题未确认，草稿已保留。';
+        else if (draft === current) readError = '无法读取，请重新打开。';
+        if (draft === current) publish();
+        return;
+      }
+    }
     let ack;
-    try { ack = await fold.send(draft.scope, requestId, revision, draft.text); }
+    try { ack = await fold.send(draft.scope, requestId, base, text); }
     catch { /* 未确认时保留请求 ID，供原文重试。 */ }
     // 即便改回原文，迟到的确认也不能清空新稿。
     if (draft.requestId === requestId) {
@@ -180,5 +232,5 @@ export function createSend(fold, onState, onRows) {
     unsubscribe();
   }
 
-  return { select, edit, send, stop: () => operate('stop', 'running'), retry: () => operate('retry', 'unsaved'), dispose };
+  return { select, compose, edit, send, stop: () => operate('stop', 'running'), retry: () => operate('retry', 'unsaved'), dispose };
 }

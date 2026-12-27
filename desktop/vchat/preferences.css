@@ -1,0 +1,169 @@
+:root { --unfold: cubic-bezier(.36,.02,.24,1.035); }
+
+@property --fold {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 0;
+}
+
+.fold-sheet {
+  --travel: 460ms cubic-bezier(.42,0,.38,1);
+  margin: auto;
+  box-sizing: border-box;
+  width: min(480px, 100vw - 2 * var(--s4));
+  max-height: calc(100dvh - 2 * var(--s4));
+  padding: 0;
+  border: 1px solid var(--rim);
+  border-radius: var(--surface-radius);
+  overflow: hidden;
+  background: var(--next-material-sheen), var(--frost);
+  color: var(--ink);
+  box-shadow: var(--glass-rim), var(--lift);
+  font: var(--label)/1.5 var(--ui-font);
+}
+
+.fold-sheet[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.fold-sheet::backdrop {
+  background: rgb(16 26 48 / 20%);
+  backdrop-filter: blur(var(--s1));
+}
+
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .fold-sheet {
+    /* The lower edge follows the source. The head fans out before the tail. */
+    --fold: 1;
+    --pull: max(0, sin(calc(var(--fold) * 180deg)));
+    --neck: calc(80% * var(--pull));
+    transform-origin: left bottom;
+    translate: calc((var(--source-x, 0px) + 50%) * var(--fold)) calc((var(--source-y, 0px) - 50%) * var(--fold));
+    transform: skewX(calc(-13deg * var(--pull))) scale(calc(1 - .96 * var(--fold)), calc(1 - .94 * var(--fold)));
+    clip-path: shape(from 0 0, hline to 100%, vline to 12%,
+      curve to calc(100% - var(--neck)) 100% with 100% 67% / calc(100% - var(--neck)) 54%,
+      hline to 0, curve to 0 0 with 0 60% / calc(24% * var(--pull)) 28%, close);
+    transition: --fold var(--travel), opacity var(--travel),
+      overlay var(--travel) allow-discrete, display var(--travel) allow-discrete;
+  }
+  .fold-sheet[open] {
+    --fold: 0;
+    --travel: 520ms var(--unfold);
+  }
+  .fold-sheet::backdrop {
+    transition: opacity var(--travel), overlay var(--travel) allow-discrete, display var(--travel) allow-discrete;
+  }
+  .fold-sheet:not([open]), .fold-sheet:not([open])::backdrop { pointer-events: none; opacity: 0; }
+  @starting-style {
+    .fold-sheet[open] { --fold: 1; opacity: 0; }
+    .fold-sheet[open]::backdrop { opacity: 0; }
+  }
+}
+
+#preferences > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--s3) var(--s4) var(--s3) var(--s6);
+  border-bottom: 1px solid var(--edge);
+}
+
+#preferences h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+#closePreferences {
+  display: inline-grid;
+  place-items: center;
+  min-width: var(--control);
+  min-height: var(--control);
+  padding: 0 var(--s2);
+  border: none;
+  border-radius: var(--pill);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+#closePreferences:hover {
+  background: var(--selection);
+  color: var(--ink);
+}
+
+#preferences:has(#modelPanel:not([hidden])) {
+  width: min(900px, 100vw - 2 * var(--s4));
+  height: min(680px, 100dvh - 2 * var(--s4));
+}
+.pref-columns {
+  display: grid;
+  min-height: 0;
+  flex: 1 1 auto;
+  grid-template-rows: minmax(0, 1fr);
+}
+.pref-columns:has(#modelPanel:not([hidden])) {
+  grid-template-columns: minmax(0, 4fr) minmax(0, 6fr);
+}
+#modelPanel {
+  border-inline-start: 1px solid var(--edge);
+  color: var(--muted);
+  text-align: center;
+  padding-top: var(--s4);
+}
+@media (width < 800px) {
+  .pref-columns:has(#modelPanel:not([hidden])) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 2fr) minmax(0, 1fr);
+  }
+  #modelPanel { grid-row: 1; border: none; border-bottom: 1px solid var(--edge); }
+}
+#preferences .pref-body {
+  overflow: auto;
+  padding-inline: var(--s6);
+}
+
+#preferences section { padding-block: var(--s4); }
+#preferences section + section { border-top: 1px solid var(--edge); }
+#preferences h3 {
+  margin: 0 0 var(--s2);
+  color: var(--muted);
+  font-size: var(--small);
+  font-weight: 600;
+}
+
+#preferences label {
+  display: grid;
+  grid-template-columns: 1fr minmax(0, 48%);
+  align-items: center;
+  gap: var(--s2);
+}
+
+#preferences label + label { margin-top: var(--s3); }
+#preferences select {
+  min-width: 0;
+  min-height: var(--control);
+  padding-inline: var(--s3) var(--s2);
+  border: 1px solid var(--edge);
+  border-radius: var(--s2);
+  color: inherit;
+  background-color: var(--primary-bg);
+  font: inherit;
+  cursor: pointer;
+}
+
+#preferences select:hover { border-color: var(--muted); }
+#preferences p { margin: 0; overflow-wrap: anywhere; }
+
+@media (width <= 400px) {
+  #preferences .pref-body { padding-inline: var(--s4); }
+  #preferences label { grid-template-columns: minmax(0, 1fr); gap: var(--s1); }
+}
+
+/* Override the messenger theme's fixed 14px / 22px pair. */
+body.chat-presentation-messenger #chatMessages .message-item .md-content {
+  font-size: var(--body-size);
+  line-height: 1.55;
+}

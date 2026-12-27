@@ -83,6 +83,77 @@ test('同修订只替换活动稿，合并通知，终稿不重复，输入不�
   assert.equal(s.state.canSend, true);
 });
 
+test('终稿先于 settled 公布：同修订 saving 不重复推行，下一轮仍显示活动稿', async t => {
+  const docs = [
+    { revision: 1, turns: [turn], live: live('甲乙', 'saving') },
+    { ...completed, live: live('甲乙', 'saving') },
+    { revision: 2, live: live('迟到片段', 'saving') },
+    { revision: 2, live: null },
+    { revision: 3, turns: [...completed.turns, { ...turn, runId: 'next' }],
+      live: { ...live('甲乙', 'saving'), runId: 'next' } },
+  ];
+  const s = fixture(t, { snapshot: () => docs.shift() });
+  await s.select('A');
+  assert.deepEqual(s.rows[1], { scope: 'A', runId: 'r', role: 'assistant', text: '甲乙', state: 'saving' });
+  s.edit('下一问');
+  await s.notify('A');
+  const final = s.rows, count = s.frames.length;
+  assert.deepEqual(final, [
+    { scope: 'A', runId: 'r', role: 'user', text: '问', state: 'completed' },
+    { scope: 'A', runId: 'r', role: 'assistant', text: '甲乙', state: 'completed' },
+  ]);
+  await s.notify('A');
+  assert.equal(s.state.phase, 'saving');
+  assert.equal(s.state.canSend, false);
+  await s.notify('A');
+  assert.equal(s.frames.length, count);
+  assert.equal(s.state.canSend, true);
+  assert.equal(s.state.text, '下一问');
+  await s.notify('A');
+  assert.equal(s.rows.length, 4);
+  assert.equal(s.rows[1], final[1]);
+  assert.deepEqual(s.rows[3], { scope: 'A', runId: 'next', role: 'assistant', text: '甲乙', state: 'saving' });
+});
+
+test('同修订只屏蔽已结算的 runId，不按正文或阶段过滤其他轮次', async t => {
+  const saving = live('甲乙', 'saving');
+  const docs = [completed, { revision: 2, live: { ...saving, runId: 'next' } }, { revision: 2, live: saving }];
+  const s = fixture(t, { snapshot: () => docs.shift() });
+  await s.select('A');
+  const history = s.rows;
+  await s.notify('A');
+  assert.deepEqual(s.rows, [...history, { scope: 'A', runId: 'next', role: 'assistant', text: '甲乙', state: 'saving' }]);
+  await s.notify('A');
+  assert.equal(s.rows, history);
+});
+
+for (const status of ['cancelled', 'failed', 'interrupted']) {
+  test(`停止未确认后历史已为 ${status}，saving 残稿不能恢复助手行`, async t => {
+    const docs = [
+      { revision: 1, turns: [turn], live: live('片段') },
+      { revision: 1, live: live('片段') },
+      { revision: 2, turns: [{ ...turn, status }], live: live('片段', 'saving') },
+      { revision: 2, live: live('迟到片段', 'saving') },
+      { revision: 2, live: null },
+    ];
+    const s = fixture(t, { snapshot: () => docs.shift(), stop() { throw new Error('断开'); } });
+    await s.select('A');
+    s.edit('下一问');
+    await s.stop();
+    assert.equal(s.state.status, '操作未确认。');
+    assert.equal(s.rows[1].text, '片段');
+    await s.notify('A');
+    assert.equal(s.state.status, '正在保存…');
+    assert.deepEqual(s.rows, [{ scope: 'A', runId: 'r', role: 'user', text: '问', state: status }]);
+    const count = s.frames.length;
+    await s.notify('A');
+    await s.notify('A');
+    assert.equal(s.frames.length, count);
+    assert.equal(s.state.text, '下一问');
+    assert.equal(s.state.canSend, true);
+  });
+}
+
 test('满页追加与提交仅创建变化行，历史修订不沿用旧正文，换页不复用旧 scope', async t => {
   const prefix = Array.from({ length: 511 }, (_, i) => ({ ...completed.turns[0], runId: `r${i}` }));
   const docs = [prefix, [...prefix, turn], [...prefix, ...completed.turns],
@@ -238,14 +309,15 @@ for (const [op, phase] of [['stop', 'running'], ['retry', 'unsaved']]) {
     const before = s.state, count = s.frames.length;
     const pending = s[op]();
     await Promise.resolve();
-    assert.deepEqual(s.state, { ...before, status: '操作未确认。' });
+    assert.equal(before.attention, false);
+    assert.deepEqual(s.state, { ...before, status: '操作未确认。', attention: true });
     assert.equal(s.frames.length, count);
     slow.resolve({ revision: 1, live: live('甲乙', phase) });
     await pending;
     s.edit('改稿');
     assert.equal(s.state.status, '操作未确认。');
     await s.notify('A');
-    assert.deepEqual(s.state, { scope: 'A', text: '改稿', phase: 'idle', status: '就绪', canSend: true });
+    assert.deepEqual(s.state, { scope: 'A', text: '改稿', phase: 'idle', status: '就绪', canSend: true, attention: false });
   });
 }
 
@@ -262,8 +334,10 @@ test('停止未确认不覆盖发送确认错误，读取失败优先，恢复�
   await s.send();
   await s.stop();
   assert.equal(s.state.status, '无法读取，请重新打开。');
+  assert.equal(s.state.attention, true);
   await s.notify('A');
   assert.equal(s.state.status, '操作未确认。');
+  assert.equal(s.state.attention, true);
   await s.notify('A');
   assert.equal(s.state.status, '正在保存…');
   await s.notify('A');
@@ -341,6 +415,44 @@ test('空活动稿不造气泡，停止只传当前 run，取消/失败/中断�
   assert.deepEqual(stops, [['A', 'r']]);
   assert.ok(s.rows.every(r => r.role === 'user'));
   assert.deepEqual(s.rows.map(r => r.state), ['failed', 'interrupted', 'cancelled']);
+});
+
+test('首发只建一次，提交期间改稿和切助手不串页，原文送到新 scope', async t => {
+  const slow = Promise.withResolvers();
+  const s = fixture(t, { send: () => ({ runId: 'r' }) });
+  const owner = {};
+  let count = 0;
+  s.compose(owner, agent => { assert.equal(agent, owner); count++; return slow.promise; });
+  s.edit('   ');
+  await s.send();
+  assert.equal(count, 0);
+  s.edit('第一条');
+  const pending = s.send();
+  await s.send();
+  s.edit('第二条');
+  await s.select('other', {});
+  s.edit('另一页');
+  slow.resolve('new');
+  await pending;
+  assert.equal(count, 1);
+  assert.deepEqual(s.sends.map(([scope,,rev,text]) => [scope, rev, text]), [['new', 0, '第一条']]);
+  assert.equal(s.state.text, '另一页');
+  await s.select('new', owner);
+  assert.equal(s.state.text, '第二条');
+});
+
+test('首发登记失败保留草稿，手动建题可接续，未授权时不发', async t => {
+  const s = fixture(t);
+  const owner = {};
+  s.compose(owner, async () => { throw new Error('STORAGE'); });
+  s.edit('草稿');
+  await s.send();
+  assert.equal(s.state.phase, 'error');
+  assert.equal(s.state.canSend, true);
+  assert.deepEqual(s.reads, []);
+  await s.select('manual', owner);
+  assert.equal(s.state.text, '草稿');
+  assert.equal(s.sends.length, 0);
 });
 
 test('空助手不能向旧话题发送，旧快照迟到不回填，切回恢复草稿', async t => {

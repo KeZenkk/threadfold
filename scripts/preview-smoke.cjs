@@ -97,6 +97,10 @@ app.whenReady().then(async () => {
     assert.equal(await js(text),'');
     assert.equal(await js(`document.querySelector('.side-pane-tabs').childElementCount`),0);
     await click('#workspaceFiles button',`${text} === 'second'`);
+    await click('#hideInspector',`document.querySelector('#vcpSidePane').hidden`);
+    await click('#toggleInspector',`!document.querySelector('#vcpSidePane').hidden`);
+    assert.equal(await js(text), 'second', '收起不可清空或撤权');
+    assert.equal(await order(), 'a.png');
     await click('#closeSidePaneBtn',`document.querySelector('#vcpSidePane').hidden`);
     assert.equal(await js(text),'');
     console.log('PASS workspace text, cancel, switch and revoke UI');
