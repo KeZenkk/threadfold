@@ -3,6 +3,7 @@ import { fromMainFrame } from '../runtime/ipc.cjs';
 
 const channel = 'fold:html-preview';
 const inlineChannel = 'fold:html-inline';
+const captureChannel = 'fold:html-capture';
 const scheme = 'fold-preview';
 const page = `${scheme}://local/index.html`;
 const title = 'HTML 预览 · 不受信任的内容';
@@ -175,19 +176,61 @@ async function openPreview({ BrowserWindow, View, WebContentsView }, parent, sou
       slot.stop = stop;
       clip.addChildView(child);
       clip.setVisible(false);
+      let lastSlice = null;
       slot.place = rect => {
         if (stopped) return;
-        if (!rect) return clip.setVisible(false);
+        if (!rect) {
+          lastSlice = null;
+          return clip.setVisible(false);
+        }
         const zoom = parent.webContents.getZoomFactor();
         const [x, y, width, height, top, bottom, minX = 0, maxX = Infinity] = rect.map(n => Math.round(n * zoom));
         const [w, h] = parent.getContentSize();
         const left = Math.max(0, x, minX), start = Math.max(0, y, top);
         const right = Math.min(w, x + width, maxX), end = Math.min(h, y + height, bottom);
-        if (right <= left || end <= start) return clip.setVisible(false);
-        clip.setBounds({ x: left, y: start, width: right - left, height: end - start });
+        if (right <= left || end <= start) {
+          lastSlice = null;
+          return clip.setVisible(false);
+        }
+        const visW = right - left, visH = end - start;
+        clip.setBounds({ x: left, y: start, width: visW, height: visH });
         child.setBounds({ x: x - left, y: y - start, width, height: Math.ceil(rect[3] * zoom) });
         if (wc.getZoomFactor() !== zoom) wc.setZoomFactor(zoom);
         clip.setVisible(true);
+        lastSlice = {
+          capRect: { x: left - x, y: start - y, width: visW, height: visH },
+          full: left === x && right === x + width && start === y && end === y + height,
+          offsetX: (left - x) / zoom,
+          offsetY: (start - y) / zoom,
+          sliceW: visW / zoom,
+          sliceH: visH / zoom,
+        };
+      };
+      slot.capture = async () => {
+        if (stopped || !lastSlice || !clip.getVisible() || wc.isDestroyed()) return null;
+        const snap = lastSlice;
+        let timer;
+        try {
+          const image = await Promise.race([
+            wc.capturePage(snap.capRect),
+            new Promise(resolve => { timer = setTimeout(() => resolve(null), 120); }),
+          ]);
+          if (!image || image.isEmpty() || stopped) return null;
+          const bytes = image.toJPEG(94);
+          if (!bytes?.byteLength) return null;
+          return {
+            bytes,
+            full: snap.full,
+            offsetX: snap.offsetX,
+            offsetY: snap.offsetY,
+            sliceW: snap.sliceW,
+            sliceH: snap.sliceH,
+          };
+        } catch {
+          return null;
+        } finally {
+          clearTimeout(timer);
+        }
       };
     } else child.setMenu(null);
     wc.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -290,6 +333,7 @@ export function bindHtmlPreview(host, win, url) {
     disposed = true;
     ipcMain.removeHandler(channel);
     ipcMain.removeHandler(inlineChannel);
+    ipcMain.removeHandler(captureChannel);
     win.removeListener('close', reset);
     win.removeListener('closed', dispose);
     wc.removeListener('did-start-navigation', navigate);
@@ -299,6 +343,10 @@ export function bindHtmlPreview(host, win, url) {
   }
   const authorized = event => !disposed && !win.isDestroyed() && !wc.isDestroyed() &&
     fromMainFrame(event, wc, url) && wc.getURL() === url && !wc.isLoadingMainFrame();
+  ipcMain.handle(captureChannel, async (event, id) => {
+    if (!authorized(event) || typeof id !== 'string') return null;
+    return await slots.get(id)?.capture?.() ?? null;
+  });
   ipcMain.handle(inlineChannel, async (event, id, rect, source) => {
     if (!authorized(event) || typeof id !== 'string') return false;
     const current = slots.get(id);

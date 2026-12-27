@@ -110,6 +110,7 @@ contextBridge.exposeInMainWorld('foldArt', {
 const preview = (op, data) => ipcRenderer.invoke('fold:preview', { v: 1, op, ...data });
 contextBridge.exposeInMainWorld('foldPreview', {
   inlineHtml: (id, rect, source) => ipcRenderer.invoke('fold:html-inline', id, rect, source),
+  captureHtml: id => ipcRenderer.invoke('fold:html-capture', id),
   onHtmlSize(callback) {
     const notify = (_, id, height) => callback(id, height);
     ipcRenderer.on('fold:html-size', notify);
