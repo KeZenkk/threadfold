@@ -234,6 +234,26 @@ async function exercise(root) {
   assert.ok(!(await js(chat)).includes('A04_LEFT_'));
   console.log('PASS A04 BUSY, draft, reload and parallel scopes');
   await close();
+  // Restore the actual pending checkpoint captured before the failed save above.
+  await require('node:fs/promises').writeFile(join(dir, 'history.json'), JSON.stringify(pending));
+  let recovered;
+  for (let i = 0; i < 2; i++) {
+    win = await openWindow(root);
+    await verify();
+    const snapshot = await js(`fold.snapshot('${second.scope}')`);
+    assert.equal(snapshot.live, null);
+    assert.equal(snapshot.turns.length, pending.turns.length);
+    assert.equal(snapshot.turns.at(-1).runId, last.runId);
+    assert.equal(snapshot.turns.at(-1).status, 'interrupted');
+    assert.ok(!(await js(chat)).includes(last.assistant));
+    await close();
+    const state = await disk();
+    assert.equal(state.revision, pending.revision + 1);
+    assert.equal(state.turns.at(-1).status, 'interrupted');
+    if (recovered) assert.deepEqual(state, recovered);
+    recovered = state;
+  }
+  console.log('PASS A06 pending checkpoint interrupted once, no resend on two reopens');
   console.log('PASS U03 synthetic IME, newline, draft, stop, failed save, retry and reopen');
 }
 
