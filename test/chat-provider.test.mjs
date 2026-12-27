@@ -641,6 +641,139 @@ test('concurrent runs may reuse tool IDs without sharing reasoning', { timeout: 
   }
 });
 
+async function lifecycle(t, reply, continuations, readers = [], revoked) {
+  const { profile, requests } = await fixture(t, reply);
+  const root = await mkdtemp(join(tmpdir(), 'fold-lifecycle-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const dir = join(root, 'topic');
+  const execute = createResponder(profile, undefined, undefined, readers);
+  const drafts = [];
+  const session = createSession(await openHistory(dir), event => {
+    if (event.type === 'text') drafts.push(session.snapshot().live.text);
+  }, { bindRun: () => ({ execute, continuations, revoked }) });
+  t.after(() => session.close());
+  const { runId } = await session.send({ requestId: randomUUID(), user: 'start', revision: 0 });
+  const idle = () => t.waitFor(() => assert.equal(session.snapshot().live, null));
+  return { session, runId, requests, idle, drafts, dir };
+}
+
+test('tool batch + steering + explicit continuation share one POST after both results', { timeout: 8000 }, async t => {
+  const gate = Promise.withResolvers();
+  let reads = 0;
+  const { session, runId, requests, idle, drafts, dir } = await lifecycle(t, (res, i) => {
+    replyStream(res, i === 1 ? frame('draft') + packet({ tool_calls: [call('a'), call('b', 1)] }, 'tool_calls') : frame('final', 'stop'));
+  }, 1, [reader(async () => { reads++; await gate.promise; return `result-${reads}`; })]);
+  await t.waitFor(() => assert.equal(reads, 1));
+  const input = { runId, inputId: randomUUID(), user: 'correction' };
+  const ack = session.steer(input);
+  assert.equal(ack.accepted, true);
+  assert.equal(session.steer(input), ack);
+  assert.equal(session.steer({ ...input, user: 'other' }).error, 'CONFLICT');
+  assert.equal(session.steer({ ...input, runId: randomUUID() }).error, 'STALE');
+  assert.equal(session.requestContinuation(runId), true);
+  assert.equal((await session.send({ requestId: randomUUID(), user: 'next', revision: 1 })).error, 'BUSY');
+  assert.equal(requests.length, 1);
+  gate.resolve();
+  assert.deepEqual(await ack.delivery, { delivered: true });
+  await idle();
+  assert.equal(requests.length, 2);
+  assert.equal(reads, 2);
+  const rows = requests[1].body.messages;
+  assert.deepEqual(rows.slice(-3).map(m => m.role), ['tool', 'tool', 'user']);
+  assert.deepEqual(rows.filter(m => m.role === 'user').map(m => m.content), ['start', 'correction']);
+  assert.equal(drafts.at(-1), 'final');
+  assert.equal(session.snapshot().turns[0].assistant, 'final');
+  assert.doesNotMatch(await readFile(join(dir, 'history.json'), 'utf8'), /correction|draft|result-/);
+});
+
+test('no implicit continuation; explicit non-tool budget is single-use and cannot renew itself', async t => {
+  for (const budget of [undefined, 1]) {
+    const first = Promise.withResolvers();
+    const second = Promise.withResolvers();
+    const { session, runId, requests, idle } = await lifecycle(t, (res, i) => {
+      if (i === 1) first.resolve(res);
+      else if (i === 2) second.resolve(res);
+      else replyStream(res, frame('extra', 'stop'));
+    }, budget);
+    const res = await first.promise;
+    assert.equal(session.requestContinuation(runId), !!budget);
+    if (!budget) assert.equal(session.steer({ runId, inputId: randomUUID(), user: 'not allowed' }).error, 'FORBIDDEN');
+    replyStream(res, frame('candidate', 'stop'));
+    if (budget) {
+      const next = await second.promise;
+      assert.equal(session.requestContinuation(runId), false);
+      replyStream(next, frame('done', 'stop'));
+    }
+    await idle();
+    assert.equal(requests.length, budget ? 2 : 1);
+    assert.equal(session.snapshot().turns[0].assistant, budget ? 'done' : 'candidate');
+  }
+});
+
+test('revocation and stop return undelivered steering without authorizing a new POST', async t => {
+  for (const revoke of [false, true]) {
+    const controller = new AbortController();
+    const entered = Promise.withResolvers();
+    const { session, runId, requests, idle } = await lifecycle(t, () => entered.resolve(), 1, [], controller.signal);
+    await entered.promise;
+    const ack = session.steer({ runId, inputId: randomUUID(), user: 'refund' });
+    if (revoke) controller.abort(); else assert.equal(session.stop(runId), true);
+    assert.equal(session.requestContinuation(runId), false);
+    assert.deepEqual(await ack.delivery, { delivered: false, user: 'refund' });
+    await idle();
+    assert.equal(session.snapshot().turns[0].status, 'cancelled');
+    assert.equal(requests.length, 1);
+  }
+});
+
+test('steering cancelled in flight is indeterminate, never silently retried', { timeout: 6000 }, async t => {
+  const first = Promise.withResolvers(), sent = Promise.withResolvers();
+  const { session, runId, requests, idle } = await lifecycle(t, (res, i) => {
+    if (i === 1) first.resolve(res); else sent.resolve();
+  }, 1);
+  const res = await first.promise;
+  const ack = session.steer({ runId, inputId: randomUUID(), user: 'in-flight' });
+  replyStream(res, frame('candidate', 'stop'));
+  await sent.promise;
+  session.stop(runId);
+  await idle();
+  assert.equal(requests.length, 2);
+  assert.equal(requests[1].body.messages.at(-1).content, 'in-flight');
+  assert.deepEqual(await ack.delivery, { delivered: null, user: 'in-flight' });
+});
+
+for (const invalid of ['empty calls', 'oversized']) {
+  test(`steering never bypasses ${invalid}`, { timeout: 6000 }, async t => {
+    const first = Promise.withResolvers();
+    const { session, runId, requests, idle } = await lifecycle(t, (res, i) => {
+      if (i === 1) first.resolve(res); else replyStream(res, frame('unexpected', 'stop'));
+    }, 1);
+    const res = await first.promise;
+    const user = invalid === 'oversized' ? 'x'.repeat(5000) : 'correct';
+    const ack = session.steer({ runId, inputId: randomUUID(), user });
+    replyStream(res, frame('candidate', invalid === 'oversized' ? 'stop' : 'tool_calls'));
+    await idle();
+    assert.equal(requests.length, 1);
+    assert.equal(session.snapshot().turns[0].status, 'failed');
+    assert.deepEqual(await ack.delivery, { delivered: false, user });
+  });
+}
+
+test('plain hop cannot donate private fields to a later tool batch', { timeout: 6000 }, async t => {
+  const first = Promise.withResolvers();
+  const { session, runId, requests, idle } = await lifecycle(t, (res, i) => {
+    if (i === 1) first.resolve(res);
+    else if (i === 2) replyStream(res, packet({ reasoning_content: 'own', tool_calls: [call('c')] }, 'tool_calls'));
+    else replyStream(res, frame('final', 'stop'));
+  }, 1, [reader(() => 'result')]);
+  const res = await first.promise;
+  assert.equal(session.requestContinuation(runId), true);
+  replyStream(res, packet({ reasoning_content: 'earlier', content: 'candidate' }, 'stop'));
+  await idle();
+  assert.equal(requests.length, 3);
+  assert.equal(requests[2].body.messages.find(row => row.tool_calls)?.reasoning_content, 'own');
+});
+
 test('eighth tool batch can finish; a ninth cannot execute or unlock another POST', async t => {
   const { requests, profile } = await fixture(t, (res, i) => replyStream(res,
     packet({ tool_calls: [call(`id-${i}`)] }, 'tool_calls')));

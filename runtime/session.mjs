@@ -7,6 +7,49 @@ const publicFailures = new Set(['OUTPUT_LIMIT', 'CONTEXT_LIMIT', 'INVALID_STREAM
   'GATEWAY_ERROR', 'FORBIDDEN', 'INCOMPLETE', 'PROMPT_TIMEOUT', 'PROMPT_UNAVAILABLE',
   'HTTP_401', 'HTTP_403', 'HTTP_404', 'HTTP_429']);
 
+// Private to one bound Run. Acceptance is not an acknowledgement from the server.
+function createInbox(remaining) {
+  const receipts = new Map();
+  let queued = [];
+  let requested = false;
+  function steer(inputId, user) {
+    if (!isId(inputId) || !isText(user)) return { error: 'INVALID' };
+    const prior = receipts.get(inputId);
+    if (prior) return prior.user === user ? prior.ack : { error: 'CONFLICT' };
+    if (!remaining) return { error: 'FORBIDDEN' };
+    const { resolve, promise } = Promise.withResolvers();
+    const ack = Object.freeze({ accepted: true, delivery: promise });
+    receipts.set(inputId, { user, ack, resolve });
+    queued.push(inputId);
+    return ack;
+  }
+  function take() {
+    if (!requested && !queued.length) return;
+    const ids = queued;
+    queued = [];
+    requested = false;
+    remaining--;
+    return {
+      messages: ids.map(id => ({ role: 'user', content: receipts.get(id).user, timestamp: Date.now() })),
+      dispatched() {
+        for (const id of ids) receipts.get(id).sent = true;
+      },
+      delivered() {
+        for (const id of ids) {
+          const entry = receipts.get(id);
+          entry.resolve({ delivered: true });
+          entry.resolve = undefined;
+        }
+      },
+    };
+  }
+  function close() {
+    for (const { resolve, user, sent } of receipts.values()) resolve?.({ delivered: sent ? null : false, user });
+    receipts.clear();
+  }
+  return { steer, take, close, request() { return requested = remaining > 0; } };
+}
+
 // One instance per registered scope. No writer other than this session.
 export function createSession(history, notify = () => {}, executor = respond, deadline) {
   // Fixed executors (offline and tests) and a desktop binding share one dispatch path.
@@ -57,14 +100,20 @@ export function createSession(history, notify = () => {}, executor = respond, de
     const interrupt = () => aborted.resolve(null);
     signal.addEventListener('abort', interrupt, { once: true });
     function delta(chunk) {
-      if (active !== run || signal.aborted || run.phase !== 'running') return;
+      if (!running(run.runId)) return;
       if (typeof chunk !== 'string') return run.controller.abort('invalid');
       run.text += chunk;
       publish(run, 'text');
     }
+    function nextDraft() {
+      if (!running(run.runId) || !run.text) return;
+      run.text = '';
+      publish(run, 'text');
+    }
     try {
       signal.throwIfAborted();
-      const answer = await Promise.race([aborted.promise, execute({ history: history.read(), runId: run.runId, signal, delta, meterScope })]);
+      const answer = await Promise.race([aborted.promise, execute({ history: history.read(), runId: run.runId,
+        signal, delta, meterScope, nextDraft, inbox: run.inbox })]);
       signal.throwIfAborted();
       if (!isText(answer)) throw new Error('INVALID_REPLY');
       run.text = answer;
@@ -79,6 +128,7 @@ export function createSession(history, notify = () => {}, executor = respond, de
       }
       run.text = '';
     } finally {
+      run.inbox?.close();
       clearTimeout(timer);
       revoked?.removeEventListener('abort', revoke);
       signal.removeEventListener('abort', interrupt);
@@ -103,6 +153,9 @@ export function createSession(history, notify = () => {}, executor = respond, de
         run.status = 'cancelled';
         run.done = commit(run);
       } else {
+        if (Number.isSafeInteger(binding.continuations) && binding.continuations > 0) {
+          run.inbox = createInbox(binding.continuations);
+        }
         run.phase = 'running';
         publish(run, 'started');
         run.done = drive(run, binding);
@@ -113,6 +166,16 @@ export function createSession(history, notify = () => {}, executor = respond, de
       return { error: error.code === 'ENOSPC' ? 'FULL' : 'STORAGE' };
     });
     return run.ack;
+  }
+  function running(runId) {
+    return active?.phase === 'running' && active.runId === runId && !active.controller.signal.aborted;
+  }
+  function steer({ runId, inputId, user }) {
+    if (!running(runId)) return { error: 'STALE' };
+    return active.inbox?.steer(inputId, user) ?? { error: 'FORBIDDEN' };
+  }
+  function requestContinuation(runId) {
+    return running(runId) && !!active.inbox?.request();
   }
   function stop(runId) {
     if (active?.runId !== runId || active?.phase !== 'running') return false;
@@ -133,5 +196,5 @@ export function createSession(history, notify = () => {}, executor = respond, de
   }
   function resume() { closing = false; }
   // Unlike the public snapshot, this includes the pending disk write before ACK.
-  return { snapshot, send, stop, retry, close, resume, get activeRunId() { return active?.runId; } };
+  return { snapshot, send, steer, requestContinuation, stop, retry, close, resume, get activeRunId() { return active?.runId; } };
 }

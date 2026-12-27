@@ -42,7 +42,6 @@ export function createToolRun(tools) {
   const calls = new Map();
   const pending = new Map();
   let fields = {};
-  let batches = 0;
   function capture(chunk) {
     const delta = chunk?.choices?.[0]?.delta;
     if (!delta) return;
@@ -71,12 +70,15 @@ export function createToolRun(tools) {
     }
   }
   // Pi emits message_end before executing any tool, even on malformed stops.
-  function accept(message) {
+  function accept(message, canContinue) {
     const blocks = message.content.filter(part => part.type === 'toolCall');
-    if (!blocks.length && !pending.size && message.stopReason !== 'toolUse') return;
+    if (!blocks.length && !pending.size && message.stopReason !== 'toolUse') {
+      fields = {};
+      return;
+    }
     if (!blocks.length || message.rawStopReason !== 'tool_calls' || message.stopReason !== 'toolUse' ||
         blocks.length !== pending.size ||
-        batches >= 8 || calls.size + blocks.length > 16) invalid();
+        !canContinue || calls.size + blocks.length > 16) invalid();
     for (const [index, block] of blocks.entries()) {
       const call = pending.get(index);
       if (!call || !identifier(call.id) || calls.has(call.id) || call.id !== block.id ||
@@ -84,7 +86,6 @@ export function createToolRun(tools) {
           !isDeepStrictEqual(JSON.parse(call.args), block.arguments)) invalid();
       calls.set(call.id, { ...call, fields });
     }
-    batches++;
     pending.clear();
     fields = {};
   }
@@ -102,7 +103,7 @@ export function createToolRun(tools) {
     }
     if (remaining.size) invalid();
   }
-  return { tools, capture, accept, restore, allowedPosts: () => batches + 1,
-    clear() { calls.clear(); pending.clear(); fields = {}; batches = 0; },
+  return { tools, capture, accept, restore,
+    clear() { calls.clear(); pending.clear(); fields = {}; },
   };
 }

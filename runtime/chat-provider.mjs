@@ -35,22 +35,46 @@ export function chatProvider(profile) {
 
   // One transport closure per run: the same profile may serve concurrent topics.
   function transport(signal, meter, toolRun) {
-    let sent = 0;
+    // A transport belongs to one bound Run and authorization signal. A tool
+    // batch, correction and explicit request can buy only ONE next POST.
+    let remaining = 9;
+    let permit = { reason: 'initial' };
+    const turns = {
+      get canContinue() { return remaining > 0; },
+      finish({ message, toolResults }, inbox) {
+        if (signal.aborted || !remaining || !['stop', 'toolUse'].includes(message.stopReason)) return;
+        const batch = inbox?.take();
+        if (!toolResults.length && !batch) return;
+        const reason = toolResults.length ? 'tools' : batch.messages.length ? 'steering' : 'continue';
+        permit = { reason, batch };
+        return { action: 'continue' };
+      },
+      steering() {
+        const batch = permit?.batch;
+        if (!batch || signal.aborted) return [];
+        const messages = batch.messages;
+        batch.messages = [];
+        return messages;
+      },
+    };
     let failure;
     async function post(url, init) {
-      if (sent >= (toolRun?.allowedPosts() ?? 1) || init?.method !== 'POST' || String(url) !== `${baseUrl}/chat/completions` ||
+      if (!permit || init?.method !== 'POST' || String(url) !== `${baseUrl}/chat/completions` ||
           typeof init.body !== 'string') throw new Error('FORBIDDEN');
-      if (toolRun && Buffer.byteLength(init.body) > contextWindow - 64) {
+      if (Buffer.byteLength(init.body) > contextWindow - (toolRun ? 64 : 0)) {
         failure = 'CONTEXT_LIMIT';
         throw new Error(failure);
       }
-      sent++;
+      const { batch } = permit;
+      permit = undefined;
+      remaining--;
       const bound = init.signal ? AbortSignal.any([signal, init.signal]) : signal;
       bound.throwIfAborted();
       let authorization;
       try { authorization = profile.authorize(String(url)); }
       catch { failure = 'FORBIDDEN'; throw new Error(failure); }
       meter?.request(init.body);
+      batch?.dispatched();
       const res = await fetch(url, {
         method: 'POST', signal: bound, redirect: 'manual', credentials: 'omit', body: init.body,
         headers: { authorization, 'content-type': 'application/json', accept: 'text/event-stream' },
@@ -60,6 +84,7 @@ export function chatProvider(profile) {
         await res.body?.cancel().catch(() => {});
         throw new Error(failure);
       }
+      if (!bound.aborted) batch?.delivered();
       return new Response(res.body, { headers: { 'content-type': 'text/event-stream' } });
     }
     function stream(_model, context) {
@@ -91,7 +116,7 @@ export function chatProvider(profile) {
         temperature,
       });
     }
-    return { stream, failure: () => failure };
+    return { stream, turns, failure: () => failure };
   }
   return { model, transport };
 }

@@ -28,7 +28,7 @@ export function createResponder(profile, prompt, onReport, readers = []) {
     const transport = provider.transport(signal, meter, toolRun);
     let outcome = 'failed';
     try {
-      const text = await run({ ...input, signal }, projection, { model: provider.model, stream: transport.stream }, toolRun);
+      const text = await run({ ...input, signal }, projection, { model: provider.model, stream: transport.stream }, toolRun, transport.turns);
       outcome = 'completed';
       return text;
     } catch (error) {
@@ -42,15 +42,20 @@ export function createResponder(profile, prompt, onReport, readers = []) {
   };
 }
 
-async function run({ signal, delta }, { messages, prompt }, { model, stream }, toolRun) {
+async function run({ signal, delta, inbox, nextDraft }, { messages, prompt }, { model, stream }, toolRun, turns) {
   const result = await runAgentLoop([prompt], { messages, tools: toolRun?.tools ?? [] }, {
     model, convertToLlm: items => items, toolExecution: 'sequential',
+    finishTurn: turns && (turn => turns.finish(turn, inbox)),
+    getSteeringMessages: inbox && turns?.steering,
+    prepareNextTurn: () => { nextDraft?.(); },
   }, event => {
     if (event.type === 'message_end') {
       const { message } = event;
       if (message.role === 'assistant') {
-        if (toolRun) toolRun.accept(message);
-        else if (message.content.some(part => part.type === 'toolCall')) throw new Error('INCOMPLETE');
+        if (toolRun) toolRun.accept(message, turns.canContinue);
+        else if (message.stopReason === 'toolUse' || message.content.some(part => part.type === 'toolCall')) {
+          throw new Error('INCOMPLETE');
+        }
       }
       // Pi converts thrown reader errors to tool messages. Never forward diagnostics.
       if (message.role === 'toolResult' && message.isError) throw new Error('INCOMPLETE');

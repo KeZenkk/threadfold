@@ -37,6 +37,7 @@ const session = createSession(history, notify, execute);
 ```
 
 - 桌面主进程可把 `{ bindRun }` 作为 `createSession` 的第三个参数。每轮在 `history.begin()` 前捕获具体执行器及在线授权世代。撤权覆盖 `starting` 和 `running`，同一份结果开始保存后只允许重试写入。公开 `stop` 只接受 `running`。
+- F2 仅可信宿主可为 `bindRun()` 返回值指定正安全整数 `continuations`（允许有补充或明确继续请求的批次数，默认关；不增加总预算）。`session.steer({runId,inputId,user})` 仅作用于该 Session 的 running Run，补充 ID 为 UUID。同 ID 同文复用 `{accepted:true,delivery}`，异文 `CONFLICT`；未授权或额度不足 `FORBIDDEN`，错轮 `STALE`。`await delivery` 得到 `{delivered:true}` 表示收到有效 SSE 响应头，不保证生成成功；未发为 `{delivered:false,user}`，已尝试出站但未确认则为 `{delivered:null,user}`。不自动重投。`session.requestContinuation(runId)` 仅请求合并到下一跳，布尔值不表示已发送。均不经 IPC 暴露，不写入历史或原始用户输入。
 - `project(history, runId, config, snapshot?, tools = [])` 返回 `{ messages, prompt, cuts }`。固定部分含 system、本轮原文与强制 `tail`。预留 64 字节，普通模式每条文本按 UTF-8 字节数加 16 估算。工具模式估算 JSON 消息、声明与模型名，另预留 128 字节封装和 256 字节续跳。超窗先整块舍弃 `optional`，再按时间从早到晚移除完整问答。跳过未完成组。无 config 时沿用 Faux 投影。
 - 每次 POST 单独校验原始 `finish_reason`。终稿要求 `stop`，工具批次要求 `tool_calls`。`length` 对应 `OUTPUT_LIMIT`，后续 `stop` 不能覆盖。未知或冲突原因、结束后新增内容返回 `INVALID_STREAM`。允许相同的空结束帧及纯用量尾帧。
 - `INVALID_PREFIX` / `CONTEXT_LIMIT` 在发包前拒绝。默认每个 Run 仅一个 POST；不另设单 POST 生成时限或累计响应字节配额，沿用取消信号和底层网络栈行为；拒绝授权为 `FORBIDDEN`，非 200 为 `HTTP_<状态码>`，错误类型或无正文为 `INVALID_STREAM`。VCP 若以 HTTP 200 包装上游失败，按流事件 `vcp_incomplete: true` 或已知 VCP 错误帧 ID 拒绝为 `GATEWAY_ERROR`，不将该帧正文交给窗口，不匹配普通回答中的错误字样。无结构标志的代理改写不能据此识别。只接收 `stop` 且具有有效正文的终稿。Pi 单独返回的 `thinking` 块不展示、不写历史、不进跨轮请求或统计摘要；同轮工具续跳见下节；仅 `text_delta` 参与流式展示，仅 `text` 块组成最终正文。不依据正文标签猜测块类型。中途取消、断流、截断、只有推理而无正文、工具调用或未知块均不作为成功回答。Session 只持久化既有状态，不把内部错误转给窗口。
@@ -47,7 +48,7 @@ const session = createSession(history, notify, execute);
 
 - 桌面 `TopicModel` 按授权变化构建执行器，每次接纳输入时绑定该版本。`snapshot(signal, user)` 收到已核对的 pending 原文。选中的召回来源每轮只求值一次，等待完成后以 `optional` 交给投影，不重新解释模板。`read_note` 只读单独授权的内存快照。两者可分别撤权。普通撤权重建前缀观测基线，保留已有问答。
 - `createResponder(profile, prompt?, onReport?, readers = [])` 的第四参数仅由受信主进程提供，最多 16 个 `{ name, description, parameters, read(args, signal) }`。parameters 用 Pi schema；read 是宿主负责授权的只读函数，不是沙箱，返回非空文本，最多 64 KiB，必须响应取消。不会从 IPC、角色卡、配置或工具文本加载函数。默认桌面仍离线。
-- 一次 Run 对应一个用户输入，可有多个 HTTP SSE 请求。Pi 串行执行，只有已声明的、参数完整且以 `tool_calls` 结束的批次才允许续跳；最多 8 批、16 次调用、9 个 POST。每次读取前检查授权，每个 POST 重新授权；单次本地工具读取仍限 30 秒，不对整轮生成计时。显式指定的 Session 期限不随续跳重置。启用工具时额外按整个请求 UTF-8 字节数与 contextWindow - 64 比较，超出拒发，不裁剪中间轨迹。取消、截断、重复 ID、工具异常或授权失效禁止继续发送。撤销模型凭据时仍需停止在途 Run。
+- 一次 Run 对应一个用户输入，可有多个 HTTP SSE 请求。Pi 串行执行，默认只允许已声明的、参数完整且以 `tool_calls` 结束并执行成功的批次续跳。另有显式授权时，同一 Turn 的工具、补充和继续请求共用一次 POST 许可；最多 8 批、16 次调用、9 个 POST。每次读取前检查授权，每个 POST 重新授权；单次本地工具读取仍限 30 秒，不对整轮生成计时。显式指定的 Session 期限不随续跳重置。启用工具时额外按整个请求 UTF-8 字节数与 contextWindow - 64 比较，超出拒发，不裁剪中间轨迹。取消、截断、重复 ID、工具异常或授权失效禁止继续发送。撤销模型凭据时仍需停止在途 Run。
 - 每个 Run 独占 Chat Completions 续接状态。按批次拼接 `reasoning_content`、`reasoning`、`reasoning_text`，保留 `reasoning_opaque`；支持的 `reasoning_details` 由 Pi 1.12.0 聚合。按调用 ID 恢复原始参数串、`thought_signature` 或 `extra_content.google.thought_signature`，与 Pi 配对的工具结果一起发送。同轮快照不重新求值。此处不是对原生 Claude、Gemini 或其他 API 的支持声明。
 - 成功、失败或取消均释放续接状态。只把最终回答正文交给历史；新用户轮即使仍声明工具，也只继承已完成问答。不保存或补造旧推理、工具结果或签名；要求跨轮回传的渠道可能拒绝，按失败处理。此隔离不删除模型在正式回答中主动引用的文字。
 - `node --test test/chat-provider.test.mjs`：本机 HTTP 回环核对三跳报文、下一轮首包、磁盘、并发同 ID、撤权与限额；非真实渠道验证。
