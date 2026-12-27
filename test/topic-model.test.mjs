@@ -436,3 +436,29 @@ test('removing a reader interrupts an active stream without revoking the model o
   topic.revoke();
   assert.deepEqual(topic.sources(), { tools: null, memory: null });
 });
+
+for (const allow of [true, false]) test(`web-search: dynamic registration, approval=${allow}, unload`, async t => {
+  const { webSearch } = await import('../desktop/web-search.mjs');
+  const decisions = [], sent = [];
+  const reader = webSearch({ key: 'fake-brave-token', approve: async q => { decisions.push(q); return allow; },
+    request: async url => {
+      sent.push(new URL(url).searchParams.get('q'));
+      return Response.json({ web: { results: [{ title: 'fixture-hit', url: 'https://example.org/' }] } });
+    } });
+  const { requests, profile } = await loopback(t, (res, i) => {
+    if (i > 3) return res.end(frame('ok', 'stop') + done);
+    const name = i === 2 ? 'web_search' : 'vability';
+    const args = i === 2 ? { query: '公开资料' } : { action: i === 1 ? 'load' : 'unload', ref: 'web-search' };
+    const call = { index: 0, id: `call_${i}`, type: 'function', function: { name, arguments: JSON.stringify(args) } };
+    res.end('data: ' + JSON.stringify({ choices: [{ index: 0, delta: { tool_calls: [call] }, finish_reason: 'tool_calls' }] }) + '\n\n' + done);
+  });
+  const topic = createTopicModel(() => {}, reader);
+  topic.activate(profile('fixture'));
+  assert.equal(await topic.execute(input('search')), 'ok');
+  assert.deepEqual(requests.map(r => r.tools.some(x => x.function.name === 'web_search')), [false, true, true, false]);
+  assert.deepEqual(decisions, ['公开资料']);
+  assert.deepEqual(sent, allow ? ['公开资料'] : []);
+  const receipt = requests[2].messages.find(m => m.role === 'tool' && m.tool_call_id === 'call_2');
+  assert.match(receipt.content, allow ? /fixture-hit/ : /Search declined/);
+  assert.doesNotMatch(JSON.stringify(requests), /fake-brave-token/);
+});
