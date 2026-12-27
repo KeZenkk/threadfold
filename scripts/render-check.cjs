@@ -73,6 +73,8 @@ async function exercise() {
   contents.on('render-process-gone', (_event, details) => errors.push(`渲染进程退出: ${details.reason}`));
   try {
     await win.loadFile(page);
+    // 隐藏窗口的动画帧可能被节流，采样前显示测试窗但不抢焦点。
+    win.showInactive();
     // 固定调用测试入口，不给页面注入任何主进程能力。
     const result = await contents.executeJavaScript('window.runRenderChecks()');
     if (result?.status !== 'PASS') errors.push('页面检查未完成');
