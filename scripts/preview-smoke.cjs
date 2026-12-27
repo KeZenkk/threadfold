@@ -289,13 +289,18 @@ async function checkHtmlPreview(win, js, display) {
     const [, again] = await reopened;
     await once(again, 'did-finish-load', { signal: AbortSignal.timeout(5000) });
     const exited = once(again, 'destroyed', { signal: AbortSignal.timeout(5000) });
-    assert(await js(`(() => {
+    const scroll = await js(`(() => {
       const root = document.querySelector('#previewFixture');
       const port = root.closest('.chat-messages-container');
-      root.style.paddingBottom = '200vh';
-      port.scrollTop = port.scrollHeight;
-      return root.querySelector('fold-html').getBoundingClientRect().bottom < port.getBoundingClientRect().top;
-    })()`), '必须真实滚出视口');
+      // Add actual trailing content, independent of theme padding and window size.
+      const tail = document.createElement('div');
+      tail.style.flex = '0 0 ' + (2 * port.clientHeight) + 'px';
+      root.append(tail);
+      port.scrollTo({ top: port.scrollHeight, behavior: 'instant' });
+      return { bottom: root.querySelector('fold-html').getBoundingClientRect().bottom,
+        top: port.getBoundingClientRect().top, offset: port.scrollTop, height: port.clientHeight, total: port.scrollHeight };
+    })()`);
+    assert(scroll.offset > 0 && scroll.bottom < scroll.top, `必须真实滚出视口: ${JSON.stringify(scroll)}`);
     await exited;
     await untouched();
     console.log('PASS inline HTML / autoplay / isolated / animation / slider / source teardown');
