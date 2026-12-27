@@ -2,7 +2,7 @@
 const { app, BrowserWindow, ipcMain, dialog } = require('electron');
 const { join } = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { bridge } = require('../runtime/ipc.cjs');
+const { bridge, fromMainFrame } = require('../runtime/ipc.cjs');
 
 // Chromium may start dictionary downloads before the first window opens.
 app.on('session-created', session => {
@@ -42,8 +42,7 @@ async function openWindow(root) {
     reply({ cancel: !allowed });
   });
   function control(event, op) {
-    if (win.isDestroyed() || event.sender !== wc || !event.senderFrame ||
-        event.senderFrame !== wc.mainFrame || event.senderFrame.url !== url) return;
+    if (win.isDestroyed() || !fromMainFrame(event, wc, url)) return;
     if (op === 'minimize') win.minimize();
     if (op === 'maximize') win.isMaximized() ? win.unmaximize() : win.maximize();
     if (op === 'close') win.close();
