@@ -37,7 +37,7 @@ const session = createSession(history, notify, execute);
 ```
 
 - 桌面主进程可把 `{ bindRun }` 作为 `createSession` 的第三个参数。每轮在 `history.begin()` 前捕获具体执行器及在线授权世代。撤权覆盖 `starting` 和 `running`，同一份结果开始保存后只允许重试写入。公开 `stop` 只接受 `running`。
-- `project(history, runId, config, snapshot?, tools = [])` 返回 `{ messages, prompt, cuts }`。固定部分含 system、本轮原文与强制 `tail`。预留 64 字节，普通模式每条文本按 UTF-8 字节数加 16 估算。工具模式估算 JSON 消息、声明与模型名，另预留 128 字节封装和 256 字节续跳。超窗先整块舍弃 `optional`，再按时间从早到晚移除完整问答。跳过未完成组。无 config 时沿用 Faux 投影。
+- `project(history, runId, config, snapshot?, tools = [])` 返回 `{ messages, prompt, cuts, transformContext? }`。`prompt` 是原文；有资料时只在 Pi 的逐跳投影中替换本 Run 的输入对象，兼容单条 user。锚点缺失或重复时锁定 `failure: INVALID_PREFIX` 并禁止 POST。固定部分含 system、本轮原文与强制 `tail`。普通模式估算 JSON 转义与协议封装（至少预留 64 字节），每跳校验最终请求体不超过窗口。工具模式估算 JSON 消息、声明与模型名，另预留 128 字节封装和 256 字节续跳。超窗先整块舍弃 `optional`，再按时间从早到晚移除完整问答。跳过未完成组。无 config 时沿用 Faux 投影。
 - 每次 POST 单独校验原始 `finish_reason`。终稿要求 `stop`，工具批次要求 `tool_calls`。`length` 对应 `OUTPUT_LIMIT`，后续 `stop` 不能覆盖。未知或冲突原因、结束后新增内容返回 `INVALID_STREAM`。允许相同的空结束帧及纯用量尾帧。
 - `INVALID_PREFIX` / `CONTEXT_LIMIT` 在发包前拒绝。默认每个 Run 仅一个 POST；不另设单 POST 生成时限或累计响应字节配额，沿用取消信号和底层网络栈行为；拒绝授权为 `FORBIDDEN`，非 200 为 `HTTP_<状态码>`，错误类型或无正文为 `INVALID_STREAM`。VCP 若以 HTTP 200 包装上游失败，按流事件 `vcp_incomplete: true` 或已知 VCP 错误帧 ID 拒绝为 `GATEWAY_ERROR`，不将该帧正文交给窗口，不匹配普通回答中的错误字样。无结构标志的代理改写不能据此识别。只接收 `stop` 且具有有效正文的终稿。Pi 单独返回的 `thinking` 块不展示、不写历史、不进跨轮请求或统计摘要；同轮工具续跳见下节；仅 `text_delta` 参与流式展示，仅 `text` 块组成最终正文。不依据正文标签猜测块类型。中途取消、断流、截断、只有推理而无正文、工具调用或未知块均不作为成功回答。Session 只持久化既有状态，不把内部错误转给窗口。
 - 执行器仍只返回文本。主进程可按 H2.6-B/C 接收独立诊断；不是计费接口，不使用 SDK 补出的零值。

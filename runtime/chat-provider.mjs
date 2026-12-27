@@ -34,13 +34,14 @@ export function chatProvider(profile) {
   if (!model) throw new Error('INVALID_PROFILE');
 
   // One transport closure per run: the same profile may serve concurrent topics.
-  function transport(signal, meter, toolRun) {
+  function transport(signal, meter, toolRun, projection) {
     let sent = 0;
     let failure;
     async function post(url, init) {
+      if (projection?.failure) throw new Error(projection.failure);
       if (sent >= (toolRun?.allowedPosts() ?? 1) || init?.method !== 'POST' || String(url) !== `${baseUrl}/chat/completions` ||
           typeof init.body !== 'string') throw new Error('FORBIDDEN');
-      if (toolRun && Buffer.byteLength(init.body) > contextWindow - 64) {
+      if (Buffer.byteLength(init.body) > contextWindow - (toolRun ? 64 : 0)) {
         failure = 'CONTEXT_LIMIT';
         throw new Error(failure);
       }
