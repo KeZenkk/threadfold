@@ -26,6 +26,13 @@ const server = createServer(async (req, res) => {
   for await (const chunk of req) body += chunk;
   requests.push({ url: req.url, authorized: req.headers.authorization === 'Bearer demo-key', ...JSON.parse(body) });
   res.writeHead(200, { 'content-type': 'text/event-stream' });
+  if (requests.length === 3) {
+    const delta = { reasoning_content: 'PRIVATE_HOP', tool_calls: [{ index: 0, id: 'read_1', type: 'function',
+      function: { name: 'read_note', arguments: '{}' } }] };
+    res.end('data: ' + JSON.stringify({ choices: [{ index: 0, delta, finish_reason: 'tool_calls' }],
+      usage: { prompt_tokens: 12, completion_tokens: 3, prompt_cache_hit_tokens: 4 } }) + '\n\ndata: [DONE]\n\n');
+    return;
+  }
   res.write(frame('第一段', null));
   if (requests.length === 1) await first.promise;
   res.end(frame('与终稿', 'stop', { prompt_tokens: 31, completion_tokens: 8, prompt_tokens_details: { cached_tokens: 0 } }) + 'data: [DONE]\n\n');
@@ -44,7 +51,7 @@ async function exercise(root) {
   let approved = false;
   dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [role] });
   dialog.showMessageBox = async (_, opts) => {
-    assert(opts.message.includes(baseUrl) && opts.detail.includes('随想录'));
+    assert((opts.message + opts.detail).includes(baseUrl) && opts.detail.includes('随想录'));
     return { response: Number(approved) };
   };
   const win = await openWindow(root);
@@ -149,6 +156,49 @@ async function exercise(root) {
   await idle();
   child = await open();
   assert(await js(child, `!offline.hidden && modelId.value === 'local-fixture' && !system.value`));
+  const note = join(root, 'note.md');
+  const memo = join(root, 'memo.txt');
+  await fs.writeFile(note, 'NOTE_SNAPSHOT');
+  await fs.writeFile(memo, 'exclude OMIT_THIS\nwhale RECALL_MATCH');
+  dialog.showOpenDialog = async (_, options) => ({ canceled: false,
+    filePaths: [options.title.includes('关键词') ? memo : note] });
+  const change = async (id, label) => {
+    await js(child, `document.getElementById('${id}').click()`);
+    await wait(child, `!setup.inert && document.getElementById('${id}').textContent.includes('${label}')`);
+  };
+  const dismiss = async () => {
+    const gone = once(child.webContents, 'destroyed');
+    await js(child, `document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}))`);
+    await gone;
+    await wait(win, `!preferences.open && !preferences.getAnimations().length`);
+  };
+  assert(await run('!window.foldModel.note && !window.foldModel.recall'));
+  await change('noteAccess', '撤销');
+  await change('recallAccess', '撤销');
+  await dismiss();
+  await fs.writeFile(note, 'MODIFIED_NO_SEND');
+  await send('whale');
+  await idle();
+  await wait(win, `usageText.textContent.includes('输入 43') && usageText.textContent.includes('缓存读 4') && usageText.textContent.includes('请求 2 · 读取 1')`);
+  assert.equal(requests.length, 4);
+  assert.equal(requests[2].tools[0].function.name, 'read_note');
+  assert.match(requests[2].messages.at(-1).content, /RECALL_MATCH/);
+  assert.equal(requests[3].messages.at(-2).reasoning_content, 'PRIVATE_HOP');
+  assert.match(JSON.stringify(requests[3].messages.at(-1)), /NOTE_SNAPSHOT/);
+  assert.doesNotMatch(JSON.stringify(requests), /OMIT_THIS|MODIFIED_NO_SEND|LOCAL-ONLY/);
+  child = await open();
+  assert(await js(child, `sourceInfo.textContent.includes('第 2 行')`));
+  await change('noteAccess', '授权');
+  await change('recallAccess', '授权');
+  await dismiss();
+  await send('whale again');
+  await idle();
+  assert.equal(requests.length, 5);
+  assert.equal(requests[4].tools, undefined);
+  const disk = await fs.readFile(join(root, `topic-${topic.agentId}-${topic.id}`, 'history.json'), 'utf8');
+  assert.doesNotMatch(JSON.stringify(requests[4]) + disk, /RECALL_MATCH|NOTE_SNAPSHOT|PRIVATE_HOP/);
+  console.log('PASS scoped note + recall / two-hop usage / independent revoke / clean next turn');
+  child = await open();
   const revoked = once(child.webContents, 'destroyed');
   await js(child, 'offline.click()');
   await revoked;
@@ -156,7 +206,7 @@ async function exercise(root) {
   assert((await run(`foldModel.select(${JSON.stringify(topic.scope)}, true)`)).error);
   await send('本地');
   await idle();
-  assert.equal(requests.length, 2);
+  assert.equal(requests.length, 5);
   child = await open();
   await js(child, `modelId.value='second-model'`);
   const enabled = once(child.webContents, 'destroyed');
@@ -176,7 +226,7 @@ async function exercise(root) {
   await idle();
   await send('重载');
   await idle();
-  assert.equal(requests.length, 2);
+  assert.equal(requests.length, 5);
   assert(await run(`chatMessages.textContent.includes('离线回声 · 重载')`));
   console.log('PASS H2: trusted setup / cancel / SSE / usage / scoped history / template refresh / revoke / reload');
 }

@@ -1,6 +1,7 @@
 import { basename, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createTopicModel } from './topic-model.mjs';
+import { approveNote } from './note-tool.mjs';
 import { fromMainFrame as trusted } from '../runtime/ipc.cjs';
 import { createModelProfile } from '../runtime/model-profile.mjs';
 import { openProfileStore } from '../runtime/profile-store.mjs';
@@ -113,7 +114,11 @@ export function modelBridge({ ipcMain, WebContentsView, dialog }, win, url, root
     frame.session.webRequest.onBeforeRequest(({ url }, reply) => reply({ cancel: !allowed.has(url) }));
     frame.session.setPermissionRequestHandler((_, __, reply) => reply(false));
     let selection, busy = false;
-    frame.once('destroyed', () => selection?.grant.revoke());
+    const lifetime = new AbortController();
+    frame.once('destroyed', () => {
+      lifetime.abort();
+      selection?.grant.revoke();
+    });
     frame.once('render-process-gone', () => { if (setup === child) detach(); });
 
     async function apply({ config, key, system, remember }) {
@@ -152,7 +157,26 @@ export function modelBridge({ ipcMain, WebContentsView, dialog }, win, url, root
           case 'init': {
             const current = model.config;
             const config = current ?? (await (await settings()).load())?.config ?? null;
-            return { topic, agent, config, active: !!current };
+            return { topic, agent, config, active: !!current, sources: model.sources() };
+          }
+          case 'allowNote': case 'denyNote': case 'allowRecall': case 'denyRecall': {
+            const identity = model.identity;
+            if (!identity || setup !== child) return denied;
+            const kind = request.op.endsWith('Note') ? 'tools' : 'memory';
+            const allow = request.op.startsWith('allow');
+            const session = topics.get(scope);
+            if (allow) {
+              if (model.sources()[kind] || session.activeRunId) return denied;
+              const { baseUrl, modelId } = model.config;
+              const signal = AbortSignal.any([identity, lifetime.signal]);
+              const value = await approveNote(win, dialog, `${agent} · ${topic}`, `${baseUrl} · ${modelId}`, signal, kind);
+              if (setup !== child || signal.aborted || session.activeRunId) return denied;
+              if (value) model.setSource(identity, kind, value);
+            } else if (model.sources()[kind]) {
+              if (model.state().online && session.activeRunId) session.stop(session.activeRunId);
+              model.setSource(identity, kind, null);
+            }
+            return { sources: model.sources() };
           }
           case 'clear':
             await (await settings()).clear();

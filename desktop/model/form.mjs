@@ -29,6 +29,22 @@ async function run(action) {
   }
 }
 
+function showSources({ tools, memory }) {
+  byId('noteAccess').textContent = tools ? '撤销全文工具' : '授权全文工具';
+  byId('recallAccess').textContent = memory ? '撤销关键词记忆' : '授权关键词记忆';
+  const hits = memory?.lines;
+  const lines = hits == null ? '尚未检索' : hits.length ? `第 ${hits.join('、')} 行` : '未命中';
+  byId('sourceInfo').textContent = [tools && `工具可读取全文：${tools}`,
+    memory && `每轮最多三行：${memory.name}（${lines}）`].filter(Boolean).join('；');
+  byId('noteAccess').onclick = () => updateSource(() => api.note(!tools));
+  byId('recallAccess').onclick = () => updateSource(() => api.recall(!memory));
+}
+
+async function updateSource(action) {
+  const result = await run(action);
+  if (result) showSources(result.sources);
+}
+
 async function init() {
   const data = await run(() => api.init());
   byId('retry').hidden = !!data;
@@ -44,6 +60,11 @@ async function init() {
   state.textContent = active ? '已授权' : '离线';
   state.classList.toggle('active', active);
   byId('offline').hidden = !active;
+  if (active) {
+    byId('sources').hidden = false;
+    byId('recipient').textContent = `当前授权：${config.modelId} · ${config.baseUrl}`;
+    showSources(data.sources);
+  }
   if (config) {
     byId('baseUrl').value = config.baseUrl;
     byId('modelId').value = config.modelId;

@@ -143,7 +143,8 @@ export function mountShell({ agents, topics }, directory) {
     modeButton.disabled = !topic;
     get('modelDetail').textContent = online ? modelId : '本地离线回声';
     get('usageRow').hidden = !online;
-    get('usageText').textContent = usage ? `输入 ${usage.input ?? '—'} · 输出 ${usage.output ?? '—'} Token\n缓存读 ${usage.cacheRead ?? '—'} · 写 ${usage.cacheWrite ?? '—'}` : '暂无用量';
+    const hops = usage?.requests ? `\n请求 ${usage.requests} · 读取 ${usage.reads}` : '';
+    get('usageText').textContent = usage ? `输入 ${usage.input ?? '—'} · 输出 ${usage.output ?? '—'} Token\n缓存读 ${usage.cacheRead ?? '—'} · 写 ${usage.cacheWrite ?? '—'}${hops}` : '暂无用量';
   }
   if (window.foldModel) {
     const unsubscribe = window.foldModel.subscribe(({ scope, modelId, online, usage }) => {

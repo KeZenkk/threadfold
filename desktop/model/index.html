@@ -17,9 +17,18 @@
           <span id="state">正在读取…</span>
         </div>
         <p class="context"><bdi id="agent"></bdi> · <bdi id="topic"></bdi></p>
-        <p class="notice">仅发送本次授权的在线对话和模板，不含离线消息。</p>
+        <p class="notice">仅发送本次授权的在线对话、系统模板及单独授权的资料，不含离线消息。</p>
       </header>
 
+      <section id="sources" hidden aria-label="当前授权的文件快照">
+        <p id="recipient"></p>
+        <div class="row">
+          <button type="button" class="link" id="noteAccess">授权全文工具</button>
+          <button type="button" class="link" id="recallAccess">授权关键词记忆</button>
+        </div>
+        <p id="sourceInfo" role="status"></p>
+        <small>仅用所选快照（≤64 KiB）。重新授权模型将清除这些权限。撤销不收回已发送的内容或回答中的引用。</small>
+      </section>
       <fieldset id="fields" disabled>
         <label>服务地址
           <input id="baseUrl" type="url" required placeholder="https://api.example.com/v1" dir="ltr">
