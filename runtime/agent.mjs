@@ -3,6 +3,7 @@ import { pendingTurn, project } from './context.mjs';
 import { offlineProvider } from './provider.mjs';
 import { chatProvider } from './chat-provider.mjs';
 import { isText } from './history.mjs';
+import { createRequestMeter } from './request-meter.mjs';
 
 // The desktop still injects no profile. No environment-driven fallback.
 export async function respond(input) {
@@ -11,7 +12,8 @@ export async function respond(input) {
   return run(input, projection, offlineProvider(projection.prompt));
 }
 
-export function createResponder(profile, prompt) {
+export function createResponder(profile, prompt, onReport) {
+  const measure = typeof onReport === 'function' ? createRequestMeter(onReport) : null;
   const provider = chatProvider(profile);
   return async input => {
     input.signal.throwIfAborted();
@@ -20,13 +22,19 @@ export function createResponder(profile, prompt) {
     const signal = prompt?.signal ? AbortSignal.any([input.signal, prompt.signal]) : input.signal;
     if (signal.aborted) throw new Error(input.signal.aborted ? 'ABORTED' : 'FORBIDDEN');
     const projection = project(input.history, input.runId, profile.config, snapshot);
-    const transport = provider.transport(signal);
+    const meter = measure?.(input.meterScope, input.runId);
+    const transport = provider.transport(signal, meter);
+    let outcome = 'failed';
     try {
-      return await run({ ...input, signal }, projection, { model: provider.model, stream: transport.stream });
+      const text = await run({ ...input, signal }, projection, { model: provider.model, stream: transport.stream });
+      outcome = 'completed';
+      return text;
     } catch {
       if (input.signal.aborted) throw new Error('ABORTED');
       if (prompt?.signal?.aborted) throw new Error('FORBIDDEN');
       throw new Error(transport.failure() ?? 'INCOMPLETE');
+    } finally {
+      meter?.finish(signal.aborted ? 'aborted' : outcome);
     }
   };
 }

@@ -128,7 +128,8 @@ test('Session → Pi → HTTP: stable prefix, one user, no failed group or SDK u
   t.after(() => rm(dir, { recursive: true, force: true }));
   const path = join(dir, 'topic');
   const events = [];
-  const session = createSession(await openHistory(path), e => events.push(e), createResponder(profile), 4000);
+  const reports = [];
+  const session = createSession(await openHistory(path), e => events.push(e), createResponder(profile, undefined, r => reports.push(r)), 4000);
   t.after(() => session.close());
   for (const [i, user] of ['**甲**', 'failed-question', '乙'].entries()) {
     const send = { requestId: randomUUID(), user, revision: 2 * i };
@@ -138,6 +139,10 @@ test('Session → Pi → HTTP: stable prefix, one user, no failed group or SDK u
     assert.equal((await session.send(send)).runId, ack.runId);
   }
   assert.equal(requests.length, 3);
+  assert.deepEqual(reports.map(r => [r.outcome, r.messages, r.commonMessages]), [
+    ['completed', 2, null], ['failed', 4, 2], ['completed', 4, 2],
+  ]);
+  assert.ok(reports.every(r => Object.values(r.usage).every(n => n === null)));
   const first = requests[0].body.messages;
   assert.deepEqual(first.map(m => m.role), ['system', 'user']);
   assert.equal(first[1].content, '**甲**');
@@ -189,7 +194,8 @@ test('two Session turns: stable system, transient data only on the current user,
   const prompt = createPrompt({ system: '角色{{VarRule}}' + tray('{{TarNow}}'),
     variables: { VarRule: '固定', TarNow: '{{Time}} {{Weather}}' },
     now: () => new Date(n * 1000), timeZone: 'UTC', data: { Weather: () => `天气${++n}` } });
-  const session = createSession(await openHistory(path), undefined, createResponder(profile, prompt), 4000);
+  const reports = [];
+  const session = createSession(await openHistory(path), undefined, createResponder(profile, prompt, r => reports.push(r)), 4000);
   t.after(() => session.close());
   const users = ['一{{Weather}}', '二{{Untrusted}}'];
   for (const [i, user] of users.entries()) {
@@ -197,6 +203,7 @@ test('two Session turns: stable system, transient data only on the current user,
     assert.equal(ack.status, 'pending');
     await t.waitFor(() => assert.equal(session.snapshot().live, null), { interval: 5, timeout: 4500 });
   }
+  assert.deepEqual(reports.map(r => r.commonMessages), [null, 1]);
   assert.equal(n, 2);
   assert.equal(requests.length, 2);
   const system = { role: 'system', content: '角色固定' };
@@ -295,4 +302,40 @@ test('resource revocation interrupts live Pi response even if session itself sta
     history: { turns: [{ status: 'pending', runId, user: 'test' }] } }), { message: 'FORBIDDEN' });
   assert.equal(signal.aborted, false);
   assert.equal(requests.length, 1);
+});
+
+test('raw provider usage after stop, shared responder isolation and no sample for revoked POST', { timeout: 12000 }, async t => {
+  const reports = [];
+  const { profile, requests } = await fixture(t, (res, index) => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    res.write(frame('example-text', 'stop'));
+    const usage = index === 1 ? { prompt_tokens: 18, completion_tokens: 2, prompt_tokens_details: { cached_tokens: 0 } }
+      : { prompt_tokens: 32, completion_tokens: 2, prompt_cache_hit_tokens: 16, prompt_cache_miss_tokens: 16 };
+    res.end(`data: ${JSON.stringify({ choices: [], usage })}\n\ndata: [DONE]\n\n`);
+  });
+  const execute = createResponder(profile, undefined, r => { reports.push(r); throw Error('sink failure'); });
+  const dir = await mkdtemp(join(tmpdir(), 'meter-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const open = async name => createSession(await openHistory(join(dir, name)), undefined, execute);
+  const a = await open('a'), b = await open('b');
+  t.after(() => Promise.all([a.close(), b.close()]));
+  async function send(session, user, expected = 'completed') {
+    const ack = await session.send({ user, requestId: randomUUID(), revision: session.snapshot().revision });
+    assert.equal(ack.status, 'pending');
+    await t.waitFor(() => assert.equal(session.snapshot().live, null), { interval: 5, timeout: 4500 });
+    assert.equal(session.snapshot().turns.at(-1).status, expected);
+    return ack.runId;
+  }
+  const first = await send(a, 'secret-one');
+  const [next, other] = await Promise.all([send(a, 'next'), send(b, 'secret-one')]);
+  profile.revoke();
+  await send(a, 'no-send', 'failed');
+  assert.equal(requests.length, 3);
+  assert.equal(reports.length, 3);
+  const lookup = id => reports.find(r => r.runId === id);
+  assert.deepEqual(lookup(first).usage, { input: 18, output: 2, cacheRead: 0, cacheWrite: null });
+  assert.deepEqual(lookup(next).usage, { input: 32, output: 2, cacheRead: 16, cacheWrite: null });
+  assert.equal(lookup(next).commonMessages, 2);
+  assert.equal(lookup(other).commonMessages, null);
+  assert.doesNotMatch(JSON.stringify(reports), /example-text|secret-one|test-only|127\.0\.0\.1/);
 });

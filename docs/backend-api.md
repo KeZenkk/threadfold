@@ -1,6 +1,6 @@
 # H2 后端接口 · v1
 
-[施工图 §5.3、A07–A08](blueprint.md) ｜ 首批为主进程内可注入模块，不开放新 IPC，不自动把已保存的离线历史送到外部。应用默认仍走 Faux。只用合成数据和本机回环测试。
+[施工图 §5.3、A07–A08](blueprint.md) ｜ 首批为主进程内可注入模块，不开放新 IPC，不自动把已保存的离线历史送到外部。应用默认仍走 Faux。自动化测试只用合成数据和本机回环；真实通道仅在使用者另行指定并授权后手动验证，禁止使用私人历史。
 
 ## 配置与凭据（Codex Astra · H2-A）
 
@@ -38,7 +38,7 @@ const session = createSession(history, notify, execute);
 
 - `project(history, runId, config, snapshot?)` 不写历史。优先保留 system 与本轮 user（含显式托盘），预留 `maxTokens` 和 64 单位余量，每条文本按 UTF-8 字节数 + 16 做本地估算。由新往旧保留能放下的连续完成组，跳过未完成组，首个放不下的完成组及更早组不发送。估算不代表精确分词或账单。没有 config 时沿用 Faux 投影。
 - `INVALID_PREFIX` / `CONTEXT_LIMIT` 在发包前拒绝。每次执行独立限制为一个 POST，30 秒、响应体 2 MiB 上限；拒绝授权为 `FORBIDDEN`，非 200 为 `HTTP_<状态码>`，错误类型或无正文为 `INVALID_STREAM`，超过上限为 `STREAM_LIMIT`。中途取消、断流、截断或非纯文本终稿不得作为成功回答。Session 只持久化既有状态，不把内部错误转给窗口。
-- 执行器只返回文本，不向调用者提供计费或命中统计；没有可信来源时用量一律视为未知，不采用 SDK 补出的零值。真实缓存命中和计费未验。
+- 执行器仍只返回文本。主进程可按 H2.6-B/C 接收独立诊断；不是计费接口，不使用 SDK 补出的零值。
 - `node --test test/model-profile.test.mjs test/chat-provider.test.mjs test/session.test.mjs test/snapshots.test.mjs test/topic-sessions.test.mjs`：用实际 `createModelProfile` 与合成凭据核对回环报文、故障、撤销后零新增请求、错误目标拒绝和历史脱敏。
 
 ## H2.5 · 混合方案 v1（主进程，显式注入）
@@ -110,3 +110,20 @@ const execute = createResponder(profile, role); // 作为 createSession 的第�
 - 单份 `profile.json`，磁盘为 `{ version: 1, config, aliases }`，≤64 KiB。`save({ config, aliases })` 成功返回 undefined。config 仅为 H2-A 规范化公开字段，沿用 createModelProfile 校验（可用临时假 key，立即撤销）；aliases 只存无重复的资源别名字符串数组（最多 128 项，按模板可用名称），不存根目录、路径或文件内容。拒绝额外字段、访问器和代理，提交前固定输入副本。临时文件独占写、同目录原子改名，失败保留旧文件并清理临时文件。
 - `load()` 缺失返回 null，否则重新校验并返回深冻结的 `{ config, aliases }`；损坏、超限、链接或未知版本拒绝，不静默覆盖。`clear()` 幂等删除该配置，不能删除历史或资源。坏输入 `INVALID_SETTINGS`，坏档或 I/O 错误 `SETTINGS_STORAGE`，不输出敏感值。
 - 这是用户偏好，不是授权。载入后必须由宿主重新确认模型目标、重新提供内存密钥和资源授权。此包不做凭据落盘、网络、IPC 或自动装配。测试只用临时目录和假数据，覆盖往返、异步变异、串行、损坏、越界、清理和无凭据落盘。
+
+## H2.6-B/C · 模型用量与请求前缀（主进程，可选）
+
+`createResponder(profile, prompt?, onReport?)`：省略回调时不启用统计；无模板时第二参数传 `undefined`。将执行器注入 `createSession`。调用方只接收冻结的摘要，不接收凭据、消息、URL、上游原始错误或摘要指纹。
+
+```js
+const reports = [];
+const execute = createResponder(profile, undefined, report => {
+  reports.push(report);
+  if (reports.length > 32) reports.shift(); // 仅内存示例，不发送给窗口
+});
+```
+
+- 每次已授权 POST 尝试在执行器结算时至多回调一次。预算超限、授权失败、重复 ACK 和只重试写盘不产生新记录。`{ runId, outcome, messages, commonMessages, usage }`，`outcome` 为 `completed | failed | aborted`，表示执行器结果，不等于历史保存成功。回调应轻量，抛错或返回拒绝不改变回答，不等待异步处理。无落盘、无 IPC、无额外网络请求。
+- `messages` 是最终 POST 里消息条数。`commonMessages` 是与同一 Session、同一执行器最近一次成功出站请求从头起逐条相同的完整消息数；首轮、换实例或不带 Session 作用域时为 null，首条不同为 0。每个执行器随机密钥，仅用内存 HMAC 比对序列化消息，不保存原文。变化行内仍可能有可复用内容；不衡量 token、供应商分词、网关改写或远端命中。
+- `usage = { input, output, cacheRead, cacheWrite }` 单位为 token，取 Pi `onProviderStreamEvent` 最后一份非空 usage 快照，不累加，字段不跨帧补齐。读取 `prompt_tokens`、`completion_tokens`、`prompt_tokens_details.cached_tokens` 或 `prompt_cache_hit_tokens`、`prompt_tokens_details.cache_creation_tokens`。命中字段冲突、与 `prompt_cache_miss_tokens` 不符或超过输入时读取量为 null；未命中不等于写入。只接受非负安全整数，显式 0 保留；无数据为 null。只有输入大于 0 且读取量已知才可计算读取占比，不能推断真实账单或上游缓存策略。
+- `node --test test/request-meter.test.mjs test/chat-provider.test.mjs test/session.test.mjs`：核对同一执行器的两个独立 Session、动态托盘、截断、终止帧后的 usage、显式零与缺失、观察者异常和授权撤销。

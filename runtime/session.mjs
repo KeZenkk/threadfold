@@ -4,6 +4,8 @@ import { respond } from './agent.mjs';
 
 // One instance per registered scope. No writer other than this session.
 export function createSession(history, notify = () => {}, execute = respond, deadline = 30000) {
+  // Identity only; no topic name, path or durable telemetry ID.
+  const meterScope = Object.freeze({});
   let active;
   let closing = false;
   function publish(run, type) {
@@ -44,7 +46,7 @@ export function createSession(history, notify = () => {}, execute = respond, dea
     }
     try {
       signal.throwIfAborted();
-      const answer = await Promise.race([aborted.promise, execute({ history: history.read(), runId: run.runId, signal, delta })]);
+      const answer = await Promise.race([aborted.promise, execute({ history: history.read(), runId: run.runId, signal, delta, meterScope })]);
       signal.throwIfAborted();
       if (!isText(answer)) throw new Error('INVALID_REPLY');
       run.text = answer;

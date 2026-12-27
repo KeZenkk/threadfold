@@ -25,7 +25,7 @@ export function chatProvider(profile) {
   if (!model) throw new Error('INVALID_PROFILE');
 
   // One transport closure per run: the same profile may serve concurrent topics.
-  function transport(signal) {
+  function transport(signal, meter) {
     let sent = false;
     let failure;
     async function post(url, init) {
@@ -37,6 +37,7 @@ export function chatProvider(profile) {
       let authorization;
       try { authorization = profile.authorize(String(url)); }
       catch { failure = 'FORBIDDEN'; throw new Error(failure); }
+      meter?.request(init.body);
       const res = await fetch(url, {
         method: 'POST', signal: bound, redirect: 'manual', credentials: 'omit', body: init.body,
         headers: { authorization, 'content-type': 'application/json', accept: 'text/event-stream' },
@@ -62,6 +63,7 @@ export function chatProvider(profile) {
     return {
       stream: (_model, context) => models.stream(model, context, {
         fetch: post, signal, maxRetries: 0, timeoutMs: 30000, cacheRetention: 'none',
+        onProviderStreamEvent: meter?.event,
         maxTokens, temperature,
       }),
       failure: () => failure,
