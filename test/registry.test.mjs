@@ -34,6 +34,26 @@ test('same names stay separate; renames survive reopening without changing scope
   assert.deepEqual(reopened.listTopics(b.id), [y]);
 });
 
+test('transient replacement retries the same file; permanent denial does not publish', async t => {
+  const root = await sandbox(t);
+  const attempts = [];
+  let blocked = 2;
+  const registry = await openRegistry(root, { ...fs, async rename(src, dest) {
+    attempts.push(src);
+    if (blocked-- > 0) throw Object.assign(new Error('locked'), { code: 'EPERM' });
+    await fs.rename(src, dest);
+  } });
+  const saved = await registry.createAgent('saved');
+  assert.equal(attempts.length, 3);
+  assert.equal(new Set(attempts).size, 1);
+  blocked = Infinity;
+  await assert.rejects(registry.renameAgent(saved.id, 'lost'), { code: 'EPERM' });
+  assert.equal(attempts.length, 7);
+  assert.deepEqual(registry.listAgents(), [saved]);
+  assert.deepEqual((await openRegistry(root)).listAgents(), [saved]);
+  assert.deepEqual(await fs.readdir(root), ['registry.json']);
+});
+
 test('concurrent creates on one handle persist in order', async t => {
   const root = await sandbox(t);
   const r = await openRegistry(root);

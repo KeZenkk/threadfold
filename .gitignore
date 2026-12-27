@@ -4,3 +4,4 @@ node_modules/
 history.json
 *.tmp
 /dist/
+/.local-ui-check/

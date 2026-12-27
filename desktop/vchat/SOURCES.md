@@ -1,12 +1,22 @@
 # Threadfold · SHELL / SEND 交接
 
-从仓库根运行 `node scripts/vchat.cjs` 预览；`node scripts/vchat.cjs --check` 用同一个 Electron 宿主验收，附加 `--shots <已有目录>` 可输出空态、流式、终稿、浅色截图。`node --test test/send.test.mjs` 验证快照、并发、丢确认、存盘失败和投影复用。默认生产页与公共烟测未切换。
+`npm start` 使用持久目录；`node scripts/vchat.cjs` 使用临时样例目录，退出清除。二者共用 `desktop/main.cjs` 的 `openWindow`。预览加 `--check --shots <已有目录>` 输出宽窄窗口截图。
 
-[施工图 §6](../../docs/blueprint.md) 的 REG、JOIN 属于主进程工作包。独立宿主仅给这次预览发放合成目录，使用真实 preload、IPC、Session、Pi 离线回声与临时历史；进程退出后清除。不要在这里输入需保留的内容。合成目录仅支持选择；截图包含窄窗双主题，控制台按图记录 CSS 视口、设备像素比和缩放。不能以本入口代签 U01–U06。
+基于 #8 的 `foldRegistry`、`registered.mjs` 与会话池接入 #6 侧栏编辑及空助手保护，#7 的[预览界面](workspace/SOURCES.md)使用 #8 的 `foldPreview` 句柄。`scripts/smoke.cjs`、`scripts/preview-smoke.cjs` 分别实测本地目录与预览。
 
-乙组新增（非原版移植）：`main.html`、`style.css` 增补目录对话框、图片栏与只读工作区；`registered.mjs` 接真实目录创建与改名，`attachments/images.mjs`、`attachments/workspace.mjs` 管理本地预览。分别由 `scripts/directory-smoke.cjs` 与 `scripts/preview-smoke.cjs` 验证。
+## 当前主窗 · 原版布局迁入和界面去标识
 
-## 上游与改动
+原作 [lioensky/VCPChat 及贡献者](https://github.com/lioensky/VCPChat/tree/f8a647e8117dc96237adb28e737eb852a3812d12)，其覆盖的原作和改编部分按 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) 非商业共享。源为该提交加本地工作副本，并非整个目录与该提交一致。以下 SHA-256 前 16 位按原文件字节计算。
+
+| 上游（工作副本） | 本目录与改动 |
+|---|---|
+| main.html · 5e838f10cfeed857 | main.html 直接提取顶栏、助手/话题/设置、账户、主区、输入卡；去掉图标商标、源码推广、空态字标和未接服务，改用中性标题与通用头像。不迁移原脚本和 preload。 |
+| style.css · 3cfcfcf1cf2f9863；styles/themes.css · 3a9264fbe6c89d4e | 同路径及递归引入的 styles/、assets/。保留原级联和当前主题两张昼夜壁纸；27 套主题 CSS 中其余主题仅配色，不分发其壁纸。去除宣传背景、字标字体及其他外部资源引用，规范行尾。 |
+| styles/ui-system/chat-input.css · 1808fab1a0d22a1a；styles/messageRenderer.css · b9d9d5d0b2ba7037 | 同路径。bindings.css、navigation.mjs 和 shell.mjs 对接受限窗口、搜索、主题、真实目录、预览及增量气泡。原应用设置仅接本地外观项。 |
+
+本地图标和字体：[Material Symbols](assets/font/vcp-ui/Material-Symbols-LICENSE)、[Noto Sans SC](assets/font/vcp-ui/Noto-Sans-SC-LICENSE)。vendor/atom-one-*.css 为 highlight.js 样式，见 [BSD 许可](render/vendor/highlight.js.LICENSE)。原交接记录以下保留用于追踪贡献，不代表当前窗口外观。
+
+## 初版上游与改动（历史）
 
 原作 [lioensky/VCPChat 及贡献者](https://github.com/lioensky/VCPChat)，主窗、样式及交互改编沿用 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)。取自本机 VCPChat-NAS 工作副本；[HEAD 7e73ac54](https://github.com/lioensky/VCPChat/tree/7e73ac542b5abd82bbef4b400d0082bccc41406e) **有未提交差异**，以下列出实读文件 SHA-256 前 16 位，不宣称与公开提交逐字一致。RENDER 与第三方库另见[其来源表](render/SOURCES.md)。
 

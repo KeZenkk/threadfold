@@ -44,7 +44,8 @@ async function exercise(root) {
       const input = dialog.querySelector('input');
       input.value = ${JSON.stringify(value)};
       input.dispatchEvent(new Event('input', { bubbles: true }));
-      form.requestSubmit();
+      dialog.querySelector('#saveEntry').click();
+      dialog.querySelector('#saveEntry').click();
     })()`);
     await wait(`!document.querySelector('dialog[open]')`);
   };
@@ -54,27 +55,27 @@ async function exercise(root) {
   const ready = `document.getElementById('status').textContent === '就绪'`;
   const hasTopicAndInput = `document.querySelector('#topicList button') !== null && !document.getElementById('messageInput').disabled && ${ready}`;
 
-  await wait(`document.getElementById('status').textContent === '暂无可用话题'`);
+  await wait(`document.getElementById('status').textContent === '请先新建助手'`);
   assert.equal(await js('typeof require'), 'undefined');
   assert.equal(await js('typeof process'), 'undefined');
   assert.equal(await js('window.foldRegistry?.enabled'), true);
-  assert.equal(await js(`document.getElementById('directoryActions').hidden`), false);
+  assert.equal(await js(`document.getElementById('createAgent').disabled`), false);
   assert.equal(await js(`document.querySelectorAll('#agentList button').length`), 0);
   assert.equal(await js(`document.querySelectorAll('#topicList button').length`), 0);
   assert.equal(await js(`document.getElementById('messageInput').disabled`), true);
   assert.deepEqual(await js(`window.foldRegistry.listAgents()`), []);
 
-  await submitDialog('newAgent', agentName);
-  await wait(`document.querySelector('#agentList button')?.textContent.trim() === ${JSON.stringify(agentName)}`);
+  await submitDialog('createAgent', agentName);
+  await wait(`document.querySelector('#agentList button')?.lastElementChild.textContent.trim() === ${JSON.stringify(agentName)}`);
   assert.equal(await js(`document.querySelectorAll('#topicList button').length`), 0);
   assert.equal(await js(`document.getElementById('messageInput').disabled`), true);
 
-  await submitDialog('newTopic', topicName);
+  await submitDialog('createTopic', topicName);
   await wait(hasTopicAndInput);
   assert.equal(await js(`document.querySelectorAll('#agentList button').length`), 1);
   assert.equal(await js(`document.querySelectorAll('#topicList button').length`), 1);
-  assert.equal(await js(`document.querySelector('#agentList button').textContent.trim()`), agentName);
-  assert.equal(await js(`document.querySelector('#topicList button').textContent.trim()`), topicName);
+  assert.equal(await js(`document.querySelector('#agentList button').lastElementChild.textContent.trim()`), agentName);
+  assert.equal(await js(`document.querySelector('#topicList button').lastElementChild.textContent.trim()`), topicName);
   assert.equal(await js(`document.getElementById('messageInput').disabled`), false);
 
   const [agent] = await js('window.foldRegistry.listAgents()');
@@ -87,12 +88,12 @@ async function exercise(root) {
       ['topic', '话题二', await js(`window.foldRegistry.listTopics(${JSON.stringify(agent.id)})`), topic.id],
     ]) {
       assert.deepEqual(rows.map(row => [row.id, row.name]), [[id, name]]);
-      assert.deepEqual(await js(`Array.from(document.querySelectorAll('#${kind}List button'), b => b.textContent.trim())`), [name]);
+      assert.deepEqual(await js(`Array.from(document.querySelectorAll('#${kind}List button'), b => b.lastElementChild.textContent.trim())`), [name]);
     }
   };
-  await submitDialog('editAgent', '助手乙');
+  await submitDialog('renameAgent', '助手乙');
   await wait(hasTopicAndInput);
-  await submitDialog('editTopic', '话题二');
+  await submitDialog('renameTopic', '话题二');
   await checkRenamed();
   await close();
   win = await openWindow(root);
@@ -105,9 +106,9 @@ async function exercise(root) {
     await wait(`${chat}.includes('${text}') && ${ready}`);
   };
   await send('ONLY_FIRST');
-  await submitDialog('newAgent', '助手丙');
+  await submitDialog('createAgent', '助手丙');
   await wait(`document.querySelectorAll('#agentList button').length === 2`);
-  await submitDialog('newTopic', '话题二');
+  await submitDialog('createTopic', '话题二');
   await wait(`${hasTopicAndInput} && !${chat}.includes('ONLY_FIRST')`);
   const other = (await js('foldRegistry.listAgents()')).find(row => row.id !== agent.id);
   const [second] = await js(`foldRegistry.listTopics('${other.id}')`);
@@ -119,9 +120,9 @@ async function exercise(root) {
   const verify = async () => {
     await wait(hasTopicAndInput);
     for (const [name, own, foreign] of [['助手乙','ONLY_FIRST','ONLY_SECOND'], ['助手丙','ONLY_SECOND','ONLY_FIRST']]) {
-      await js(`Array.from(document.querySelectorAll('#agentList button')).find(b => b.textContent.trim() === '${name}').click()`);
+      await js(`Array.from(document.querySelectorAll('#agentList button')).find(b => b.lastElementChild.textContent.trim() === '${name}').click()`);
       await wait(`${chat}.includes('${own}') && ${ready}`);
-      assert.equal(await js(`document.querySelector('#topicList button').textContent.trim()`), '话题二');
+      assert.equal(await js(`document.querySelector('#topicList button').lastElementChild.textContent.trim()`), '话题二');
       assert.ok(!(await js(chat)).includes(foreign));
     }
   };
@@ -151,7 +152,7 @@ async function exercise(root) {
   await wait(running);
   await type('忙时草稿');
   await enter();
-  const switchTo = name => js(`Array.from(document.querySelectorAll('#agentList button')).find(b => b.textContent.trim() === '${name}').click()`);
+  const switchTo = name => js(`Array.from(document.querySelectorAll('#agentList button')).find(b => b.lastElementChild.textContent.trim() === '${name}').click()`);
   await switchTo('助手乙');
   await wait(`${chat}.includes('ONLY_FIRST') && ${ready}`);
   assert.equal(await js('messageInput.value'), '');
