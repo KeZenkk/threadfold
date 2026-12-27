@@ -1236,3 +1236,26 @@ test('eighth tool batch can finish; a ninth cannot execute or unlock another POS
   assert.equal(requests.length, 9);
   assert.equal(reads, 8);
 });
+
+test('Forge: load, query, retire; independent unbound responder sees no project', async t => {
+  const { forgePack } = await import('../experiments/forge-pack.mjs');
+  let reads = 0;
+  const pack = forgePack({ projectId: 'alpha', todo: '55', goal: 'inspect', constraints: 'read only', scope: 'kernel',
+    signal: new AbortController().signal, snapshot: () => { reads++; return facts; } }, {
+    version: 'v3', targets: [['fn', { path: 'a.mjs', name: 'total' }]],
+    files: [['a.mjs', '\nexport function total({count}) {}'], ['b.mjs', "import {total} from './a.mjs'; total({units:2})"]],
+  });
+  const query = { ...call('q'), function: { name: 'forge_query', arguments: JSON.stringify({ ref: 'fn', view: 'missing' }) } };
+  const { profile, requests } = await fixture(t, (res, i) => replyStream(res, [
+    toolReply(ability('l', 'load', 'forge')), toolReply(query), toolReply(ability('u', 'unload', 'forge')), frame('ok', 'stop'), frame('other', 'stop'),
+  ][i - 1]));
+  assert.equal(await createResponder(profile, undefined, undefined, [pack])(toolInput()), 'ok');
+  assert.deepEqual(requests.map(names), [['vability'], ['forge_query','vability'], ['forge_query','vability'], ['vability']]);
+  const result = requests[2].body.messages.at(-1);
+  assert.equal(result.role, 'tool');
+  assert.equal(result.tool_call_id, 'q');
+  assert.deepEqual(JSON.parse(result.content).candidates, [{ file: 'b.mjs', line: 1, missing: ['count'] }]);
+  assert.equal(await createResponder(profile)(toolInput()), 'other');
+  assert.doesNotMatch(JSON.stringify(requests[4].body), /forge_query|b\.mjs|vability/);
+  assert.equal(reads, 1);
+});

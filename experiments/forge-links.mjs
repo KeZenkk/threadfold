@@ -15,15 +15,20 @@ export function links(files, path, name) {
     for (const imp of body(file).filter(n => n.type === 'ImportDeclaration' && n.source.value === './' + path)) {
       for (const spec of imp.specifiers.filter(s => s.imported?.name === name)) {
         const alias = spec.local.name;
+        const record = (call, caller) => calls.push({ file, line: call.loc.start.line, caller, alias, supplied: keys(call.arguments[0]) });
+        for (const stmt of body(file)) {
+          const call = stmt.type === 'ExpressionStatement' && stmt.expression;
+          if (call?.type === 'CallExpression' && call.callee.type === 'Identifier' && call.callee.name === alias) record(call, '<module>');
+        }
         for (const fn of functions(file)) {
           const [stmt] = fn.body.body;
           if (fn.body.body.length !== 1 || fn.id.name === alias || fn.params.some(p => p.type !== 'Identifier' || p.name === alias)) { skipped++; continue; }
           const call = stmt?.argument;
           if (stmt?.type !== 'ReturnStatement' || call?.type !== 'CallExpression' || call.callee.name !== alias) { skipped++; continue; }
-          calls.push({ file, line: call.loc.start.line, caller: fn.id.name, alias, supplied: keys(call.arguments[0]) });
+          record(call, fn.id.name);
         }
       }
     }
   }
-  return { status: 'OK', definition: { path, line: def.loc.start.line, name, destructured: keys(def.params[0]), ...(defaults.length ? { defaults } : {}) }, calls, skipped, scope: 'Flat snapshot: direct named imports and single-return exported callers only' };
+  return { status: 'OK', definition: { path, line: def.loc.start.line, name, destructured: keys(def.params[0]), ...(defaults.length ? { defaults } : {}) }, calls, skipped, scope: 'Flat snapshot: direct named imports, top-level call statements and single-return exported callers only' };
 }
