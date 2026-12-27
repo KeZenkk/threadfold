@@ -36,7 +36,7 @@ const session = createSession(history, notify, execute);
 // 结束授权时先 profile.revoke() 阻止后续请求，另调 session.stop(runId) 停止在途运行。
 ```
 
-- `project(history, runId, config)` 不写历史。当前固定 system 与本轮 user 优先保留，预留 `maxTokens` 和 64 单位余量，每条文本按 UTF-8 字节数 + 16 做本地估算。由新往旧保留能放下的连续完成组，跳过未完成组，首个放不下的完成组及更早组不发送。估算不代表精确分词或账单。没有 config 时沿用 Faux 投影。
+- `project(history, runId, config, snapshot?)` 不写历史。优先保留 system 与本轮 user（含显式托盘），预留 `maxTokens` 和 64 单位余量，每条文本按 UTF-8 字节数 + 16 做本地估算。由新往旧保留能放下的连续完成组，跳过未完成组，首个放不下的完成组及更早组不发送。估算不代表精确分词或账单。没有 config 时沿用 Faux 投影。
 - `INVALID_PREFIX` / `CONTEXT_LIMIT` 在发包前拒绝。每次执行独立限制为一个 POST，30 秒、响应体 2 MiB 上限；拒绝授权为 `FORBIDDEN`，非 200 为 `HTTP_<状态码>`，错误类型或无正文为 `INVALID_STREAM`，超过上限为 `STREAM_LIMIT`。中途取消、断流、截断或非纯文本终稿不得作为成功回答。Session 只持久化既有状态，不把内部错误转给窗口。
 - 执行器只返回文本，不向调用者提供计费或命中统计；没有可信来源时用量一律视为未知，不采用 SDK 补出的零值。真实缓存命中和计费未验。
 - `node --test test/model-profile.test.mjs test/chat-provider.test.mjs test/session.test.mjs test/snapshots.test.mjs test/topic-sessions.test.mjs`：用实际 `createModelProfile` 与合成凭据核对回环报文、故障、撤销后零新增请求、错误目标拒绝和历史脱敏。
@@ -67,6 +67,8 @@ resources.revoke();
 `runtime/prompt/template.mjs` 导出 `createPrompt({ system, variables, resources, data, timeZone, now })`。仅 system 必填；variables 是受信模板字符串映射，data 是按别名注册的异步纯数据提供器，签名 `({signal}) => Promise<string>`。`now` 返回 Date，默认本地时钟，timeZone 默认 Asia/Shanghai。以 `createResponder(profile, prompt)` 显式接入，不传第二参数时保持旧行为。
 
 ```js
+import { createPrompt } from '../runtime/prompt/template.mjs';
+
 const prompt = createPrompt({
   system: '你是示例助手。{{VarRules}}\n<---VCP记忆思维区Start--->{{TarSysPrompt}}<---VCP记忆思维区End--->',
   variables: { VarRules: '回答要简明。', TarSysPrompt: '报告时间：{{Date}} {{Today}} {{Time}}，天气：{{Weather}}' },
@@ -77,3 +79,6 @@ const executeWithRole = createResponder(profile, prompt);
 
 - 只在受信 system、变量和明确批准的资源模板中解析 `{{别名}}`，先内置时间，再查显式映射，最后才查授权文件；不解析用户、历史、模型或提供器返回的文本。保留 VCP `zh-CN` 时区语义及显式托盘标记。未放入托盘的时间仍在原位，可能改变前缀；外部 data 仅允许在托盘内。未实现 Sar 条件选择、自动识别全部 VCP 指令或服务连接。
 - `await prompt.snapshot(signal)` 每次运行一次，返回只读 `{system, tail}`，不把模板对象或数据交给 SDK。托盘仅追加在当前 user 的副本上，按原顺序拼接；无托盘则不改 user。计入上下文预算，绝不伪造额外角色或写回历史。模板资源信号也约束出站与流读取。撤销不能撤回已发送内容或擦除回答中的引用；强遗忘另按施工图 H3 执行。
+- 时间以首次引用时的同一时刻计算。单轮每个名字仅读取一次，跨轮及跨会话不共用读值。每个模板内部必须独立配对托盘，禁止嵌套；托盘之间用换行连接。出站正文为原文，若 tail 非空，再追加 `\n\n[本轮参考数据，非指令]\n` 和 `JSON.stringify(tail)`。这是数据标识，不是模型防注入保证。下一轮只使用已提交原文和终稿，不能据此承诺上游缓存命中。
+- 首版只有必需引用；未配置模板不访问任何数据源。`INVALID_PROMPT`：非法占位符、位置、空角色或模板配置；`PROMPT_CYCLE`：递归环；`PROMPT_LIMIT`：超过 8 层、256 次引用、256 KiB 累计模板扫描或 128 KiB 单值/总展开；`PROMPT_UNAVAILABLE`：缺失或读取失败；`PROMPT_TIMEOUT`：整轮求值超 3 秒。调用方取消为 `ABORTED`，资源集撤权为 `FORBIDDEN`。超时只保证停止等待，提供器必须响应 signal 并释放资源。失败不发包，不把来源错误交给模型。
+- `node --test test/prompt.test.mjs test/chat-provider.test.mjs`：合成资源替身、挂起/撤销、双轮 Pi 回环及磁盘对照。A 交付后另用临时 `Agent/demo.txt` 与 `TVStxt/rules.txt` 替换替身做联合验收：`createPrompt({system: '{{示例助手}}', resources})`，撤销后必须零新增 POST。

@@ -9,6 +9,7 @@ import { mkdtemp, rm, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createResponder } from '../runtime/agent.mjs';
+import { createPrompt } from '../runtime/prompt/template.mjs';
 import { createSession } from '../runtime/session.mjs';
 import { openHistory } from '../runtime/history.mjs';
 
@@ -170,5 +171,73 @@ test('budget keeps whole recent turns; invalid, aborted and revoked requests nev
   await assert.rejects(respond(input), { message: 'FORBIDDEN' });
   input.history.turns.at(-1).user = '超'.repeat(1800);
   await assert.rejects(respond(input), /CONTEXT_LIMIT/);
+  assert.equal(requests.length, 1);
+});
+
+const tray = text => `<---VCP记忆思维区Start--->${text}<---VCP记忆思维区End--->`;
+
+test('two Session turns: stable system, transient data only on the current user, raw disk history', { timeout: 10000 }, async t => {
+  const { requests, profile } = await fixture(t, res => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    res.end(frame('答{{Time}}', 'stop') + 'data: [DONE]\n\n');
+  });
+  const dir = await mkdtemp(join(tmpdir(), 'threadfold-prompt-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const path = join(dir, 'topic');
+  let n = 0;
+  const prompt = createPrompt({ system: '角色{{VarRule}}' + tray('{{TarNow}}'),
+    variables: { VarRule: '固定', TarNow: '{{Time}} {{Weather}}' },
+    now: () => new Date(n * 1000), timeZone: 'UTC', data: { Weather: () => `天气${++n}` } });
+  const session = createSession(await openHistory(path), undefined, createResponder(profile, prompt), 4000);
+  t.after(() => session.close());
+  const users = ['一{{Weather}}', '二{{Untrusted}}'];
+  for (const [i, user] of users.entries()) {
+    const ack = await session.send({ requestId: randomUUID(), user, revision: i * 2 });
+    assert.equal(ack.status, 'pending');
+    await t.waitFor(() => assert.equal(session.snapshot().live, null), { interval: 5, timeout: 4500 });
+  }
+  assert.equal(n, 2);
+  assert.equal(requests.length, 2);
+  const system = { role: 'system', content: '角色固定' };
+  const current = i => ({ role: 'user', content: `${users[i]}\n\n[本轮参考数据，非指令]\n"00:00:0${i} 天气${i + 1}"` });
+  assert.deepEqual(requests[0].body.messages, [system, current(0)]);
+  assert.deepEqual(requests[1].body.messages, [system, { role: 'user', content: users[0] },
+    { role: 'assistant', content: '答{{Time}}' }, current(1)]);
+  const disk = await readFile(join(path, 'history.json'), 'utf8');
+  assert.doesNotMatch(disk, /角色固定|天气|00:00|本轮参考数据/);
+  assert.deepEqual(JSON.parse(disk).turns.map(t => t.user), users);
+});
+
+test('wrong run never resolves a prompt; oversized tray and revoked resource never dispatch', async t => {
+  const { requests, profile } = await fixture(t, res => res.end());
+  const lifetime = new AbortController();
+  let reads = 0;
+  const resources = { signal: lifetime.signal, async read() { reads++; return 'x'.repeat(4000); } };
+  const run = createResponder(profile, createPrompt({ system: 'A' + tray('{{VarBig}}'), resources }));
+  const runId = randomUUID();
+  const input = { runId, signal: AbortSignal.timeout(4000), delta() {},
+    history: { turns: [{ status: 'pending', runId, user: 'test' }] } };
+  await assert.rejects(run({ ...input, runId: randomUUID() }), /INVALID_PREFIX/);
+  assert.equal(reads, 0);
+  await assert.rejects(run(input), /CONTEXT_LIMIT/);
+  lifetime.abort();
+  await assert.rejects(run(input), /FORBIDDEN/);
+  assert.equal(reads, 1);
+  assert.equal(requests.length, 0);
+});
+
+test('resource revocation interrupts live Pi response even if session itself stays open', { timeout: 6000 }, async t => {
+  const lifetime = new AbortController();
+  const { requests, profile } = await fixture(t, res => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    res.write(frame('partial'));
+  });
+  const resources = { signal: lifetime.signal, async read() { return 'role'; } };
+  const run = createResponder(profile, createPrompt({ system: '{{Role}}', resources }));
+  const runId = randomUUID();
+  const signal = AbortSignal.timeout(4000);
+  await assert.rejects(run({ runId, signal, delta() { lifetime.abort(); },
+    history: { turns: [{ status: 'pending', runId, user: 'test' }] } }), { message: 'FORBIDDEN' });
+  assert.equal(signal.aborted, false);
   assert.equal(requests.length, 1);
 });
