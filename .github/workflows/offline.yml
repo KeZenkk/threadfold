@@ -20,6 +20,6 @@ jobs:
       - run: npm test
       - run: npm run probe
       - run: npm run smoke
-      - run: npx --no-install electron scripts/preview-smoke.cjs
+      - run: node scripts/preview-smoke.cjs
       - run: node scripts/render-check.cjs
       - run: node scripts/vchat.cjs --check

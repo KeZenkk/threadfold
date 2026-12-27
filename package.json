@@ -8,7 +8,7 @@
   "scripts": {
     "start": "electron .",
     "shell:test": "electron scripts/shell.cjs",
-    "smoke": "electron scripts/smoke.cjs",
+    "smoke": "node scripts/smoke.cjs",
     "test": "node --test",
     "probe": "electron scripts/probe.cjs"
   },
