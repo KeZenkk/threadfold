@@ -142,3 +142,62 @@ test('revoking during the final meter report prevents a completed reply from esc
   await assert.rejects(topic.execute(input('question')), { name: 'AbortError' });
   assert.deepEqual(topic.state(), offline);
 });
+
+import { localMemory } from '../desktop/local-memory.mjs';
+
+const note = { name: 'sample.md', reader: { name: 'read_note', description: 'Read a note',
+  parameters: { type: 'object', properties: {}, additionalProperties: false }, read: () => 'TOOL_ONLY' } };
+
+test('one topic, two independent sources: continuation, ephemeral recall and whole-run usage', async t => {
+  const call = { index: 0, id: 'note-1', type: 'function', function: { name: 'read_note', arguments: '{}' } };
+  const { requests, profile } = await loopback(t, (res, i) => {
+    if (i === 1) {
+      const delta = { reasoning_content: 'HOP_ONLY', tool_calls: [call] };
+      res.end('data: ' + JSON.stringify({ choices: [{ index: 0, delta, finish_reason: 'tool_calls' }], usage }) + '\n\n' + done);
+    } else res.end(frame('answer', 'stop', { prompt_tokens: 31, completion_tokens: 5, prompt_cache_hit_tokens: 7 }) + done);
+  });
+  const topic = createTopicModel(() => {});
+  topic.activate(profile('one'), createPrompt({ system: 'stable' }));
+  const stale = topic.identity;
+  topic.setSource(stale, 'tools', note);
+  assert.throws(() => topic.setSource(stale, 'tools', null), /FORBIDDEN/);
+  topic.setSource(topic.identity, 'memory', { recall: localMemory('private.md', 'whale MEMORY_ONLY\nother OMIT') });
+  const first = input('whale');
+  assert.equal(await topic.execute(first), 'answer');
+  assert.deepEqual(topic.state().usage, { requests: 2, reads: 1, input: 54, output: 7, cacheRead: 7, cacheWrite: null });
+  assert.deepEqual(topic.sources(), { tools: 'sample.md', memory: { name: 'private.md', lines: [1] } });
+  assert.equal(requests[0].messages[0].content, 'stable');
+  assert.match(requests[0].messages.at(-1).content, /MEMORY_ONLY/);
+  assert.doesNotMatch(JSON.stringify(requests), /private.md|OMIT/);
+  assert.equal(requests[1].messages.at(-2).reasoning_content, 'HOP_ONLY');
+  assert.match(JSON.stringify(requests[1].messages.at(-1)), /TOOL_ONLY/);
+  topic.setSource(topic.identity, 'memory', null);
+  const second = input('whale again');
+  second.history.turns.unshift({ ...first.history.turns[0], status: 'completed', assistant: 'answer' });
+  await topic.execute(second);
+  assert.equal(requests[2].tools[0].function.name, 'read_note');
+  assert.deepEqual(requests[2].messages.map(m => m.content), ['stable', 'whale', 'answer', 'whale again']);
+  assert.doesNotMatch(JSON.stringify(requests[2]), /HOP_ONLY|MEMORY_ONLY|TOOL_ONLY/);
+  topic.setSource(topic.identity, 'tools', null);
+  await topic.execute(input('clean'));
+  assert.equal(requests[3].tools, undefined);
+  topic.revoke();
+});
+
+test('removing a reader interrupts an active stream without revoking the model or memory', async t => {
+  const { profile } = await loopback(t, res => res.write(frame('first', null) + frame('late', null)));
+  const topic = createTopicModel(() => {});
+  topic.activate(profile('one'));
+  topic.setSource(topic.identity, 'memory', { recall: localMemory('memo.md', 'whale text') });
+  topic.setSource(topic.identity, 'tools', note);
+  const chunks = [];
+  await assert.rejects(topic.execute(input('whale', chunk => {
+    chunks.push(chunk);
+    topic.setSource(topic.identity, 'tools', null);
+  })), /ABORTED/);
+  assert.deepEqual(chunks, ['first']);
+  assert.equal(topic.state().online, true);
+  assert.deepEqual(topic.sources(), { tools: null, memory: { name: 'memo.md', lines: [1] } });
+  topic.revoke();
+  assert.deepEqual(topic.sources(), { tools: null, memory: null });
+});
