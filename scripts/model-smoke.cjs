@@ -718,10 +718,11 @@ async function exercise(root) {
 }
 
 app.whenReady().then(async () => {
+  // Windows TEMP may use an 8.3 alias; the profile store requires a canonical root.
+  const dir = await fs.realpath(app.getPath('userData'));
   if (app.commandLine.hasSwitch('seed-test-key')) {
     const { modelKeys } = await import('../desktop/model-keys.mjs');
     const { openProfileStore } = await import('../runtime/profile-store.mjs');
-    const dir = app.getPath('userData');
     const baseUrl = `http://127.0.0.1:${Number(app.commandLine.getSwitchValue('seed-test-key'))}/v1`;
     await (await openProfileStore(dir)).save({ config: { baseUrl, modelId: 'local-slow', contextWindow: 8192 },
       models: [{ baseUrl, modelId: 'local-fast', contextWindow: 32000, temperature: 0.25 }], aliases: ['legacy'] });
@@ -730,7 +731,7 @@ app.whenReady().then(async () => {
   }
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
-  const root = join(app.getPath('userData'), 'synthetic');
+  const root = join(dir, 'synthetic');
   await exercise(root);
   const { safeStorage } = require('electron');
   const { modelKeys } = await import('../desktop/model-keys.mjs');
@@ -738,8 +739,8 @@ app.whenReady().then(async () => {
   if (keys.available()) {
     const url = `http://127.0.0.1:${server.address().port}/v1`;
     const { spawn } = require('node:child_process');
-    const profile = await fs.mkdtemp(join(app.getPath('userData'), 'restart-'));
-    const scratch = await fs.mkdtemp(join(app.getPath('userData'), 'chat-'));
+    const profile = await fs.mkdtemp(join(dir, 'restart-'));
+    const scratch = await fs.mkdtemp(join(dir, 'chat-'));
     for (const args of [[__filename, `--user-data-dir=${profile}`, `--seed-test-key=${server.address().port}`],
       [join(__dirname, 'live-model.cjs'), `--user-data-dir=${scratch}`, `--fixture=${profile}`, `--service=${url}`, '--model=local-fast']]) {
       const child = spawn(process.execPath, args, { stdio: 'inherit' });
