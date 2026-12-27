@@ -8,7 +8,7 @@ import { createServer } from 'node:http';
 import { createTopicModel } from '../desktop/topic-model.mjs';
 import { createModelProfile } from '../runtime/model-profile.mjs';
 import { createPrompt } from '../runtime/prompt/template.mjs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openHistory } from '../runtime/history.mjs';
@@ -99,7 +99,8 @@ test('one session switches from offline to a fresh authorized history and back',
 });
 
 async function authorizedPanel(t, profile) {
-  const root = await mkdtemp(join(tmpdir(), 'fold-refresh-'));
+  // Windows runners may expose TEMP via an alias; the profile store requires a canonical root.
+  const root = await mkdtemp(join(await realpath(tmpdir()), 'fold-refresh-'));
   t.after(() => rm(root, { recursive: true, force: true, maxRetries: 5 }));
   const row = { scope: 'chat', agentId: randomUUID(), id: randomUUID(), name: 'fixture' };
   const registry = { select: () => row, listAgents: () => [{ id: row.agentId, name: 'fixture' }] };
