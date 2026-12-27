@@ -1,0 +1,175 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import { chatProvider } from '../runtime/chat-provider.mjs';
+import { randomUUID } from 'node:crypto';
+import { mkdtemp, rm, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { createResponder } from '../runtime/agent.mjs';
+import { createSession } from '../runtime/session.mjs';
+import { openHistory } from '../runtime/history.mjs';
+
+const frame = (content, finish_reason = null) => 'data: ' + JSON.stringify({
+  choices: [{ index: 0, delta: { content }, finish_reason }],
+}) + '\n\n';
+const context = { messages: [{ role: 'user', content: '你好', timestamp: 1 }] };
+
+async function fixture(t, reply) {
+  const requests = [];
+  const server = createServer(async (req, res) => {
+    let body = '';
+    req.setEncoding('utf8');
+    for await (const part of req) body += part;
+    requests.push({ url: req.url, method: req.method, headers: req.headers, body: JSON.parse(body) });
+    reply(res, requests.length);
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => { server.close(); server.closeAllConnections(); });
+  const baseUrl = `http://127.0.0.1:${server.address().port}/v1`;
+  const config = { baseUrl, modelId: 'fixture-chat', contextWindow: 4096, maxTokens: 64, temperature: 0 };
+  const profile = { config, authorize(url) {
+    assert.equal(url, baseUrl + '/chat/completions');
+    return 'Bearer test-only';
+  } };
+  const provider = chatProvider(profile);
+  const start = (signal = AbortSignal.timeout(4000)) => {
+    const transport = provider.transport(signal);
+    return { stream: transport.stream(provider.model, context), failure: transport.failure };
+  };
+  return { start, requests, profile };
+}
+
+async function drain(stream, reason) {
+  const events = [];
+  for await (const event of stream) events.push(event);
+  const result = await stream.result();
+  assert.equal(result.stopReason, reason);
+  assert.deepEqual(events.filter(e => ['done', 'error'].includes(e.type)).map(e => e.reason), [reason]);
+  return events;
+}
+
+test('Pi sends a single bound POST; fragmented UTF-8 and SSE settle once', { timeout: 6000 }, async t => {
+  const { start, requests } = await fixture(t, res => {
+    res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8' });
+    const bytes = Buffer.from(frame('甲') + frame('乙', 'stop') + 'data: [DONE]\n\n');
+    const split = bytes.indexOf('甲') + 1;
+    res.write(bytes.subarray(0, split));
+    setImmediate(() => res.end(bytes.subarray(split)));
+  });
+  const { stream } = start();
+  const events = await drain(stream, 'stop');
+  assert.equal(events.filter(e => e.type === 'text_delta').map(e => e.delta).join(''), '甲乙');
+  assert.equal(requests.length, 1);
+  const [req] = requests;
+  assert.equal(req.url, '/v1/chat/completions');
+  assert.equal(req.method, 'POST');
+  assert.equal(req.headers.authorization, 'Bearer test-only');
+  assert.deepEqual(req.body, { model: 'fixture-chat', stream: true, stream_options: { include_usage: true },
+    messages: [{ role: 'user', content: '你好' }], max_tokens: 64, temperature: 0 });
+});
+
+for (const status of [307, 401, 429, 503]) {
+  test(`HTTP ${status}: no follow, retries or raw error disclosure`, { timeout: 6000 }, async t => {
+    const { start, requests } = await fixture(t, res => {
+      res.writeHead(status, { location: '/other', 'retry-after': '0' });
+      res.end('DO_NOT_ECHO');
+    });
+    const { stream, failure } = start();
+    const events = await drain(stream, 'error');
+    assert.equal(requests.length, 1);
+    assert.equal(failure(), `HTTP_${status}`);
+    assert.doesNotMatch(JSON.stringify(events), /DO_NOT_ECHO|test-only/);
+  });
+}
+
+test('EOF without finish_reason is not a completed answer', { timeout: 6000 }, async t => {
+  const { start } = await fixture(t, res => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    res.end(frame('partial'));
+  });
+  await drain(start().stream, 'error');
+});
+
+test('stop while reading ends stream and result as aborted', { timeout: 6000 }, async t => {
+  const abort = new AbortController();
+  const { start, requests } = await fixture(t, res => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    res.write(frame('first'));
+    setTimeout(() => abort.abort(), 25);
+  });
+  await drain(start(abort.signal).stream, 'aborted');
+  assert.equal(requests.length, 1);
+});
+
+for (const [type, failureCode] of [['text/html', 'INVALID_STREAM'], ['text/event-stream', 'STREAM_LIMIT']]) {
+  test(`bound response: ${failureCode}`, { timeout: 6000 }, async t => {
+    const { start, requests } = await fixture(t, res => {
+      res.writeHead(200, { 'content-type': type });
+      res.end(frame('DO_NOT_ECHO' + 'x'.repeat(type === 'text/html' ? 0 : 2 ** 21), 'stop'));
+    });
+    const { stream, failure } = start();
+    const events = await drain(stream, 'error');
+    assert.equal(requests.length, 1);
+    assert.equal(failure(), failureCode);
+    assert.doesNotMatch(JSON.stringify(events), /DO_NOT_ECHO|test-only/);
+  });
+}
+
+test('Session → Pi → HTTP: stable prefix, one user, no failed group or SDK usage on disk', { timeout: 10000 }, async t => {
+  const { requests, profile } = await fixture(t, (res, index) => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    if (index === 2) return res.end(frame('partial-secret', 'length') + 'data: [DONE]\n\n');
+    res.end(frame('答') + frame(String(index), 'stop') + 'data: [DONE]\n\n');
+  });
+  const dir = await mkdtemp(join(tmpdir(), 'threadfold-chat-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const path = join(dir, 'topic');
+  const events = [];
+  const session = createSession(await openHistory(path), e => events.push(e), createResponder(profile), 4000);
+  t.after(() => session.close());
+  for (const [i, user] of ['**甲**', 'failed-question', '乙'].entries()) {
+    const send = { requestId: randomUUID(), user, revision: 2 * i };
+    const ack = await session.send(send);
+    assert.equal(ack.status, 'pending');
+    await t.waitFor(() => assert.equal(session.snapshot().live, null), { interval: 5, timeout: 4500 });
+    assert.equal((await session.send(send)).runId, ack.runId);
+  }
+  assert.equal(requests.length, 3);
+  const first = requests[0].body.messages;
+  assert.deepEqual(first.map(m => m.role), ['system', 'user']);
+  assert.equal(first[1].content, '**甲**');
+  assert.deepEqual(requests[2].body.messages, [...first,
+    { role: 'assistant', content: '答1' }, { role: 'user', content: '乙' }]);
+  assert.equal(events.filter(e => e.type === 'settled').length, 3);
+  assert.ok(events.some(e => e.type === 'text'));
+  const disk = await readFile(join(path, 'history.json'), 'utf8');
+  assert.doesNotMatch(disk, /usage|partial-secret|test-only|Bearer/);
+  assert.deepEqual(JSON.parse(disk).turns.map(t => [t.status, t.assistant]),
+    [['completed', '答1'], ['failed', undefined], ['completed', '答3']]);
+});
+
+test('budget keeps whole recent turns; invalid, aborted and revoked requests never reach server', { timeout: 6000 }, async t => {
+  const { requests, profile } = await fixture(t, res => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    res.end(frame('ok', 'stop') + 'data: [DONE]\n\n');
+  });
+  const runId = randomUUID();
+  const input = { runId, signal: AbortSignal.timeout(4000), delta() {}, history: { turns: [
+    { status: 'completed', user: 'old', assistant: '旧'.repeat(1800) },
+    { status: 'completed', user: 'a', assistant: 'b' },
+    { status: 'pending', user: 'c', runId },
+  ] } };
+  const respond = createResponder(profile);
+  assert.equal(await respond(input), 'ok');
+  assert.deepEqual(requests[0].body.messages.slice(1).map(m => m.content), ['a', 'b', 'c']);
+  await assert.rejects(respond({ ...input, signal: AbortSignal.abort() }), { name: 'AbortError' });
+  await assert.rejects(respond({ ...input, runId: randomUUID() }), /INVALID_PREFIX/);
+  const revoked = createResponder({ config: profile.config, authorize() { throw new Error('hidden'); } });
+  await assert.rejects(revoked(input), { message: 'FORBIDDEN' });
+  input.history.turns.at(-1).user = '超'.repeat(1800);
+  await assert.rejects(respond(input), /CONTEXT_LIMIT/);
+  assert.equal(requests.length, 1);
+});

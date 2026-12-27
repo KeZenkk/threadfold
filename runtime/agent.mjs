@@ -1,11 +1,32 @@
 import { runAgentLoop } from '@earendil-works/pi-agent-core';
 import { project } from './context.mjs';
 import { offlineProvider } from './provider.mjs';
+import { chatProvider } from './chat-provider.mjs';
+import { isText } from './history.mjs';
 
-export async function respond({ history, runId, signal, delta }) {
-  signal.throwIfAborted();
-  const { messages, prompt } = project(history, runId);
-  const { model, stream } = offlineProvider(prompt);
+// The desktop still injects no profile. No environment-driven fallback.
+export async function respond(input) {
+  input.signal.throwIfAborted();
+  const projection = project(input.history, input.runId);
+  return run(input, projection, offlineProvider(projection.prompt));
+}
+
+export function createResponder(profile) {
+  const provider = chatProvider(profile);
+  return async input => {
+    input.signal.throwIfAborted();
+    const projection = project(input.history, input.runId, profile.config);
+    const transport = provider.transport(input.signal);
+    try {
+      return await run(input, projection, { model: provider.model, stream: transport.stream });
+    } catch {
+      if (input.signal.aborted) throw new Error('ABORTED');
+      throw new Error(transport.failure() ?? 'INCOMPLETE');
+    }
+  };
+}
+
+async function run({ signal, delta }, { messages, prompt }, { model, stream }) {
   const result = await runAgentLoop([prompt], { messages, tools: [] }, {
     model, convertToLlm: items => items,
   }, event => {
@@ -17,5 +38,7 @@ export async function respond({ history, runId, signal, delta }) {
   if (final?.role !== 'assistant' || final.stopReason !== 'stop' || final.content.some(p => p.type !== 'text')) {
     throw new Error('INCOMPLETE');
   }
-  return final.content.map(p => p.text).join('');
+  const text = final.content.map(p => p.text).join('');
+  if (!isText(text)) throw new Error('INCOMPLETE');
+  return text;
 }
