@@ -23,7 +23,7 @@ export function createResponder(profile, prompt, onReport, abilities = []) {
     const signal = prompt?.signal ? AbortSignal.any([input.signal, prompt.signal]) : input.signal;
     if (signal.aborted) throw new Error(input.signal.aborted ? 'ABORTED' : 'FORBIDDEN');
     const toolRun = catalog.size ? createToolRun(catalog, profile) : null;
-    const projection = project(input.history, input.runId, profile.config, snapshot, toolRun?.tools);
+    const projection = project(input.history, input.runId, profile.config, snapshot, toolRun?.tools, input.ink);
     const meter = measure?.(input.meterScope, input.runId, projection.cuts);
     const transport = provider.transport(signal, meter, toolRun, projection);
     let outcome = 'failed';
@@ -42,7 +42,7 @@ export function createResponder(profile, prompt, onReport, abilities = []) {
   };
 }
 
-async function run({ signal, delta, inbox }, { messages, prompt, transformContext }, { model, stream }, toolRun, turns) {
+async function run({ signal, delta, inbox, ink }, { messages, prompt, transformContext, cuts }, { model, stream }, toolRun, turns) {
   const result = await runAgentLoop([prompt], { messages, tools: toolRun?.tools ?? [] }, {
     model, transformContext, convertToLlm: items => items, toolExecution: 'sequential',
     finishTurn: turns && (turn => turns.finish(turn, inbox)),
@@ -61,7 +61,14 @@ async function run({ signal, delta, inbox }, { messages, prompt, transformContex
         }
       }
       // Pi converts thrown reader errors to tool messages. Never forward diagnostics.
-      if (message.role === 'toolResult' && message.isError) throw new Error('INCOMPLETE');
+      if (message.role === 'toolResult') {
+        if (message.isError) throw new Error('INCOMPLETE');
+        if (ink) {
+          const text = message.content[0].text;
+          const reason = ink.stage(message.toolCallId, message.toolName, text);
+          if (reason) cuts.push({ source: 'ink', bytes: Buffer.byteLength(text), reason });
+        }
+      }
     }
     const part = event.assistantMessageEvent;
     if (event.type === 'message_update' && part?.type === 'text_delta') delta(part.delta);

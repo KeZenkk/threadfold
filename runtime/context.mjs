@@ -21,7 +21,7 @@ export function pendingTurn({ turns }, runId) {
   return pending;
 }
 
-export function project({ turns }, runId, config, snapshot, tools = []) {
+export function project({ turns }, runId, config, snapshot, tools = [], ink) {
   const pending = pendingTurn({ turns }, runId);
   const system = snapshot?.system ?? (config ? 'You are a helpful assistant.' : 'Threadfold offline demo');
   const messages = [{ role: 'system', content: system, timestamp: 0 }];
@@ -64,12 +64,33 @@ export function project({ turns }, runId, config, snapshot, tools = []) {
     }
     if (dropped) cuts.push({ source: 'history', bytes: dropped, reason: 'CONTEXT_LIMIT' });
   }
+  const anchors = ink && [];
   for (let i = start; i < turns.length - 1; i++) {
     const turn = turns[i];
     if (turn.status !== 'completed') continue;
     messages.push(user(turn, i), { ...fauxAssistantMessage(turn.assistant), timestamp: i * 2 + 2 });
+    if (ink) anchors.push({ index: messages.length, id: turn.runId, answer: turn.assistant });
   }
   const projection = { messages, prompt, cuts };
+  if (anchors?.length) projection.attachInk = (body, limit) => {
+    let space = limit - Buffer.byteLength(body);
+    let payload;
+    // Work backwards: later insertions cannot shift an earlier anchor.
+    for (let i = anchors.length - 1; i >= 0; i--) {
+      const { index, id, answer } = anchors[i];
+      const rows = [];
+      for (const { row, bytes } of ink.rows(id)) {
+        if (bytes > space) cuts.push({ source: 'ink', bytes, reason: 'CONTEXT_LIMIT' });
+        else { rows.push(row); space -= bytes; }
+      }
+      if (!rows.length) continue;
+      payload ??= JSON.parse(body);
+      const anchor = payload.messages[index - 1];
+      if (anchor?.role !== 'assistant' || anchor.content !== answer) throw new Error('INVALID_PREFIX');
+      payload.messages.splice(index, 0, ...rows);
+    }
+    return payload ? JSON.stringify(payload) : body;
+  };
   if (!leaves.length) return projection;
 
   // Chat Completions compatibility: one bounded user copy, never another Pi

@@ -74,6 +74,10 @@ export function chatProvider(profile) {
           throw new Error(failure);
         }
       }
+      if (projection?.attachInk) {
+        try { body = projection.attachInk(body, limit); }
+        catch { failure = 'INVALID_PREFIX'; throw new Error(failure); }
+      }
       const { batch } = permit;
       permit = undefined;
       remaining--;

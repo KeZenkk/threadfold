@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { isId, isText } from './history.mjs';
 import { respond } from './agent.mjs';
+import { createInk } from './ink.mjs';
 
 // Never forward raw exceptions, response bodies or provider diagnostics.
 const publicFailures = new Set(['OUTPUT_LIMIT', 'CONTEXT_LIMIT', 'INVALID_STREAM',
@@ -52,6 +53,7 @@ function createInbox(remaining) {
 
 // One instance per registered scope. No writer other than this session.
 export function createSession(history, notify = () => {}, executor = respond, deadline) {
+  let ink;
   // Fixed executors (offline and tests) and a desktop binding share one dispatch path.
   const bindRun = typeof executor === 'function' ? () => ({ execute: executor }) : executor.bindRun;
   // Identity only; no topic name, path or durable telemetry ID.
@@ -81,6 +83,7 @@ export function createSession(history, notify = () => {}, executor = respond, de
     run.phase = 'saving';
     try {
       await history.finish(run.runId, run.revision, run.status, run.text);
+      run.ink?.settle(run.status === 'completed');
       active = undefined;
       publish(run, 'settled');
       return true;
@@ -112,6 +115,7 @@ export function createSession(history, notify = () => {}, executor = respond, de
       signal.throwIfAborted();
       const input = { history: history.read(), runId: run.runId, signal, delta, meterScope };
       if (run.inbox) input.inbox = run.inbox;
+      if (ink) input.ink = run.ink = ink.begin(run.runId, signal);
       const answer = await Promise.race([aborted.promise, execute(input)]);
       signal.throwIfAborted();
       if (!isText(answer)) throw new Error('INVALID_REPLY');
@@ -144,6 +148,10 @@ export function createSession(history, notify = () => {}, executor = respond, de
     if (active) return { error: active.phase === 'unsaved' ? 'UNSAVED' : 'BUSY' };
     if (revision !== history.revision) return { error: 'STALE' };
     const binding = bindRun();
+    if (ink?.policy !== binding.ink || ink?.revoked !== binding.revoked) {
+      ink?.clear();
+      ink = binding.ink ? createInk(binding.ink, binding.revoked) : undefined;
+    }
     const run = { requestId, user, runId: randomUUID(), controller: new AbortController(),
       revision: revision + 1, phase: 'starting', seq: 0, text: '' };
     active = run;
@@ -187,6 +195,8 @@ export function createSession(history, notify = () => {}, executor = respond, de
   }
   async function close() {
     closing = true;
+    ink?.clear();
+    ink = undefined;
     const run = active;
     if (!run) return true;
     if (['starting', 'running'].includes(run.phase)) run.controller.abort('stop');

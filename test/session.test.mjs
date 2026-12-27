@@ -7,6 +7,34 @@ import { randomUUID } from 'node:crypto';
 import { openHistory } from '../runtime/history.mjs';
 import { createSession } from '../runtime/session.mjs';
 import { project } from '../runtime/context.mjs';
+import { createInk } from '../runtime/ink.mjs';
+
+test('ink deletion and generation changes fence late derived receipts even with reused call IDs', () => {
+  const controller = new AbortController();
+  const policy = { capacity: 4096, mark_history: () => true, resend: () => true, adjacentUser: true };
+  const store = createInk(policy, controller.signal);
+  const other = createInk(policy, controller.signal);
+  const begin = id => store.begin(id, controller.signal);
+  const a = begin('a');
+  a.stage('k', 'peek', 'first');
+  assert.deepEqual(a.rows('a'), []);
+  a.settle(true);
+  a.stage('late', 'peek', 'stale-summary');
+  const b = begin('b');
+  b.stage('k', 'peek', 'second');
+  b.settle(false);
+  assert.deepEqual(b.rows('b'), []);
+  assert.equal(b.rows('a').length, 1);
+  assert.deepEqual(other.begin('b', controller.signal).rows('a'), []);
+  const c = begin('c');
+  c.stage('k', 'peek', 'pending');
+  store.clear();
+  c.settle(true);
+  c.stage('late', 'peek', 'deleted-summary');
+  assert.deepEqual(c.rows('a'), []);
+  assert.deepEqual(c.rows('c'), []);
+  controller.abort();
+});
 
 const input = (revision = 0) => ({ requestId: randomUUID(), user: '你好', revision });
 async function fixture(t, execute, io = fs, deadline = 5000) {

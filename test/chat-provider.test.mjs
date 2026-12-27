@@ -791,6 +791,57 @@ test('concurrent runs may reuse tool IDs without sharing reasoning', { timeout: 
   }
 });
 
+for (const action of ['retry', 'forget', 'deny', 'capacity']) {
+  test(`ink: ${action} binds only one result to a durable turn and never survives reopen`, async t => {
+    let reads = 0;
+    const { profile, requests } = await fixture(t, (res, i) => replyStream(res, i === 1
+      ? toolReply(call('keep'), call('private', 1)) : frame('final', 'stop')));
+    const run = createResponder(profile, undefined, undefined, [reader(() => ++reads === 1 ? 'SELECTED_TEXT' : 'OTHER_TEXT')]);
+    const root = await mkdtemp(join(tmpdir(), 'fold-ink-'));
+    t.after(() => rm(root, { recursive: true, force: true, maxRetries: 5 }));
+    const dir = join(root, 'topic');
+    let controller = new AbortController();
+    const ink = { capacity: action === 'capacity' ? 1 : 4096, adjacentUser: true,
+      mark_history: ({ callId, tool }) => callId === 'keep' && tool === 'peek',
+      resend: () => action !== 'deny' };
+    const binding = { bindRun: () => ({ execute: run, revoked: controller.signal, ink }) };
+    const history = await openHistory(dir);
+    const finish = history.finish;
+    let fail = true;
+    const session = createSession({ ...history, get revision() { return history.revision; },
+      async finish(...args) {
+        if (fail) { fail = false; throw new Error('DISK'); }
+        await finish(...args);
+      } }, undefined, binding);
+    t.after(() => session.close());
+    const send = (s, revision) => s.send({ user: 'same', requestId: randomUUID(), revision });
+    const { runId } = await send(session, 0);
+    await t.waitFor(() => assert.equal(session.snapshot().live?.phase, 'unsaved'));
+    assert.equal((await send(session, 1)).error, 'UNSAVED');
+    assert.doesNotMatch(JSON.stringify(session.snapshot()), /SELECTED_TEXT|OTHER_TEXT/);
+    if (action === 'forget') { controller.abort(); controller = new AbortController(); }
+    assert.equal(await session.retry(runId), true);
+    assert.equal(session.retry(runId), false);
+    assert.equal(requests.length, 2);
+    await send(session, 2);
+    await t.waitFor(() => assert.equal(session.snapshot().live, null));
+    const rows = requests[2].body.messages;
+    const expected = action === 'retry' ? 1 : 0;
+    assert.equal(JSON.stringify(rows).match(/SELECTED_TEXT/g)?.length ?? 0, expected);
+    assert.doesNotMatch(JSON.stringify(rows), /OTHER_TEXT|tool_calls|tool_call_id/);
+    assert.deepEqual(rows.filter(r => r.name !== 'threadfold_ink').map(r => r.content).slice(1), ['same', 'final', 'same']);
+    if (expected) assert.equal(rows.at(-2).name, 'threadfold_ink');
+    assert.equal(reads, 2);
+    await session.close();
+    assert.doesNotMatch(await readFile(join(dir, 'history.json'), 'utf8'), /SELECTED_TEXT|OTHER_TEXT/);
+    const reopened = createSession(await openHistory(dir), undefined, binding);
+    t.after(() => reopened.close());
+    await send(reopened, 4);
+    await t.waitFor(() => assert.equal(reopened.snapshot().live, null));
+    assert.doesNotMatch(JSON.stringify(requests[3].body), /SELECTED_TEXT|OTHER_TEXT/);
+  });
+}
+
 async function lifecycle(t, reply, continuations, readers = [], revoked) {
   const { profile, requests } = await fixture(t, reply);
   const root = await mkdtemp(join(tmpdir(), 'fold-lifecycle-'));
