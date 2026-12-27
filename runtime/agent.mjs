@@ -31,10 +31,10 @@ export function createResponder(profile, prompt, onReport, readers = []) {
       const text = await run({ ...input, signal }, projection, { model: provider.model, stream: transport.stream }, toolRun);
       outcome = 'completed';
       return text;
-    } catch {
+    } catch (error) {
       if (input.signal.aborted) throw new Error('ABORTED');
       if (prompt?.signal?.aborted) throw new Error('FORBIDDEN');
-      throw new Error(transport.failure() ?? 'INCOMPLETE');
+      throw new Error(transport.failure() ?? (error?.message === 'OUTPUT_LIMIT' ? 'OUTPUT_LIMIT' : 'INCOMPLETE'));
     } finally {
       toolRun?.clear();
       meter?.finish(signal.aborted ? 'aborted' : outcome);
@@ -60,6 +60,7 @@ async function run({ signal, delta }, { messages, prompt }, { model, stream }, t
   }, signal, stream);
   signal.throwIfAborted();
   const final = result.at(-1);
+  if (final?.role === 'assistant' && final.stopReason === 'length') throw new Error('OUTPUT_LIMIT');
   if (final?.role !== 'assistant' || final.stopReason !== 'stop') throw new Error('INCOMPLETE');
   // Some compatible providers emit a separate thinking block even in text mode.
   // Match the text_delta allowlist above; never replay internal blocks.

@@ -140,6 +140,8 @@ test('Session → Pi → HTTP: stable prefix, one user, no failed group or SDK u
     assert.equal((await session.send(send)).runId, ack.runId);
   }
   assert.equal(requests.length, 3);
+  assert.deepEqual(session.snapshot().turns.map(t => t.failure), [undefined, 'OUTPUT_LIMIT', undefined]);
+  assert.doesNotMatch(await readFile(join(path, 'history.json'), 'utf8'), /OUTPUT_LIMIT|failure/);
   assert.deepEqual(reports.map(r => [r.outcome, r.messages, r.commonMessages]), [
     ['completed', 2, null], ['failed', 4, 2], ['completed', 4, 2],
   ]);

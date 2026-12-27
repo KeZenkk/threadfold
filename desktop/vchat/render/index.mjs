@@ -1,7 +1,7 @@
 import { createMessageSkeleton, setMessageState } from './bubble.mjs';
 import { renderContent } from './content.mjs';
 
-/** @typedef {{scope:string, runId:string, role:'user'|'assistant', text:string, state:string}} Row */
+/** @typedef {{scope:string, runId:string, role:'user'|'assistant', text:string, state:string, failure?:string}} Row */
 const key = row => JSON.stringify([row.scope, row.runId, row.role]);
 const sameKey = (a, b) => a.scope === b.scope && a.runId === b.runId && a.role === b.role;
 const rich = row => row.role === 'user' || row.state === 'completed';
@@ -12,7 +12,7 @@ function paint(entry, row) {
     if (rich(row)) contentDiv.replaceChildren(renderContent(contentDiv.ownerDocument, row.text));
     else contentDiv.textContent = row.text;
   }
-  if (!previous || previous.state !== row.state) setMessageState(messageItem, row);
+  if (!previous || previous.state !== row.state || previous.failure !== row.failure) setMessageState(messageItem, row);
   entry.row = row;
 }
 
@@ -47,7 +47,7 @@ export function mountMessages(root, viewport = root) {
       const prior = entries[i].row;
       const next = rows[i];
       if (!sameKey(prior, next)) break;
-      if (prior.text === next.text && prior.state === next.state) continue;
+      if (prior.text === next.text && prior.state === next.state && prior.failure === next.failure) continue;
       beforeWrite();
       paint(entries[i], next);
     }

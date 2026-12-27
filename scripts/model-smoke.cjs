@@ -36,6 +36,9 @@ const server = createServer(async (req, res) => {
   }
   requests.push({ url: req.url, authorized: req.headers.authorization === 'Bearer demo-key', ...JSON.parse(body) });
   res.writeHead(200, { 'content-type': 'text/event-stream' });
+  if (requests.at(-1).messages.at(-1).content === '截断检查') {
+    return res.end(frame('部分回复', 'length') + 'data: [DONE]\n\n');
+  }
   if (requests.length === 3) {
     const delta = { reasoning_content: 'PRIVATE_HOP', tool_calls: [{ index: 0, id: 'read_1', type: 'function',
       function: { name: 'read_note', arguments: '{}' } }] };
@@ -277,6 +280,12 @@ async function exercise(root) {
   await submit();
   await enabled;
   await wait(win, `runMode.innerText === 'second-model'`);
+  await send('截断检查');
+  await wait(win, `chatMessages.querySelector('.message-item.user[data-state="failed"] .message-state')?.textContent.includes('输出已达上限')`);
+  await idle();
+  assert.equal(requests.length, 7);
+  assert(await run(`!chatMessages.textContent.includes('部分回复')`));
+  console.log('PASS provider length → failed row hint without partial reply');
   child = await open();
   assert(await js(child, `!offline.hidden && modelId.value === 'second-model' && !key.value`));
   await dismiss();
@@ -287,7 +296,7 @@ async function exercise(root) {
   await idle();
   await send('重载');
   await idle();
-  assert.equal(requests.length, 6);
+  assert.equal(requests.length, 7);
   assert(await run(`chatMessages.textContent.includes('离线回声 · 重载')`));
   console.log('PASS H2: trusted setup / cancel / SSE / usage / scoped history / role refresh / revoke / reload');
 }

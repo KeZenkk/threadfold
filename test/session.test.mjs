@@ -116,6 +116,22 @@ test('close during begin prevents dispatch; deadline isolates an unresponsive pr
   await hung.send(input());
   await hung.idle();
   assert.equal(hung.snapshot().turns[0].status, 'failed');
+  assert.equal(hung.snapshot().turns[0].failure, 'TIMEOUT');
+});
+
+test('failure hints are bounded session-only codes, not exception strings or model input', async t => {
+  const s = await fixture(t, ({ history, delta }) => {
+    if (history.turns.length === 1) return delta('x'.repeat(8193));
+    if (history.turns.length === 2) throw Error('HTTP_401 private-secret');
+    if (history.turns.length === 3) throw Error('HTTP_429');
+    return JSON.stringify(history).includes('failure') ? 'leak' : 'ok';
+  });
+  for (let i = 0; i < 4; i++) { await s.send(input(i * 2)); await s.idle(); }
+  assert.deepEqual(s.snapshot().turns.map(t => t.failure), ['TEXT_LIMIT', undefined, 'HTTP_429', undefined]);
+  assert.equal(s.snapshot().turns.at(-1).assistant, 'ok');
+  assert.deepEqual(s.snapshot(8), { revision: 8, live: null });
+  assert.doesNotMatch(JSON.stringify(s.snapshot()), /private-secret/);
+  assert.doesNotMatch(await fs.readFile(s.file, 'utf8'), /failure|private-secret|TEXT_LIMIT|HTTP_/);
 });
 
 test('failed begin does not dispatch; failed finish freezes, retry persists without rerun', async t => {

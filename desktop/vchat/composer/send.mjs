@@ -13,16 +13,16 @@ const errors = {
   CLOSED: '正在关闭，请保存后重开。', UNSAVED: labels.unsaved,
 };
 
-function row(scope, runId, role, text, state, prior) {
+function row(scope, runId, role, text, state, prior, failure) {
   // select() clears history on scope changes. Never assume a revision is append-only.
-  if (prior && prior.runId === runId && prior.role === role && prior.state === state && prior.text === text) return prior;
-  return Object.freeze({ scope, runId, role, text, state });
+  if (prior && prior.runId === runId && prior.role === role && prior.state === state && prior.text === text && prior.failure === failure) return prior;
+  return Object.freeze({ scope, runId, role, text, state, ...(failure ? { failure } : {}) });
 }
 
 function project(scope, turns, prior) {
   const rows = [];
-  for (const { runId, user, status, assistant } of turns) {
-    rows.push(row(scope, runId, 'user', user, status, prior[rows.length]));
+  for (const { runId, user, status, assistant, failure } of turns) {
+    rows.push(row(scope, runId, 'user', user, status, prior[rows.length], failure));
     if (status === 'completed') rows.push(row(scope, runId, 'assistant', assistant, status, prior[rows.length]));
   }
   return Object.freeze(rows);
