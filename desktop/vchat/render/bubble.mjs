@@ -36,7 +36,11 @@ export function createMessageSkeleton(document, row) {
     detailsAndBubbleWrapper.classList.add('details-and-bubble-wrapper');
     detailsAndBubbleWrapper.appendChild(nameTimeDiv);
     detailsAndBubbleWrapper.appendChild(contentDiv);
-    messageItem.appendChild(detailsAndBubbleWrapper);
+    const avatar = document.createElement('span');
+    avatar.className = 'chat-avatar vcp-ui-icon';
+    avatar.ariaHidden = 'true';
+    avatar.textContent = row.role === 'user' ? 'person' : 'chat';
+    messageItem.append(avatar, detailsAndBubbleWrapper);
 
     return { messageItem, contentDiv };
 }

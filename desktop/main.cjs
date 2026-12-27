@@ -20,7 +20,7 @@ async function openWindow(root) {
   const url = pathToFileURL(join(__dirname, 'vchat/main.html')).href;
 
   const win = new BrowserWindow({
-    title: 'Threadfold · 折页', width: 880, height: 720, minWidth: 380, minHeight: 460,
+    title: '对话', frame: false, width: 1100, height: 760, minWidth: 480, minHeight: 480,
     show: false, backgroundColor: '#faf8f1',
     webPreferences: {
       preload: join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true,
@@ -34,8 +34,24 @@ async function openWindow(root) {
   wc.on('will-navigate', event => event.preventDefault());
   wc.session.setPermissionCheckHandler(() => false);
   wc.session.setPermissionRequestHandler((_, __, callback) => callback(false));
-  wc.session.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] },
-    (_, callback) => callback({ cancel: true }));
+  const base = new URL('.', url).href;
+  const images = new Set(['svg/acrylic-noise.svg', 'wallpaper/mingyue-abyss-dark.png',
+    'wallpaper/mingyue-shallows-light.png'].map(name => new URL('assets/' + name, base).href));
+  wc.session.webRequest.onBeforeRequest(({ url: target, resourceType }, reply) => {
+    const allowed = resourceType === 'mainFrame' ? target === url :
+      resourceType === 'image' ? images.has(target) :
+      target.startsWith(base) && ['script', 'stylesheet', 'font'].includes(resourceType);
+    reply({ cancel: !allowed });
+  });
+  function control(event, op) {
+    if (win.isDestroyed() || event.sender !== wc || !event.senderFrame ||
+        event.senderFrame !== wc.mainFrame || event.senderFrame.url !== url) return;
+    if (op === 'minimize') win.minimize();
+    if (op === 'maximize') win.isMaximized() ? win.unmaximize() : win.maximize();
+    if (op === 'close') win.close();
+  }
+  ipcMain.on('fold:window', control);
+  win.once('closed', () => ipcMain.removeListener('fold:window', control));
   const link = bridge(ipcMain, wc, url, topics);
   const { topicSessions } = await import('../runtime/topic-sessions.mjs');
   const pool = topicSessions(root, registry, topics, link.notify);
@@ -68,7 +84,7 @@ function start() {
   else {
     app.on('window-all-closed', () => app.quit());
     app.whenReady().then(() => openWindow(app.getPath('userData'))).catch(() => {
-      dialog.showErrorBox('Threadfold', '无法打开窗口或本地历史。请检查目录权限与 history.json，不会自动重置。');
+      dialog.showErrorBox('启动失败', '无法打开窗口或本地历史。请检查目录权限与 history.json，不会自动重置。');
       app.exit(1);
     });
   }

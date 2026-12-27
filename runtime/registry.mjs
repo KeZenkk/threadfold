@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import { join } from 'node:path';
@@ -45,7 +46,16 @@ export async function openRegistry(root, io = fs) {
       const tmp = `${path}.${randomUUID()}.tmp`;
       try {
         await io.writeFile(tmp, JSON.stringify(next), { flag: 'wx', mode: 0o600 });
-        await io.rename(tmp, path);
+        // A Windows file indexer can briefly deny replacement. Never replay change().
+        for (let retry = 0; ; retry++) {
+          try {
+            await io.rename(tmp, path);
+            break;
+          } catch (error) {
+            if (retry >= 3 || !['EPERM', 'EBUSY'].includes(error.code)) throw error;
+            await delay(15 * 2 ** retry);
+          }
+        }
       } catch (error) {
         await io.unlink(tmp).catch(() => {});
         throw error;

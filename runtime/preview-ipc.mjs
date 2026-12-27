@@ -16,6 +16,10 @@ export function previewBridge(ipc, win, url, dialog) {
       return { error: 'FORBIDDEN' };
     }
     const op = input?.op;
+    if (op === 'clear' && input.v === 1 && Object.keys(input).length === 2) {
+      reset();
+      return true;
+    }
     const image = op === 'pickImage';
     const picker = image || op === 'pickWorkspace';
     if (input?.v !== 1 || Object.keys(input).length !== (picker ? 2 : 3) ||

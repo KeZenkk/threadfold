@@ -1,0 +1,238 @@
+/* Adapt the upstream selectors to the independent desktop host. */
+:root {
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --corner: 12px;
+  --small: 12px;
+  --label: 14px;
+  --panel: var(--secondary-bg);
+}
+
+html body {
+  --next-sidebar-width: var(--local-sidebar-width,260px);
+}
+
+html body.sidebar-overlay {
+  --next-sidebar-width: 0px;
+}
+
+#sidebar {
+  width: var(--local-sidebar-width, 260px);
+  flex: 0 0 var(--local-sidebar-width, 260px);
+}
+
+[id="resizerLeft"] {
+  touch-action: none;
+}
+
+html body [hidden], #sidebar[hidden] + [id="resizerLeft"] {
+  display: none !important;
+}
+
+[id="nextUiTopbar"] {
+  -webkit-app-region: drag;
+}
+
+[id="nextUiTopbar"] button {
+  -webkit-app-region: no-drag;
+}
+
+[id="toggleSidebarModeBtn"] .next-ui-sidebar-control-icon {
+  opacity: 1;
+  transform: translate(-50%, -50%);
+  visibility: visible;
+}
+
+body:not(.chat-header-capsule) [id="chatAgentAvatar"] {
+  display: none;
+}
+
+[id="nextUiAccountAvatar"], .avatar.vcp-ui-icon, .chat-avatar.vcp-ui-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  width: 32px;
+  height: 32px;
+  background: var(--accent-bg);
+  color: var(--highlight-text);
+}
+
+#sidebar li > button > :last-child, [id="topicName"], #status {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+[id="topicName"] {
+  max-width: 16vw;
+  font-size: 12px;
+  color: var(--secondary-text);
+}
+
+#sidebar .next-ui-agent-tools {
+  display: flex;
+}
+
+#sidebar .agents-header.is-searching .next-ui-agent-tools {
+  display: none;
+}
+
+#sidebar .next-ui-create-item-trigger {
+  flex: 1;
+  min-width: 0;
+}
+
+[id="agentSettingsContainer"] {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  overflow: auto;
+}
+
+[id="agentSettingsContainer"] select, [id="directoryEditor"] input, [id="directoryEditor"] button, #retry, [id="vcpSidePane"] button, [id="attachmentPreviewArea"] button {
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background: var(--secondary-bg);
+  color: var(--primary-text);
+  padding: 6px 10px;
+}
+
+[id="directoryEditor"] {
+  width: min(340px,85vw);
+  color: var(--primary-text);
+  background: var(--primary-bg);
+  border: 1px solid var(--border-color);
+  border-radius: 16px;
+  padding: 22px;
+}
+
+[id="directoryEditor"]::backdrop {
+  background: #101a304d;
+}
+
+[id="entryName"] {
+  width: 100%;
+  margin-block: 12px;
+  box-sizing: border-box;
+}
+
+[id="directoryError"] {
+  color: var(--highlight-text);
+}
+
+[id="directoryEditor"] footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+#sidebar li > button {
+  appearance: none;
+  border: none;
+  color: inherit;
+  background: transparent;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  padding: 0;
+}
+
+#status {
+  font-size: 12px;
+  color: var(--secondary-text);
+  margin-left: auto;
+  min-width: 0;
+}
+
+#status[data-phase="unsaved"] {
+  color: var(--highlight-text);
+}
+
+#stop svg {
+  width: 18px;
+  height: 18px;
+  fill: currentcolor;
+}
+
+[id="clearPreview"] {
+  color: var(--secondary-text);
+  border: none;
+  background: none;
+  cursor: pointer;
+}
+
+[id="attachmentPreviewArea"]:not(:empty) {
+  display: flex;
+}
+
+.chat-input-area .notice, [id="previewStatus"] {
+  display: block;
+  text-align: center;
+  color: var(--secondary-text);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+[id="previewStatus"]:empty {
+  display: none;
+}
+
+[id="chatMessages"] .message-state:not(:empty) {
+  font-size: 12px;
+  margin-inline: 8px;
+  color: var(--secondary-text);
+}
+
+[id="chatMessages"] .assistant:not([data-state="completed"]) .md-content {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+[id="chatMessages"] .md-content :is(pre,.katex-display) {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+[id="vcpSidePane"]:not([hidden]) {
+  display: flex;
+  background: var(--primary-bg);
+  color: var(--primary-text);
+}
+
+/* The upstream global material is transparent by design; a floating drawer needs its own backing. */
+@layer vcp-ui.next-shell {
+  @media (width <= 768px) {
+    #sidebar.open {
+      background: var(--primary-bg, Canvas) !important;
+    }
+  }
+}
+
+@media (width <= 768px) {
+  #sidebar {
+    position: fixed;
+    inset: var(--next-topbar-height) auto 0 0;
+    z-index: 120;
+    max-width: 90vw;
+    height: auto;
+
+    box-shadow: 3px 0 24px #152a4433;
+    transition: none;
+  }
+
+  [id="resizerLeft"] {
+    display: none;
+  }
+
+  [id="topicName"] {
+    display: none;
+  }
+}

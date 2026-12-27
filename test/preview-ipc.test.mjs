@@ -60,6 +60,21 @@ async function setupFixtures(t) {
   return { dir, ws, ws2, pic };
 }
 
+test('scope change clears previous grants and fences a pending native picker', async t => {
+  const { ws, pic } = await setupFixtures(t);
+  const pending = deferred();
+  const h = createHarness((_, options) => options.properties.includes('openDirectory')
+    ? { canceled: false, filePaths: [ws] } : pending.promise);
+  t.after(h.dispose);
+  const { handle } = await h.invoke({ v: 1, op: 'pickWorkspace' });
+  assert.ok(handle);
+  const late = h.invoke({ v: 1, op: 'pickImage' });
+  assert.equal(await h.invoke({ v: 1, op: 'clear' }), true);
+  pending.resolve({ canceled: false, filePaths: [pic] });
+  assert.deepEqual(await late, { error: 'UNAVAILABLE' });
+  assert.deepEqual(await h.invoke({ v: 1, op: 'list', handle }), { error: 'UNAVAILABLE' });
+});
+
 test('preview IPC enforces trusted sender and mainFrame origin', async () => {
   const h = createHarness();
   try {

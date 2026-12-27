@@ -13,6 +13,12 @@ contextBridge.exposeInMainWorld('fold', {
   },
 });
 
+contextBridge.exposeInMainWorld('windowControls', {
+  minimize: () => ipcRenderer.send('fold:window', 'minimize'),
+  maximize: () => ipcRenderer.send('fold:window', 'maximize'),
+  close: () => ipcRenderer.send('fold:window', 'close'),
+});
+
 const directory = (op, data) => ipcRenderer.invoke('fold:registry', { v: 1, op, ...data });
 contextBridge.exposeInMainWorld('foldRegistry', {
   enabled: process.argv.includes('--threadfold-directory'),
@@ -27,6 +33,7 @@ contextBridge.exposeInMainWorld('foldRegistry', {
 
 const preview = (op, data) => ipcRenderer.invoke('fold:preview', { v: 1, op, ...data });
 contextBridge.exposeInMainWorld('foldPreview', {
+  clear: () => preview('clear'),
   pickImage: () => preview('pickImage'),
   pickWorkspace: () => preview('pickWorkspace'),
   list: handle => preview('list', { handle }),

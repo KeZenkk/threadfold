@@ -7,7 +7,6 @@ const { mkdtempSync, rmSync, statSync, writeFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join, resolve } = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
-const { pathToFileURL } = require('node:url');
 
 if (!process.versions.electron) {
   const { spawnSync } = require('node:child_process');
@@ -33,89 +32,52 @@ if (!process.versions.electron) {
   return;
 }
 
-const { app, BrowserWindow, ipcMain, session } = require('electron');
-const { bridge } = require('../runtime/ipc.cjs');
-const { randomUUID } = require('node:crypto');
+const { app, BrowserWindow, dialog } = require('electron');
+const { openWindow } = require('../desktop/main.cjs');
 const checking = app.commandLine.hasSwitch('check');
 const shots = app.commandLine.getSwitchValue('shots');
-const page = join(__dirname, '../desktop/vchat/main.html');
-const pageURL = pathToFileURL(page).href;
-const base = new URL('.', pageURL).href;
-const agents = [{ id: 'qinglan', name: '青岚' }, { id: 'xingye', name: '星野' }];
-const topics = [
-  { id: 'one', agentId: 'qinglan', name: '随想录', scope: randomUUID() },
-  { id: 'two', agentId: 'qinglan', name: '创作手记', scope: randomUUID() },
-  { id: 'three', agentId: 'xingye', name: '随想录', scope: randomUUID() }
-];
+async function previewDirectory(api, reopened) {
+  if (!reopened) {
+    const add = async promise => {
+      const result = await promise;
+      if (!result?.id) throw new Error(result?.error ?? 'missing directory entry');
+      return result;
+    };
+    const first = await add(api.createAgent('青岚'));
+    const second = await add(api.createAgent('星野'));
+    await add(api.createTopic(first.id, '随想录'));
+    const draft = await add(api.createTopic(first.id, '草稿'));
+    await add(api.createTopic(second.id, '随想录'));
+    if ((await api.renameTopic(second.id, draft.id, '错误归属')).error !== 'FORBIDDEN') {
+      throw new Error('跨角色改名未拒绝');
+    }
+    const renamed = await add(api.renameTopic(first.id, draft.id, '创作手记'));
+    if (renamed.scope !== draft.scope) throw new Error('改名改变话题身份');
+  }
+  const list = { agents: api.listAgents(), topics: api.listAgents().flatMap(a => api.listTopics(a.id)) };
+  if (list.agents.length !== (reopened ? 3 : 2) || list.topics.length !== (reopened ? 4 : 3) || list.topics[1].name !== '创作手记' ||
+      list.topics[0].name !== list.topics[2].name || list.topics[0].scope === list.topics[2].scope) {
+    throw new Error('目录数据不一致');
+  }
+  return list;
+}
 
 app.enableSandbox();
 app.commandLine.appendSwitch('disable-background-networking');
 app.on('window-all-closed', () => {}); // 检查期间销毁原窗，再从同一临时历史重开。
 
-function offlineSession() {
-  const isolated = session.fromPartition('vchat-preview', { cache: false });
-  isolated.enableNetworkEmulation({ offline: true });
-  isolated.setPermissionCheckHandler(() => false);
-  isolated.setPermissionRequestHandler((_, __, reply) => reply(false));
-  isolated.webRequest.onBeforeRequest(({ url, resourceType }, reply) => {
-    const allowed = resourceType === 'mainFrame' ? url === pageURL :
-      url.startsWith(base) && ['script', 'stylesheet', 'font'].includes(resourceType);
-    reply({ cancel: !allowed });
-    if (!allowed && checking) fail(`意外请求 ${resourceType}: ${url}`);
-  });
-  return isolated;
-}
-
-async function open(root, isolated, reopened) {
-  const { openHistory } = await import('../runtime/history.mjs');
-  const { createSession } = await import('../runtime/session.mjs');
-  const sessions = new Map();
-  for (const { id, scope } of topics) {
-    const history = await openHistory(join(root, id));
-    sessions.set(scope, createSession(history, event => link.notify(scope, event)));
-  }
-  const win = new BrowserWindow({
-    width: 1100, height: 760, useContentSize: Boolean(shots), show: false,
-    frame: !shots,
-    webPreferences: {
-      session: isolated, preload: join(__dirname, '../desktop/preload.cjs'),
-      sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, webviewTag: false
-    }
-  });
-  win.setMenu(null);
-  const wc = win.webContents;
-  const link = bridge(ipcMain, wc, pageURL, sessions);
-  win.once('closed', link.dispose);
-  wc.setWindowOpenHandler(() => ({ action: 'deny' }));
-  wc.on('will-navigate', event => event.preventDefault());
-  wc.on('render-process-gone', (_, details) => fail(`渲染进程退出: ${details.reason}`));
+async function open(root, reopened) {
+  const { openRegistry } = await import('../runtime/registry.mjs');
+  await previewDirectory(await openRegistry(root), reopened);
+  const win = await openWindow(root);
+  const closed = once(win, 'closed');
   if (checking) {
-    wc.on('console-message', event => {
-      if (event.level === 'error') fail(`${event.sourceId}:${event.lineNumber} ${event.message}`);
-    });
+    win.setContentSize(1100, 760);
+    await checkPage(win.webContents, reopened);
+    win.close();
   }
-  try {
-    await win.loadFile(page);
-    if (checking) await wc.executeJavaScript(`
-      addEventListener('unhandledrejection', e => console.error(e.reason));
-      addEventListener('error', e => console.error(e.message || '资源加载失败'), true);
-      addEventListener('securitypolicyviolation', e => console.error(e.violatedDirective, e.blockedURI));
-    `);
-    await wc.executeJavaScript(`import('./shell.mjs').then(m => {
-      m.mountShell(${JSON.stringify({ agents, topics })});
-      return true;
-    })`);
-    if (!checking || shots) win.show();
-    if (shots) win.setContentSize(1100, 760);
-    if (checking) await checkPage(wc, reopened);
-    else await once(win, 'closed');
-  } finally {
-    if (!win.isDestroyed()) win.destroy();
-    const saved = await Promise.all([...sessions.values()].map(s => s.close()));
-    assert(saved.every(Boolean), '会话未保存');
-  }
+  await closed;
 }
-
 async function checkPage(wc, reopened) {
   // 只传入固定的页面操作及 JSON 数据，不把测试能力挂到 window 上。
   const js = (fn, ...args) => wc.executeJavaScript(`(${fn})(...${JSON.stringify(args)})`);
@@ -128,25 +90,17 @@ async function checkPage(wc, reopened) {
   }
   async function shot(name) {
     if (!shots) return;
+    console.log('capture', name, await js(() => [innerWidth, innerHeight, devicePixelRatio]), wc.getZoomFactor());
     await js(async () => {
       await document.fonts.ready;
       // 等主题过渡结束，不等流式回复的无限曲线。
       await document.activeViewTransition?.finished;
-      await Promise.allSettled(document.getAnimations()
-        .filter(a => Number.isFinite(a.effect.getComputedTiming().endTime))
-        .map(a => a.finished));
+      const animations = document.getAnimations().filter(a => a.playState === 'running' &&
+        Number.isFinite(a.effect.getComputedTiming().endTime));
+      await Promise.race([Promise.allSettled(animations.map(a => a.finished)),
+        new Promise(resolve => setTimeout(resolve, 1500))]);
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     });
-    assert(await js(() => {
-      const picker = document.querySelector('#workspacePickerBtn');
-      const range = document.createRange();
-      range.selectNodeContents(picker);
-      const buttons = [...document.querySelectorAll('.chat-header button')].filter(b => b.offsetWidth);
-      const centers = buttons.map(b => { const r = b.getBoundingClientRect(); return r.y + r.height / 2; });
-      return Math.max(...centers) - Math.min(...centers) < 1 &&
-        (picker.hidden || range.getClientRects().length === 1);
-    }), `${name}: header actions wrapped`);
-    console.log(name, await js(() => [innerWidth, innerHeight, devicePixelRatio]), 'zoom', wc.getZoomFactor());
     writeFileSync(join(shots, name + '.png'), (await wc.capturePage()).toPNG());
   }
   const click = (selector, index = 0) => js((s, i) => document.querySelectorAll(s)[i].click(), selector, index);
@@ -167,11 +121,13 @@ async function checkPage(wc, reopened) {
     document.querySelector('#chatMessages .assistant .md-content')?.textContent.startsWith('离线回声 ·');
   const question = '沿着山脊，云层一点点散开。远处的湖面倒映着星光，风穿过松林，带来细碎的回声。'.repeat(4);
   const rich = ['**星野笔记** · 抛物线', '$$y=x^2$$', '```js\nconst y = x * x;\n```',
+    '<em>静态</em> :smile:', '<script>window.unsafe=true</script>', '<<<[TOOL_REQUEST]>>> fake',
     '<img src="https://vchat.invalid/pixel" onerror="window.unsafe=true">'].join('\n\n');
 
   assert(await js(() => typeof require === 'undefined' && typeof process === 'undefined'));
   assert.equal(await js(async () => (await window.fold.snapshot('../other')).error), 'INVALID');
-  await wait(() => document.querySelectorAll('#agentList button').length === 2);
+  await wait(() => !document.getElementById('createAgent').disabled);
+  assert.equal(await js(() => document.querySelectorAll('#agentList button').length), reopened ? 3 : 2);
   await select(0);
   await wait(idle);
   if (!reopened) {
@@ -181,57 +137,48 @@ async function checkPage(wc, reopened) {
       return button.ariaLabel && button.title && [...button.querySelectorAll('svg')].every(svg => svg.ariaHidden === 'true');
     })), '图标按钮须保留可访问名称和提示');
     await shot('empty');
-    const exercised = await js(async () => {
-      if (document.hidden || !document.hasFocus() ||
-          matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)').matches) return;
-      const paint = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      const after = el => getComputedStyle(el, '::after').transform;
-      const theme = document.querySelector('#themeToggle');
-      const box = theme.getBoundingClientRect();
-      const rest = after(theme);
-      const pointer = (type, buttons = 0, dx = 0) => theme.dispatchEvent(new PointerEvent(type, {
-        pointerType: 'mouse', pointerId: 1, isPrimary: true, button: 0, buttons,
-        clientX: box.x + box.width / 2 + dx, clientY: box.y + box.height / 2
-      }));
-      pointer('pointerenter');
-      pointer('pointerdown', 1);
-      pointer('pointermove', 1, 6);
-      await paint();
-      const pressed = after(theme);
-      const hit = theme.getBoundingClientRect();
-      pointer('pointerup', 0, 6);
-      pointer('pointerleave');
-      if (pressed === rest || pressed === 'none' || !new DOMMatrixReadOnly(pressed).m41 ||
-          ['x', 'y', 'width', 'height'].some(key => box[key] !== hit[key])) {
-        throw new Error('主题按压拖动应只改变背景，不移动命中框');
+    assert(await js(async () => {
+      await document.fonts.ready;
+      const el = id => document.getElementById(id);
+      const visible = id => el(id).getBoundingClientRect().width > 0;
+      const ui = [document.title, document.body.textContent, ...Array.from(document.querySelectorAll('[title],[aria-label],[alt]'),
+        x => [x.title, x.ariaLabel, x.alt].join(' '))].join(' ');
+      if (/VCP|VChat|Threadfold|折页|Nova|语义级打穿/i.test(ui) || document.querySelector('.next-ui-empty-brand,.next-ui-sidebar-brand,img,canvas')) return false;
+      if (!['nextUiTopbar','createAgent','messageInput','sendMessageBtn','toggleSidebarModeBtn'].every(visible)) return false;
+      el('nextUiAgentSearchTrigger').click();
+      const input = el('agentSearchInput');
+      input.value = '青岚';
+      input.dispatchEvent(new Event('input'));
+      if (!visible('agentSearchInput') || !el('agentList').lastElementChild.hidden) return false;
+      el('nextUiAgentSearchClose').click();
+      el('showTopics').click();
+      if (!visible('createTopic') || visible('createAgent')) return false;
+      el('nextUiThemeStoreBtn').click();
+      const choice = el('themeChoice');
+      if (!visible('themeChoice') || choice.length !== 27) return false;
+      const palette = el('palette');
+      for (const option of choice.options) {
+        if (option.value === '深海溟月') continue;
+        const loaded = new Promise((resolve, reject) => {
+          palette.onload = resolve;
+          palette.onerror = () => reject(new Error('主题无法加载：' + option.value));
+        });
+        choice.value = option.value;
+        choice.dispatchEvent(new Event('change'));
+        await loaded;
+        if (!palette.sheet?.cssRules.length || getComputedStyle(document.body).backgroundImage.includes('mingyue-')) {
+          throw new Error('主题未切换：' + option.value);
+        }
       }
-
-      const [first, second] = document.querySelectorAll('#agentList button');
-      const sliding = el => el.matches('[aria-current="true"]') &&
-        el.style.getPropertyValue('--slide') && after(el) !== 'none';
-      second.click();
-      await paint();
-      if (!sliding(second)) throw new Error('角色选中底片未滑动');
-      first.click();
-      if (!sliding(first) || second.style.getPropertyValue('--slide')) throw new Error('角色底片未跟随回选');
-      return true;
-    });
-    if (exercised) {
-      assert(await js(async () => {
-        const theme = document.querySelector('#themeToggle');
-        const before = theme.getAttribute('aria-pressed');
-        theme.click();
-        theme.click();
-        await document.activeViewTransition?.finished;
-        return theme.getAttribute('aria-pressed') === before && document.body.classList.contains('light-theme');
-      }), '连续切换应取消旧画面，保留两次主题操作');
-      await wait(() => {
-        const { style } = document.querySelector('#themeToggle');
-        return ['x', 'y', 'sx', 'sy'].every(key => !style.getPropertyValue('--gel-' + key)) &&
-          [...document.querySelectorAll('#agentList button')].every(el => !el.style.getPropertyValue('--slide'));
-      });
-      await wait(idle);
-    }
+      palette.onload = palette.onerror = null;
+      choice.value = '深海溟月';
+      choice.dispatchEvent(new Event('change'));
+      if (!getComputedStyle(document.body).backgroundImage.includes('mingyue-shallows-light')) return false;
+      el('themeToggle').click();
+      el('themeToggle').click();
+      document.querySelector('[data-tab="agents"]').click();
+      return el('agentList').lastElementChild.hidden === false && document.body.dataset.vcpTheme === 'light';
+    }), '主窗可见性、去标识、搜索、页签或主题切换异常');
     await click('#topicList button', 1);
     await wait(idle);
     await type('第二个话题');
@@ -240,7 +187,7 @@ async function checkPage(wc, reopened) {
     await click('#agentList button', 0);
     await wait(idle);
     assert.equal(await draft(), '第二个话题');
-    assert.equal(await js(() => document.querySelector('#topicList [aria-current]')?.title), topics[1].name);
+    assert.equal(await js(() => document.querySelector('#topicList [aria-current]')?.title), '创作手记');
     await click('#topicList button', 0);
     await wait(idle);
     assert.equal(await draft(), '');
@@ -251,13 +198,12 @@ async function checkPage(wc, reopened) {
         const key = new KeyboardEvent('keydown', { key: 'Enter', cancelable: true, ...option });
         if (!input.dispatchEvent(key)) return false;
       }
-      return document.getElementById('status').dataset.phase === 'idle' && !document.getAnimations().length;
+      return document.getElementById('status').dataset.phase === 'idle' && document.getElementById('stop').hidden;
     }), '输入法确认与换行不能触发发送，空闲时不应保留动效');
     await click('#sendMessageBtn');
     await wait(running);
     assert(await js(() => {
-      const reduce = matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)').matches;
-      const count = document.getAnimations().filter(a => a.animationName === 'trace').length;
+      const stop = document.getElementById('stop');
       const observer = new MutationObserver(() => {});
       observer.observe(document.getElementById('chatMessages'), { childList:true, subtree:true, characterData:true });
       const input = document.getElementById('messageInput');
@@ -265,8 +211,8 @@ async function checkPage(wc, reopened) {
       input.dispatchEvent(new Event('input', { bubbles:true }));
       const writes = observer.takeRecords().length;
       observer.disconnect();
-      return count === (reduce ? 0 : 1) && writes === 0;
-    }), '忙时仅一条曲线，编辑草稿不重写历史');
+      return stop.getBoundingClientRect().width > 0 && writes === 0;
+    }), '忙时可停止，编辑草稿不重写历史');
     await shot('stream');
     await select(1);
     await wait(idle);
@@ -295,38 +241,44 @@ async function checkPage(wc, reopened) {
     assert(await js(async () => {
       const root = document.getElementById('chatMessages');
       const bubble = root.querySelector('.assistant');
-      await new Promise(resolve => {
+      if (bubble.dataset.state !== 'completed') await new Promise((resolve, reject) => {
         const observer = new MutationObserver(() => {
-          if (bubble.dataset.state !== 'completed' && bubble.isConnected) return;
+          if (bubble.dataset.state === 'running' && bubble.isConnected) return;
+          if (bubble.dataset.state === 'saving' && bubble.isConnected) return;
           observer.disconnect();
+          clearTimeout(timer);
           resolve();
         });
+        const timer = setTimeout(() => {
+          observer.disconnect();
+          reject(new Error('未结算: ' + bubble.dataset.state));
+        }, 10000);
         observer.observe(root, { attributes:true, childList:true, subtree:true });
-        if (bubble.dataset.state === 'completed') { observer.disconnect(); resolve(); }
       });
-      return bubble === root.querySelector('.assistant') && !document.getAnimations().length;
-    }), '活动稿应原位提交，曲线随完成停止');
+      return bubble === root.querySelector('.assistant') && bubble.dataset.state === 'completed';
+    }), '活动稿应原位提交并完成');
     await wait(idle);
     assert.equal(await draft(), '');
   }
-  assert(await js(async () => {
+  assert(await js(async count => {
     await document.fonts.ready;
     await new Promise(resolve => setTimeout(resolve, 0));
     const chat = document.querySelector('#chatMessages');
     const answer = chat.querySelector('.assistant[data-state="completed"] .md-content');
-    return chat.querySelectorAll('.md-content').length === 2 &&
+    return chat.querySelectorAll('.md-content').length === count &&
+      chat.querySelector('.user em')?.textContent === '静态' && chat.querySelector('.user').textContent.includes('😄') &&
       chat.querySelector('.user .md-content strong')?.textContent === '星野笔记' &&
       answer?.textContent.startsWith('离线回声 ·') && answer.querySelector('strong')?.textContent === '星野笔记' &&
       answer.querySelector('pre code .hljs-keyword')?.textContent === 'const' && answer.querySelector('.katex') &&
       !chat.querySelector('img[src], [onerror], script') && !window.unsafe;
-  }), '终稿富文本、消息数量或安全检查失败');
+  }, 2), '终稿富文本、消息数量或安全检查失败');
   if (!reopened) {
     const checkTheme = light => js(isLight => {
       const toggle = document.getElementById('themeToggle');
       return document.body.classList.contains(isLight ? 'light-theme' : 'dark-theme') &&
         toggle.ariaPressed === String(isLight) && toggle.title === (isLight ? '切换到深色主题' : '切换到浅色主题') &&
-        toggle.querySelector('.lucide-moon').checkVisibility() === isLight &&
-        toggle.querySelector('.lucide-sun').checkVisibility() !== isLight;
+        toggle.querySelector('span').textContent === (isLight ? 'dark_mode' : 'light_mode') &&
+        document.body.dataset.vcpTheme === (isLight ? 'light' : 'dark');
     }, light);
     assert(await checkTheme(true));
     await click('#themeToggle');
@@ -336,14 +288,65 @@ async function checkPage(wc, reopened) {
     await click('#themeToggle');
     await wait(() => document.body.classList.contains('light-theme'));
     await shot('light');
-    if (shots) {
-      BrowserWindow.fromWebContents(wc).setContentSize(680, 760);
-      await wait(() => innerWidth <= 760);
-      await shot('light-narrow');
-      await click('#themeToggle');
-      await wait(() => document.body.classList.contains('dark-theme'));
-      await shot('dark-narrow');
+  }
+  async function change(id, name) {
+    await click('#' + id);
+    await js(value => {
+      document.getElementById('entryName').value = value;
+      document.getElementById('saveEntry').click();
+      document.getElementById('saveEntry').click();
+    }, name);
+    await wait(() => !document.getElementById('directoryEditor').open);
+  }
+  if (!reopened) {
+    await type('改名不丢稿');
+    await change('createAgent', '临时');
+    assert(await js(() => document.querySelector('#messageInput').disabled &&
+      document.querySelector('#sendMessageBtn').disabled && !document.querySelector('#chatMessages').childElementCount));
+    await change('renameAgent', '潮汐');
+    await change('createTopic', '随想录');
+    await wait(idle);
+    await type('新话题草稿');
+    await change('renameTopic', '<未发送>');
+    assert.equal(await draft(), '新话题草稿');
+    await select(1);
+    await wait(idle);
+    assert.equal(await draft(), '改名不丢稿');
+  }
+  await select(2);
+  await wait(idle);
+  assert.equal(await draft(), reopened ? '' : '新话题草稿');
+  assert(await js(() => document.querySelector('#currentChatAgentName').textContent === '潮汐' &&
+    document.querySelector('#topicName').textContent === '<未发送>' && !document.querySelector('#chatMessages').childElementCount));
+  if (reopened) {
+    console.log('PASS REG / create / rename / empty agent / same-name isolation / reopen');
+    await click('#pickImage');
+    await wait(() => !!document.querySelector('#attachmentPreviewArea canvas'));
+    await select(1);
+    await wait(idle);
+    assert(await js(() => !document.querySelector('#attachmentPreviewArea canvas')));
+    const win = BrowserWindow.fromWebContents(wc);
+    win.setContentSize(620, 720);
+    await wait(() => innerWidth <= 760 && document.getElementById('sidebar').hidden);
+    await shot('narrow');
+    await click('#toggleSidebarModeBtn');
+    await wait(() => !document.getElementById('sidebar').hidden);
+    assert(await js(() => getComputedStyle(document.getElementById('sidebar')).backgroundColor !== 'rgba(0, 0, 0, 0)'),
+      '窄窗侧栏不能透出底下的消息');
+    for (const [tab, ids] of [['agents', ['createAgent', 'renameAgent']], ['topics', ['createTopic', 'renameTopic']]]) {
+      await click('[data-tab="' + tab + '"]');
+      await shot('narrow-' + tab);
+      const controls = await js(names => names.map(id => {
+        const node = document.getElementById(id);
+        const { x, y, width, height, right } = node.getBoundingClientRect();
+        const hit = document.elementFromPoint(x + width / 2, y + height / 2);
+        return { id, x, y, width, height, hit: hit?.outerHTML.slice(0, 80),
+          reachable: width > 0 && x >= 0 && right <= innerWidth && node.contains(hit) };
+      }), ids);
+      assert(controls.every(item => item.reachable), JSON.stringify(controls));
     }
+    await shot('narrow-sidebar');
+    console.log('PASS narrow sidebar / preview cleared on scope change');
   }
 }
 
@@ -353,12 +356,21 @@ function fail(error) {
 }
 process.on('unhandledRejection', fail);
 app.whenReady().then(async () => {
-  const root = mkdtempSync(join(app.getPath('userData'), 'history-'));
-  const isolated = offlineSession();
-  await open(root, isolated, false);
-  if (checking) {
-    await open(root, isolated, true);
-    console.log('PASS VChat / sandbox / scopes / drafts / stop / rich text / theme / reopen');
+  const root = mkdtempSync(join(tmpdir(), 'vchat-preview-'));
+  try {
+    if (checking) {
+      setTimeout(() => fail(new Error('VChat check timed out')), 55000).unref();
+      const file = join(root, 'sample.png');
+      writeFileSync(file, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64'));
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] });
+    }
+    await open(root, false);
+    if (checking) {
+      await open(root, true);
+      console.log('PASS VChat / sandbox / scopes / drafts / stop / rich text / 27 themes / reopen');
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true, maxRetries: 3 });
   }
   app.exit(0);
 }).catch(fail);

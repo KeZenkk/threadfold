@@ -1,4 +1,6 @@
-# U01 主窗迁移对照（7d4bd82）
+# U01 主窗迁移对照（7d4bd82，历史基线）
+
+> 以下记录属于 #8 切换时的改编界面，非后续三页签主窗的验收结论。现行来源见 [SOURCES](../desktop/vchat/SOURCES.md)。
 
 来源与裁剪见 [SHELL](../desktop/vchat/SOURCES.md)、[RENDER](../desktop/vchat/render/SOURCES.md)。截图参照为隔离 VCPChat 0e1fd844，不是迁移时带本地改动的 7e73ac54；不可据此证明像素复刻。
 

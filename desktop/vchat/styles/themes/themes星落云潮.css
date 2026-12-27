@@ -1,0 +1,1426 @@
+/*
+ * styles/themes/themes星落云潮.css
+ * Theme Name: 星落绒云 · 汐梦星潮 (Starfall Cloud)
+ * Designed by 溟月 & 邹帅 for VCPChat
+ *
+ * Dark  : 流星暮野 / Starfall Twilight (#0B1534 深靛夜空 · #8F9FE8 星紫 · #F2A0BA 晚霞粉 · #75D8C4 星汐薄荷 · #FFD2A8 流星暖金)
+ * Light : 月下绒云 / Cloud Moonlit     (#F5F8FD 绒云白 · #1D3152 深靛墨字 · #E3B143 星星金 · #6685B4 雾云蓝 · #2F8A6B 草地绿)
+ *
+ * Companion Renderer Plugin: VCPStarfallCloud (auto-handshakes via --vcp-theme-id: "starfall-cloud")
+ * Fully aligned with VCP Next UI, ui-system tokens, and all 5 native Tool Presentation modes.
+ */
+
+/* =========================================================
+   Dark Theme (Default) · 流星暮野（深靛星潮通透玻璃）
+   ========================================================= */
+:root,
+body[data-vcp-theme="dark"] {
+    color-scheme: dark;
+
+    /* --- Theme Handshake & Global Airy Wallpaper Scope --- */
+    --vcp-theme-id: "starfall-cloud";
+    --vcp-theme-wallpaper-scope: global;
+    --chat-wallpaper-dark: none;
+
+    /* --- Starfall 5-Color Core Palette --- */
+    --sf-core: #FFF1F7;
+    --sf-pink: #F2A0BA;
+    --sf-pink-soft: #FFC0D1;
+    --sf-violet: #8F9FE8;
+    --sf-blue: #6F8FE8;
+    --sf-mint: #75D8C4;
+    --sf-gold: #FFD2A8;
+    --sf-glow: rgba(242, 160, 186, 0.28);
+    --sf-violet-glow: rgba(143, 159, 232, 0.24);
+    --sf-panel-line: rgba(193, 204, 246, 0.20);
+    --sf-horizon: linear-gradient(90deg, #8F9FE8 0%, #F2A0BA 52%, #75D8C4 100%);
+    --sf-horizon-loop: linear-gradient(90deg, #8F9FE8 0%, #F2A0BA 25%, #75D8C4 50%, #FFD2A8 75%, #8F9FE8 100%);
+
+    /* --- Base Colors --- */
+    --primary-bg: #0B1534;
+    --secondary-bg: #121F43;
+    --tertiary-bg: #07102A;
+    --accent-bg: #273862;
+    --border-color: rgba(143, 159, 232, 0.34);
+    --border-color-light: var(--border-color);
+    --accent-bg-light: var(--accent-bg);
+    --input-bg: rgba(11, 21, 52, 0.56);
+    --panel-bg-dark: rgba(10, 19, 48, 0.52);
+    --panel-bg: var(--panel-bg-dark);
+
+    /* --- Next UI Airy Glass Surfaces --- */
+    --next-theme-shell-bg-dark: rgba(9, 18, 46, 0.44);
+    --next-theme-surface-dark: rgba(18, 31, 67, 0.40);
+    --next-theme-chat-surface-dark: rgba(10, 20, 50, 0.14);
+    --next-theme-header-bg: linear-gradient(180deg, rgba(11, 21, 52, 0.48), rgba(11, 21, 52, 0.20));
+    --next-theme-hover-dark: rgba(143, 159, 232, 0.18);
+    --next-theme-border-dark: rgba(193, 204, 246, 0.22);
+    --next-theme-text-dark: #F5F3FF;
+    --next-theme-muted-dark: #B4C0DF;
+    --next-theme-shadow-dark: 0 18px 44px rgba(2, 7, 27, 0.34);
+    --next-theme-backdrop-filter: blur(15px) saturate(1.30) brightness(1.02);
+    --next-theme-surface-backdrop-filter: blur(15px) saturate(1.26);
+    --next-theme-material-sheen-dark: linear-gradient(
+        135deg,
+        rgba(143, 159, 232, 0.11) 0%,
+        rgba(242, 160, 186, 0.06) 50%,
+        rgba(117, 216, 196, 0.08) 100%
+    );
+
+    /* --- Text Colors --- */
+    --primary-text: #F5F3FF;
+    --secondary-text: #BDC5E1;
+    --highlight-text: #FFC0D1;
+    --primary-text-light: #F5F3FF;
+    --highlight-text-light: #FFC0D1;
+    --text-on-accent: #1A1430;
+    --placeholder-text: rgba(180, 192, 223, 0.60);
+    --quoted-text: #FFD2A8;
+    --user-text: #FFF7FB;
+    --agent-text: #F2F4FF;
+
+    /* --- Chat Bubbles --- */
+    --user-bubble-bg: rgba(242, 160, 186, 0.17);
+    --assistant-bubble-bg: rgba(17, 30, 66, 0.52);
+
+    /* --- Controls & Semantic Colors --- */
+    --button-bg: #F2A0BA;
+    --button-hover-bg: #FFC0D1;
+    --danger-color: #FF8796;
+    --danger-hover-bg: #FF667A;
+    --success-color: #75D8C4;
+    --warning-color: #FFD2A8;
+    --error-color: #FF8796;
+    --agent-emotion-color: #F2A0BA;
+
+    /* --- VCP UI System Tokens --- */
+    --vcp-ui-theme-accent: #F2A0BA;
+    --vcp-ui-theme-accent-hover: #FFC0D1;
+    --vcp-ui-theme-on-accent: #1A1430;
+    --vcp-ui-on-accent: #1A1430;
+    --vcp-ui-theme-border: rgba(143, 159, 232, 0.24);
+    --vcp-ui-info: #6F8FE8;
+    --vcp-ui-backdrop: rgba(4, 10, 28, 0.62);
+    --vcp-ui-composer-input: rgba(12, 23, 56, 0.54);
+    --vcp-ui-composer-border: rgba(143, 159, 232, 0.30);
+    --vcp-ui-composer-border-active: rgba(242, 160, 186, 0.66);
+    --vcp-ui-composer-foreground: #F5F3FF;
+    --vcp-ui-composer-placeholder: rgba(180, 192, 223, 0.56);
+
+    /* --- Notifications & Sidebar Tool Plates --- */
+    --notification-bg: rgba(15, 27, 62, 0.72);
+    --notification-header-bg: rgba(22, 37, 78, 0.76);
+    --notification-border: rgba(242, 160, 186, 0.34);
+    --tool-bubble-bg: rgba(24, 42, 80, 0.46);
+    --tool-bubble-border: rgba(117, 216, 196, 0.66);
+
+    /* --- Legacy Tool Result / Summary Surfaces --- */
+    --tool-result-bg: linear-gradient(145deg, rgba(13, 29, 67, 0.76), rgba(28, 44, 88, 0.70));
+    --tool-result-border-color: rgba(117, 216, 196, 0.28);
+    --tool-result-text-color: #EDF2FF;
+    --tool-result-shadow: 0 10px 26px rgba(2, 7, 27, 0.22);
+    --tool-result-header-border-color: rgba(117, 216, 196, 0.18);
+    --tool-result-name-color: #9EE8DA;
+    --tool-result-name-bg: rgba(117, 216, 196, 0.12);
+    --tool-result-item-key-color: #FFC0D1;
+    --tool-result-item-value-color: #DDE5FF;
+    --tool-result-item-link-color: #A9C0FF;
+    --tool-result-item-strong-color: #FFF0B8;
+    --tool-result-footer-color: #AEB9D8;
+
+    --tool-summary-bg: linear-gradient(145deg, rgba(19, 36, 78, 0.76), rgba(33, 52, 99, 0.68));
+    --tool-summary-border-color: rgba(143, 159, 232, 0.26);
+    --tool-summary-header-border-color: rgba(193, 204, 246, 0.14);
+    --tool-summary-title-color: #B8C7FF;
+    --tool-summary-text-color: #EDF2FF;
+    --tool-summary-muted-color: #AEB9D8;
+    --tool-summary-shadow: 0 10px 24px rgba(2, 7, 27, 0.20);
+    --tool-summary-chip-bg: rgba(255, 255, 255, 0.06);
+    --tool-summary-chip-border: rgba(193, 204, 246, 0.15);
+    --tool-summary-chip-color: #E9EDFF;
+    --role-divider-color: #91A0CC;
+
+    /* --- RGB Channels --- */
+    --rgb-secondary-bg-dark: 18, 31, 67;
+    --rgb-secondary-bg-light: 18, 31, 67;
+    --highlight-text-rgb: 255, 192, 209;
+
+    /* --- Markdown / Code / Modal / Canvas --- */
+    --code-bg: rgba(7, 15, 38, 0.66);
+    --modal-bg: rgba(10, 20, 50, 0.94);
+    --highlight-bg: rgba(255, 192, 209, 0.26);
+    --table-border-color: rgba(143, 159, 232, 0.24);
+    --table-text-color: #EEF1FF;
+    --table-bg-color: rgba(11, 22, 54, 0.46);
+    --table-header-bg-color: rgba(39, 56, 98, 0.64);
+    --table-header-text-color: #FFC0D1;
+    --table-row-even-bg-color: rgba(143, 159, 232, 0.05);
+    --table-row-hover-bg-color: rgba(242, 160, 186, 0.10);
+    --vcp-canvas-bg: #0F1C40;
+    --vcp-canvas-text-color: #E6EBFF;
+    --vcp-canvas-border-color: rgba(143, 159, 232, 0.28);
+    --vcp-canvas-dots-color: #75D8C4;
+
+    /* --- Typography & Highlight Tokens (Dark) --- */
+    --sf-code-bg: rgba(7, 15, 38, 0.66);
+    --sf-code-border: rgba(143, 159, 232, 0.28);
+    --sf-code-text: #DFE6FA;
+    --sf-inline-code-bg: rgba(143, 159, 232, 0.14);
+    --sf-inline-code-border: rgba(143, 159, 232, 0.26);
+    --sf-inline-code-text: #FFC7D7;
+    --sf-link: #8EE4D3;
+    --sf-link-hover: #FFC0D1;
+    --sf-quote-bg: linear-gradient(90deg, rgba(143, 159, 232, 0.14), rgba(242, 160, 186, 0.05) 48%, transparent 82%);
+    --sf-selection: rgba(242, 160, 186, 0.34);
+    --sf-mark-bg: rgba(255, 210, 168, 0.24);
+    --sf-hl-comment: #7686B0;
+    --sf-hl-keyword: #F2A0BA;
+    --sf-hl-builtin: #FFD2A8;
+    --sf-hl-string: #75D8C4;
+    --sf-hl-number: #F8D49D;
+    --sf-hl-title: #A5B8FF;
+    --sf-hl-meta: #D7B4F3;
+
+    /* --- Popover / Hover / Star Tokens --- */
+    --sf-pop-line: rgba(193, 204, 246, 0.22);
+    --sf-pop-shadow: 0 16px 38px rgba(2, 7, 27, 0.36);
+    --sf-pop-sheen: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    --sf-hover-tint: linear-gradient(105deg, rgba(143, 159, 232, 0.16), rgba(242, 160, 186, 0.11));
+    --sf-hover-tint-strong: linear-gradient(105deg, rgba(143, 159, 232, 0.26), rgba(242, 160, 186, 0.18));
+    --sf-star: #FFD98C;
+    --sf-star-hover: #FFE7B4;
+    --sf-hot: #FFD2A8;
+
+    /* --- Scrollbar & Shimmer --- */
+    --scrollbar-track: rgba(11, 21, 52, 0.26);
+    --scrollbar-thumb: rgba(143, 159, 232, 0.48);
+    --scrollbar-thumb-hover: rgba(242, 160, 186, 0.80);
+    --shimmer-color-transparent: rgba(143, 159, 232, 0.08);
+    --shimmer-color-highlight: rgba(255, 192, 209, 0.48);
+
+    /* --- Readability & Presentation --- */
+    --panel-text-shadow: 0 1px 4px rgba(4, 10, 28, 0.76);
+    --chat-presentation-divider-color: rgba(143, 159, 232, 0.32);
+    --chat-presentation-surface-filter: blur(16px) saturate(120%);
+
+    /* --- Starfall Motion Physics --- */
+    --sf-ease-velvet: cubic-bezier(0.22, 1, 0.36, 1);
+    --sf-ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+body {
+    isolation: isolate;
+    background-color: var(--tertiary-bg);
+    background-image: var(--chat-wallpaper-dark);
+    background-size: cover;
+    background-position: center 46%;
+    background-repeat: no-repeat;
+    background-attachment: fixed;
+    --chat-presentation-surface:
+        linear-gradient(145deg,
+            color-mix(in srgb, var(--panel-bg-dark) 84%, rgba(143, 159, 232, 0.12)),
+            color-mix(in srgb, var(--panel-bg-dark) 72%, transparent) 46%,
+            color-mix(in srgb, var(--panel-bg-dark) 80%, rgba(242, 160, 186, 0.08)));
+}
+
+/* =========================================================
+   Light Theme · 月下绒云（晴朗绒白 × 星金雾蓝轻纱）
+   ========================================================= */
+body.light-theme,
+body[data-vcp-theme="light"] {
+    color-scheme: light;
+
+    /* --- Theme Handshake & Wallpaper Interface --- */
+    --vcp-theme-id: "starfall-cloud";
+    --vcp-theme-wallpaper-scope: global;
+    --chat-wallpaper-light: none;
+    background-image: var(--chat-wallpaper-light);
+    background-size: cover;
+    background-position: center 58%;
+    background-repeat: no-repeat;
+    background-attachment: fixed;
+
+    /* --- Starfall Cloud Daylight Palette --- */
+    --sf-core: #FFFFFF;
+    --sf-pink: #D97E98;
+    --sf-pink-soft: #E6A7B6;
+    --sf-violet: #7B90C2;
+    --sf-blue: #6685B4;
+    --sf-mint: #2F8A6B;
+    --sf-gold: #E3B143;
+    --sf-glow: rgba(227, 177, 67, 0.24);
+    --sf-violet-glow: rgba(102, 133, 180, 0.18);
+    --sf-panel-line: rgba(88, 111, 148, 0.18);
+    --sf-horizon: linear-gradient(90deg, #6685B4 0%, #E3B143 52%, #2F8A6B 100%);
+    --sf-horizon-loop: linear-gradient(90deg, #6685B4 0%, #E3B143 25%, #2F8A6B 50%, #D97E98 75%, #6685B4 100%);
+
+    /* --- Base Colors --- */
+    --primary-bg: #F5F8FD;
+    --secondary-bg: #FBFDFF;
+    --tertiary-bg: #E8EEF8;
+    --accent-bg: #E2E9F5;
+    --border-color: rgba(102, 133, 180, 0.24);
+    --border-color-light: var(--border-color);
+    --accent-bg-light: var(--accent-bg);
+    --input-bg: rgba(252, 254, 255, 0.68);
+    --panel-bg-light: rgba(248, 251, 255, 0.56);
+    --panel-bg: var(--panel-bg-light);
+
+    /* --- Next UI Airy Cloud Surfaces --- */
+    --next-theme-shell-bg: rgba(247, 250, 255, 0.50);
+    --next-theme-surface: rgba(253, 254, 255, 0.48);
+    --next-theme-chat-surface: rgba(248, 251, 255, 0.14);
+    --next-theme-header-bg: linear-gradient(180deg, rgba(250, 252, 255, 0.66), rgba(250, 252, 255, 0.34));
+    --next-theme-hover: rgba(102, 133, 180, 0.14);
+    --next-theme-border: rgba(102, 133, 180, 0.20);
+    --next-theme-text: #1D3152;
+    --next-theme-muted: #596B87;
+    --next-theme-shadow: 0 16px 36px rgba(36, 59, 91, 0.13);
+    --next-theme-backdrop-filter: blur(13px) saturate(1.22) brightness(1.03);
+    --next-theme-surface-backdrop-filter: blur(12px) saturate(1.18);
+    --next-theme-material-sheen: linear-gradient(
+        135deg,
+        rgba(255, 255, 255, 0.52) 0%,
+        rgba(102, 133, 180, 0.08) 54%,
+        rgba(227, 177, 67, 0.10) 100%
+    );
+
+    /* --- Text Colors (Deep Indigo Ink) --- */
+    --primary-text: #1D3152;
+    --secondary-text: #4F6382;
+    --highlight-text: #A86F0E;
+    --primary-text-light: #1D3152;
+    --highlight-text-light: #7A5208;
+    --text-on-accent: #172945;
+    --placeholder-text: rgba(89, 107, 135, 0.64);
+    --quoted-text: #27697F;
+    --user-text: #1D3152;
+    --agent-text: #1D3152;
+
+    /* --- Chat Bubbles --- */
+    --user-bubble-bg: rgba(229, 178, 65, 0.22);
+    --assistant-bubble-bg: rgba(250, 253, 255, 0.64);
+
+    /* --- Controls & Semantic Colors --- */
+    --button-bg: #E3B143;
+    --button-hover-bg: #F0C45C;
+    --danger-color: #D95C68;
+    --danger-hover-bg: #C94656;
+    --success-color: #2F8A6B;
+    --warning-color: #7A520F;
+    --error-color: #D95C68;
+    --agent-emotion-color: #D3A232;
+
+    /* --- VCP UI System Tokens --- */
+    --vcp-ui-theme-accent: #E3B143;
+    --vcp-ui-theme-accent-hover: #F0C45C;
+    --vcp-ui-theme-on-accent: #172945;
+    --vcp-ui-on-accent: #172945;
+    --vcp-ui-theme-border: rgba(102, 133, 180, 0.26);
+    --vcp-ui-info: #4F6EA8;
+    --vcp-ui-backdrop: rgba(29, 49, 82, 0.26);
+    --vcp-ui-composer-input: rgba(252, 254, 255, 0.72);
+    --vcp-ui-composer-border: rgba(102, 133, 180, 0.26);
+    --vcp-ui-composer-border-active: rgba(211, 162, 50, 0.68);
+    --vcp-ui-composer-foreground: #1D3152;
+    --vcp-ui-composer-placeholder: rgba(89, 107, 135, 0.58);
+
+    /* --- Notifications & Sidebar Tool Plates --- */
+    --notification-bg: rgba(250, 253, 255, 0.80);
+    --notification-header-bg: rgba(238, 245, 253, 0.84);
+    --notification-border: rgba(211, 162, 50, 0.30);
+    --tool-bubble-bg: rgba(238, 249, 245, 0.62);
+    --tool-bubble-border: rgba(47, 138, 107, 0.62);
+
+    /* --- Legacy Tool Result / Summary Surfaces --- */
+    --tool-result-bg: linear-gradient(145deg, rgba(250, 253, 255, 0.92), rgba(226, 235, 248, 0.88));
+    --tool-result-border-color: rgba(47, 138, 107, 0.24);
+    --tool-result-text-color: #243553;
+    --tool-result-shadow: 0 9px 22px rgba(36, 59, 91, 0.10);
+    --tool-result-header-border-color: rgba(47, 138, 107, 0.16);
+    --tool-result-name-color: #246F58;
+    --tool-result-name-bg: rgba(47, 138, 107, 0.10);
+    --tool-result-item-key-color: #9B6813;
+    --tool-result-item-value-color: #354966;
+    --tool-result-item-link-color: #315F91;
+    --tool-result-item-strong-color: #80520B;
+    --tool-result-footer-color: #64748B;
+
+    --tool-summary-bg: linear-gradient(145deg, rgba(251, 253, 255, 0.92), rgba(229, 237, 249, 0.88));
+    --tool-summary-border-color: rgba(102, 133, 180, 0.22);
+    --tool-summary-header-border-color: rgba(102, 133, 180, 0.14);
+    --tool-summary-title-color: #45658F;
+    --tool-summary-text-color: #243553;
+    --tool-summary-muted-color: #687995;
+    --tool-summary-shadow: 0 8px 20px rgba(36, 59, 91, 0.10);
+    --tool-summary-chip-bg: rgba(102, 133, 180, 0.08);
+    --tool-summary-chip-border: rgba(102, 133, 180, 0.15);
+    --tool-summary-chip-color: #354966;
+    --role-divider-color: #7182A0;
+
+    /* --- RGB Channels --- */
+    --rgb-secondary-bg-dark: 251, 253, 255;
+    --rgb-secondary-bg-light: 251, 253, 255;
+    --highlight-text-rgb: 168, 111, 14;
+
+    /* --- Markdown / Code / Modal / Canvas --- */
+    --code-bg: rgba(242, 247, 254, 0.82);
+    --modal-bg: rgba(250, 252, 255, 0.96);
+    --highlight-bg: rgba(227, 177, 67, 0.30);
+    --table-border-color: rgba(102, 133, 180, 0.24);
+    --table-text-color: #243553;
+    --table-bg-color: rgba(252, 254, 255, 0.78);
+    --table-header-bg-color: rgba(226, 235, 248, 0.86);
+    --table-header-text-color: #8A5B0C;
+    --table-row-even-bg-color: rgba(102, 133, 180, 0.05);
+    --table-row-hover-bg-color: rgba(227, 177, 67, 0.12);
+    --vcp-canvas-bg: #F7FAFE;
+    --vcp-canvas-text-color: #243553;
+    --vcp-canvas-border-color: rgba(102, 133, 180, 0.24);
+    --vcp-canvas-dots-color: #2F8A6B;
+
+    /* --- Typography & Highlight Tokens (Light) --- */
+    --sf-code-bg: rgba(247, 250, 255, 0.80);
+    --sf-code-border: rgba(102, 133, 180, 0.20);
+    --sf-code-text: #223452;
+    --sf-inline-code-bg: rgba(102, 133, 180, 0.12);
+    --sf-inline-code-border: rgba(102, 133, 180, 0.24);
+    --sf-inline-code-text: #2C5182;
+    --sf-link: #246F58;
+    --sf-link-hover: #A86F0E;
+    --sf-quote-bg: linear-gradient(90deg, rgba(102, 133, 180, 0.12), rgba(227, 177, 67, 0.06) 48%, transparent 82%);
+    --sf-selection: rgba(227, 177, 67, 0.28);
+    --sf-mark-bg: rgba(227, 177, 67, 0.26);
+    --sf-hl-comment: #7688A4;
+    --sf-hl-keyword: #B04569;
+    --sf-hl-builtin: #9B6210;
+    --sf-hl-string: #217358;
+    --sf-hl-number: #A65628;
+    --sf-hl-title: #2E5285;
+    --sf-hl-meta: #6B5299;
+
+    /* --- Popover / Hover / Star Tokens (Light) --- */
+    --sf-pop-line: rgba(102, 133, 180, 0.22);
+    --sf-pop-shadow: 0 14px 32px rgba(36, 59, 91, 0.15);
+    --sf-pop-sheen: inset 0 1px 0 rgba(255, 255, 255, 0.84);
+    --sf-hover-tint: linear-gradient(105deg, rgba(102, 133, 180, 0.12), rgba(227, 177, 67, 0.10));
+    --sf-hover-tint-strong: linear-gradient(105deg, rgba(227, 177, 67, 0.20), rgba(102, 133, 180, 0.12));
+    --sf-star: #AF7510;
+    --sf-star-hover: #8A5C0C;
+    --sf-hot: #B07D16;
+
+    /* --- Scrollbar & Shimmer --- */
+    --scrollbar-track: rgba(102, 133, 180, 0.10);
+    --scrollbar-thumb: rgba(102, 133, 180, 0.44);
+    --scrollbar-thumb-hover: rgba(211, 162, 50, 0.72);
+    --shimmer-color-transparent: rgba(102, 133, 180, 0.06);
+    --shimmer-color-highlight: rgba(227, 177, 67, 0.34);
+
+    /* --- Readability & Presentation --- */
+    --panel-text-shadow: 0 1px 2px rgba(255, 255, 255, 0.75);
+    --chat-presentation-divider-color: rgba(102, 133, 180, 0.32);
+    --chat-presentation-surface-filter: none;
+    --chat-presentation-surface:
+        linear-gradient(145deg,
+            rgba(252, 254, 255, 0.94),
+            rgba(240, 246, 253, 0.90) 48%,
+            rgba(250, 243, 226, 0.88));
+}
+
+/* =========================================================
+   Starfall Paradigm I · Airy Glass Shell & Specular Star-Rim
+   Zero nested backdrop-filter inside chat bubbles or tool cards!
+   ========================================================= */
+.tool-bubble {
+    backdrop-filter: blur(14px) saturate(122%) !important;
+    -webkit-backdrop-filter: blur(14px) saturate(122%) !important;
+    border-left: 3px solid var(--tool-bubble-border) !important;
+    border-radius: 4px 10px 10px 10px !important;
+    box-shadow: 0 6px 18px rgba(4, 10, 28, 0.16);
+}
+
+.sidebar {
+    box-shadow: 8px 0 30px rgba(4, 10, 28, 0.16);
+}
+
+.notifications-sidebar {
+    box-shadow: -8px 0 30px rgba(4, 10, 28, 0.16);
+}
+
+.title-bar::after {
+    content: "";
+    position: absolute;
+    left: 10px;
+    right: 10px;
+    bottom: 0;
+    height: 1px;
+    pointer-events: none;
+    background: var(--sf-horizon);
+    opacity: 0.56;
+}
+
+/* Sidebar active & hover states */
+.sidebar .agent-list li,
+.sidebar .topic-list .topic-item {
+    border: 1px solid transparent;
+}
+
+.sidebar .agent-list li:hover,
+.sidebar .topic-list .topic-item:hover {
+    border-color: color-mix(in srgb, var(--border-color) 42%, transparent);
+    background: var(--sf-hover-tint);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 6px 16px rgba(2, 7, 27, 0.12);
+}
+
+.sidebar .agent-list li.active,
+.sidebar .topic-list .topic-item.active,
+.agents-header .sidebar-subtab-item-active {
+    border-color: color-mix(in srgb, var(--highlight-text) 34%, transparent);
+    background: var(--sf-hover-tint-strong);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.12),
+        0 8px 20px rgba(2, 7, 27, 0.16),
+        0 0 16px var(--sf-violet-glow);
+}
+
+.sidebar-tab-button.active::after,
+.sidebar-tab-button.active:hover::after,
+.sidebar-tab-button.active:focus-visible::after {
+    background: var(--sf-horizon);
+    box-shadow: 0 0 10px var(--sf-glow);
+}
+
+/* Registered CSS property for smooth Starfall spine tide animation */
+@property --sf-spine-color {
+    syntax: "<color>";
+    inherits: false;
+    initial-value: #75D8C4;
+}
+
+@keyframes starfallTidePulse {
+    0%, 100% {
+        --sf-spine-color: #75D8C4;
+    }
+    50% {
+        --sf-spine-color: #F2A0BA;
+    }
+}
+
+@keyframes starfallTidePulseLight {
+    0%, 100% {
+        --sf-spine-color: #2F8A6B;
+    }
+    50% {
+        --sf-spine-color: #E3B143;
+    }
+}
+
+/* Bubble-Mode Only: Respect Panel / Immersive / Messenger presentation modes! */
+body:not(.chat-presentation-panel):not(.chat-presentation-immersive):not(.chat-presentation-messenger)
+    .message-item.user:not(.user-bubble-ui-disabled) .md-content {
+    box-sizing: border-box;
+    --sf-spine-color: #F2A0BA;
+    background:
+        linear-gradient(180deg, var(--sf-spine-color) 0, color-mix(in srgb, var(--sf-spine-color) 20%, transparent) 96px, transparent 100%) right top / 2.5px 100% no-repeat,
+        linear-gradient(
+            142deg,
+            rgba(22, 26, 62, 0.50) 0%,
+            rgba(143, 86, 134, 0.28) 56%,
+            rgba(86, 82, 152, 0.24) 100%
+        ) !important;
+    border: 1px solid rgba(255, 192, 209, 0.28) !important;
+    border-radius: 16px 4px 16px 16px !important;
+    box-shadow: inset 0 1px 0 rgba(255, 241, 247, 0.12), 0 10px 26px rgba(4, 10, 28, 0.20) !important;
+    text-shadow: 0 1px 2px rgba(4, 10, 28, 0.36);
+}
+
+body:not(.chat-presentation-panel):not(.chat-presentation-immersive):not(.chat-presentation-messenger)
+    .message-item:is(.agent, .assistant) .md-content {
+    box-sizing: border-box;
+    --sf-spine-color: #75D8C4;
+    background:
+        linear-gradient(180deg, var(--sf-spine-color) 0, color-mix(in srgb, var(--sf-spine-color) 20%, transparent) 96px, transparent 100%) left top / 2.5px 100% no-repeat,
+        linear-gradient(
+            162deg,
+            rgba(14, 26, 60, 0.54) 0%,
+            rgba(28, 42, 86, 0.44) 100%
+        ) !important;
+    border: 1px solid rgba(143, 159, 232, 0.26) !important;
+    border-radius: 4px 16px 16px 16px !important;
+    box-shadow: inset 0 1px 0 rgba(220, 228, 255, 0.10), 0 10px 26px rgba(4, 10, 28, 0.20) !important;
+    text-shadow: 0 1px 2px rgba(4, 10, 28, 0.36);
+}
+
+/* Specular 4-Corner Starlight Rim (Bubble Mode Only) */
+body:not(.chat-presentation-panel):not(.chat-presentation-immersive):not(.chat-presentation-messenger)
+    .message-item:is(.user:not(.user-bubble-ui-disabled), .agent, .assistant) .md-content::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    padding: 1px;
+    background:
+        radial-gradient(circle 44px at 0% 0%, rgba(143, 159, 232, 0.56), transparent),
+        radial-gradient(circle 40px at 100% 0%, rgba(242, 160, 186, 0.48), transparent),
+        radial-gradient(circle 34px at 0% 100%, rgba(117, 216, 196, 0.30), transparent),
+        radial-gradient(circle 30px at 100% 100%, rgba(255, 210, 168, 0.18), transparent);
+    -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+    pointer-events: none;
+}
+
+body:not(.chat-presentation-panel):not(.chat-presentation-immersive):not(.chat-presentation-messenger)
+    .message-item.streaming:is(.agent, .assistant) .md-content {
+    animation: starfallTidePulse 2.8s ease-in-out infinite;
+}
+
+/* Light Mode Bubbles: Cloud Silk & Starlight Gold (Bubble Mode Only) */
+body:is(.light-theme, [data-vcp-theme="light"]):not(.chat-presentation-panel):not(.chat-presentation-immersive):not(.chat-presentation-messenger)
+    .message-item.user:not(.user-bubble-ui-disabled) .md-content {
+    --sf-spine-color: #D39B28;
+    background:
+        linear-gradient(180deg, var(--sf-spine-color) 0, color-mix(in srgb, var(--sf-spine-color) 20%, transparent) 96px, transparent 100%) right top / 2.5px 100% no-repeat,
+        linear-gradient(
+            142deg,
+            rgba(255, 252, 240, 0.72) 0%,
+            rgba(244, 224, 173, 0.46) 100%
+        ) !important;
+    border: 1px solid rgba(211, 162, 50, 0.28) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.84), 0 8px 22px rgba(36, 59, 91, 0.09) !important;
+    text-shadow: none;
+}
+
+body:is(.light-theme, [data-vcp-theme="light"]):not(.chat-presentation-panel):not(.chat-presentation-immersive):not(.chat-presentation-messenger)
+    .message-item:is(.agent, .assistant) .md-content {
+    --sf-spine-color: #2F8A6B;
+    background:
+        linear-gradient(180deg, var(--sf-spine-color) 0, color-mix(in srgb, var(--sf-spine-color) 20%, transparent) 96px, transparent 100%) left top / 2.5px 100% no-repeat,
+        linear-gradient(
+            170deg,
+            rgba(253, 254, 255, 0.72) 0%,
+            rgba(232, 241, 252, 0.62) 100%
+        ) !important;
+    border: 1px solid rgba(102, 133, 180, 0.22) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.88), 0 8px 22px rgba(36, 59, 91, 0.09) !important;
+    text-shadow: none;
+}
+
+body:is(.light-theme, [data-vcp-theme="light"]):not(.chat-presentation-panel):not(.chat-presentation-immersive):not(.chat-presentation-messenger)
+    .message-item:is(.user:not(.user-bubble-ui-disabled), .agent, .assistant) .md-content::before {
+    background:
+        radial-gradient(circle 42px at 0% 0%, rgba(102, 133, 180, 0.42), transparent),
+        radial-gradient(circle 40px at 100% 0%, rgba(227, 177, 67, 0.44), transparent),
+        radial-gradient(circle 32px at 0% 100%, rgba(47, 138, 107, 0.26), transparent),
+        radial-gradient(circle 28px at 100% 100%, rgba(255, 255, 255, 0.55), transparent);
+}
+
+body:is(.light-theme, [data-vcp-theme="light"]):not(.chat-presentation-panel):not(.chat-presentation-immersive):not(.chat-presentation-messenger)
+    .message-item.streaming:is(.agent, .assistant) .md-content {
+    animation: starfallTidePulseLight 2.8s ease-in-out infinite;
+}
+
+/* Streaming Specular Rim Breath */
+@keyframes starfallRimBreath {
+    0%, 100% { opacity: 0.42; }
+    50% { opacity: 1; }
+}
+
+body:not(.chat-presentation-panel):not(.chat-presentation-immersive):not(.chat-presentation-messenger)
+    .message-item.streaming:is(.agent, .assistant) .md-content::before {
+    animation: starfallRimBreath 2.4s ease-in-out infinite;
+}
+
+/* =========================================================
+   High-Contrast Composer, Send Button & Orbital Focus Ring
+   (Never sets overflow: hidden on .chat-input-card!)
+   ========================================================= */
+html body:not(.light-theme):not([data-vcp-theme="light"]) .vcp-ui-scope :is(#sendMessageBtn, .chat-send-button):not(:disabled) {
+    background: linear-gradient(135deg, #F2A0BA 0%, #9E8CE8 100%) !important;
+    color: #1A1430 !important;
+}
+
+html body:not(.light-theme):not([data-vcp-theme="light"]) .vcp-ui-scope :is(#sendMessageBtn, .chat-send-button):not(.stopping-mode, .queue-send-mode, :disabled) {
+    box-shadow: 0 4px 16px rgba(242, 160, 186, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.42);
+}
+
+html body:not(.light-theme):not([data-vcp-theme="light"]) .vcp-ui-scope :is(#sendMessageBtn, .chat-send-button) svg,
+html body:not(.light-theme):not([data-vcp-theme="light"]) .vcp-ui-scope :is(#sendMessageBtn, .chat-send-button) .vcp-ui-icon {
+    color: #1A1430 !important;
+    stroke: #1A1430 !important;
+}
+
+html body:is(.light-theme, [data-vcp-theme="light"]) .vcp-ui-scope :is(#sendMessageBtn, .chat-send-button):not(:disabled) {
+    background: linear-gradient(135deg, #E3B143 0%, #D48E54 100%) !important;
+    color: #172945 !important;
+}
+
+html body:is(.light-theme, [data-vcp-theme="light"]) .vcp-ui-scope :is(#sendMessageBtn, .chat-send-button):not(.stopping-mode, .queue-send-mode, :disabled) {
+    box-shadow: 0 4px 14px rgba(211, 162, 50, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+html body:is(.light-theme, [data-vcp-theme="light"]) .vcp-ui-scope :is(#sendMessageBtn, .chat-send-button) svg,
+html body:is(.light-theme, [data-vcp-theme="light"]) .vcp-ui-scope :is(#sendMessageBtn, .chat-send-button) .vcp-ui-icon {
+    color: #172945 !important;
+    stroke: #172945 !important;
+}
+
+/* Airy Composer Shell */
+html main.main-content > .chat-input-area.vcp-ui-scope .chat-input-card {
+    background: var(--vcp-ui-composer-input) !important;
+    border: 1px solid var(--vcp-ui-composer-border) !important;
+    box-shadow: 0 10px 30px rgba(4, 10, 28, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.10) !important;
+}
+
+html main.main-content > .chat-input-area.vcp-ui-scope .chat-input-card:focus-within {
+    border-color: var(--vcp-ui-composer-border-active) !important;
+    box-shadow: 0 12px 34px rgba(4, 10, 28, 0.26), 0 0 20px var(--sf-glow) !important;
+}
+
+html main.main-content > .chat-input-area.vcp-ui-scope .chat-input-card.drag-over {
+    border-color: var(--sf-mint) !important;
+    box-shadow: 0 0 26px color-mix(in srgb, var(--sf-mint) 32%, transparent) !important;
+}
+
+/* Orbital Starlight Focus Ring (::after + mask, zero overflow clipping) */
+@property --sf-ring-angle {
+    syntax: "<angle>";
+    inherits: false;
+    initial-value: 0deg;
+}
+
+@keyframes starfallRingSpin {
+    to { --sf-ring-angle: 360deg; }
+}
+
+html main.main-content > .chat-input-area.vcp-ui-scope .chat-input-card::after {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    border-radius: inherit;
+    padding: 1.5px;
+    background: conic-gradient(from var(--sf-ring-angle), #8F9FE8, #F2A0BA, #75D8C4, #FFD2A8, #8F9FE8);
+    -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.3s var(--sf-ease-velvet);
+}
+
+html body:is(.light-theme, [data-vcp-theme="light"]) main.main-content > .chat-input-area.vcp-ui-scope .chat-input-card::after {
+    background: conic-gradient(from var(--sf-ring-angle), #6685B4, #E3B143, #2F8A6B, #D97E98, #6685B4);
+}
+
+html main.main-content > .chat-input-area.vcp-ui-scope .chat-input-card:focus-within::after {
+    opacity: 0.88;
+    animation: starfallRingSpin 6.5s linear infinite;
+}
+
+/* Quick Model Picker Popup */
+html .vcp-ui-scope .vcp-model-select-menu,
+html .vcp-ui-scope .vcp-model-picker-popup {
+    background: rgba(11, 21, 52, 0.94) !important;
+    backdrop-filter: blur(18px) saturate(130%);
+    -webkit-backdrop-filter: blur(18px) saturate(130%);
+    border-color: rgba(143, 159, 232, 0.32) !important;
+    box-shadow: 0 14px 36px rgba(2, 7, 27, 0.44) !important;
+}
+
+html body:is(.light-theme, [data-vcp-theme="light"]) .vcp-ui-scope .vcp-model-select-menu,
+html body:is(.light-theme, [data-vcp-theme="light"]) .vcp-ui-scope .vcp-model-picker-popup {
+    background: rgba(251, 253, 255, 0.96) !important;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    border-color: rgba(102, 133, 180, 0.28) !important;
+    box-shadow: 0 12px 30px rgba(36, 59, 91, 0.14) !important;
+}
+
+/* =========================================================
+   Native-Harmonized Tool Ecosystem (All 5 Presentation Modes)
+   ========================================================= */
+:is(.vcp-tool-use-bubble, .vcp-tool-call-summary-bubble):not(.vcp-tool-presented) {
+    --vcp-chat-tool-accent: #F2A0BA;
+    --vcp-chat-tool-surface: rgba(20, 34, 72, 0.68);
+    --vcp-chat-tool-border: rgba(242, 160, 186, 0.28);
+}
+
+.vcp-tool-result-bubble:not(.vcp-tool-presented) {
+    --vcp-chat-tool-accent: #75D8C4;
+    --vcp-chat-tool-surface: rgba(15, 31, 66, 0.68);
+    --vcp-chat-tool-border: rgba(117, 216, 196, 0.28);
+}
+
+body:is(.light-theme, [data-vcp-theme="light"]) :is(.vcp-tool-use-bubble, .vcp-tool-call-summary-bubble):not(.vcp-tool-presented) {
+    --vcp-chat-tool-accent: #C78F1C;
+    --vcp-chat-tool-surface: rgba(255, 252, 242, 0.84);
+    --vcp-chat-tool-border: rgba(211, 162, 50, 0.26);
+}
+
+body:is(.light-theme, [data-vcp-theme="light"]) .vcp-tool-result-bubble:not(.vcp-tool-presented) {
+    --vcp-chat-tool-accent: #2F8A6B;
+    --vcp-chat-tool-surface: rgba(242, 251, 248, 0.84);
+    --vcp-chat-tool-border: rgba(47, 138, 107, 0.24);
+}
+
+/* Subtle Starfall tint for Next UI grouped/compact/inline/process containers */
+html[data-ui-mode="next"] .vcp-ui-scope :is([data-vcp-tool-presentation="grouped"], [data-vcp-tool-presentation="compact"]) .vcp-tool-process-body,
+html[data-ui-mode="next"] .vcp-ui-scope [data-vcp-tool-presentation] .vcp-tool-presented.expanded > :is(.vcp-tool-details, .vcp-tool-result-collapsible-content, .vcp-tool-call-summary-content) {
+    background: rgba(15, 28, 62, 0.60);
+    border-color: rgba(143, 159, 232, 0.28);
+}
+
+html[data-ui-mode="next"] body:is(.light-theme, [data-vcp-theme="light"]) .vcp-ui-scope :is([data-vcp-tool-presentation="grouped"], [data-vcp-tool-presentation="compact"]) .vcp-tool-process-body,
+html[data-ui-mode="next"] body:is(.light-theme, [data-vcp-theme="light"]) .vcp-ui-scope [data-vcp-tool-presentation] .vcp-tool-presented.expanded > :is(.vcp-tool-details, .vcp-tool-result-collapsible-content, .vcp-tool-call-summary-content) {
+    background: rgba(250, 253, 255, 0.82);
+    border-color: rgba(102, 133, 180, 0.20);
+}
+
+html[data-ui-mode="next"] .vcp-ui-scope :is(.vcp-tool-row-toggle, .vcp-tool-process-toggle)[aria-expanded="true"] .vcp-tool-row-chevron {
+    color: var(--highlight-text);
+}
+
+/* Tool Call Summary Status Chips (Starfall semantic colors) */
+.vcp-tool-call-summary-chip.status-success {
+    --tool-summary-chip-color: #9EE8DA;
+    --tool-summary-chip-bg: rgba(117, 216, 196, 0.20);
+    --tool-summary-chip-border: rgba(117, 216, 196, 0.48);
+    --tool-summary-status-bg: #1F7A68;
+    --tool-summary-status-text: #FFFFFF;
+}
+
+.vcp-tool-call-summary-chip.status-timeout {
+    --tool-summary-chip-color: #FFD2A8;
+    --tool-summary-chip-bg: rgba(255, 210, 168, 0.14);
+    --tool-summary-chip-border: rgba(255, 210, 168, 0.42);
+    --tool-summary-status-bg: #9A6B2F;
+    --tool-summary-status-text: #FFFFFF;
+}
+
+.vcp-tool-call-summary-chip.status-failure {
+    --tool-summary-chip-color: #FFB3BE;
+    --tool-summary-chip-bg: rgba(255, 135, 150, 0.15);
+    --tool-summary-chip-border: rgba(255, 135, 150, 0.44);
+    --tool-summary-status-bg: #C2333F;
+    --tool-summary-status-text: #FFFFFF;
+}
+
+.vcp-tool-call-summary-chip.status-rejected {
+    --tool-summary-chip-color: #FFC9A3;
+    --tool-summary-chip-bg: rgba(255, 184, 120, 0.13);
+    --tool-summary-chip-border: rgba(255, 184, 120, 0.40);
+    --tool-summary-status-bg: #B46A28;
+    --tool-summary-status-text: #FFFFFF;
+}
+
+.vcp-tool-call-summary-chip.status-cancelled,
+.vcp-tool-call-summary-chip.status-skipped {
+    --tool-summary-chip-color: #C3CCF6;
+    --tool-summary-chip-bg: rgba(143, 159, 232, 0.13);
+    --tool-summary-chip-border: rgba(143, 159, 232, 0.36);
+    --tool-summary-status-bg: #4A5680;
+    --tool-summary-status-text: #FFFFFF;
+}
+
+body:is(.light-theme, [data-vcp-theme="light"]) .vcp-tool-call-summary-chip.status-success {
+    --tool-summary-chip-color: #246F58;
+    --tool-summary-chip-bg: rgba(47, 138, 107, 0.12);
+    --tool-summary-chip-border: rgba(47, 138, 107, 0.38);
+    --tool-summary-status-bg: #246F58;
+    --tool-summary-status-text: #FFFFFF;
+}
+
+body:is(.light-theme, [data-vcp-theme="light"]) .vcp-tool-call-summary-chip.status-timeout {
+    --tool-summary-chip-color: #8A5C0C;
+    --tool-summary-chip-bg: rgba(211, 162, 50, 0.12);
+    --tool-summary-chip-border: rgba(211, 162, 50, 0.38);
+    --tool-summary-status-bg: #9C6C10;
+    --tool-summary-status-text: #FFFFFF;
+}
+
+body:is(.light-theme, [data-vcp-theme="light"]) .vcp-tool-call-summary-chip.status-failure {
+    --tool-summary-chip-color: #C94656;
+    --tool-summary-chip-bg: rgba(217, 92, 104, 0.10);
+    --tool-summary-chip-border: rgba(217, 92, 104, 0.36);
+    --tool-summary-status-bg: #C94656;
+    --tool-summary-status-text: #FFFFFF;
+}
+
+body:is(.light-theme, [data-vcp-theme="light"]) .vcp-tool-call-summary-chip.status-rejected {
+    --tool-summary-chip-color: #A05A1A;
+    --tool-summary-chip-bg: rgba(211, 122, 50, 0.10);
+    --tool-summary-chip-border: rgba(211, 122, 50, 0.34);
+    --tool-summary-status-bg: #A05A1A;
+    --tool-summary-status-text: #FFFFFF;
+}
+
+body:is(.light-theme, [data-vcp-theme="light"]) .vcp-tool-call-summary-chip.status-cancelled,
+body:is(.light-theme, [data-vcp-theme="light"]) .vcp-tool-call-summary-chip.status-skipped {
+    --tool-summary-chip-color: #596B87;
+    --tool-summary-chip-bg: rgba(102, 133, 180, 0.09);
+    --tool-summary-chip-border: rgba(102, 133, 180, 0.30);
+    --tool-summary-status-bg: #687995;
+    --tool-summary-status-text: #FFFFFF;
+}
+
+/* Maid & Valet Diaries (Starfall Horizon Top Line — No Nested Blur) */
+.maid-diary-bubble,
+.maid-diary-update-bubble {
+    background:
+        var(--sf-horizon) top / 100% 2px no-repeat,
+        linear-gradient(135deg, rgba(16, 28, 62, 0.68) 0%, rgba(44, 34, 76, 0.60) 100%) !important;
+    border: 1px solid rgba(143, 159, 232, 0.32) !important;
+    border-radius: 13px !important;
+    box-shadow: 0 8px 24px rgba(4, 10, 28, 0.22) !important;
+}
+
+body:is(.light-theme, [data-vcp-theme="light"]) :is(.maid-diary-bubble, .maid-diary-update-bubble) {
+    background:
+        var(--sf-horizon) top / 100% 2px no-repeat,
+        linear-gradient(135deg, rgba(252, 254, 255, 0.84) 0%, rgba(235, 243, 253, 0.74) 100%) !important;
+    border-color: rgba(102, 133, 180, 0.28) !important;
+    color: #1D3152 !important;
+}
+
+/* =========================================================
+   Starfall Paradigm II · Spring Tactility, Avatar Halo & Scrollbar
+   ========================================================= */
+.header-button,
+.title-bar-button,
+.next-ui-icon-button,
+.next-ui-tab,
+#sendMessageBtn,
+.chat-send-button,
+.copy-code-button {
+    transition:
+        transform 0.22s var(--sf-ease-spring),
+        background-color 0.2s var(--sf-ease-velvet),
+        color 0.18s ease,
+        box-shadow 0.22s var(--sf-ease-velvet) !important;
+}
+
+.header-button:active,
+.title-bar-button:active,
+.next-ui-icon-button:active,
+#sendMessageBtn:active,
+.chat-send-button:active,
+.copy-code-button:active {
+    transform: scale(0.93) !important;
+}
+
+.header-button:hover,
+.title-bar-button:hover {
+    color: var(--highlight-text) !important;
+    background-color: rgba(143, 159, 232, 0.14) !important;
+    transform: translateY(-1px);
+}
+
+body:is(.light-theme, [data-vcp-theme="light"]) :is(.header-button, .title-bar-button):hover {
+    color: #A86F0E !important;
+    background-color: rgba(227, 177, 67, 0.14) !important;
+}
+
+/* Streaming Avatar Starlight Halo (yields to .speaking-active) */
+@keyframes starfallAvatarHalo {
+    0%, 100% {
+        box-shadow: 0 0 0 2px rgba(143, 159, 232, 0.86), 0 0 12px 2px rgba(242, 160, 186, 0.36);
+    }
+    50% {
+        box-shadow: 0 0 0 2px rgba(117, 216, 196, 0.90), 0 0 15px 3px rgba(117, 216, 196, 0.40);
+    }
+}
+
+@keyframes starfallAvatarHaloLight {
+    0%, 100% {
+        box-shadow: 0 0 0 2px rgba(102, 133, 180, 0.78), 0 0 10px 2px rgba(102, 133, 180, 0.28);
+    }
+    50% {
+        box-shadow: 0 0 0 2px rgba(227, 177, 67, 0.86), 0 0 14px 3px rgba(227, 177, 67, 0.34);
+    }
+}
+
+.message-item.streaming:is(.agent, .assistant):not(.speaking-active) .chat-avatar {
+    animation: starfallAvatarHalo 2.4s ease-in-out infinite;
+}
+
+body:is(.light-theme, [data-vcp-theme="light"]) .message-item.streaming:is(.agent, .assistant):not(.speaking-active) .chat-avatar {
+    animation: starfallAvatarHaloLight 2.4s ease-in-out infinite;
+}
+
+/* Vertical Starfall Horizon Scrollbar */
+::-webkit-scrollbar {
+    width: 6px !important;
+    height: 6px !important;
+}
+
+::-webkit-scrollbar-track {
+    background: var(--scrollbar-track) !important;
+}
+
+::-webkit-scrollbar-thumb {
+    background: linear-gradient(180deg, #8F9FE8, #F2A0BA 54%, #75D8C4) !important;
+    border-radius: 8px !important;
+}
+
+::-webkit-scrollbar-thumb:hover {
+    background: linear-gradient(180deg, #A8B6F5, #FFC0D1 54%, #95E7D7) !important;
+}
+
+body:is(.light-theme, [data-vcp-theme="light"]) ::-webkit-scrollbar-thumb {
+    background: linear-gradient(180deg, #6685B4, #E3B143 54%, #2F8A6B) !important;
+}
+
+body:is(.light-theme, [data-vcp-theme="light"]) ::-webkit-scrollbar-thumb:hover {
+    background: linear-gradient(180deg, #4F6EA8, #F0C45C 54%, #38A37F) !important;
+}
+
+::-webkit-scrollbar-corner {
+    background: transparent;
+}
+
+/* Strict Focus Contract (preserves main composer & ui-system focus ownership) */
+:focus-visible:not(#messageInput):not(.chat-message-input):not(.vcp-ui-scope *) {
+    outline: 2px solid var(--highlight-text);
+    outline-offset: 2px;
+}
+
+/* =========================================================
+   Starfall Typography · Markdown, Code Horizon Drift & Tables
+   ========================================================= */
+@keyframes starfallHorizonDrift {
+    from { background-position: 0 0, 0 0; }
+    to { background-position: -220px 0, 0 0; }
+}
+
+.message-item .md-content pre {
+    background:
+        var(--sf-horizon) top / 100% 2px no-repeat,
+        var(--sf-code-bg);
+    border: 1px solid var(--sf-code-border);
+    border-radius: 10px;
+    padding: 12px 14px;
+    color: var(--sf-code-text);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 6px 18px rgba(4, 10, 28, 0.16);
+    text-shadow: none;
+}
+
+.message-item .md-content pre:hover {
+    background:
+        var(--sf-horizon-loop) 0 0 / 220px 2px repeat-x,
+        var(--sf-code-bg);
+    animation: starfallHorizonDrift 2.6s linear infinite;
+}
+
+.message-item .md-content pre code,
+.message-item.streaming .md-content .vcp-stream-code-line {
+    color: var(--sf-code-text);
+    text-shadow: none;
+}
+
+.message-item .md-content pre .hljs-comment { color: var(--sf-hl-comment); font-style: italic; }
+.message-item .md-content pre :is(.hljs-keyword, .hljs-selector-tag, .hljs-literal) { color: var(--sf-hl-keyword); }
+.message-item .md-content pre :is(.hljs-built_in, .hljs-type) { color: var(--sf-hl-builtin); }
+.message-item .md-content pre :is(.hljs-string, .hljs-attr, .hljs-regexp) { color: var(--sf-hl-string); }
+.message-item .md-content pre :is(.hljs-number, .hljs-symbol) { color: var(--sf-hl-number); }
+.message-item .md-content pre :is(.hljs-title, .hljs-class .hljs-title, .hljs-function .hljs-title, .hljs-section) { color: var(--sf-hl-title); }
+.message-item .md-content pre .hljs-params { color: var(--sf-code-text); }
+.message-item .md-content pre :is(.hljs-meta, .hljs-variable, .hljs-template-variable) { color: var(--sf-hl-meta); }
+
+.message-item .md-content :not(pre) > code {
+    background: var(--sf-inline-code-bg);
+    border: 1px solid var(--sf-inline-code-border);
+    color: var(--sf-inline-code-text);
+    border-radius: 5px;
+    padding: 0.12em 0.42em;
+    text-shadow: none;
+}
+
+.message-item .md-content pre .vcp-code-copy-button {
+    border: 1px solid var(--sf-code-border);
+    background: color-mix(in srgb, var(--sf-code-bg) 72%, var(--accent-bg));
+    color: var(--secondary-text);
+    border-radius: 6px;
+    transition: color 0.16s ease, border-color 0.16s ease, box-shadow 0.2s var(--sf-ease-velvet);
+}
+
+.message-item .md-content pre .vcp-code-copy-button:hover {
+    color: var(--highlight-text);
+    border-color: color-mix(in srgb, var(--highlight-text) 52%, transparent);
+    box-shadow: 0 0 12px var(--sf-glow);
+}
+
+.message-item .md-content blockquote {
+    border-left: 3px solid transparent;
+    border-image: linear-gradient(180deg, var(--sf-violet), var(--sf-pink), var(--sf-mint)) 1;
+    background: var(--sf-quote-bg);
+    padding: 0.38em 0.95em;
+    margin-left: 0;
+    border-radius: 0 8px 8px 0;
+    color: var(--secondary-text);
+}
+
+.message-item .md-content :is(h1, h2) {
+    padding-bottom: 0.28em;
+    background: var(--sf-horizon) left bottom / 100% 1px no-repeat;
+}
+
+.message-item .md-content h3 {
+    color: color-mix(in srgb, var(--highlight-text) 56%, var(--primary-text));
+}
+
+.message-item .md-content hr {
+    height: 1px;
+    border: none;
+    background: linear-gradient(90deg, transparent, rgba(143, 159, 232, 0.55) 28%, rgba(242, 160, 186, 0.55) 56%, rgba(117, 216, 196, 0.50) 78%, transparent);
+}
+
+.message-item .md-content :is(ul, ol) li::marker {
+    color: var(--highlight-text);
+}
+
+.message-item .md-content a {
+    color: var(--sf-link);
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, var(--sf-link) 42%, transparent);
+    text-underline-offset: 3px;
+    transition: color 0.16s ease, text-decoration-color 0.16s ease;
+}
+
+.message-item .md-content a:hover {
+    color: var(--sf-link-hover);
+    text-decoration-color: currentColor;
+}
+
+.message-item .md-content mark,
+.highlighted-tag {
+    background: var(--sf-mark-bg);
+    color: inherit;
+    border-radius: 4px;
+    padding: 0 0.2em;
+}
+
+.message-item .md-content table {
+    border-collapse: separate;
+    border-spacing: 0;
+    overflow: hidden;
+    border-radius: 10px;
+    border: 1px solid var(--sf-code-border);
+    background: color-mix(in srgb, var(--sf-code-bg) 62%, transparent);
+    color: var(--primary-text);
+    box-shadow: 0 6px 18px rgba(4, 10, 28, 0.14);
+}
+
+.message-item .md-content :is(th, td) {
+    border: 0;
+    border-bottom: 1px solid var(--sf-code-border);
+}
+
+.message-item .md-content :is(th, td) + :is(th, td) {
+    border-left: 1px solid var(--sf-code-border);
+}
+
+.message-item .md-content tr:last-child td {
+    border-bottom: 0;
+}
+
+.message-item .md-content th {
+    background: color-mix(in srgb, var(--accent-bg) 64%, transparent);
+    color: var(--primary-text);
+    letter-spacing: 0.02em;
+    box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--highlight-text) 46%, transparent);
+}
+
+.message-item .md-content tr:hover td {
+    background: color-mix(in srgb, var(--highlight-text) 8%, transparent);
+    transition: background-color 0.14s ease;
+}
+
+::selection {
+    background: var(--sf-selection);
+    color: var(--primary-text);
+}
+
+/* =========================================================
+   Side Pane Portrait Stage & Weather Forecast (减法美学)
+   ========================================================= */
+html body #sidePaneViewLauncher[data-launcher-portrait]:not([data-launcher-segment="notifications"]) .side-pane-launcher-portrait {
+    height: calc(var(--side-pane-portrait-height, 248px) + 96px);
+    -webkit-mask-image: linear-gradient(to bottom, black 0%, black 60%, color-mix(in srgb, black 55%, transparent) 78%, color-mix(in srgb, black 16%, transparent) 91%, transparent calc(100% - 6px));
+    mask-image: linear-gradient(to bottom, black 0%, black 60%, color-mix(in srgb, black 55%, transparent) 78%, color-mix(in srgb, black 16%, transparent) 91%, transparent calc(100% - 6px));
+}
+
+html body #sidePaneViewLauncher[data-launcher-portrait]:not([data-launcher-segment="notifications"]) .side-pane-launcher-profile {
+    height: 220px;
+    max-height: 220px;
+}
+
+html body #sidePaneViewLauncher:not([data-launcher-segment="notifications"]) .side-pane-open-tab-shell {
+    display: flex;
+    flex-direction: column;
+}
+
+html body #sidePaneViewLauncher:not([data-launcher-segment="notifications"]) .side-pane-open-tab-content,
+html body #sidePaneViewLauncher:not([data-launcher-segment="notifications"]) .side-pane-launcher-section[data-launcher-section="tools"]:not([hidden]) {
+    flex: 1 0 auto;
+}
+
+html body #sidePaneViewLauncher .side-pane-launcher-group[data-launcher-group="recommended"]:not([hidden]) {
+    margin-top: auto;
+    padding-top: 12px;
+    background: var(--sf-horizon) top / 100% 1px no-repeat;
+}
+
+.next-ui-weather-forecast {
+    width: 276px;
+    margin-block-start: 6px;
+    padding: 12px 12px 10px;
+    border: 1px solid var(--next-theme-border-dark, rgba(193, 204, 246, 0.22));
+    border-radius: 12px;
+    background:
+        var(--sf-horizon) top / 100% 2px no-repeat,
+        rgba(11, 21, 52, 0.90);
+    backdrop-filter: blur(16px) saturate(1.2);
+    -webkit-backdrop-filter: blur(16px) saturate(1.2);
+    box-shadow: 0 12px 32px rgba(2, 7, 27, 0.36);
+    color: var(--primary-text);
+}
+
+.next-ui-weather-forecast > strong {
+    margin-block-end: 2px;
+    padding-inline: 6px;
+    font-size: 11.5px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    color: var(--secondary-text);
+}
+
+.next-ui-weather-forecast > strong:not(:first-child) {
+    margin-block-start: 6px;
+    padding-block-start: 8px;
+    border-block-start-color: color-mix(in srgb, var(--secondary-text) 18%, transparent);
+}
+
+.next-ui-weather-forecast-row {
+    grid-template-columns: 46px 16px minmax(0, 1fr) auto;
+    padding: 4px 6px;
+    border-radius: 6px;
+}
+
+.next-ui-weather-forecast-row:hover {
+    background: color-mix(in srgb, var(--primary-text) 6%, transparent);
+}
+
+.next-ui-weather-forecast-row > :first-child,
+.next-ui-weather-forecast-row > :nth-child(2) {
+    color: var(--secondary-text);
+}
+
+.next-ui-weather-forecast-row > :last-child {
+    font-weight: 600;
+    color: var(--primary-text);
+}
+
+body:is(.light-theme, [data-vcp-theme="light"]) .next-ui-weather-forecast {
+    border-color: rgba(102, 133, 180, 0.20);
+    background:
+        var(--sf-horizon) top / 100% 2px no-repeat,
+        rgba(251, 253, 255, 0.95);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    box-shadow: 0 10px 28px rgba(36, 59, 91, 0.13);
+}
+
+/* =========================================================
+   VCP Ecosystem Surfaces (Modals, Ask-Nova, Audio, Popups)
+   ========================================================= */
+html .vcp-ui-scope .vcp-ui-modal,
+.modal-content,
+.confirm-dialog,
+.search-modal-content,
+.avatar-cropper-modal-content {
+    border-color: var(--sf-panel-line);
+    box-shadow: 0 24px 56px rgba(2, 7, 27, 0.42), var(--sf-pop-sheen);
+}
+
+html body:is(.light-theme, [data-vcp-theme="light"]) .vcp-ui-scope .vcp-ui-modal,
+body:is(.light-theme, [data-vcp-theme="light"]) :is(.modal-content, .confirm-dialog, .search-modal-content, .avatar-cropper-modal-content) {
+    background-color: var(--modal-bg);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    border-color: var(--sf-pop-line);
+    box-shadow: 0 18px 44px rgba(36, 59, 91, 0.16), var(--sf-pop-sheen);
+}
+
+html .vcp-ui-scope .next-ui-notification-menu,
+html .vcp-ui-scope #appTrayDrawer,
+.context-menu,
+#note-suggestion-popup,
+.emoticon-panel {
+    border: 1px solid var(--sf-pop-line);
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--secondary-bg) 88%, transparent);
+    box-shadow: var(--sf-pop-shadow), var(--sf-pop-sheen);
+    backdrop-filter: blur(18px) saturate(122%);
+    -webkit-backdrop-filter: blur(18px) saturate(122%);
+}
+
+html .vcp-ui-scope #appTrayDrawer::after {
+    background: color-mix(in srgb, var(--secondary-bg) 88%, transparent);
+    border-right-color: var(--sf-pop-line);
+    border-bottom-color: var(--sf-pop-line);
+}
+
+body:is(.light-theme, [data-vcp-theme="light"]) :is(.vcp-ui-scope .next-ui-notification-menu, .vcp-ui-scope #appTrayDrawer, .context-menu, #note-suggestion-popup, .emoticon-panel) {
+    background-color: var(--modal-bg);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    box-shadow: var(--sf-pop-shadow), var(--sf-pop-sheen);
+}
+
+body:is(.light-theme, [data-vcp-theme="light"]) .vcp-ui-scope #appTrayDrawer::after {
+    background-color: var(--modal-bg);
+    border-right-color: var(--sf-pop-line);
+    border-bottom-color: var(--sf-pop-line);
+}
+
+.context-menu-item:hover,
+.suggestion-item:hover,
+.suggestion-item.active,
+.emoticon-item:hover,
+.model-list li:hover {
+    background: var(--sf-hover-tint);
+}
+
+/* Ask-Nova Starfield Grid */
+html .vcp-ui-scope.ask-nova-scope .ask-nova-modal-host .ask-nova-workspace {
+    background:
+        linear-gradient(color-mix(in srgb, var(--sf-violet) 12%, transparent) 1px, transparent 1px),
+        linear-gradient(90deg, color-mix(in srgb, var(--sf-violet) 12%, transparent) 1px, transparent 1px),
+        radial-gradient(circle at 78% 8%, color-mix(in srgb, var(--sf-pink) 10%, transparent), transparent 44%),
+        var(--vcp-ui-bg-0);
+    background-size: 32px 32px, 32px 32px, auto, auto;
+}
+
+body:is(.light-theme, [data-vcp-theme="light"]) .vcp-ui-scope.ask-nova-scope .ask-nova-modal-host .ask-nova-workspace {
+    background:
+        linear-gradient(color-mix(in srgb, var(--sf-blue) 10%, transparent) 1px, transparent 1px),
+        linear-gradient(90deg, color-mix(in srgb, var(--sf-blue) 10%, transparent) 1px, transparent 1px),
+        radial-gradient(circle at 20% 6%, rgba(227, 177, 67, 0.08), transparent 40%),
+        var(--vcp-ui-bg-0);
+    background-size: 32px 32px, 32px 32px, auto, auto;
+}
+
+html .vcp-ui-scope.ask-nova-scope .ask-nova-modal-host .ask-nova-target-tab.active,
+html .vcp-ui-scope.ask-nova-scope .ask-nova-modal-host .ask-nova-composer button {
+    background: linear-gradient(135deg, var(--sf-pink), var(--sf-violet));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 4px 12px rgba(2, 7, 27, 0.20);
+}
+
+body:is(.light-theme, [data-vcp-theme="light"]) .vcp-ui-scope.ask-nova-scope .ask-nova-modal-host .ask-nova-target-tab.active,
+body:is(.light-theme, [data-vcp-theme="light"]) .vcp-ui-scope.ask-nova-scope .ask-nova-modal-host .ask-nova-composer button {
+    background: linear-gradient(135deg, var(--button-bg), #D79557);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.36), 0 4px 12px rgba(146, 99, 25, 0.16);
+}
+
+/* Audio Player */
+.vcp-audio-player {
+    --vcp-audio-bg: linear-gradient(145deg, rgba(19, 34, 76, 0.92), rgba(9, 19, 47, 0.95));
+    --vcp-audio-border: rgba(143, 159, 232, 0.26);
+    --vcp-audio-text: #F2F4FF;
+    --vcp-audio-muted: #AEB9D8;
+    --vcp-audio-accent: #FFC0D1;
+    --vcp-audio-accent-strong: #F2A0BA;
+    --vcp-audio-track: rgba(143, 159, 232, 0.24);
+    --vcp-audio-button-bg: rgba(255, 255, 255, 0.07);
+    --vcp-audio-button-hover: rgba(242, 160, 186, 0.16);
+    --vcp-audio-shadow: 0 14px 32px rgba(2, 7, 27, 0.30);
+}
+
+body:is(.light-theme, [data-vcp-theme="light"]) .vcp-audio-player {
+    --vcp-audio-bg: linear-gradient(145deg, rgba(252, 254, 255, 0.97), rgba(230, 238, 250, 0.96));
+    --vcp-audio-border: rgba(102, 133, 180, 0.20);
+    --vcp-audio-text: #1D3152;
+    --vcp-audio-muted: #687995;
+    --vcp-audio-accent: #C98F1F;
+    --vcp-audio-accent-strong: #A97512;
+    --vcp-audio-track: rgba(102, 133, 180, 0.20);
+    --vcp-audio-button-bg: rgba(102, 133, 180, 0.07);
+    --vcp-audio-button-hover: rgba(227, 177, 67, 0.16);
+    --vcp-audio-shadow: 0 12px 26px rgba(36, 59, 91, 0.12);
+}
+
+/* Presentation Mode Starlight Dividers */
+body.chat-presentation-panel .message-item ~ .message-item,
+body.chat-presentation-immersive .message-item ~ .message-item .details-and-bubble-wrapper {
+    border-top: 1px solid transparent;
+    border-image: linear-gradient(90deg,
+        transparent,
+        color-mix(in srgb, var(--sf-violet) 46%, transparent) 26%,
+        color-mix(in srgb, var(--sf-pink) 42%, transparent) 62%,
+        transparent) 1;
+}
+
+body:is(.light-theme, [data-vcp-theme="light"]).chat-presentation-panel .message-item ~ .message-item,
+body:is(.light-theme, [data-vcp-theme="light"]).chat-presentation-immersive .message-item ~ .message-item .details-and-bubble-wrapper {
+    border-image: linear-gradient(90deg,
+        transparent,
+        color-mix(in srgb, var(--sf-blue) 34%, transparent) 26%,
+        color-mix(in srgb, var(--button-bg) 32%, transparent) 62%,
+        transparent) 1;
+}
+
+/* Switches & Primary Buttons */
+.button-primary,
+.modal-content button[type="submit"],
+.invite-agent-button {
+    background: linear-gradient(135deg, var(--button-bg), color-mix(in srgb, var(--sf-violet) 44%, var(--button-bg)));
+    color: var(--text-on-accent);
+    box-shadow: 0 5px 14px rgba(2, 7, 27, 0.20), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+body:is(.light-theme, [data-vcp-theme="light"]) :is(.button-primary, .modal-content button[type="submit"], .invite-agent-button) {
+    background: linear-gradient(135deg, #E3B143, #D79557);
+    color: #172945;
+    box-shadow: 0 4px 12px rgba(146, 99, 25, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.40);
+}
+
+input:checked + .slider {
+    background: linear-gradient(135deg, var(--sf-pink), var(--sf-violet));
+    box-shadow: 0 0 12px var(--sf-glow), inset 0 1px 0 rgba(255, 255, 255, 0.20);
+}
+
+body:is(.light-theme, [data-vcp-theme="light"]) input:checked + .slider {
+    background: linear-gradient(135deg, #E3B143, #D79557);
+}
+
+.model-list li.hot-model {
+    border-left-color: var(--sf-hot);
+}
+
+.model-favorite-star:hover,
+.model-favorite-star.favorited {
+    color: var(--sf-star);
+}
+
+/* =========================================================
+   Reduced Motion Contract
+   ========================================================= */
+@media (prefers-reduced-motion: reduce) {
+    .message-item.streaming:is(.agent, .assistant) .md-content,
+    .message-item.streaming:is(.agent, .assistant) .md-content::before,
+    .message-item .md-content pre:hover,
+    html main.main-content > .chat-input-area.vcp-ui-scope .chat-input-card::after,
+    .message-item.streaming .chat-avatar {
+        animation: none !important;
+    }
+
+    .header-button,
+    .title-bar-button,
+    .next-ui-icon-button,
+    .next-ui-tab,
+    #sendMessageBtn,
+    .chat-send-button,
+    .copy-code-button {
+        transition: none !important;
+    }
+}

@@ -1,0 +1,2175 @@
+/*
+ * Theme Name: 星落绒云
+ * Dark: 流星暮野
+ * Light: 月下绒云
+ * Built for VChat from the two supplied wallpapers.
+ */
+
+/* =================================================================
+ * Dark mode — 流星暮野
+ * 深靛夜空承接界面主体，晚霞粉只用于提示与交互焦点。
+ * ================================================================= */
+:root {
+    color-scheme: dark;
+
+    --chat-wallpaper-dark: none;
+
+    --primary-bg: #0b1534;
+    --secondary-bg: #121f43;
+    --tertiary-bg: #07102a;
+    --accent-bg: #273862;
+    --border-color: #7184c8;
+    --input-bg: #111d3d;
+
+    --panel-bg-dark: rgba(10, 19, 48, 0.76);
+    --panel-bg: var(--panel-bg-dark);
+
+    --primary-text: #f5f3ff;
+    --secondary-text: #bdc5e1;
+    --highlight-text: #ffc0d1;
+    --text-on-accent: #21182f;
+    --placeholder-text: #7884aa;
+    --quoted-text: #ffd2a8;
+    --user-text: #fff7fb;
+    --agent-text: #f2f4ff;
+
+    --user-bubble-bg: rgba(217, 125, 161, 0.22);
+    --assistant-bubble-bg: rgba(45, 68, 126, 0.38);
+
+    --button-bg: #f2a0ba;
+    --button-hover-bg: #ffc0d1;
+    --danger-color: #ff8796;
+    --danger-hover-bg: #ff667a;
+    --success-color: #75d8c4;
+
+    --notification-bg: #111d3d;
+    --notification-header-bg: #0b1534;
+    --notification-border: #f2a0ba;
+    --tool-bubble-bg: rgba(117, 216, 196, 0.11);
+    --tool-bubble-border: #75d8c4;
+
+    --scrollbar-track: rgba(7, 16, 42, 0.42);
+    --scrollbar-thumb: rgba(164, 178, 224, 0.48);
+    --scrollbar-thumb-hover: rgba(242, 160, 186, 0.72);
+
+    --shimmer-color-transparent: rgba(224, 229, 255, 0.08);
+    --shimmer-color-highlight: rgba(255, 192, 209, 0.38);
+
+    --panel-text-shadow: 0 1px 3px rgba(2, 5, 20, 0.72);
+
+    /* --- Extended VChat surfaces --- */
+    --starfall-core: #fff1f7;
+    --starfall-pink: #f2a0ba;
+    --starfall-violet: #8f9fe8;
+    --starfall-blue: #6f8fe8;
+    --starfall-mint: #75d8c4;
+    --starfall-glow: rgba(242, 160, 186, 0.28);
+    --starfall-panel-line: rgba(193, 204, 246, 0.18);
+
+    --tool-result-bg: linear-gradient(145deg, rgba(13, 29, 67, 0.88), rgba(30, 47, 91, 0.82));
+    --tool-result-border-color: rgba(117, 216, 196, 0.28);
+    --tool-result-text-color: #edf2ff;
+    --tool-result-shadow: 0 12px 30px rgba(2, 7, 27, 0.22);
+    --tool-result-header-border-color: rgba(117, 216, 196, 0.18);
+    --tool-result-name-color: #9ee8da;
+    --tool-result-name-bg: rgba(117, 216, 196, 0.11);
+    --tool-result-item-key-color: #ffc0d1;
+    --tool-result-item-value-color: #dde5ff;
+    --tool-result-item-link-color: #a9c0ff;
+    --tool-result-item-strong-color: #fff0b8;
+    --tool-result-footer-color: #aeb9d8;
+
+    --tool-summary-bg: linear-gradient(145deg, rgba(19, 36, 78, 0.84), rgba(33, 52, 99, 0.76));
+    --tool-summary-border-color: rgba(143, 159, 232, 0.26);
+    --tool-summary-header-border-color: rgba(193, 204, 246, 0.14);
+    --tool-summary-title-color: #b8c7ff;
+    --tool-summary-text-color: #edf2ff;
+    --tool-summary-muted-color: #aeb9d8;
+    --tool-summary-shadow: 0 10px 26px rgba(2, 7, 27, 0.20);
+    --tool-summary-chip-bg: rgba(255, 255, 255, 0.06);
+    --tool-summary-chip-border: rgba(193, 204, 246, 0.14);
+    --tool-summary-chip-color: #e9edff;
+    --role-divider-color: #91a0cc;
+
+    /* --- RGB channels consumed by rgba() in base styles --- */
+    --rgb-secondary-bg-dark: 18, 31, 67;
+    --rgb-secondary-bg-light: 18, 31, 67;
+    --highlight-text-rgb: 255, 192, 209;
+
+    /* --- Markdown / code / modal surfaces --- */
+    --code-bg: rgba(6, 14, 38, 0.62);
+    --modal-bg: rgba(10, 20, 50, 0.94);
+    --highlight-bg: rgba(255, 192, 209, 0.26);
+    --error-color: #ff8796;
+    --agent-emotion-color: #f2a0ba;
+
+    --table-border-color: rgba(143, 159, 232, 0.24);
+    --table-text-color: #eef1ff;
+    --table-bg-color: rgba(12, 24, 58, 0.42);
+    --table-header-bg-color: rgba(39, 56, 98, 0.62);
+    --table-header-text-color: #ffc0d1;
+    --table-row-even-bg-color: rgba(143, 159, 232, 0.05);
+    --table-row-hover-bg-color: rgba(242, 160, 186, 0.11);
+
+    --vcp-canvas-bg: #0f1c40;
+    --vcp-canvas-text-color: #e6ebff;
+    --vcp-canvas-border-color: rgba(143, 159, 232, 0.28);
+    --vcp-canvas-dots-color: #75d8c4;
+
+    /* --- ui-next shell (styles/ui-next.css) --- */
+    --next-theme-shell-bg-dark: rgba(8, 17, 44, 0.52);
+    --next-theme-surface-dark: rgba(16, 29, 66, 0.44);
+    --next-theme-chat-surface-dark: rgba(11, 22, 54, 0.34);
+    --next-theme-border-dark: rgba(143, 159, 232, 0.20);
+    --next-theme-hover-dark: rgba(143, 159, 232, 0.12);
+    --next-theme-text-dark: #f2f4ff;
+    --next-theme-muted-dark: #aeb9d8;
+    --next-theme-shadow-dark: 0 18px 44px rgba(2, 7, 27, 0.34);
+    --next-theme-material-sheen-dark: linear-gradient(135deg, rgba(255, 255, 255, 0.09), transparent 46%);
+    --next-theme-surface-backdrop-filter: blur(18px) saturate(122%);
+    --next-theme-backdrop-filter: blur(18px) saturate(122%);
+
+    /* --- Presentation modes (panel / immersive) --- */
+    --chat-presentation-divider-color: rgba(143, 159, 232, 0.34);
+    --chat-presentation-surface-filter: blur(18px) saturate(118%);
+}
+
+body {
+    background-image: var(--chat-wallpaper-dark);
+    background-position: center 46%;
+    background-size: cover;
+    background-repeat: no-repeat;
+    background-attachment: fixed;
+}
+
+/* =================================================================
+ * Light mode — 月下绒云
+ * 以云白作为阅读面，星星金和草地绿作为轻量点缀。
+ * ================================================================= */
+body.light-theme {
+    color-scheme: light;
+
+    --chat-wallpaper-light: none;
+    background-image: var(--chat-wallpaper-light);
+    background-position: center 58%;
+
+    --primary-bg: #f5f8fd;
+    --secondary-bg: #fbfdff;
+    --tertiary-bg: #e8eef8;
+    --accent-bg: #e2e9f5;
+    --border-color: #b9c8df;
+    --input-bg: #f8fbff;
+
+    --panel-bg-light: rgba(248, 251, 255, 0.84);
+    --panel-bg: var(--panel-bg-light);
+
+    --primary-text: #1d3152;
+    --secondary-text: #596b87;
+    --highlight-text: #af7510;
+    --text-on-accent: #172945;
+    --placeholder-text: #8796ad;
+    --quoted-text: #2f6f87;
+    --user-text: #243553;
+    --agent-text: #1d3152;
+
+    --user-bubble-bg: rgba(229, 178, 65, 0.28);
+    --assistant-bubble-bg: rgba(214, 226, 244, 0.72);
+
+    --button-bg: #e3b143;
+    --button-hover-bg: #f0c45c;
+    --danger-color: #d95c68;
+    --danger-hover-bg: #c94656;
+    --success-color: #2f8a6b;
+
+    --notification-bg: #edf3fb;
+    --notification-header-bg: #fbfdff;
+    --notification-border: #d3a232;
+    --tool-bubble-bg: rgba(47, 138, 107, 0.10);
+    --tool-bubble-border: #2f8a6b;
+
+    --scrollbar-track: rgba(220, 229, 241, 0.54);
+    --scrollbar-thumb: rgba(83, 105, 139, 0.36);
+    --scrollbar-thumb-hover: rgba(211, 162, 50, 0.64);
+
+    --shimmer-color-transparent: rgba(29, 49, 82, 0.04);
+    --shimmer-color-highlight: rgba(227, 177, 67, 0.20);
+
+    --panel-text-shadow: 0 1px 0 rgba(255, 255, 255, 0.65);
+
+    /* --- Extended VChat surfaces --- */
+    --starfall-core: #ffffff;
+    --starfall-pink: #e6a7b6;
+    --starfall-violet: #8fa2c9;
+    --starfall-blue: #6685b4;
+    --starfall-mint: #2f8a6b;
+    --starfall-glow: rgba(227, 177, 67, 0.22);
+    --starfall-panel-line: rgba(88, 111, 148, 0.16);
+
+    --tool-result-bg: linear-gradient(145deg, rgba(250, 253, 255, 0.94), rgba(226, 235, 248, 0.90));
+    --tool-result-border-color: rgba(47, 138, 107, 0.24);
+    --tool-result-text-color: #243553;
+    --tool-result-shadow: 0 9px 24px rgba(36, 59, 91, 0.11);
+    --tool-result-header-border-color: rgba(47, 138, 107, 0.16);
+    --tool-result-name-color: #246f58;
+    --tool-result-name-bg: rgba(47, 138, 107, 0.09);
+    --tool-result-item-key-color: #9b6813;
+    --tool-result-item-value-color: #354966;
+    --tool-result-item-link-color: #315f91;
+    --tool-result-item-strong-color: #80520b;
+    --tool-result-footer-color: #64748b;
+
+    --tool-summary-bg: linear-gradient(145deg, rgba(251, 253, 255, 0.94), rgba(229, 237, 249, 0.90));
+    --tool-summary-border-color: rgba(102, 133, 180, 0.22);
+    --tool-summary-header-border-color: rgba(102, 133, 180, 0.14);
+    --tool-summary-title-color: #45658f;
+    --tool-summary-text-color: #243553;
+    --tool-summary-muted-color: #687995;
+    --tool-summary-shadow: 0 8px 22px rgba(36, 59, 91, 0.10);
+    --tool-summary-chip-bg: rgba(102, 133, 180, 0.07);
+    --tool-summary-chip-border: rgba(102, 133, 180, 0.14);
+    --tool-summary-chip-color: #354966;
+    --role-divider-color: #7182a0;
+
+    /* --- RGB channels consumed by rgba() in base styles --- */
+    --rgb-secondary-bg-dark: 251, 253, 255;
+    --rgb-secondary-bg-light: 251, 253, 255;
+    --highlight-text-rgb: 175, 117, 16;
+
+    /* --- Markdown / code / modal surfaces --- */
+    --code-bg: rgba(232, 238, 248, 0.78);
+    --modal-bg: rgba(250, 252, 255, 0.96);
+    --highlight-bg: rgba(227, 177, 67, 0.32);
+    --error-color: #d95c68;
+    --agent-emotion-color: #d3a232;
+
+    --table-border-color: rgba(102, 133, 180, 0.26);
+    --table-text-color: #243553;
+    --table-bg-color: rgba(252, 254, 255, 0.72);
+    --table-header-bg-color: rgba(226, 235, 248, 0.86);
+    --table-header-text-color: #8a5b0c;
+    --table-row-even-bg-color: rgba(102, 133, 180, 0.05);
+    --table-row-hover-bg-color: rgba(227, 177, 67, 0.13);
+
+    --vcp-canvas-bg: #f7fafe;
+    --vcp-canvas-text-color: #243553;
+    --vcp-canvas-border-color: rgba(102, 133, 180, 0.24);
+    --vcp-canvas-dots-color: #2f8a6b;
+
+    /* --- ui-next shell (styles/ui-next.css) --- */
+    --next-theme-shell-bg: rgba(245, 249, 255, 0.56);
+    --next-theme-surface: rgba(252, 254, 255, 0.62);
+    --next-theme-chat-surface: rgba(248, 251, 255, 0.42);
+    --next-theme-border: rgba(102, 133, 180, 0.20);
+    --next-theme-hover: rgba(102, 133, 180, 0.10);
+    --next-theme-text: #1d3152;
+    --next-theme-muted: #687995;
+    --next-theme-shadow: 0 16px 38px rgba(36, 59, 91, 0.14);
+    --next-theme-material-sheen: linear-gradient(135deg, rgba(255, 255, 255, 0.62), transparent 48%);
+    /* 亮色不做全局磨砂：云白底本就通透，再加模糊会发灰发浑。
+     * 必须显式写 none，否则会继承 :root(暗色) 的值。 */
+    --next-theme-surface-backdrop-filter: none;
+    --next-theme-backdrop-filter: none;
+
+    /* --- Presentation modes (panel / immersive) --- */
+    --chat-presentation-divider-color: rgba(102, 133, 180, 0.34);
+    /* 亮色演示模式同样不磨砂：表面改近实心云白（见下方「聊天外壳」区块）。 */
+    --chat-presentation-surface-filter: none;
+}
+
+/* =================================================================
+ * Atmosphere layer
+ * 用非常慢的云光呼吸增加纵深，不移动壁纸本身，避免视觉疲劳。
+ * ================================================================= */
+@keyframes starfall-atmosphere-breathe {
+    0% { opacity: 0.72; background-position: 0% 0%, 100% 100%, 50% 50%; }
+    100% { opacity: 1; background-position: 4% 2%, 96% 98%, 52% 48%; }
+}
+
+@keyframes starfall-stream-flight {
+    from { background-position: 200% 50%; }
+    to { background-position: -100% 50%; }
+}
+
+@keyframes starfall-thinking-pulse {
+    0%, 100% { box-shadow: 0 10px 28px rgba(2, 7, 27, 0.22), 0 0 0 rgba(143, 159, 232, 0); }
+    50% { box-shadow: 0 12px 32px rgba(2, 7, 27, 0.25), 0 0 24px rgba(143, 159, 232, 0.18); }
+}
+
+@keyframes starfall-tool-drift {
+    0% { background-position: 0% 50%; }
+    50% { background-position: 100% 50%; }
+    100% { background-position: 0% 50%; }
+}
+
+body {
+    isolation: isolate;
+    background-color: var(--tertiary-bg);
+}
+
+body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background:
+        radial-gradient(circle at 72% 12%, rgba(146, 168, 255, 0.13), transparent 31%),
+        radial-gradient(circle at 12% 78%, rgba(255, 158, 187, 0.11), transparent 34%),
+        linear-gradient(180deg, rgba(4, 10, 31, 0.05), rgba(4, 10, 31, 0.24));
+    background-size: 115% 115%, 120% 120%, 100% 100%;
+    animation: starfall-atmosphere-breathe 18s ease-in-out infinite alternate;
+}
+
+body.light-theme::before {
+    background:
+        radial-gradient(circle at 18% 12%, rgba(255, 255, 255, 0.30), transparent 34%),
+        radial-gradient(circle at 78% 76%, rgba(227, 177, 67, 0.11), transparent 32%),
+        linear-gradient(180deg, rgba(245, 249, 255, 0.03), rgba(29, 49, 82, 0.10));
+}
+
+/* =================================================================
+ * Window chrome and glass panels
+ * ================================================================= */
+.title-bar,
+.sidebar,
+.notifications-sidebar,
+.resizer {
+    backdrop-filter: blur(19px) saturate(122%);
+    -webkit-backdrop-filter: blur(19px) saturate(122%);
+}
+
+.title-bar,
+.sidebar,
+.notifications-sidebar {
+    box-shadow: inset 0 0 0 1px var(--starfall-panel-line);
+}
+
+.title-bar::after {
+    content: "";
+    position: absolute;
+    left: 10px;
+    right: 10px;
+    bottom: 0;
+    height: 1px;
+    pointer-events: none;
+    background: linear-gradient(90deg, transparent, rgba(143, 159, 232, 0.45), rgba(242, 160, 186, 0.62), transparent);
+    opacity: 0.64;
+}
+
+.title-bar-text {
+    letter-spacing: 0.025em;
+    text-shadow: 0 1px 10px rgba(153, 171, 255, 0.16);
+}
+
+.title-bar-button:hover,
+.sidebar-button:hover {
+    background: color-mix(in srgb, var(--accent-bg) 72%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--border-color) 28%, transparent);
+}
+
+.sidebar .agent-list li,
+.sidebar .topic-list .topic-item {
+    border: 1px solid transparent;
+}
+
+.sidebar .agent-list li:hover,
+.sidebar .topic-list .topic-item:hover {
+    border-color: color-mix(in srgb, var(--border-color) 24%, transparent);
+    background: linear-gradient(105deg, rgba(143, 159, 232, 0.12), rgba(242, 160, 186, 0.07));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 7px 18px rgba(2, 7, 27, 0.12);
+}
+
+.sidebar .agent-list li.active,
+.sidebar .topic-list .topic-item.active,
+.agents-header .sidebar-subtab-item-active {
+    border-color: color-mix(in srgb, var(--highlight-text) 30%, transparent);
+    background: linear-gradient(105deg, rgba(91, 112, 184, 0.31), rgba(166, 91, 133, 0.22));
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.12),
+        0 8px 22px rgba(2, 7, 27, 0.17),
+        0 0 18px rgba(143, 159, 232, 0.08);
+}
+
+body.light-theme .sidebar .agent-list li:hover,
+body.light-theme .sidebar .topic-list .topic-item:hover {
+    background: linear-gradient(105deg, rgba(102, 133, 180, 0.10), rgba(227, 177, 67, 0.08));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72), 0 6px 16px rgba(36, 59, 91, 0.08);
+}
+
+body.light-theme .sidebar .agent-list li.active,
+body.light-theme .sidebar .topic-list .topic-item.active,
+body.light-theme .agents-header .sidebar-subtab-item-active {
+    background: linear-gradient(105deg, rgba(210, 224, 244, 0.78), rgba(246, 225, 174, 0.52));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.82), 0 7px 18px rgba(36, 59, 91, 0.09);
+}
+
+/* =================================================================
+ * Chat bubbles — 暗色为流星尾迹，亮色为云层与星屑。
+ * ================================================================= */
+.message-item .md-content {
+    overflow: visible;
+    border: 1px solid rgba(184, 198, 244, 0.17);
+    background-clip: padding-box;
+    backdrop-filter: blur(14px) saturate(118%);
+    -webkit-backdrop-filter: blur(14px) saturate(118%);
+    box-shadow:
+        0 10px 28px rgba(2, 7, 27, 0.24),
+        inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.message-item .md-content::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background: linear-gradient(118deg, rgba(255, 255, 255, 0.09), transparent 24%, transparent 72%, rgba(143, 159, 232, 0.08));
+}
+
+.message-item.user .md-content {
+    border-color: rgba(255, 192, 209, 0.30);
+    background:
+        linear-gradient(145deg, rgba(143, 76, 124, 0.48), rgba(70, 61, 120, 0.42)),
+        var(--user-bubble-bg);
+    box-shadow:
+        0 11px 30px rgba(31, 13, 49, 0.24),
+        inset 0 1px 0 rgba(255, 235, 244, 0.10),
+        -8px 0 28px rgba(242, 160, 186, 0.06);
+}
+
+.message-item.assistant .md-content {
+    border-color: rgba(161, 180, 239, 0.23);
+    background:
+        linear-gradient(145deg, rgba(25, 46, 99, 0.74), rgba(47, 61, 119, 0.54)),
+        var(--assistant-bubble-bg);
+    box-shadow:
+        0 11px 30px rgba(2, 7, 27, 0.25),
+        inset 0 1px 0 rgba(220, 228, 255, 0.09),
+        8px 0 30px rgba(111, 143, 232, 0.05);
+}
+
+.message-item .md-content:hover {
+    border-color: color-mix(in srgb, var(--highlight-text) 30%, var(--border-color));
+    box-shadow:
+        0 14px 34px rgba(2, 7, 27, 0.28),
+        inset 0 1px 0 rgba(255, 255, 255, 0.11),
+        0 0 20px var(--starfall-glow);
+}
+
+.message-item.assistant .sender-name {
+    text-shadow: 0 0 14px color-mix(in srgb, currentColor 24%, transparent);
+}
+
+.message-item.thinking .md-content {
+    animation: starfall-thinking-pulse 2.8s ease-in-out infinite;
+}
+
+.message-item.thinking .thinking-indicator,
+.thinking-indicator-dots {
+    color: var(--highlight-text);
+    filter: drop-shadow(0 0 6px var(--starfall-glow));
+}
+
+.message-item.streaming .md-content::after {
+    inset: -1px;
+    padding: 1px;
+    border-radius: inherit;
+    background: linear-gradient(90deg,
+        transparent 0%,
+        var(--starfall-blue) 24%,
+        var(--starfall-core) 48%,
+        var(--starfall-pink) 60%,
+        transparent 82%);
+    background-size: 240% 100%;
+    animation: starfall-stream-flight 2.4s linear infinite;
+    opacity: 0.92;
+}
+
+.message-item .md-content pre {
+    border: 1px solid color-mix(in srgb, var(--border-color) 22%, transparent);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+body.light-theme .message-item .md-content {
+    border-color: rgba(140, 160, 191, 0.24);
+    backdrop-filter: blur(13px) saturate(112%);
+    -webkit-backdrop-filter: blur(13px) saturate(112%);
+    box-shadow:
+        0 8px 24px rgba(36, 59, 91, 0.11),
+        inset 0 1px 0 rgba(255, 255, 255, 0.76);
+}
+
+body.light-theme .message-item.user .md-content {
+    border-color: rgba(194, 142, 28, 0.27);
+    background:
+        linear-gradient(145deg, rgba(255, 250, 230, 0.90), rgba(241, 220, 169, 0.76)),
+        var(--user-bubble-bg);
+    box-shadow: 0 9px 24px rgba(90, 69, 30, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.86);
+}
+
+body.light-theme .message-item.assistant .md-content {
+    border-color: rgba(116, 143, 181, 0.23);
+    background:
+        linear-gradient(145deg, rgba(251, 253, 255, 0.94), rgba(218, 229, 245, 0.82)),
+        var(--assistant-bubble-bg);
+    box-shadow: 0 9px 24px rgba(36, 59, 91, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.86);
+}
+
+body.light-theme .message-item .md-content:hover {
+    box-shadow: 0 12px 28px rgba(36, 59, 91, 0.13), inset 0 1px 0 rgba(255, 255, 255, 0.90), 0 0 18px var(--starfall-glow);
+}
+
+body.light-theme .message-item.streaming .md-content::after {
+    background: linear-gradient(90deg, transparent, #6685b4 25%, #ffffff 46%, #e3b143 60%, transparent 82%);
+    background-size: 240% 100%;
+}
+
+/* =================================================================
+ * Composer
+ * ================================================================= */
+.chat-input-card {
+    border-color: color-mix(in srgb, var(--border-color) 42%, transparent);
+    background:
+        linear-gradient(155deg, rgba(28, 45, 90, 0.78), rgba(11, 24, 59, 0.70));
+    backdrop-filter: blur(17px) saturate(122%);
+    -webkit-backdrop-filter: blur(17px) saturate(122%);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.10),
+        0 12px 32px rgba(2, 7, 27, 0.20);
+}
+
+.chat-input-card::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    z-index: -1;
+    pointer-events: none;
+    background: linear-gradient(110deg, transparent 18%, rgba(143, 159, 232, 0.08) 48%, rgba(242, 160, 186, 0.07) 62%, transparent 82%);
+}
+
+.chat-input-card:hover:not(:focus-within):not(.drag-over) {
+    border-color: color-mix(in srgb, var(--border-color) 62%, transparent);
+}
+
+.chat-input-card:focus-within {
+    border-color: color-mix(in srgb, var(--button-bg) 72%, var(--border-color));
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.13),
+        0 0 0 2px color-mix(in srgb, var(--button-bg) 17%, transparent),
+        0 14px 36px rgba(2, 7, 27, 0.23),
+        0 0 24px rgba(143, 159, 232, 0.10);
+}
+
+#sendMessageBtn:not(:disabled) {
+    background: linear-gradient(135deg, var(--starfall-pink), #b184d0);
+    box-shadow: 0 5px 14px rgba(93, 55, 120, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.24);
+}
+
+#sendMessageBtn:hover:not(:disabled) {
+    background: linear-gradient(135deg, #ffc0d1, #c59ce0);
+    box-shadow: 0 7px 18px rgba(93, 55, 120, 0.30), 0 0 18px rgba(242, 160, 186, 0.16);
+}
+
+body.light-theme .chat-input-card {
+    background: linear-gradient(155deg, rgba(252, 254, 255, 0.94), rgba(226, 235, 248, 0.86));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.84), 0 9px 26px rgba(36, 59, 91, 0.12);
+}
+
+body.light-theme #sendMessageBtn:not(:disabled) {
+    background: linear-gradient(135deg, #e3b143, #d79557);
+    box-shadow: 0 5px 13px rgba(146, 99, 25, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+/* =================================================================
+ * VCP tool calls and result cards
+ * 把默认霓虹蓝工具气泡收进主题体系。
+ * ================================================================= */
+.tool-bubble,
+.vcp-tool-request-bubble,
+.vcp-tool-call-summary-bubble,
+.vcp-tool-result-bubble {
+    backdrop-filter: blur(12px) saturate(112%);
+    -webkit-backdrop-filter: blur(12px) saturate(112%);
+}
+
+.vcp-tool-use-bubble {
+    color: #f4f7ff !important;
+    border: 1px solid rgba(117, 216, 196, 0.30) !important;
+    background: linear-gradient(120deg, rgba(28, 54, 102, 0.96), rgba(65, 65, 126, 0.94), rgba(39, 92, 111, 0.94)) !important;
+    background-size: 220% 220% !important;
+    animation: starfall-tool-drift 14s ease-in-out infinite !important;
+    box-shadow: 0 10px 26px rgba(2, 7, 27, 0.23), inset 0 1px 0 rgba(255, 255, 255, 0.10) !important;
+}
+
+.vcp-tool-use-bubble::before {
+    content: "✦";
+    color: var(--starfall-mint);
+    text-shadow: 0 0 9px rgba(117, 216, 196, 0.50);
+    animation: none;
+}
+
+.vcp-tool-use-bubble::after {
+    background: linear-gradient(70deg, var(--starfall-mint), var(--starfall-blue), var(--starfall-pink), var(--starfall-core), var(--starfall-mint));
+    background-size: 300% 300%;
+    animation: vcp-bubble-border-flow-kf 9s linear infinite;
+    opacity: 0.78;
+}
+
+.vcp-tool-use-bubble .vcp-tool-label {
+    color: #a6eee0 !important;
+}
+
+.message-item .vcp-tool-use-bubble .vcp-tool-name-highlight {
+    display: inline-block !important;
+    margin-left: 6px !important;
+    padding: 2px 8px !important;
+    border: 1px solid rgba(158, 232, 218, 0.24) !important;
+    border-radius: 6px !important;
+    background: rgba(6, 31, 55, 0.46) !important;
+    background-image: none !important;
+    background-clip: border-box !important;
+    -webkit-background-clip: border-box !important;
+    color: #dffbf4 !important;
+    -webkit-text-fill-color: #dffbf4 !important;
+    text-shadow: 0 0 8px rgba(117, 216, 196, 0.22) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
+    animation: none !important;
+}
+
+.vcp-tool-details {
+    background-color: rgba(5, 13, 34, 0.28);
+    border: 1px solid rgba(193, 204, 246, 0.09);
+}
+
+.vcp-tool-result-bubble::before {
+    content: "✧";
+    color: var(--tool-result-item-key-color);
+    text-shadow: 0 0 8px var(--starfall-glow);
+}
+
+.vcp-tool-result-bubble,
+.vcp-tool-call-summary-bubble {
+    border-radius: 14px !important;
+}
+
+body.light-theme .vcp-tool-use-bubble {
+    color: #243553 !important;
+    border-color: rgba(47, 138, 107, 0.24) !important;
+    background: linear-gradient(120deg, rgba(246, 251, 255, 0.96), rgba(222, 233, 248, 0.94), rgba(238, 226, 191, 0.92)) !important;
+    box-shadow: 0 9px 22px rgba(36, 59, 91, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.84) !important;
+}
+
+body.light-theme .vcp-tool-use-bubble .vcp-tool-label {
+    color: #246f58 !important;
+}
+
+body.light-theme .message-item .vcp-tool-use-bubble .vcp-tool-name-highlight {
+    border-color: rgba(27, 89, 72, 0.30) !important;
+    background: #2c6f5d !important;
+    background-image: none !important;
+    color: #fffdf6 !important;
+    -webkit-text-fill-color: #fffdf6 !important;
+    text-shadow: none !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 2px 6px rgba(36, 75, 64, 0.14) !important;
+}
+
+body.light-theme .vcp-tool-details {
+    background-color: rgba(255, 255, 255, 0.46);
+    border-color: rgba(102, 133, 180, 0.12);
+}
+
+/* =================================================================
+ * Notifications and transient surfaces
+ * ================================================================= */
+.notification-item,
+.floating-toast-notification {
+    border: 1px solid color-mix(in srgb, var(--notification-border) 24%, transparent);
+    background:
+        linear-gradient(145deg, color-mix(in srgb, var(--notification-bg) 90%, rgba(143, 159, 232, 0.10)), var(--notification-bg));
+    box-shadow: 0 9px 24px rgba(2, 7, 27, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+    backdrop-filter: blur(13px) saturate(114%);
+    -webkit-backdrop-filter: blur(13px) saturate(114%);
+}
+
+body.light-theme .notification-item,
+body.light-theme .floating-toast-notification {
+    background: linear-gradient(145deg, rgba(251, 253, 255, 0.94), rgba(230, 238, 249, 0.90));
+    box-shadow: 0 8px 20px rgba(36, 59, 91, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.82);
+}
+
+/* =================================================================
+ * Markdown typography — 标题、链接、引用、分隔线
+ * ================================================================= */
+.message-item .md-content h1,
+.message-item .md-content h2,
+.message-item .md-content h3 {
+    letter-spacing: 0.012em;
+    text-shadow: 0 1px 10px rgba(143, 159, 232, 0.14);
+}
+
+.message-item .md-content h1,
+.message-item .md-content h2 {
+    padding-bottom: 0.28em;
+    border-bottom: 1px solid color-mix(in srgb, var(--border-color) 26%, transparent);
+}
+
+.message-item .md-content h3 {
+    color: color-mix(in srgb, var(--highlight-text) 62%, var(--primary-text));
+}
+
+.message-item .md-content a {
+    text-decoration-color: color-mix(in srgb, currentColor 42%, transparent);
+    text-underline-offset: 0.18em;
+    transition: color 160ms ease, text-shadow 160ms ease;
+}
+
+.message-item .md-content a:hover {
+    color: var(--highlight-text);
+    text-decoration-color: currentColor;
+    text-shadow: 0 0 12px var(--starfall-glow);
+}
+
+.message-item .md-content blockquote {
+    position: relative;
+    border-left: 3px solid transparent;
+    border-image: linear-gradient(180deg, var(--starfall-pink), var(--starfall-violet)) 1;
+    padding-left: 0.95em;
+    background: linear-gradient(90deg, color-mix(in srgb, var(--starfall-violet) 9%, transparent), transparent 62%);
+    border-radius: 0 8px 8px 0;
+}
+
+.message-item .md-content hr {
+    height: 1px;
+    border: none;
+    background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--border-color) 62%, transparent), transparent);
+}
+
+.message-item .md-content ul li::marker,
+.message-item .md-content ol li::marker {
+    color: color-mix(in srgb, var(--highlight-text) 78%, transparent);
+}
+
+.message-item .md-content code {
+    border: 1px solid color-mix(in srgb, var(--border-color) 20%, transparent);
+    background: var(--code-bg);
+}
+
+.message-item .md-content pre.vcp-codeblock-with-copy .vcp-code-copy-button {
+    border: 1px solid color-mix(in srgb, var(--border-color) 30%, transparent);
+    background: color-mix(in srgb, var(--accent-bg) 74%, transparent);
+    color: var(--secondary-text);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    transition: background 160ms ease, color 160ms ease, box-shadow 160ms ease;
+}
+
+.message-item .md-content pre.vcp-codeblock-with-copy .vcp-code-copy-button:hover {
+    color: var(--highlight-text);
+    box-shadow: 0 0 14px var(--starfall-glow);
+}
+
+.message-item .md-content mark,
+.highlighted-tag {
+    border-radius: 4px;
+    background: var(--highlight-bg);
+    color: var(--primary-text);
+}
+
+/* --- Tables --- */
+.md-content table {
+    overflow: hidden;
+    border-radius: 10px;
+    border-collapse: separate;
+    border-spacing: 0;
+    box-shadow: 0 6px 18px rgba(2, 7, 27, 0.14);
+}
+
+.md-content th {
+    letter-spacing: 0.02em;
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+}
+
+.md-content tr:hover td {
+    transition: background-color 140ms ease;
+}
+
+body.light-theme .md-content table {
+    box-shadow: 0 6px 16px rgba(36, 59, 91, 0.09);
+}
+
+/* =================================================================
+ * Text selection, focus rings, scrollbars
+ * ================================================================= */
+::selection {
+    background: color-mix(in srgb, var(--highlight-text) 34%, transparent);
+    color: var(--primary-text);
+}
+
+:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--highlight-text) 72%, transparent);
+    outline-offset: 2px;
+}
+
+::-webkit-scrollbar-thumb {
+    border-radius: 8px;
+    background-clip: padding-box;
+    transition: background-color 180ms ease;
+}
+
+::-webkit-scrollbar-corner {
+    background: transparent;
+}
+
+/* =================================================================
+ * Buttons, inputs and switches
+ * ================================================================= */
+.button-primary,
+.modal-content button[type="submit"] {
+    background: linear-gradient(135deg, var(--button-bg), color-mix(in srgb, var(--starfall-violet) 46%, var(--button-bg)));
+    box-shadow: 0 5px 14px rgba(2, 7, 27, 0.20), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+    transition: background 180ms ease, box-shadow 180ms ease, transform 120ms ease;
+}
+
+.button-primary:hover,
+.modal-content button[type="submit"]:hover {
+    box-shadow: 0 8px 20px rgba(2, 7, 27, 0.24), 0 0 18px var(--starfall-glow);
+}
+
+.button-primary:active,
+.modal-content button[type="submit"]:active {
+    transform: translateY(1px);
+}
+
+.button-secondary,
+.confirm-dialog-cancel {
+    border: 1px solid color-mix(in srgb, var(--border-color) 34%, transparent);
+    background: color-mix(in srgb, var(--accent-bg) 58%, transparent);
+}
+
+.button-secondary:hover,
+.confirm-dialog-cancel:hover {
+    border-color: color-mix(in srgb, var(--border-color) 62%, transparent);
+    background: color-mix(in srgb, var(--accent-bg) 82%, transparent);
+}
+
+.modal-content input[type="text"],
+.modal-content input[type="password"],
+.modal-content input[type="number"],
+.modal-content input[type="url"],
+.modal-content textarea,
+.modal-content select {
+    border-color: color-mix(in srgb, var(--border-color) 34%, transparent);
+    transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.modal-content input[type="text"]:focus,
+.modal-content input[type="password"]:focus,
+.modal-content input[type="number"]:focus,
+.modal-content input[type="url"]:focus,
+.modal-content textarea:focus,
+.modal-content select:focus {
+    outline: none;
+    border-color: color-mix(in srgb, var(--button-bg) 72%, var(--border-color));
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--button-bg) 16%, transparent);
+}
+
+.slider {
+    box-shadow: inset 0 1px 3px rgba(2, 7, 27, 0.22);
+}
+
+input:checked + .slider {
+    background: linear-gradient(135deg, var(--starfall-pink), var(--starfall-violet));
+    box-shadow: 0 0 12px var(--starfall-glow), inset 0 1px 0 rgba(255, 255, 255, 0.20);
+}
+
+body.light-theme input:checked + .slider {
+    background: linear-gradient(135deg, var(--button-bg), #d79557);
+}
+
+/* =================================================================
+ * Modals, dialogs, context menus
+ * ================================================================= */
+.modal-content,
+.confirm-dialog,
+.search-modal-content,
+.avatar-cropper-modal-content {
+    border: 1px solid var(--starfall-panel-line);
+    box-shadow:
+        0 26px 60px rgba(2, 7, 27, 0.42),
+        inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    backdrop-filter: blur(20px) saturate(124%);
+    -webkit-backdrop-filter: blur(20px) saturate(124%);
+}
+
+body.light-theme .modal-content,
+body.light-theme .confirm-dialog,
+body.light-theme .search-modal-content,
+body.light-theme .avatar-cropper-modal-content {
+    /* 亮色改用实心底，不磨砂 —— 白底上的模糊只会显脏。 */
+    background-color: var(--modal-bg);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    box-shadow:
+        0 20px 46px rgba(36, 59, 91, 0.18),
+        inset 0 1px 0 rgba(255, 255, 255, 0.84);
+}
+
+.modal,
+.confirm-dialog-overlay,
+.search-modal-overlay,
+.avatar-cropper-overlay {
+    backdrop-filter: blur(4px) saturate(104%);
+    -webkit-backdrop-filter: blur(4px) saturate(104%);
+}
+
+body.light-theme .modal,
+body.light-theme .confirm-dialog-overlay,
+body.light-theme .search-modal-overlay,
+body.light-theme .avatar-cropper-overlay {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+}
+
+.modal-content h2,
+.confirm-dialog-title {
+    letter-spacing: 0.02em;
+    text-shadow: var(--panel-text-shadow);
+}
+
+.context-menu {
+    border: 1px solid var(--starfall-panel-line);
+    border-radius: 12px;
+    box-shadow: 0 16px 38px rgba(2, 7, 27, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+    backdrop-filter: blur(18px) saturate(120%);
+    -webkit-backdrop-filter: blur(18px) saturate(120%);
+}
+
+.context-menu-item {
+    border-radius: 7px;
+    transition: background 140ms ease, color 140ms ease;
+}
+
+.context-menu-item:hover {
+    background: linear-gradient(105deg, rgba(143, 159, 232, 0.16), rgba(242, 160, 186, 0.10));
+}
+
+body.light-theme .context-menu {
+    background-color: var(--modal-bg);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+}
+
+body.light-theme .context-menu-item:hover {
+    background: linear-gradient(105deg, rgba(102, 133, 180, 0.12), rgba(227, 177, 67, 0.10));
+}
+
+.context-menu-item.danger-item:hover,
+.context-menu-item.danger-text:hover {
+    background: color-mix(in srgb, var(--danger-color) 18%, transparent);
+}
+
+/* =================================================================
+ * Search
+ * ================================================================= */
+.search-highlight {
+    padding: 0 2px;
+    border-radius: 3px;
+    background: var(--highlight-bg);
+    color: var(--primary-text);
+}
+
+.search-result-item {
+    border: 1px solid transparent;
+    transition: border-color 150ms ease, background 150ms ease;
+}
+
+.search-result-item:hover {
+    border-color: color-mix(in srgb, var(--border-color) 28%, transparent);
+    background: color-mix(in srgb, var(--accent-bg) 46%, transparent);
+}
+
+/* =================================================================
+ * Avatars, attachments and drag targets
+ * ================================================================= */
+.chat-avatar {
+    box-shadow: 0 4px 12px rgba(2, 7, 27, 0.24), 0 0 0 1px color-mix(in srgb, var(--border-color) 22%, transparent);
+    transition: box-shadow 200ms ease, transform 200ms ease;
+}
+
+.message-item:hover .chat-avatar {
+    box-shadow: 0 6px 16px rgba(2, 7, 27, 0.28), 0 0 16px var(--starfall-glow);
+}
+
+.attachment-preview-item,
+.message-attachment-wrapper {
+    border: 1px solid color-mix(in srgb, var(--border-color) 24%, transparent);
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--accent-bg) 42%, transparent);
+}
+
+.message-attachment-image-thumbnail,
+.attachment-thumbnail-image {
+    border-radius: 9px;
+    box-shadow: 0 6px 16px rgba(2, 7, 27, 0.22);
+    transition: transform 200ms ease, box-shadow 200ms ease;
+}
+
+.message-attachment-image-thumbnail:hover,
+.attachment-thumbnail-image:hover {
+    transform: scale(1.015);
+    box-shadow: 0 10px 24px rgba(2, 7, 27, 0.28), 0 0 18px var(--starfall-glow);
+}
+
+.chat-input-card.drag-over {
+    border-color: var(--starfall-mint);
+    box-shadow:
+        inset 0 0 0 1px color-mix(in srgb, var(--starfall-mint) 42%, transparent),
+        0 0 26px color-mix(in srgb, var(--starfall-mint) 24%, transparent);
+}
+
+.file-preview-remove-btn:hover,
+.message-attachment-remove-btn:hover {
+    color: var(--danger-color);
+}
+
+/* =================================================================
+ * Audio player — 让默认青色播放器归入星落配色
+ * ================================================================= */
+.vcp-audio-player {
+    --vcp-audio-bg: linear-gradient(145deg, rgba(19, 34, 76, 0.94), rgba(9, 19, 47, 0.96));
+    --vcp-audio-border: rgba(143, 159, 232, 0.24);
+    --vcp-audio-text: #f2f4ff;
+    --vcp-audio-muted: #aeb9d8;
+    --vcp-audio-accent: #ffc0d1;
+    --vcp-audio-accent-strong: #f2a0ba;
+    --vcp-audio-track: rgba(143, 159, 232, 0.24);
+    --vcp-audio-button-bg: rgba(255, 255, 255, 0.07);
+    --vcp-audio-button-hover: rgba(242, 160, 186, 0.16);
+    --vcp-audio-shadow: 0 14px 32px rgba(2, 7, 27, 0.30);
+}
+
+body.light-theme .vcp-audio-player,
+body[data-vcp-theme="light"] .vcp-audio-player {
+    --vcp-audio-bg: linear-gradient(145deg, rgba(252, 254, 255, 0.97), rgba(230, 238, 250, 0.96));
+    --vcp-audio-border: rgba(102, 133, 180, 0.20);
+    --vcp-audio-text: #1d3152;
+    --vcp-audio-muted: #687995;
+    --vcp-audio-accent: #c98f1f;
+    --vcp-audio-accent-strong: #a97512;
+    --vcp-audio-track: rgba(102, 133, 180, 0.20);
+    --vcp-audio-button-bg: rgba(102, 133, 180, 0.07);
+    --vcp-audio-button-hover: rgba(227, 177, 67, 0.16);
+    --vcp-audio-shadow: 0 12px 26px rgba(36, 59, 91, 0.12);
+}
+
+/* =================================================================
+ * Accessibility and performance fallbacks
+ * ================================================================= */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .title-bar,
+    .sidebar,
+    .notifications-sidebar,
+    .chat-input-card,
+    .modal-content,
+    .confirm-dialog,
+    .search-modal-content,
+    .context-menu,
+    .message-item .md-content {
+        background-color: var(--secondary-bg);
+    }
+
+    body.light-theme .title-bar,
+    body.light-theme .sidebar,
+    body.light-theme .notifications-sidebar,
+    body.light-theme .chat-input-card,
+    body.light-theme .modal-content,
+    body.light-theme .confirm-dialog,
+    body.light-theme .search-modal-content,
+    body.light-theme .context-menu,
+    body.light-theme .message-item .md-content {
+        background-color: var(--secondary-bg);
+    }
+}
+
+@media (max-width: 900px) {
+    .title-bar,
+    .sidebar,
+    .notifications-sidebar {
+        backdrop-filter: blur(14px) saturate(112%);
+        -webkit-backdrop-filter: blur(14px) saturate(112%);
+    }
+
+    .message-item .md-content {
+        backdrop-filter: blur(11px) saturate(110%);
+        -webkit-backdrop-filter: blur(11px) saturate(110%);
+    }
+}
+
+@media (prefers-contrast: more) {
+    :root {
+        --panel-bg-dark: rgba(8, 16, 42, 0.90);
+        --starfall-panel-line: rgba(220, 227, 255, 0.34);
+    }
+
+    body.light-theme {
+        --panel-bg-light: rgba(251, 253, 255, 0.94);
+        --starfall-panel-line: rgba(58, 78, 112, 0.28);
+    }
+
+    .message-item .md-content,
+    .chat-input-card {
+        border-width: 2px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    body::before,
+    .message-item.thinking .md-content,
+    .message-item.streaming .md-content::after,
+    .vcp-tool-use-bubble,
+    .vcp-tool-use-bubble::after,
+    .vcp-tool-use-bubble .vcp-tool-name-highlight {
+        animation: none !important;
+    }
+
+    .message-item .md-content,
+    .chat-input-card,
+    .chat-avatar,
+    .context-menu-item,
+    .search-result-item,
+    .message-attachment-image-thumbnail,
+    .attachment-thumbnail-image,
+    .button-primary,
+    .sidebar .agent-list li,
+    .sidebar .topic-list .topic-item {
+        transition: none;
+    }
+
+    .message-item:hover .chat-avatar,
+    .message-attachment-image-thumbnail:hover,
+    .attachment-thumbnail-image:hover {
+        transform: none;
+    }
+}
+/* =================================================================
+ * ui-system 对话框（vcp-ui 弹窗 / ask-nova / 通知菜单）
+ * 把 ui-system 预留的 token 钩子接进星落绒云：accent 前景换深墨紫、
+ * 细线降档到面板线量级、遮罩与弹窗外壳统一成主题的面板语言。
+ * 基础样式全部位于 @layer vcp-ui.* 内，主题未分层，同属性必胜，故全块不用 !important。
+ * ================================================================= */
+
+/* -----------------------------------------------------------------
+ * Token 钩子接管（暗色 · 流星暮野）
+ * ----------------------------------------------------------------- */
+:root {
+    /* accent 前景不再用 token 默认纯白：粉底/紫底上深墨紫约 8.5:1 / 5.7:1 */
+    --vcp-ui-theme-on-accent: var(--text-on-accent);
+    /* ui-system 细线整体降到主题面板线的量级 */
+    --vcp-ui-theme-border: color-mix(in srgb, var(--border-color) 55%, transparent);
+    /* ask-nova 系统消息 / info 语义色归入星蓝（token 是字面值，无 hook，直改） */
+    --vcp-ui-info: var(--starfall-blue);
+    /* warning 补齐语义色三件套的最后一块，与 --quoted-text 同源引用暖橙 */
+    --warning-color: #ffd2a8; /* 10% 自混横幅底上约 11:1 */
+    /* vcp-ui 遮罩由无彩黑改成带蓝的深靛（同样无 hook，直改 token） */
+    --vcp-ui-backdrop: rgba(3, 8, 24, 0.62);
+    /* 通知/聊天头部底色 hook 由下方「聊天外壳」区块统一定义（渐变版），此处不重复 */
+}
+
+/* -----------------------------------------------------------------
+ * Token 钩子接管（亮色 · 月下绒云）
+ * ----------------------------------------------------------------- */
+body.light-theme {
+    --vcp-ui-theme-on-accent: var(--text-on-accent); /* 星金底上深靛约 7.4:1 */
+    /* 80% 而非暗色的 55%：输入框/成员标签/排序项的控制描边要保住可寻性 */
+    --vcp-ui-theme-border: color-mix(in srgb, var(--border-color) 80%, transparent);
+    --vcp-ui-info: #4f6ea8; /* 雾蓝加深；ui-system 仅将其用作边框/底色，从不作文字色 */
+    --warning-color: #7a520f; /* 深金棕；10% 自混横幅底约 5.1:1，badge 16% 底约 4.7:1 */
+    --vcp-ui-backdrop: rgba(29, 49, 82, 0.26); /* 雾蓝薄暮，仍能看清壁纸 */
+}
+
+/* =================================================================
+ * ask-nova 工作区：高饱和网格降档成主题星野
+ * ================================================================= */
+html .vcp-ui-scope.ask-nova-scope .ask-nova-modal-host .ask-nova-workspace {
+    /* 网格改紫、降一档，再铺一层主题已有的星野径向光 */
+    background:
+        linear-gradient(color-mix(in srgb, var(--starfall-violet) 13%, transparent) 1px, transparent 1px),
+        linear-gradient(90deg, color-mix(in srgb, var(--starfall-violet) 13%, transparent) 1px, transparent 1px),
+        radial-gradient(circle at 78% 8%, color-mix(in srgb, var(--starfall-violet) 10%, transparent), transparent 42%),
+        var(--vcp-ui-bg-0);
+    background-size: 32px 32px, 32px 32px, auto, auto;
+}
+
+body.light-theme .vcp-ui-scope.ask-nova-scope .ask-nova-modal-host .ask-nova-workspace {
+    background:
+        linear-gradient(color-mix(in srgb, var(--starfall-blue) 10%, transparent) 1px, transparent 1px),
+        linear-gradient(90deg, color-mix(in srgb, var(--starfall-blue) 10%, transparent) 1px, transparent 1px),
+        radial-gradient(circle at 20% 6%, rgba(227, 177, 67, 0.07), transparent 40%),
+        var(--vcp-ui-bg-0);
+    background-size: 32px 32px, 32px 32px, auto, auto;
+}
+
+/* =================================================================
+ * vcp-ui 弹窗外壳：并入主题的面板线 + 大半径柔影语言
+ * ================================================================= */
+html .vcp-ui-scope .vcp-ui-modal {
+    border-color: var(--starfall-panel-line);
+    box-shadow:
+        0 26px 60px rgba(2, 7, 27, 0.42),
+        inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+/* 注意：上方暗色块不带模式判定，亮色块必须写在其后才能覆盖它 */
+
+html body.light-theme .vcp-ui-scope .vcp-ui-modal {
+    border-color: rgba(102, 133, 180, 0.22);
+    box-shadow:
+        0 20px 46px rgba(36, 59, 91, 0.18),
+        inset 0 1px 0 rgba(255, 255, 255, 0.84);
+}
+
+/* =================================================================
+ * 通知菜单 / 应用抽屉：从实心色块改成主题的玻璃面板
+ * ================================================================= */
+html .vcp-ui-scope .next-ui-notification-menu,
+html .vcp-ui-scope #appTrayDrawer {
+    border-color: var(--starfall-panel-line);
+    background: color-mix(in srgb, var(--secondary-bg) 88%, transparent);
+    box-shadow:
+        0 18px 40px rgba(2, 7, 27, 0.36),
+        inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    backdrop-filter: blur(16px) saturate(118%);
+    -webkit-backdrop-filter: blur(16px) saturate(118%);
+}
+
+/* 必须同步：抽屉箭头改同底色，否则实心 var(--vcp-ui-bg-1) 会露色差 */
+html .vcp-ui-scope #appTrayDrawer::after {
+    background: color-mix(in srgb, var(--secondary-bg) 88%, transparent);
+    border-right-color: var(--starfall-panel-line);
+    border-bottom-color: var(--starfall-panel-line);
+}
+
+body.light-theme .vcp-ui-scope .next-ui-notification-menu,
+body.light-theme .vcp-ui-scope #appTrayDrawer {
+    border-color: rgba(102, 133, 180, 0.20);
+    background-color: var(--modal-bg); /* 近实心云白，不磨砂 */
+    box-shadow:
+        0 14px 32px rgba(36, 59, 91, 0.16),
+        inset 0 1px 0 rgba(255, 255, 255, 0.84);
+    backdrop-filter: none; /* 亮色一律不 blur，显式关掉基础带入的模糊 */
+    -webkit-backdrop-filter: none;
+}
+
+body.light-theme .vcp-ui-scope #appTrayDrawer::after {
+    background-color: var(--modal-bg);
+    border-right-color: rgba(102, 133, 180, 0.20);
+    border-bottom-color: rgba(102, 133, 180, 0.20);
+}
+
+/* =================================================================
+ * ask-nova 主操作位：目标页签 / 发送按钮 / 用户气泡升上双色渐变
+ * 依赖上文 --vcp-ui-theme-on-accent：渐变两端配深墨紫才达标。
+ * ================================================================= */
+html .vcp-ui-scope.ask-nova-scope .ask-nova-modal-host .ask-nova-target-tab.active,
+html .vcp-ui-scope.ask-nova-scope .ask-nova-modal-host .ask-nova-composer button {
+    background: linear-gradient(135deg, var(--starfall-pink), var(--starfall-violet));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 4px 12px rgba(2, 7, 27, 0.20);
+}
+
+html .vcp-ui-scope.ask-nova-scope .ask-nova-modal-host .ask-nova-composer button {
+    transition: box-shadow var(--vcp-motion-duration-standard, 160ms) var(--vcp-motion-ease-standard, ease);
+}
+
+html .vcp-ui-scope.ask-nova-scope .ask-nova-modal-host .ask-nova-composer button:hover {
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 6px 16px rgba(2, 7, 27, 0.24), 0 0 16px var(--starfall-glow);
+}
+
+html .vcp-ui-scope.ask-nova-scope .ask-nova-modal-host .ask-nova-message-user .ask-nova-message-bubble {
+    border-color: color-mix(in srgb, var(--starfall-core) 34%, transparent);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.20), 0 4px 12px rgba(2, 7, 27, 0.18);
+}
+
+body.light-theme .vcp-ui-scope.ask-nova-scope .ask-nova-modal-host .ask-nova-target-tab.active,
+body.light-theme .vcp-ui-scope.ask-nova-scope .ask-nova-modal-host .ask-nova-composer button {
+    background: linear-gradient(135deg, var(--button-bg), #d79557); /* 星金→暖沙 */
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.36), 0 4px 12px rgba(146, 99, 25, 0.16);
+}
+
+body.light-theme .vcp-ui-scope.ask-nova-scope .ask-nova-modal-host .ask-nova-composer button:hover {
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.40), 0 6px 16px rgba(146, 99, 25, 0.20), 0 0 14px var(--starfall-glow);
+}
+
+body.light-theme .vcp-ui-scope.ask-nova-scope .ask-nova-modal-host .ask-nova-message-user .ask-nova-message-bubble {
+    border-color: rgba(194, 142, 28, 0.30);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.38), 0 4px 12px rgba(90, 69, 30, 0.10);
+}
+
+/* =================================================================
+ * 群设置分区标题：暗色粉字已达标不动，亮色星金压到可读深度
+ * ================================================================= */
+body.light-theme #groupSettingsContainer .group-settings-section-title {
+    color: #9b6813; /* 深星金，对 #fbfdff 约 4.69:1 */
+}
+
+
+/* =================================================================
+ * 聊天外壳与布局 — 演示表面、Next 顶栏、紧凑侧栏与外壳浮层
+ * 暗色把紫→粉的暮野双色铺到外壳大面与弹层上；亮色一律实心不磨砂。
+ * ================================================================= */
+:root {
+    /* --- 外壳浮层统一语言：描边 / 投影 / 顶部内高光 --- */
+    --starfall-pop-line: rgba(193, 204, 246, 0.22);
+    --starfall-pop-shadow: 0 16px 38px rgba(2, 7, 27, 0.36);
+    --starfall-pop-sheen: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+
+    /* --- 交互渐变：hover 用淡一档，active/选中用浓一档 --- */
+    --starfall-hover-tint: linear-gradient(105deg, rgba(143, 159, 232, 0.16), rgba(242, 160, 186, 0.10));
+    --starfall-hover-tint-strong: linear-gradient(105deg, rgba(143, 159, 232, 0.24), rgba(242, 160, 186, 0.16));
+    --starfall-trigger-hover-bg:
+        linear-gradient(135deg, rgba(143, 159, 232, 0.20), rgba(242, 160, 186, 0.14)),
+        color-mix(in srgb, var(--panel-bg-dark) 86%, transparent);
+
+    /* --- 防御性定义：基础样式引用但从未定义的变量。
+         现有三个消费点（chat.css:466/1036、notifications.css:700）都在 light
+         作用域内，因此暗色值当前不可达，仅保证未来引用不再静默失效。 --- */
+    --primary-text-light: #f5f3ff;
+    --highlight-text-light: #ffc0d1;
+
+    /* --- Next 壳顶栏：基础 fallback 是 transparent（只有缝没有面），
+         补一层暮色下摆，与 --next-theme-border 的缝线配套。 --- */
+    --next-theme-header-bg: linear-gradient(180deg, rgba(11, 21, 52, 0.50), rgba(11, 21, 52, 0.16));
+}
+
+/* --- 演示模式表面：把 --panel-bg-dark 掺进紫/粉，145° 双色暮野面。
+     必须写在 body 上（基础 chat.css:1275 也定义在 body，写 :root 会被直击声明压住）。
+     透明度与基础同档（0.72-0.84 vs 0.70-0.82），暗色可读性不变。 --- */
+body {
+    --chat-presentation-surface:
+        linear-gradient(145deg,
+            color-mix(in srgb, var(--panel-bg-dark) 84%, rgba(143, 159, 232, 0.12)),
+            color-mix(in srgb, var(--panel-bg-dark) 72%, transparent) 46%,
+            color-mix(in srgb, var(--panel-bg-dark) 80%, rgba(242, 160, 186, 0.08)));
+}
+
+body.light-theme {
+    /* --- 亮色一律换实心变量，并显式关掉暗色继承的模糊。 --- */
+    --starfall-pop-line: color-mix(in srgb, var(--starfall-blue) 22%, transparent);
+    --starfall-pop-shadow: 0 14px 32px rgba(36, 59, 91, 0.16);
+    --starfall-pop-sheen: inset 0 1px 0 rgba(255, 255, 255, 0.84);
+
+    --starfall-hover-tint: linear-gradient(105deg, rgba(102, 133, 180, 0.12), rgba(227, 177, 67, 0.10));
+    --starfall-hover-tint-strong: linear-gradient(105deg, rgba(227, 177, 67, 0.20), rgba(102, 133, 180, 0.12));
+    --starfall-trigger-hover-bg: linear-gradient(135deg, rgba(255, 255, 255, 0.92), rgba(250, 243, 226, 0.86));
+
+    /* 等于 --primary-text，维持现状，仅消除未定义；高亮字用可过 4.5:1 的深星金 */
+    --primary-text-light: #1d3152;
+    --highlight-text-light: #7a5208;
+
+    --next-theme-header-bg: linear-gradient(180deg, rgba(250, 252, 255, 0.74), rgba(250, 252, 255, 0.30));
+
+    /* 亮色演示模式不磨砂：聊天区 / 顶栏 / 通知侧栏三个大面一起关掉
+       （基础 chat.css:1573 的 blur(16px) 会残留），表面转近实心
+       （0.90-0.96 对齐 --modal-bg 0.96 标准），否则壁纸透底。
+       关模糊后 background-image 不参与 base.css 的 180ms 过渡，切主题无渐隐，属预期。 */
+    --chat-presentation-surface-filter: none;
+    --chat-presentation-surface:
+        linear-gradient(145deg,
+            rgba(252, 254, 255, 0.96),
+            rgba(240, 246, 253, 0.93) 46%,
+            rgba(250, 243, 226, 0.90));
+}
+
+/* =================================================================
+ * 紧凑侧栏（trigger / menu）与头像模式话题抽屉
+ * ================================================================= */
+.sidebar-compact-trigger:hover,
+.sidebar-compact-navigation.menu-open .sidebar-compact-trigger {
+    background: var(--starfall-trigger-hover-bg);
+    border-color: color-mix(in srgb, var(--highlight-text) 48%, transparent);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.12),
+        0 0 16px var(--starfall-glow);
+}
+
+.sidebar-compact-menu {
+    border-color: var(--starfall-pop-line);
+    box-shadow:
+        var(--starfall-pop-shadow),
+        var(--starfall-pop-sheen);
+}
+
+.sidebar-compact-menu-item:hover {
+    background: var(--starfall-hover-tint);
+}
+
+.sidebar-compact-menu-item.active {
+    background: var(--starfall-hover-tint-strong);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10), 0 0 12px var(--starfall-glow);
+}
+
+body.light-theme .sidebar-compact-trigger,
+body.light-theme .sidebar-compact-menu {
+    /* 基础在 trigger(271) / menu(308) 留了 blur，亮色紧凑侧栏同样不磨砂 */
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+}
+
+body.light-theme .sidebar-compact-trigger:hover,
+body.light-theme .sidebar-compact-navigation.menu-open .sidebar-compact-trigger {
+    border-color: color-mix(in srgb, var(--button-bg) 46%, transparent);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.88),
+        0 0 14px var(--starfall-glow);
+}
+
+body.light-theme .sidebar-compact-menu {
+    background:
+        linear-gradient(145deg, rgba(255, 255, 255, 0.88), transparent 42%),
+        var(--modal-bg);
+    box-shadow:
+        var(--starfall-pop-shadow),
+        var(--starfall-pop-sheen);
+}
+
+body.light-theme .sidebar-compact-menu-item.active {
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.80);
+}
+
+/* 头像模式话题抽屉：选择器需与基础 layout.css:374 逐字一致（含 ID）才有同特异性 */
+.sidebar.avatar-only #tabContentTopics.compact-drawer-open {
+    border-color: var(--starfall-panel-line);
+    box-shadow:
+        0 18px 42px rgba(2, 7, 27, 0.44),
+        inset 0 1px 0 rgba(255, 255, 255, 0.10);
+}
+
+body.light-theme .sidebar.avatar-only #tabContentTopics.compact-drawer-open {
+    /* 亮色抽屉必须关掉基础遗留的 blur(28px)，转近实心白底 */
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background-color: rgba(251, 253, 255, 0.97);
+    background-image: linear-gradient(165deg, rgba(255, 255, 255, 0.85), transparent 40%);
+    border-color: var(--starfall-pop-line);
+    box-shadow:
+        var(--starfall-pop-shadow),
+        inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+/* =================================================================
+ * 分栏拖拽条
+ * 本条 (0,2,0) 会盖掉主题自身 .resizer (0,1,0) 的 inset 描边，故自带内环补回
+ * ================================================================= */
+.resizer:hover,
+.resizer:active {
+    background-color: var(--starfall-pink);
+    box-shadow:
+        0 0 14px var(--starfall-glow),
+        inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+}
+
+body.light-theme .resizer:hover,
+body.light-theme .resizer:active {
+    background-color: var(--button-bg);
+    box-shadow:
+        0 0 12px var(--starfall-glow),
+        inset 0 0 0 1px rgba(255, 255, 255, 0.60);
+}
+
+/* =================================================================
+ * 外壳浮层：@Note 联想、表情面板（与 .context-menu 同一语言）
+ * ================================================================= */
+#note-suggestion-popup {
+    border: 1px solid var(--starfall-pop-line);
+    border-radius: 12px;
+    background-color: color-mix(in srgb, var(--secondary-bg) 88%, transparent);
+    box-shadow:
+        var(--starfall-pop-shadow),
+        var(--starfall-pop-sheen);
+    backdrop-filter: blur(18px) saturate(120%);
+    -webkit-backdrop-filter: blur(18px) saturate(120%);
+}
+
+.suggestion-item {
+    border-radius: 8px;
+    transition:
+        color var(--vcp-motion-duration-standard, 160ms) var(--vcp-motion-ease-standard, ease),
+        background-color var(--vcp-motion-duration-standard, 160ms) var(--vcp-motion-ease-standard, ease);
+}
+
+.suggestion-item:hover,
+.suggestion-item.active {
+    background: var(--starfall-hover-tint);
+}
+
+body.light-theme #note-suggestion-popup {
+    background-color: var(--modal-bg);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    box-shadow:
+        0 12px 30px rgba(36, 59, 91, 0.14),
+        inset 0 1px 0 rgba(255, 255, 255, 0.84);
+}
+
+.emoticon-panel {
+    border: 1px solid var(--starfall-pop-line);
+    box-shadow:
+        0 18px 40px rgba(2, 7, 27, 0.40),
+        inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    backdrop-filter: blur(18px) saturate(122%);
+    -webkit-backdrop-filter: blur(18px) saturate(122%);
+}
+
+.emoticon-panel-title {
+    letter-spacing: 0.03em;
+    text-shadow: 0 0 10px var(--starfall-glow);
+}
+
+.emoticon-item:hover {
+    background: var(--starfall-hover-tint);
+    box-shadow: 0 0 14px var(--starfall-glow);
+}
+
+body.light-theme .emoticon-panel {
+    background-color: var(--modal-bg);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    box-shadow:
+        var(--starfall-pop-shadow),
+        var(--starfall-pop-sheen);
+}
+
+body.light-theme .emoticon-item:hover {
+    box-shadow: 0 0 12px var(--starfall-glow);
+}
+
+/* =================================================================
+ * 附件删除按钮：把股票红归入体系
+ * color 不动 —— 基础 chat.css:597 是 color: white !important，
+ * 此处再加 !important 违反克制原则；主题 1033 行的旧 hover 色因此保持无效
+ * ================================================================= */
+.message-attachment-remove-btn {
+    /* --danger-color 直接配白字仅 2.3:1，掺黑后 ≈5.4:1（基础 #ff4d4f 为 3.3:1） */
+    background-color: color-mix(in srgb, var(--danger-color) 62%, #000);
+    border-color: color-mix(in srgb, var(--secondary-bg) 88%, transparent);
+    box-shadow: 0 2px 6px rgba(2, 7, 27, 0.26);
+}
+
+.message-attachment-remove-btn:hover {
+    background-color: color-mix(in srgb, var(--danger-hover-bg) 72%, #000);
+    box-shadow:
+        0 2px 8px rgba(2, 7, 27, 0.30),
+        0 0 12px color-mix(in srgb, var(--danger-color) 32%, transparent);
+}
+
+body.light-theme .message-attachment-remove-btn {
+    border-color: #ffffff;
+    box-shadow: 0 2px 6px rgba(36, 59, 91, 0.18);
+}
+
+body.light-theme .message-attachment-remove-btn:hover {
+    box-shadow: 0 2px 8px rgba(36, 59, 91, 0.22);
+}
+
+/* =================================================================
+ * 转发消息弹窗按钮：基础双 ID 选择器压过主题 .button-primary，
+ * 故按基础原样复制选择器（同特异性靠后加载取胜）
+ * ================================================================= */
+#forwardMessageModal #confirmForwardBtn {
+    border-color: transparent;
+    background: linear-gradient(135deg,
+        color-mix(in srgb, var(--starfall-violet) 46%, var(--button-bg)),
+        var(--button-bg));
+    box-shadow:
+        0 5px 14px rgba(2, 7, 27, 0.22),
+        inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+#forwardMessageModal #confirmForwardBtn:hover:not(:disabled) {
+    box-shadow:
+        0 8px 20px rgba(2, 7, 27, 0.26),
+        0 0 18px var(--starfall-glow);
+}
+
+#forwardMessageModal .form-actions .button-secondary {
+    border-color: color-mix(in srgb, var(--border-color) 34%, transparent);
+    background: color-mix(in srgb, var(--accent-bg) 58%, transparent);
+    box-shadow: none;
+}
+
+#forwardMessageModal .form-actions .button-secondary:hover {
+    background: color-mix(in srgb, var(--accent-bg) 82%, transparent);
+}
+
+body.light-theme #forwardMessageModal #confirmForwardBtn {
+    background: linear-gradient(135deg, var(--button-hover-bg), var(--button-bg));
+    box-shadow:
+        0 5px 13px rgba(36, 59, 91, 0.18),
+        inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+body.light-theme #forwardMessageModal .form-actions .button-secondary {
+    border-color: color-mix(in srgb, var(--starfall-blue) 30%, transparent);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.80);
+}
+
+/* =================================================================
+ * 拖拽与演示模式接缝
+ * ================================================================= */
+/* 用户气泡拖入：与主题 .chat-input-card.drag-over 的薄荷光圈同一语言。
+   只写 box-shadow：基础 background-color 带 !important，跟随需再加 !important */
+.message-item.user .md-content.drag-over {
+    box-shadow:
+        0 0 0 2px var(--button-bg),
+        0 10px 26px rgba(2, 7, 27, 0.26),
+        0 0 22px color-mix(in srgb, var(--starfall-mint) 24%, transparent);
+}
+
+body.light-theme .message-item.user .md-content.drag-over {
+    box-shadow:
+        0 0 0 2px var(--button-bg),
+        0 9px 22px rgba(36, 59, 91, 0.14),
+        0 0 18px color-mix(in srgb, var(--starfall-glow) 85%, transparent);
+}
+
+/* 演示模式输入区：卡片本体已被基础清空（chat.css:1587），在容器上做接缝 */
+body.chat-presentation-panel .chat-input-area,
+body.chat-presentation-immersive .chat-input-area {
+    background:
+        linear-gradient(180deg, rgba(143, 159, 232, 0.10), transparent 34%),
+        linear-gradient(180deg,
+            color-mix(in srgb, var(--panel-bg-dark) 74%, transparent),
+            color-mix(in srgb, var(--panel-bg-dark) 88%, rgba(255, 255, 255, 0.05)));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+
+body.light-theme.chat-presentation-panel .chat-input-area,
+body.light-theme.chat-presentation-immersive .chat-input-area {
+    background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.80), transparent 38%),
+        linear-gradient(180deg,
+            color-mix(in srgb, var(--panel-bg-light) 78%, rgba(255, 255, 255, 0.20)),
+            color-mix(in srgb, var(--panel-bg-light) 92%, rgba(255, 255, 255, 0.50)));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.80);
+    /* 基础 1573 行的 blur(16px) 在亮色残留，须与大面一起关掉 */
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+}
+
+/* 演示模式消息分隔线：通栏硬线换成两端淡出的星辉线。
+   两处基础均无 border-radius、除 border-top 外无其他边框，border-image 安全 */
+body.chat-presentation-panel .message-item ~ .message-item {
+    border-top: 1px solid transparent;
+    border-image: linear-gradient(90deg,
+        transparent,
+        color-mix(in srgb, var(--starfall-violet) 46%, transparent) 26%,
+        color-mix(in srgb, var(--starfall-pink) 40%, transparent) 62%,
+        transparent) 1;
+}
+
+body.chat-presentation-immersive .message-item ~ .message-item .details-and-bubble-wrapper {
+    border-top: 1px solid transparent;
+    border-image: linear-gradient(90deg,
+        transparent,
+        color-mix(in srgb, var(--starfall-violet) 42%, transparent) 24%,
+        color-mix(in srgb, var(--starfall-pink) 36%, transparent) 60%,
+        transparent) 1;
+}
+
+body.light-theme.chat-presentation-panel .message-item ~ .message-item {
+    border-image: linear-gradient(90deg,
+        transparent,
+        color-mix(in srgb, var(--starfall-blue) 34%, transparent) 26%,
+        color-mix(in srgb, var(--button-bg) 30%, transparent) 62%,
+        transparent) 1;
+}
+
+body.light-theme.chat-presentation-immersive .message-item ~ .message-item .details-and-bubble-wrapper {
+    border-image: linear-gradient(90deg,
+        transparent,
+        color-mix(in srgb, var(--starfall-blue) 30%, transparent) 24%,
+        color-mix(in srgb, var(--button-bg) 26%, transparent) 60%,
+        transparent) 1;
+}
+
+/* 本块只新增过渡、不新增动画；统一在 reduced-motion 下关停新增的过渡 */
+@media (prefers-reduced-motion: reduce) {
+    .suggestion-item {
+        transition: none;
+    }
+}
+
+
+/* =================================================================
+ * 设置 · 群组与其余设置页
+ * 清掉设置侧栏与表单里残留的 stock 高亮（橙色热门条、金色收藏星、
+ * 纯灰 hover），统一进星落的玻璃语言：暗色紫粉渐变、hover 才发光；
+ * 亮色云白实底、星金点缀、不做磨砂。
+ * ================================================================= */
+
+/* --- 本区新增变量 --- */
+:root {
+    /* 收藏星：暗夜里的柔金 */
+    --starfall-star: #ffd98c;
+    --starfall-star-hover: #ffe7b4;
+    /* 热门模型标记：沿用引用暖橙，保住「热度=暖色」的语义 */
+    --starfall-hot: var(--quoted-text);
+    /* base 引用了却从未定义的两个别名（settings-invite / VCPHumanToolBox），
+     * 不补上亮色边框会退回 currentcolor、hover 底色退回透明 */
+    --border-color-light: var(--border-color);
+    --accent-bg-light: var(--accent-bg);
+}
+
+body.light-theme {
+    /* 星金在白底上必须加深才够 3:1 图形对比 */
+    --starfall-star: #af7510;
+    --starfall-star-hover: #8a5c0c;
+    /* 亮色的 --quoted-text 是青蓝，不能当热门色，改暖金橙 */
+    --starfall-hot: #b07d16;
+    --border-color-light: var(--border-color);
+    --accent-bg-light: var(--accent-bg);
+}
+
+/* =================================================================
+ * 群组 / 智能体设置表单：提交与删除按钮的 hover
+ * base 的 hover 块自身写了 background/box-shadow !important，
+ * 必须逐字镜像选择器 + !important + 靠后加载才能接管。
+ * ================================================================= */
+body[data-vcp-theme="dark"] #agentSettingsForm .form-actions button[type="submit"]:not(.vcp-uiux-button):hover,
+body[data-vcp-theme="dark"] #groupSettingsForm .form-actions button[type="submit"]:hover {
+    /* 淡紫沉到淡粉的玻璃 hover，接住 idle 的 user-bubble 渐变 */
+    background: linear-gradient(180deg,
+        color-mix(in srgb, var(--starfall-violet) 20%, rgba(255, 255, 255, 0.08)),
+        color-mix(in srgb, var(--starfall-pink) 12%, rgba(255, 255, 255, 0.04))) !important;
+    border-color: color-mix(in srgb, var(--highlight-text) 52%, transparent) !important;
+    color: var(--highlight-text) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 0 18px var(--starfall-glow) !important;
+}
+
+body[data-vcp-theme="dark"] #agentSettingsForm .form-actions .danger-button:not(.vcp-uiux-button):hover,
+body[data-vcp-theme="dark"] #groupSettingsForm .form-actions .danger-button:hover,
+body[data-vcp-theme="dark"] #agentSettingsForm .form-actions #deleteAgentBtn:not(.vcp-uiux-button):hover,
+body[data-vcp-theme="dark"] #groupSettingsForm .form-actions #deleteGroupBtn:hover {
+    background: linear-gradient(180deg,
+        color-mix(in srgb, var(--danger-color) 30%, rgba(255, 255, 255, 0.07)),
+        color-mix(in srgb, var(--danger-color) 18%, rgba(255, 255, 255, 0.03))) !important;
+    border-color: var(--danger-color) !important;
+    color: #ffd9de !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10), 0 0 16px color-mix(in srgb, var(--danger-color) 24%, transparent) !important;
+}
+
+body[data-vcp-theme="light"] #agentSettingsForm .form-actions button[type="submit"]:not(.vcp-uiux-button):hover,
+body[data-vcp-theme="light"] #groupSettingsForm .form-actions button[type="submit"]:hover {
+    background: linear-gradient(180deg,
+        color-mix(in srgb, var(--button-hover-bg) 46%, #ffffff),
+        color-mix(in srgb, var(--button-hover-bg) 26%, #f7fafe)) !important;
+    border-color: color-mix(in srgb, var(--button-bg) 52%, var(--border-color)) !important;
+    color: #7a5410 !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.80), 0 0 14px var(--starfall-glow) !important;
+}
+
+body[data-vcp-theme="light"] #agentSettingsForm .form-actions .danger-button:not(.vcp-uiux-button):hover,
+body[data-vcp-theme="light"] #groupSettingsForm .form-actions .danger-button:hover,
+body[data-vcp-theme="light"] #agentSettingsForm .form-actions #deleteAgentBtn:not(.vcp-uiux-button):hover,
+body[data-vcp-theme="light"] #groupSettingsForm .form-actions #deleteGroupBtn:hover {
+    background: linear-gradient(180deg,
+        color-mix(in srgb, var(--danger-color) 18%, #ffffff),
+        color-mix(in srgb, var(--danger-color) 10%, #ffffff)) !important;
+    border-color: var(--danger-color) !important;
+    color: #a83b46 !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.80), 0 0 12px rgba(217, 92, 104, 0.16) !important;
+}
+
+/* =================================================================
+ * 邀请智能体按钮
+ * base 把前景写成 --accent-bg（语义错位），亮色分支引用的
+ * --border-color-light/--accent-bg-light 此前无定义；上面已补别名。
+ * ================================================================= */
+.invite-agent-button {
+    border-color: color-mix(in srgb, var(--button-bg) 44%, transparent);
+    background: linear-gradient(135deg, var(--button-bg), color-mix(in srgb, var(--starfall-violet) 42%, var(--button-bg)));
+    color: var(--text-on-accent);
+    box-shadow: 0 4px 12px rgba(2, 7, 27, 0.20), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+.invite-agent-button:hover {
+    border-color: color-mix(in srgb, var(--button-hover-bg) 62%, transparent);
+    background: linear-gradient(135deg, var(--button-hover-bg), color-mix(in srgb, var(--starfall-violet) 30%, var(--button-hover-bg)));
+    box-shadow: 0 8px 18px rgba(2, 7, 27, 0.24), 0 0 16px var(--starfall-glow), inset 0 1px 0 rgba(255, 255, 255, 0.26);
+}
+
+body.light-theme .invite-agent-button {
+    border-color: color-mix(in srgb, var(--button-bg) 46%, var(--border-color));
+    background: linear-gradient(135deg, #e3b143, #d79557);
+    color: #172945;
+    box-shadow: 0 4px 10px rgba(146, 99, 25, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.40);
+}
+
+body.light-theme .invite-agent-button:hover {
+    border-color: color-mix(in srgb, var(--button-hover-bg) 62%, var(--border-color));
+    background: linear-gradient(135deg, #f0c45c, #e3a94f);
+    color: #172945;
+    box-shadow: 0 7px 16px rgba(146, 99, 25, 0.20), 0 0 14px var(--starfall-glow), inset 0 1px 0 rgba(255, 255, 255, 0.44);
+}
+
+/* =================================================================
+ * 模型选择：热门标记 / 收藏星 / 列表 hover / 刷新与编辑方块
+ * ================================================================= */
+.model-list li.hot-model {
+    /* 只换色，不动 base 的 3px 实线宽度 */
+    border-left-color: var(--starfall-hot);
+    box-shadow: inset 3px 0 12px -8px color-mix(in srgb, var(--starfall-hot) 72%, transparent);
+}
+
+.hot-model-badge {
+    filter: drop-shadow(0 0 6px color-mix(in srgb, var(--starfall-hot) 55%, transparent));
+}
+
+.model-favorite-star:hover {
+    color: var(--starfall-star);
+    background-color: color-mix(in srgb, var(--starfall-star) 14%, transparent);
+}
+
+.model-favorite-star.favorited {
+    color: var(--starfall-star);
+}
+
+.model-favorite-star.favorited:hover {
+    color: var(--starfall-star-hover);
+    background-color: color-mix(in srgb, var(--starfall-star) 20%, transparent);
+}
+
+.model-list li:hover {
+    background: linear-gradient(105deg,
+        color-mix(in srgb, var(--accent-bg) 80%, transparent),
+        color-mix(in srgb, var(--starfall-pink) 14%, transparent));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+
+body.light-theme .model-list li:hover {
+    background: linear-gradient(105deg, rgba(102, 133, 180, 0.12), rgba(227, 177, 67, 0.10));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.80);
+}
+
+#refreshModelsBtn,
+.btn-edit-regex {
+    background: linear-gradient(135deg, var(--button-bg), color-mix(in srgb, var(--starfall-violet) 42%, var(--button-bg)));
+    border-color: color-mix(in srgb, var(--button-bg) 70%, transparent);
+    box-shadow: 0 4px 12px rgba(2, 7, 27, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+#refreshModelsBtn:hover,
+.btn-edit-regex:hover {
+    background: linear-gradient(135deg, var(--button-hover-bg), color-mix(in srgb, var(--starfall-violet) 30%, var(--button-hover-bg)));
+    box-shadow: 0 6px 16px rgba(2, 7, 27, 0.22), 0 0 14px var(--starfall-glow), inset 0 1px 0 rgba(255, 255, 255, 0.24);
+}
+
+body.light-theme #refreshModelsBtn,
+body.light-theme .btn-edit-regex {
+    background: linear-gradient(135deg, #e3b143, #d79557);
+    box-shadow: 0 4px 10px rgba(146, 99, 25, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.40);
+}
+
+body.light-theme #refreshModelsBtn:hover,
+body.light-theme .btn-edit-regex:hover {
+    background: linear-gradient(135deg, #f0c45c, #dda94e);
+    box-shadow: 0 6px 14px rgba(146, 99, 25, 0.18), 0 0 12px var(--starfall-glow), inset 0 1px 0 rgba(255, 255, 255, 0.44);
+}
+
+/* =================================================================
+ * 正则 / 规则编辑器：条目行与字段集
+ * （.form-fieldset 也会命中其它规则编辑弹窗，视觉统一是预期内）
+ * ================================================================= */
+.strip-regex-row,
+.form-fieldset {
+    border-color: color-mix(in srgb, var(--border-color) 26%, transparent);
+    background: linear-gradient(150deg,
+        color-mix(in srgb, var(--accent-bg) 40%, transparent),
+        color-mix(in srgb, var(--input-bg) 74%, transparent));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.strip-regex-row:hover {
+    border-color: color-mix(in srgb, var(--border-color) 46%, transparent);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 6px 16px rgba(2, 7, 27, 0.14);
+}
+
+body.light-theme .strip-regex-row,
+body.light-theme .form-fieldset {
+    /* 亮色实白渐层，不磨砂 */
+    border-color: color-mix(in srgb, var(--border-color) 40%, transparent);
+    background: linear-gradient(150deg, rgba(255, 255, 255, 0.86), rgba(232, 238, 248, 0.70));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.80);
+}
+
+body.light-theme .strip-regex-row:hover {
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 6px 14px rgba(36, 59, 91, 0.10);
+}
+
+/* =================================================================
+ * 删除正则按钮
+ * 暗色 #ff8796 配白字只有 2.29:1，改深字；亮色保留白（3.7:1 已过 3:1）。
+ * ================================================================= */
+.btn-delete-regex {
+    color: var(--text-on-accent);
+    box-shadow: 0 4px 12px rgba(2, 7, 27, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.20);
+}
+
+.btn-delete-regex svg {
+    /* base 写死 stroke:white，改随文字色 */
+    stroke: currentColor;
+}
+
+.btn-delete-regex:hover {
+    box-shadow: 0 6px 16px rgba(2, 7, 27, 0.22),
+                0 0 14px color-mix(in srgb, var(--danger-color) 26%, transparent),
+                inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+body.light-theme .btn-delete-regex {
+    /* base 白在 #d95c68 上已是 3.7:1，只补内高光与投影 */
+    color: #ffffff;
+    box-shadow: 0 4px 10px rgba(146, 40, 52, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.34);
+}
+
+body.light-theme .btn-delete-regex svg {
+    stroke: currentColor;
+}
+
+/* =================================================================
+ * 侧栏未读指示器：把 #ff6b6b 系收拢到主题的 danger 语义
+ * ================================================================= */
+.sidebar .topic-list .topic-unread-indicator {
+    border-color: color-mix(in srgb, var(--danger-color) 46%, transparent);
+    background: color-mix(in srgb, var(--danger-color) 16%, transparent);
+    color: color-mix(in srgb, var(--danger-color) 76%, var(--primary-text) 24%);
+}
+
+body[data-vcp-theme="dark"] .sidebar .topic-list .topic-unread-indicator {
+    /* 与 base 的 dark 分支同特异性，靠主题后加载取胜 */
+    border-color: color-mix(in srgb, var(--danger-color) 52%, transparent);
+    background: color-mix(in srgb, var(--danger-color) 18%, transparent);
+    color: color-mix(in srgb, var(--danger-color) 70%, #ffd9de 30%);
+}
+
+body.light-theme .sidebar .topic-list .topic-unread-indicator {
+    border-color: color-mix(in srgb, var(--danger-color) 40%, transparent);
+    background: color-mix(in srgb, var(--danger-color) 13%, transparent);
+    color: #a83b46;
+}
+
+/* =================================================================
+ * 侧栏搜索胶囊与放大镜：暗色 focus 发光；亮色去磨砂、实白胶囊
+ * ================================================================= */
+body[data-vcp-theme="dark"] .agents-header .sidebar-search-subtab:focus-within,
+body[data-vcp-theme="dark"] .topics-header-container .sidebar-search-subtab:focus-within {
+    border-color: color-mix(in srgb, var(--highlight-text) 56%, transparent);
+    box-shadow:
+        inset 1px -1px 1px -1px rgba(255, 255, 255, 0.22),
+        inset -1px 1px 1px -1px rgba(255, 255, 255, 0.16),
+        inset 0 0 0 1px rgba(255, 255, 255, 0.06),
+        0 0 18px var(--starfall-glow);
+}
+
+body.light-theme .agents-header .sidebar-search-subtab,
+body.light-theme .topics-header-container .sidebar-search-subtab {
+    /* 硬约束：亮色小控件不做 blur，改实白渐层 */
+    border-color: color-mix(in srgb, var(--border-color) 34%, transparent);
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.95), rgba(238, 244, 252, 0.90));
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 3px 10px rgba(36, 59, 91, 0.08);
+}
+
+body.light-theme .agents-header .sidebar-search-subtab:hover,
+body.light-theme .topics-header-container .sidebar-search-subtab:hover,
+body.light-theme .agents-header .sidebar-search-subtab:focus-within,
+body.light-theme .topics-header-container .sidebar-search-subtab:focus-within {
+    border-color: color-mix(in srgb, var(--button-bg) 40%, var(--border-color));
+    filter: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.90), 0 4px 12px rgba(36, 59, 91, 0.10), 0 0 12px var(--starfall-glow);
+}
+
+body.light-theme .agents-header .sidebar-search-subtab::before,
+body.light-theme .topics-header-container .sidebar-search-subtab::before,
+body.light-theme .agents-header .sidebar-search-subtab::after,
+body.light-theme .topics-header-container .sidebar-search-subtab::after,
+body.light-theme .agent-search-icon::after {
+    /* 关掉 base 的液态玻璃装饰层，连带去掉其 blur(6px)/blur(3px) 滤镜；
+     * 均为绝对定位装饰元素，不影响布局 */
+    display: none;
+}
+
+body.light-theme .agent-search-icon {
+    border-color: color-mix(in srgb, var(--border-color) 36%, transparent);
+    background: rgba(255, 255, 255, 0.92);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.90), 0 2px 6px rgba(36, 59, 91, 0.08);
+    color: #596b87;
+}
+
+/* =================================================================
+ * 侧栏头像环：常亮满饱和环改成随 hover 点亮
+ * ================================================================= */
+.sidebar .agent-list img.avatar,
+.sidebar .topic-list .topic-item img.avatar {
+    border-color: color-mix(in srgb, var(--button-bg) 58%, transparent);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--border-color) 18%, transparent), 0 4px 12px rgba(2, 7, 27, 0.20);
+    transition: box-shadow var(--vcp-motion-duration-normal) var(--vcp-motion-ease-standard),
+                border-color var(--vcp-motion-duration-normal) var(--vcp-motion-ease-standard);
+}
+
+.sidebar .agent-list li:hover img.avatar,
+.sidebar .topic-list .topic-item:hover img.avatar {
+    border-color: color-mix(in srgb, var(--button-bg) 82%, transparent);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--border-color) 22%, transparent),
+                0 6px 14px rgba(2, 7, 27, 0.24), 0 0 14px var(--starfall-glow);
+}
+
+.sidebar .agent-list li.active img.avatar {
+    /* active 保持高亮环，var(--highlight-text) 两态各自取色 */
+    border-color: var(--highlight-text);
+}
+
+body.light-theme .sidebar .agent-list img.avatar,
+body.light-theme .sidebar .topic-list .topic-item img.avatar {
+    box-shadow: 0 0 0 1px rgba(102, 133, 180, 0.16), 0 4px 10px rgba(36, 59, 91, 0.10);
+}
+
+body.light-theme .sidebar .agent-list li:hover img.avatar,
+body.light-theme .sidebar .topic-list .topic-item:hover img.avatar {
+    box-shadow: 0 0 0 1px rgba(102, 133, 180, 0.20), 0 5px 12px rgba(36, 59, 91, 0.12), 0 0 12px var(--starfall-glow);
+}
+
+/* =================================================================
+ * 侧栏页签指示条：最后一块纯色指示器并入双色渐变母题
+ * ================================================================= */
+.sidebar-tab-button.active::after,
+.sidebar-tab-button.active:hover::after,
+.sidebar-tab-button.active:focus-visible::after {
+    /* 补齐 active:hover / active:focus-visible 两条，避免回落纯色 */
+    background: linear-gradient(90deg, var(--starfall-violet), var(--starfall-pink));
+    box-shadow: 0 0 12px var(--starfall-glow);
+}
+
+.sidebar-tab-button:hover::after,
+.sidebar-tab-button:focus-visible::after {
+    background: linear-gradient(90deg,
+        color-mix(in srgb, var(--starfall-violet) 66%, transparent),
+        color-mix(in srgb, var(--starfall-pink) 66%, transparent));
+}
+
+body.light-theme .sidebar-tab-button.active::after,
+body.light-theme .sidebar-tab-button.active:hover::after,
+body.light-theme .sidebar-tab-button.active:focus-visible::after {
+    background: linear-gradient(90deg, var(--starfall-blue), var(--button-bg));
+    box-shadow: 0 0 10px var(--starfall-glow);
+}
+
+body.light-theme .sidebar-tab-button:hover::after,
+body.light-theme .sidebar-tab-button:focus-visible::after {
+    background: linear-gradient(90deg,
+        color-mix(in srgb, var(--starfall-blue) 66%, transparent),
+        color-mix(in srgb, var(--button-bg) 66%, transparent));
+}
+
+/* --- 本区新增的过渡在减少动效时一并关停 --- */
+@media (prefers-reduced-motion: reduce) {
+    .sidebar .agent-list img.avatar,
+    .sidebar .topic-list .topic-item img.avatar {
+        transition: none;
+    }
+}
+
+
+/* =================================================================
+ * 工具摘要状态徽章 — status-success / timeout / failure / rejected / cancelled
+ * base 是 Tailwind 原色（#16a34a/#d97706/#e11d48/#ea580c），整套换进
+ * 星落语义色：成功=薄荷、超时/拒绝=暖橙、失败=绯粉、取消=紫灰。
+ * 选择器逐字镜像 base（0,2,0），靠主题后加载取胜，无需 !important。
+ * ================================================================= */
+.vcp-tool-call-summary-chip.status-success {
+    --tool-summary-chip-color: #9ee8da;   /* 与 --tool-result-name-color 同源 */
+    --tool-summary-chip-bg: rgba(117, 216, 196, 0.20);
+    --tool-summary-chip-border: rgba(117, 216, 196, 0.48);
+    --tool-summary-status-bg: #1f7a68;    /* 白字 ≈4.6:1 */
+    --tool-summary-status-text: #ffffff;
+}
+
+.vcp-tool-call-summary-chip.status-timeout {
+    --tool-summary-chip-color: #ffd2a8;   /* 引用暖橙同源 */
+    --tool-summary-chip-bg: rgba(255, 210, 168, 0.14);
+    --tool-summary-chip-border: rgba(255, 210, 168, 0.42);
+    --tool-summary-status-bg: #9a6b2f;    /* 白字 ≈4.7:1 */
+    --tool-summary-status-text: #ffffff;
+}
+
+.vcp-tool-call-summary-chip.status-failure {
+    --tool-summary-chip-color: #ffb3be;   /* 晚霞粉系 */
+    --tool-summary-chip-bg: rgba(255, 135, 150, 0.15);
+    --tool-summary-chip-border: rgba(255, 135, 150, 0.44);
+    --tool-summary-status-bg: #c2333f;    /* 白字 ≈5.4:1 */
+    --tool-summary-status-text: #ffffff;
+}
+
+.vcp-tool-call-summary-chip.status-rejected {
+    --tool-summary-chip-color: #ffc9a3;
+    --tool-summary-chip-bg: rgba(255, 184, 120, 0.13);
+    --tool-summary-chip-border: rgba(255, 184, 120, 0.40);
+    --tool-summary-status-bg: #b46a28;    /* 白字 ≈4.5:1 */
+    --tool-summary-status-text: #ffffff;
+}
+
+.vcp-tool-call-summary-chip.status-cancelled,
+.vcp-tool-call-summary-chip.status-skipped {
+    --tool-summary-chip-color: #c3ccf6;   /* 星紫灰 */
+    --tool-summary-chip-bg: rgba(143, 159, 232, 0.13);
+    --tool-summary-chip-border: rgba(143, 159, 232, 0.36);
+    --tool-summary-status-bg: #4a5680;    /* 白字 ≈7:1 */
+    --tool-summary-status-text: #ffffff;
+}
+
+body.light-theme .vcp-tool-call-summary-chip.status-success {
+    --tool-summary-chip-color: #246f58;
+    --tool-summary-chip-bg: rgba(47, 138, 107, 0.12);
+    --tool-summary-chip-border: rgba(47, 138, 107, 0.38);
+    --tool-summary-status-bg: #246f58;    /* 白字 ≈5.6:1 */
+    --tool-summary-status-text: #ffffff;
+}
+
+body.light-theme .vcp-tool-call-summary-chip.status-timeout {
+    --tool-summary-chip-color: #8a5c0c;   /* 深星金同源 */
+    --tool-summary-chip-bg: rgba(211, 162, 50, 0.12);
+    --tool-summary-chip-border: rgba(211, 162, 50, 0.38);
+    --tool-summary-status-bg: #9c6c10;    /* 白字 ≈4.9:1 */
+    --tool-summary-status-text: #ffffff;
+}
+
+body.light-theme .vcp-tool-call-summary-chip.status-failure {
+    --tool-summary-chip-color: #c94656;
+    --tool-summary-chip-bg: rgba(217, 92, 104, 0.10);
+    --tool-summary-chip-border: rgba(217, 92, 104, 0.36);
+    --tool-summary-status-bg: #c94656;    /* 白字 ≈4.5:1 */
+    --tool-summary-status-text: #ffffff;
+}
+
+body.light-theme .vcp-tool-call-summary-chip.status-rejected {
+    --tool-summary-chip-color: #a05a1a;
+    --tool-summary-chip-bg: rgba(211, 122, 50, 0.10);
+    --tool-summary-chip-border: rgba(211, 122, 50, 0.34);
+    --tool-summary-status-bg: #a05a1a;    /* 白字 ≈5:1 */
+    --tool-summary-status-text: #ffffff;
+}
+
+body.light-theme .vcp-tool-call-summary-chip.status-cancelled,
+body.light-theme .vcp-tool-call-summary-chip.status-skipped {
+    --tool-summary-chip-color: #596b87;   /* 雾蓝灰同源 */
+    --tool-summary-chip-bg: rgba(102, 133, 180, 0.09);
+    --tool-summary-chip-border: rgba(102, 133, 180, 0.30);
+    --tool-summary-status-bg: #687995;    /* 白字 ≈4.6:1 */
+    --tool-summary-status-text: #ffffff;
+}
