@@ -75,7 +75,8 @@ async function open(root, isolated, reopened) {
     sessions.set(scope, createSession(history, event => link.notify(scope, event)));
   }
   const win = new BrowserWindow({
-    width: 1100, height: 760, show: false,
+    width: 1100, height: 760, useContentSize: Boolean(shots), show: false,
+    frame: !shots,
     webPreferences: {
       session: isolated, preload: join(__dirname, '../desktop/preload.cjs'),
       sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, webviewTag: false
@@ -105,6 +106,7 @@ async function open(root, isolated, reopened) {
       return true;
     })`);
     if (!checking || shots) win.show();
+    if (shots) win.setContentSize(1100, 760);
     if (checking) await checkPage(wc, reopened);
     else await once(win, 'closed');
   } finally {
