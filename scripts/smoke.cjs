@@ -185,6 +185,26 @@ async function exercise(root) {
   await verify();
   await single();
   assert.deepEqual(await disk(), saved);
+  const id = require('node:crypto').randomUUID();
+  const ipcSend = text => `fold.send(...${JSON.stringify([second.scope, id, saved.revision, text])})`;
+  const replay = ipcSend('A03 replay');
+  const [ack, duplicate] = await js(`Promise.all([${replay}, ${replay}])`);
+  assert.ok(ack.runId);
+  assert.deepEqual(duplicate, ack);
+  await wait(`fold.snapshot('${second.scope}').then(s => s.turns.at(-1)?.status === 'completed' && s.turns.at(-1)?.requestId === '${id}')`);
+  const completed = await disk();
+  assert.equal(completed.turns.length, saved.turns.length + 1);
+  assert.equal(completed.turns.at(-1).runId, ack.runId);
+  await close();
+  win = await openWindow(root);
+  await wait(ready);
+  await js(`foldRegistry.select('${other.id}','${second.id}')`);
+  const retried = await js(replay);
+  assert.equal(retried.runId, ack.runId);
+  assert.equal(retried.status, 'completed');
+  assert.equal((await js(ipcSend('changed'))).error, 'CONFLICT');
+  assert.deepEqual(await disk(), completed);
+  console.log('PASS A03 duplicate IPC, replay after reopen, conflict');
   await close();
   console.log('PASS U03 synthetic IME, newline, draft, stop, failed save, retry and reopen');
 }
