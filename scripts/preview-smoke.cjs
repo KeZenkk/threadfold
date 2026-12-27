@@ -245,7 +245,7 @@ async function checkHtmlPreview(win, js, display) {
           const slot = document.querySelector('#previewFixture fold-html');
           return { slot: slot.getBoundingClientRect().toJSON(), port: slot.closest('.chat-messages-container').getBoundingClientRect().toJSON(), scale: devicePixelRatio };
         })()`)));
-        if (actual === expected && Math.abs(guest.getZoomFactor() - zoom) < 0.001 &&
+        if (Math.abs(actual - expected) <= expected * 2 ** -23 && Math.abs(guest.getZoomFactor() - zoom) < 0.001 &&
             Math.abs(view.getBounds().height - expected * zoom) < 1) {
           // Let the guest process the native resize before changing its content.
           await guest.executeJavaScript('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))');
@@ -315,10 +315,13 @@ async function checkHtmlPreview(win, js, display) {
     assert.equal(guest.isDestroyed(), false);
     assert.equal(await guest.executeJavaScript(`document.querySelector('input').value`), '37', '关闭设置后内联 HTML 交互状态应无损保留');
     console.log('PASS inline HTML survives model picker popover & preferences modal without teardown');
-    const vh = await guest.executeJavaScript(`document.body.style.minHeight = 'calc(100vh + 40px)'; innerHeight + 40`);
+    // innerHeight rounds the viewport, but CSS vh may include fractional pixels.
+    const vh = await guest.executeJavaScript(`document.body.style.minHeight = 'calc(100vh + 40px)';
+      const flow = document.documentElement.getBoundingClientRect().height;
+      Math.ceil(flow - flow * 2 ** -23)`);
     await expectHeight(vh);
     await delay(250);
-    assert.equal(await readHeight(), vh, '不能将气泡自身引发的 vh 变化继续回写');
+    assert(Math.abs(await readHeight() - vh) <= vh * 2 ** -23, '不能将气泡自身引发的 vh 变化继续回写');
     const gone = once(guest, 'destroyed');
     await js(`document.querySelector('#previewFixture .html-source').click()`);
     await gone;

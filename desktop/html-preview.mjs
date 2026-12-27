@@ -65,7 +65,8 @@ function observeHeight() {
     // scrollHeight alone has a viewport floor, so it cannot shrink a card.
     const flow = root.getBoundingClientRect().height;
     const overflow = root.scrollHeight;
-    const natural = Math.ceil(Math.max(flow, overflow > viewport ? overflow : 0));
+    // Fractional DPI can add one float32 ULP to integer CSS heights.
+    const natural = Math.ceil(Math.max(flow - flow * 2 ** -23, overflow > viewport ? overflow : 0));
     // WM_SIZE carries physical dimensions in unsigned words. Keep oversized
     // documents scrollable inside the guest rather than overflow a native view.
     const height = Math.min(natural, Math.floor(0xffff / scale));
@@ -194,7 +195,7 @@ async function openPreview({ BrowserWindow, View, WebContentsView }, parent, sou
         }
         const visW = right - left, visH = end - start;
         clip.setBounds({ x: left, y: start, width: visW, height: visH });
-        child.setBounds({ x: x - left, y: y - start, width, height: Math.ceil(rect[3] * zoom) });
+        child.setBounds({ x: x - left, y: y - start, width, height: Math.ceil(rect[3] * zoom * (1 - 2 ** -23)) });
         if (wc.getZoomFactor() !== zoom) wc.setZoomFactor(zoom);
         clip.setVisible(true);
         lastSlice = {
