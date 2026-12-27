@@ -14,7 +14,7 @@
 | `retry(scope, runId)` | 只重试当前 `unsaved` 的保存；成功 `true`，不匹配或再次失败 `false`。不重新请求模型。 |
 | `subscribe(fn)` | 同步返回退订函数。`fn({scope, type, runId, seq})` 收到可合并的 `fold:changed` 通知，不是正文流。 |
 
-- `requestId` 用 `crypto.randomUUID()`，`runId` 由 Session 分配；发送用所见非负安全整数修订。`user` 和最终回答均为非纯空白字符串，最多 8192 个 UTF-16 码元，保留原文。
+- `requestId` 用 `crypto.randomUUID()`，`runId` 由 Session 分配；发送用所见非负安全整数修订。`user` 和最终回答均为非纯空白字符串，不按码元数截断。失败轮可在当前会话的快照上附 `failure` 白名单原因码；无对应码时显示通用提示。该字段不落盘、不进上下文。
 - 拒绝为 `{error}`：`FORBIDDEN` 来源不符，`INVALID` 未打开话题、协议或参数无效，`CONFLICT` 同 ID 异文，`STALE` 需刷新，`BUSY` / `UNSAVED` 需等本轮结束或保存，`CLOSED` 正关闭，`FULL` / `STORAGE` 无法开始写入。每话题仅一个活动任务，不排队。
 - 只有收到 `runId` 才清掉对应版本草稿。收到 `{error}`、调用抛错或丢确认时保留草稿；人工原文重发沿用 requestId，改稿换 ID。同 ID 同文先去重，不再执行模型。读取失败禁止发送，重新选页刷新。
 
@@ -23,7 +23,7 @@
 [createSend](../desktop/vchat/composer/send.mjs) 返回 `select(scope|null)`、`edit(text)`、`send()`、`stop()`、`retry()`、`dispose()`。先订阅再选页，按 scope 保留内存草稿；`select(null)` 清空展示，销毁时退订。界面用 `onState({scope,text,canSend,phase,status})` 控制输入和按钮，`status` 是提示文案，不是历史状态。
 
 1. [Session](../runtime/session.mjs) 先 `history.begin` 写入 `{requestId,runId,user,status:'pending'}`，修订 +1，再调用 `execute`。`started/text/unsaved/settled` 只标脏；按当前页串行拉快照，不逐条拼事件。
-2. `live` 是 `null` 或 `{runId,seq,phase,text}`，阶段为 `running/saving/unsaved`。`text` 是累计稿，同修订也要替换。`onRows(rows)` 给出整页只读行 `{scope,runId,role,text,state}`，按 `(scope,runId,role)` 更新，不能追加旧稿。
+2. `live` 是 `null` 或 `{runId,seq,phase,text}`，阶段为 `running/saving/unsaved`。`text` 是累计稿，同修订也要替换。`onRows(rows)` 给出整页只读行 `{scope,runId,role,text,state,failure?}`，按 `(scope,runId,role)` 更新，不能追加旧稿。
 3. `history.finish` 成功再 +1。只有 `completed` 有 `assistant`。若 turns 已结算而同 runId 的 live 仍在 `saving`，只显示历史，不追加残稿。`failed/cancelled/interrupted` 只保留用户行；重开遗留 pending 记 `interrupted`，不重发。保存失败留在 `unsaved`，可复制或重试。
 
 ## H2：按话题授权
@@ -34,7 +34,7 @@
 
 默认执行离线 respond。执行器仅把本次授权实际选择在线的 runId 对应轮次交给主线 createResponder；临时切离线不撤权，恢复时不补发离线轮次；模型变更重新确认、重新划分边界。只选取完成的问答及当前提问。撤销、刷新或关闭窗口即结束授权；切换话题不转移授权。可选公开设置从本机加载，不恢复密钥或文件访问权。用量按整轮逐字段相加，任一跳缺失的字段显示未知，未知值不是零。详见 [后端接口](backend-api.md)。
 
-`delta(chunk)` 只送新增文本；返回完整终稿覆盖累计稿，不返回 SDK 对象。断流或不完整响应应抛错。透传 `AbortSignal` 并释放上游资源：`stop` → `cancelled`；超时（默认 30 秒）、非法分片、累计超限、异常或非法终稿 → `failed`。迟到分片和返回值不得复活本轮。不要自动重试或恢复失败请求；受权的原生工具续跳限同一 Run。
+`delta(chunk)` 只送新增文本；返回完整终稿覆盖累计稿，不返回 SDK 对象。断流或不完整响应应抛错。透传 `AbortSignal` 并释放上游资源：`stop` → `cancelled`；显式传入的 `deadline` 到期（毫秒，默认不设）、非法分片、异常或非法终稿 → `failed`。迟到分片和返回值不得复活本轮。不要自动重试或恢复失败请求；受权的原生工具续跳限同一 Run。
 
 ## 离线验收
 

@@ -13,7 +13,7 @@ const profile = createModelProfile({
 }, 'local-fixture-only');
 ```
 
-- 仅普通数据对象。除 temperature 可选外均必需。拒绝多余字段、访问器、非有限数。baseUrl 仅 HTTPS 或明确的 `http://127.0.0.1:端口/v1`（兼容输入 `http://localhost:端口/v1`，发现、授权与存储统一为 IPv4 回环地址，不解析该别名），路径固定 `/v1`（可有一个尾斜杠，输出去掉）；不含用户信息、转义、查询、片段、反斜杠和路径回退。modelId 为 1–128 位 ASCII 字母数字及 `._:/-`，首位字母数字。contextWindow 为 256–1048576 安全整数，maxTokens 为 1–8192 安全整数且小于窗口；temperature 为 0–2。apiKey 为 1–4096 可见 ASCII 非空白字符，不读环境、不写盘。
+- 仅普通数据对象。除 temperature 可选外均必需。拒绝多余字段、访问器、非有限数。baseUrl 仅 HTTPS 或明确的 `http://127.0.0.1:端口/v1`（兼容输入 `http://localhost:端口/v1`，发现、授权与存储统一为 IPv4 回环地址，不解析该别名），路径固定 `/v1`（可有一个尾斜杠，输出去掉）；不含用户信息、转义、查询、片段、反斜杠和路径回退。modelId 为 1–128 位 ASCII 字母数字及 `._:/-`，首位字母数字。contextWindow 为至少 256 的安全整数，maxTokens 为正安全整数且小于窗口，按所选模型能力设置；temperature 为 0–2。apiKey 为 1–4096 可见 ASCII 非空白字符，不读环境、不写盘。
 - 返回冻结对象 `{ config, authorize, revoke }`，config 是上述规范化字段的冻结副本。`authorize(url)` 仅对字符串 `config.baseUrl + '/chat/completions'` 精确匹配返回 `Bearer <key>`，仅供请求出口调用，禁止打印/回显。`revoke()` 同步幂等，释放密钥引用，之后拒绝新授权；已发出的请求由调用方另用 AbortSignal 停止。配置变更必须重新授权，不复用旧凭据。
 - 输入无效抛 `Error('INVALID_PROFILE')`，目标错或已撤销抛 `Error('FORBIDDEN')`。错误和可序列化对象不得带密钥。单测覆盖变异、错误目标、撤销、脱敏和无效参数。
 
@@ -37,7 +37,7 @@ const session = createSession(history, notify, execute);
 ```
 
 - `project(history, runId, config, snapshot?)` 不写历史。优先保留 system 与本轮 user（含显式托盘），预留 `maxTokens` 和 64 单位余量，每条文本按 UTF-8 字节数 + 16 做本地估算。由新往旧保留能放下的连续完成组，跳过未完成组，首个放不下的完成组及更早组不发送。估算不代表精确分词或账单。没有 config 时沿用 Faux 投影。
-- `INVALID_PREFIX` / `CONTEXT_LIMIT` 在发包前拒绝。默认每个 Run 仅一个 POST；每个 POST 限 30 秒、响应体 2 MiB；拒绝授权为 `FORBIDDEN`，非 200 为 `HTTP_<状态码>`，错误类型或无正文为 `INVALID_STREAM`，超过上限为 `STREAM_LIMIT`。VCP 若以 HTTP 200 包装上游失败，按流事件 `vcp_incomplete: true` 或已知 VCP 错误帧 ID 拒绝为 `GATEWAY_ERROR`，不将该帧正文交给窗口，不匹配普通回答中的错误字样。无结构标志的代理改写不能据此识别。只接收 `stop` 且具有有效正文的终稿。Pi 单独返回的 `thinking` 块不展示、不写历史、不进跨轮请求或统计摘要；同轮工具续跳见下节；仅 `text_delta` 参与流式展示，仅 `text` 块组成最终正文。不依据正文标签猜测块类型。中途取消、断流、截断、只有推理而无正文、工具调用或未知块均不作为成功回答。Session 只持久化既有状态，不把内部错误转给窗口。
+- `INVALID_PREFIX` / `CONTEXT_LIMIT` 在发包前拒绝。默认每个 Run 仅一个 POST；不另设单 POST 生成时限或累计响应字节配额，沿用取消信号和底层网络栈行为；拒绝授权为 `FORBIDDEN`，非 200 为 `HTTP_<状态码>`，错误类型或无正文为 `INVALID_STREAM`。VCP 若以 HTTP 200 包装上游失败，按流事件 `vcp_incomplete: true` 或已知 VCP 错误帧 ID 拒绝为 `GATEWAY_ERROR`，不将该帧正文交给窗口，不匹配普通回答中的错误字样。无结构标志的代理改写不能据此识别。只接收 `stop` 且具有有效正文的终稿。Pi 单独返回的 `thinking` 块不展示、不写历史、不进跨轮请求或统计摘要；同轮工具续跳见下节；仅 `text_delta` 参与流式展示，仅 `text` 块组成最终正文。不依据正文标签猜测块类型。中途取消、断流、截断、只有推理而无正文、工具调用或未知块均不作为成功回答。Session 只持久化既有状态，不把内部错误转给窗口。
 - 执行器仍只返回文本。主进程可按 H2.6-B/C 接收独立诊断；不是计费接口，不使用 SDK 补出的零值。
 - `node --test test/model-profile.test.mjs test/chat-provider.test.mjs test/session.test.mjs test/snapshots.test.mjs test/topic-sessions.test.mjs`：用实际 `createModelProfile` 与合成凭据核对回环报文、故障、撤销后零新增请求、错误目标拒绝和历史脱敏。
 
@@ -45,7 +45,7 @@ const session = createSession(history, notify, execute);
 
 - 桌面 `TopicModel` 仅按授权变化绑定执行器。`snapshot(signal, user)` 的第二参数来自已核对的 pending 原文；本地关键词只附加到本轮 tail，不重新解释模板。单独授权的 `read_note` 只读内存快照。两者可分别撤权；撤权不删除可见回答。授权组合变化时重建前缀观测基线，不影响磁盘历史。
 - `createResponder(profile, prompt?, onReport?, readers = [])` 的第四参数仅由受信主进程提供，最多 16 个 `{ name, description, parameters, read(args, signal) }`。parameters 用 Pi schema；read 是宿主负责授权的只读函数，不是沙箱，返回非空文本，最多 64 KiB，必须响应取消。不会从 IPC、角色卡、配置或工具文本加载函数。默认桌面仍离线。
-- 一次 Run 对应一个用户输入，可有多个 HTTP SSE 请求。Pi 串行执行，只有已声明的、参数完整且以 `tool_calls` 结束的批次才允许续跳；最多 8 批、16 次调用、9 个 POST。每次读取前检查授权，每个 POST 重新授权；读超时 30 秒，Session 总期限不重置。启用工具时额外按整个请求 UTF-8 字节数与 contextWindow - maxTokens - 64 比较，超出拒发，不裁剪中间轨迹。取消、截断、重复 ID、工具异常或授权失效禁止继续发送。撤销模型凭据时仍需停止在途 Run。
+- 一次 Run 对应一个用户输入，可有多个 HTTP SSE 请求。Pi 串行执行，只有已声明的、参数完整且以 `tool_calls` 结束的批次才允许续跳；最多 8 批、16 次调用、9 个 POST。每次读取前检查授权，每个 POST 重新授权；单次本地工具读取仍限 30 秒，不对整轮生成计时。显式指定的 Session 期限不随续跳重置。启用工具时额外按整个请求 UTF-8 字节数与 contextWindow - maxTokens - 64 比较，超出拒发，不裁剪中间轨迹。取消、截断、重复 ID、工具异常或授权失效禁止继续发送。撤销模型凭据时仍需停止在途 Run。
 - 每个 Run 独占 Chat Completions 续接状态。按批次拼接 `reasoning_content`、`reasoning`、`reasoning_text`，保留 `reasoning_opaque`；支持的 `reasoning_details` 由 Pi 1.12.0 聚合。按调用 ID 恢复原始参数串、`thought_signature` 或 `extra_content.google.thought_signature`，与 Pi 配对的工具结果一起发送。同轮快照不重新求值。此处不是对原生 Claude、Gemini 或其他 API 的支持声明。
 - 成功、失败或取消均释放续接状态。只把最终回答正文交给历史；新用户轮即使仍声明工具，也只继承已完成问答。不保存或补造旧推理、工具结果或签名；要求跨轮回传的渠道可能拒绝，按失败处理。此隔离不删除模型在正式回答中主动引用的文字。
 - `node --test test/chat-provider.test.mjs`：本机 HTTP 回环核对三跳报文、下一轮首包、磁盘、并发同 ID、撤权与限额；非真实渠道验证。

@@ -16,6 +16,7 @@ const wait = (win, condition) => js(win, `(async () => {
   }
 })()`);
 const requests = [];
+const longQuestion = '长问'.repeat(6000), longReply = '长答'.repeat(7000);
 const first = Promise.withResolvers();
 const frame = (content, finish_reason, usage) => 'data: ' + JSON.stringify({
   choices: [{ index: 0, delta: { content }, finish_reason }], usage,
@@ -36,6 +37,10 @@ const server = createServer(async (req, res) => {
   }
   requests.push({ url: req.url, authorized: req.headers.authorization === 'Bearer demo-key', ...JSON.parse(body) });
   res.writeHead(200, { 'content-type': 'text/event-stream' });
+  if (requests.at(-1).messages.at(-1).content === longQuestion) {
+    res.write(frame(longReply.slice(0, 8000), null));
+    return res.end(frame(longReply.slice(8000), 'stop') + 'data: [DONE]\n\n');
+  }
   if (requests.at(-1).messages.at(-1).content === '截断检查') {
     return res.end(frame('部分回复', 'length') + 'data: [DONE]\n\n');
   }
@@ -275,7 +280,7 @@ async function exercise(root) {
   assert.equal(requests.length, 6);
   child = await open();
   assert(await js(child, `document.querySelector('#saved').options.length === 3 && !key.value`));
-  await js(child, `modelId.value='second-model'`);
+  await js(child, `modelId.value='second-model'; contextWindow.value='2097152'; maxTokens.value='65536'`);
   const enabled = once(child.webContents, 'destroyed');
   await submit();
   await enabled;
@@ -286,6 +291,15 @@ async function exercise(root) {
   assert.equal(requests.length, 7);
   assert(await run(`!chatMessages.textContent.includes('部分回复')`));
   console.log('PASS provider length → failed row hint without partial reply');
+  assert(await run(`!messageInput.hasAttribute('maxlength')`));
+  await send(longQuestion);
+  await wait(win, `chatMessages.textContent.includes('长答'.repeat(7000))`);
+  await idle();
+  assert.equal(requests.length, 8);
+  assert.equal(requests[7].max_tokens, 65536);
+  assert.deepEqual(requests[7].messages.map(m => m.content), ['角色乙', longQuestion]);
+  assert.equal(await run(`Array.from(chatMessages.querySelectorAll('.assistant .md-content')).at(-1).textContent.trim()`), longReply);
+  console.log('PASS model settings 2097152/65536 → question 12000 → reply 14000; no failed-turn replay');
   child = await open();
   assert(await js(child, `!offline.hidden && modelId.value === 'second-model' && !key.value`));
   await dismiss();
@@ -296,7 +310,8 @@ async function exercise(root) {
   await idle();
   await send('重载');
   await idle();
-  assert.equal(requests.length, 7);
+  assert.equal(requests.length, 8);
+  assert(await run(`chatMessages.textContent.includes('长答'.repeat(7000))`));
   assert(await run(`chatMessages.textContent.includes('离线回声 · 重载')`));
   console.log('PASS H2: trusted setup / cancel / SSE / usage / scoped history / role refresh / revoke / reload');
 }
