@@ -612,9 +612,13 @@ body:has(#modelPicker:popover-open) #runMode::after { rotate: 180deg; }
 #modelPicker {
   position: fixed;
   position-anchor: --model-trigger;
-  inset: auto anchor(right) calc(anchor(top) + var(--s2)) auto;
+  --menu-width: min(21rem, 68vw);
+  inset: auto min(anchor(right), 100vw - var(--menu-width) - var(--s2)) calc(anchor(top) + var(--s2)) auto;
   margin: 0;
-  width: min(16rem, 75vw);
+  box-sizing: border-box;
+  width: var(--menu-width);
+  max-height: 60dvh;
+  overflow: auto;
   padding: var(--s2);
   color: var(--ink);
   background: var(--next-material-sheen), var(--frost);
@@ -630,7 +634,18 @@ body:has(#modelPicker:popover-open) #runMode::after { rotate: 180deg; }
   border-radius: var(--corner); color: inherit; background: transparent;
   font: inherit; cursor: pointer; text-align: start; overflow-wrap: anywhere;
 }
-#modelPicker button:hover { background: var(--glass); }
+#modelPicker button:is(:hover,:focus-visible) { background: var(--glass); }
+#modelSearch {
+  box-sizing: border-box; width: 100%; padding: var(--s2);
+  border: 1px solid var(--rim); border-radius: var(--corner);
+  background: var(--glass); color: inherit; font: inherit;
+}
+#modelList { max-height: min(32dvh, 18rem); overflow: auto; overscroll-behavior: contain; margin-block: var(--s1); }
+#modelList > div { display: grid; grid-template-columns: minmax(0, 1fr) var(--control); align-items: center; }
+#modelList small { padding: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#modelList .model-star { padding: 0; text-align: center; font-size: 1.15rem; color: var(--action-fill); }
+#modelHint:empty { display: none; }
+#modelPicker #manageModels { border-top: 1px solid var(--rim); color: var(--action-fill); }
 #modelPicker [aria-pressed="true"] { background: var(--selection); }
 #modelPicker [aria-pressed="true"]::before { content: '✓'; float: right; color: var(--action-fill); }
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
