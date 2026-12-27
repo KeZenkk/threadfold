@@ -1,7 +1,7 @@
 import { types } from 'node:util';
 
-const REQUIRED_KEYS = ['baseUrl', 'modelId', 'contextWindow', 'maxTokens'];
-const ALLOWED_KEYS = new Set([...REQUIRED_KEYS, 'temperature']);
+const REQUIRED_KEYS = ['baseUrl', 'modelId', 'contextWindow'];
+const ALLOWED_KEYS = new Set([...REQUIRED_KEYS, 'temperature', 'maxTokens']);
 const MODEL_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
 const BASE_URL_RE = /^([Hh][Tt][Tt][Pp][Ss]?):\/\/(\[[0-9a-fA-F:.]+\]|[^/:]+)(?::([1-9][0-9]{0,4}))?(\/v1\/?)$/;
 const HOST_LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
@@ -143,10 +143,10 @@ export function createModelProfile(config, apiKey) {
   const baseUrl = normalizeBaseUrl(values.baseUrl);
   const modelId = validateModelId(values.modelId);
   const contextWindow = tokenCount(values.contextWindow, 256);
-  const maxTokens = tokenCount(values.maxTokens, 1);
-  if (maxTokens >= contextWindow) invalidProfile();
+  // Validate legacy v1/v2 profiles without carrying the retired output cap forward.
+  if (Object.hasOwn(values, 'maxTokens') && tokenCount(values.maxTokens, 1) >= contextWindow) invalidProfile();
 
-  const normalized = { baseUrl, modelId, contextWindow, maxTokens };
+  const normalized = { baseUrl, modelId, contextWindow };
   if (Object.hasOwn(values, 'temperature') && values.temperature !== undefined) {
     normalized.temperature = validateTemperature(values.temperature);
   }

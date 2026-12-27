@@ -41,7 +41,6 @@ test('accepts valid loopback and HTTPS profiles, normalizes baseUrl and optional
     baseUrl: 'http://127.0.0.1:18080/v1',
     modelId: 'fixture-chat',
     contextWindow: 32768,
-    maxTokens: 512,
     temperature: 0,
   });
   const header = profile.authorize('http://127.0.0.1:18080/v1/chat/completions');
@@ -76,7 +75,7 @@ test('accepts valid loopback and HTTPS profiles, normalizes baseUrl and optional
     contextWindow: 256,
     maxTokens: 255,
   }, 'k');
-  assert.deepEqual(Reflect.ownKeys(withoutTemp.config), ['baseUrl', 'modelId', 'contextWindow', 'maxTokens']);
+  assert.deepEqual(Reflect.ownKeys(withoutTemp.config), ['baseUrl', 'modelId', 'contextWindow']);
   assert.equal(Object.hasOwn(withoutTemp.config, 'temperature'), false);
 
   const undefTemp = createModelProfile(makeConfig({ temperature: undefined }), FAKE_KEY);
@@ -99,7 +98,7 @@ test('accepts valid loopback and HTTPS profiles, normalizes baseUrl and optional
   const boundary = createModelProfile(nullProto, maxKey);
   assert.equal(boundary.config.modelId, nullProto.modelId);
   assert.equal(boundary.config.contextWindow, 2_097_152);
-  assert.equal(boundary.config.maxTokens, 65_536);
+  assert.equal(Object.hasOwn(boundary.config, 'maxTokens'), false);
   assert.equal(boundary.config.temperature, 2);
   const { authorize, revoke } = boundary;
   assert.equal(authorize('https://api.example.test/v1/chat/completions'), `Bearer ${maxKey}`);
@@ -121,7 +120,6 @@ test('config and profile are frozen and isolated from caller mutation or target 
     baseUrl: 'http://127.0.0.1:18080/v1',
     modelId: 'fixture-chat',
     contextWindow: 32768,
-    maxTokens: 512,
     temperature: 0,
   });
   assert.equal(Object.isFrozen(profile), true);
@@ -277,7 +275,7 @@ test('rejects non-plain objects, extra fields, accessors and Proxy inputs withou
     assertExactError(() => createModelProfile(bad, FAKE_KEY), 'INVALID_PROFILE');
   }
 
-  for (const requiredKey of ['baseUrl', 'modelId', 'contextWindow', 'maxTokens']) {
+  for (const requiredKey of ['baseUrl', 'modelId', 'contextWindow']) {
     const cfg = makeConfig();
     delete cfg[requiredKey];
     assertExactError(() => createModelProfile(cfg, FAKE_KEY), 'INVALID_PROFILE');

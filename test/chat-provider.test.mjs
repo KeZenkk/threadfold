@@ -35,6 +35,13 @@ async function fixture(t, reply) {
   const baseUrl = `http://127.0.0.1:${server.address().port}/v1`;
   const config = { baseUrl, modelId: 'fixture-chat', contextWindow: 4096, maxTokens: 64, temperature: 0 };
   const profile = createModelProfile(config, 'test-only');
+  t.after(() => {
+    for (const { body } of requests) {
+      for (const key of ['max_tokens', 'max_completion_tokens', 'max_output_tokens']) {
+        assert.equal(Object.hasOwn(body, key), false, `unexpected output cap: ${key}`);
+      }
+    }
+  });
   const provider = chatProvider(profile);
   const start = (signal = AbortSignal.timeout(4000)) => {
     const transport = provider.transport(signal);
@@ -69,7 +76,7 @@ test('Pi sends a single bound POST; fragmented UTF-8 and SSE settle once', { tim
   assert.equal(req.method, 'POST');
   assert.equal(req.headers.authorization, 'Bearer test-only');
   assert.deepEqual(req.body, { model: 'fixture-chat', stream: true, stream_options: { include_usage: true },
-    messages: [{ role: 'user', content: '你好' }], max_tokens: 64, temperature: 0 });
+    messages: [{ role: 'user', content: '你好' }], temperature: 0 });
 });
 
 for (const status of [307, 401, 429, 503]) {
@@ -138,7 +145,7 @@ test('long question and streamed answer survive >2 MiB SSE, settlement and repla
     await t.waitFor(() => assert.equal(session.snapshot().live, null), { timeout: 6000, interval: 10 });
     assert.equal(session.snapshot().turns.at(-1).assistant, part + '尾声');
   }
-  assert.equal(requests[0].body.max_tokens, 65_536);
+  assert.equal(requests.length, 2);
   assert.deepEqual(requests[1].body.messages.slice(1).map(m => m.content), [user, part + '尾声', 'next']);
   assert.deepEqual((await openHistory(path)).read().turns, session.snapshot().turns);
 });
@@ -181,6 +188,14 @@ test('Session → Pi → HTTP: stable prefix, one user, no failed group or SDK u
   assert.doesNotMatch(disk, /usage|partial-secret|test-only|Bearer/);
   assert.deepEqual(JSON.parse(disk).turns.map(t => [t.status, t.assistant]),
     [['completed', '答1'], ['failed', undefined], ['completed', '答3']]);
+});
+
+test('legacy 512 does not reserve input space or cap the response', async t => {
+  const { requests, profile } = await fixture(t, res => replyStream(res, frame('ok', 'stop')));
+  const legacy = createModelProfile({ ...profile.config, contextWindow: 1024, maxTokens: 512 }, 'test-only');
+  const text = 'x'.repeat(800);
+  assert.equal(await createResponder(legacy)(toolInput(undefined, text)), 'ok');
+  assert.equal(requests[0].body.messages.at(-1).content, text);
 });
 
 test('budget keeps whole recent turns; invalid, aborted and revoked requests never reach server', { timeout: 6000 }, async t => {

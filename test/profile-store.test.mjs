@@ -70,7 +70,6 @@ test('saves and reloads only normalized public config and resource aliases', asy
         baseUrl: 'http://127.0.0.1:18080/v1',
         modelId: 'fixture-chat',
         contextWindow: 32768,
-        maxTokens: 512,
         temperature: 0
       },
       aliases: ['助手', 'VarRules']
@@ -272,6 +271,23 @@ test('does not unlink another instance temp file when exclusive creation collide
       Date.now = originalNow;
       Math.random = originalRandom;
       await fs.unlink(competing).catch(() => undefined);
+    }
+  });
+});
+
+test('legacy saved caps disappear from both primary and extra models without rewriting on read', async () => {
+  await withDirectory(async dir => {
+    const store = await openProfileStore(dir);
+    for (const version of [1, 2]) {
+      const old = { version, ...makeSettings() };
+      if (version === 2) old.models = [makeConfig({ modelId: 'second' })];
+      await fs.writeFile(path.join(dir, 'profile.json'), JSON.stringify(old));
+      const settings = await store.load();
+      assert.deepEqual(JSON.parse(await readDisk(dir)), old);
+      assert.equal(Object.hasOwn(settings.config, 'maxTokens'), false);
+      if (version === 2) assert.deepEqual(settings.models, [{ ...settings.config, modelId: 'second' }]);
+      await store.save(settings);
+      assert.deepEqual(JSON.parse(await readDisk(dir)), { version, ...settings });
     }
   });
 });

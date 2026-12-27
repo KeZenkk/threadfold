@@ -9,14 +9,14 @@ import { openProfileStore } from '../runtime/profile-store.mjs';
 import { discoverModels } from '../runtime/model-profile.mjs';
 import { connection, choices, savedModels, toSettings } from '../desktop/model-catalog.mjs';
 
-const config = { baseUrl: 'https://one.example/v1', modelId: 'alpha', contextWindow: 4096, maxTokens: 256 };
+const config = { baseUrl: 'https://one.example/v1', modelId: 'alpha', contextWindow: 4096 };
 const key = 'catalog-fixture-secret';
 test('read v1, remember multiple public models, independent live tickets and revoke', async t => {
   const dir = await realpath(await mkdtemp(join(tmpdir(), 'tf-catalog-')));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const store = await openProfileStore(dir);
   await store.save({ config, aliases: ['Alias'] });
-  const next = { ...config, modelId: 'beta', maxTokens: 512 };
+  const next = { ...config, modelId: 'beta' };
   const third = { ...config, baseUrl: 'https://two.example/v1' };
   await store.save(toSettings(await store.load(), next, [third]));
   const saved = await store.load();

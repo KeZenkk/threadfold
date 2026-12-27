@@ -53,7 +53,7 @@ const extras = new Set();
 let profiles = [], discovered = [];
 
 function parameters(config) {
-  for (const id of ['contextWindow', 'maxTokens', 'temperature']) {
+  for (const id of ['contextWindow', 'temperature']) {
     const input = byId(id);
     input.value = config?.[id] ?? input.defaultValue;
   }
@@ -201,7 +201,6 @@ form.addEventListener('submit', event => {
     baseUrl: byId('baseUrl').value.trim(),
     modelId: byId('modelId').value.trim(),
     contextWindow: byId('contextWindow').valueAsNumber,
-    maxTokens: byId('maxTokens').valueAsNumber,
   };
   const temperature = byId('temperature');
   if (temperature.value !== '') config.temperature = temperature.valueAsNumber;

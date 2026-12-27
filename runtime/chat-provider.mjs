@@ -13,15 +13,17 @@ const auth = { apiKey: {
 } };
 
 export function chatProvider(profile) {
-  const { baseUrl, modelId, contextWindow, maxTokens, temperature } = profile.config;
+  const { baseUrl, modelId, contextWindow, temperature } = profile.config;
   const models = createModels();
   models.setProvider(createProvider({ id: providerId, api: completions, auth, models: [{
     id: modelId, name: modelId, provider: providerId, api: 'openai-completions', baseUrl,
-    input: ['text'], reasoning: false, contextWindow, maxTokens,
+    input: ['text'], reasoning: false, contextWindow,
+    // Pi catalog metadata only. Never pass maxTokens as a stream option.
+    maxTokens: contextWindow,
     // Pi requires catalog prices. No price is known; never publish SDK cost.
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     compat: { supportsFinishReason: true, supportsUsageInStreaming: true,
-      supportsStore: false, maxTokensField: 'max_tokens', supportsDeveloperRole: false },
+      supportsStore: false, supportsDeveloperRole: false },
   }] }));
   const model = models.getModel(providerId, modelId);
   if (!model) throw new Error('INVALID_PROFILE');
@@ -33,7 +35,7 @@ export function chatProvider(profile) {
     async function post(url, init) {
       if (sent >= (toolRun?.allowedPosts() ?? 1) || init?.method !== 'POST' || String(url) !== `${baseUrl}/chat/completions` ||
           typeof init.body !== 'string') throw new Error('FORBIDDEN');
-      if (toolRun && Buffer.byteLength(init.body) > contextWindow - maxTokens - 64) {
+      if (toolRun && Buffer.byteLength(init.body) > contextWindow - 64) {
         failure = 'CONTEXT_LIMIT';
         throw new Error(failure);
       }
@@ -68,7 +70,7 @@ export function chatProvider(profile) {
           toolRun?.capture(chunk);
           meter?.event(chunk);
         },
-        maxTokens, temperature,
+        temperature,
       }),
       failure: () => failure,
     };
