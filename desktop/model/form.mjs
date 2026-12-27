@@ -8,7 +8,6 @@ document.addEventListener('keydown', event => {
     api.close();
   }
 });
-const system = byId('system');
 const key = byId('key');
 const remember = byId('remember');
 const error = byId('error');
@@ -76,16 +75,7 @@ async function init() {
   byId('apply').disabled = false;
 }
 
-byId('files').addEventListener('click', async () => {
-  const result = await run(() => api.files());
-  if (!result?.aliases.length) return;
-  const { aliases } = result;
-  system.setRangeText(`{{${aliases[0]}}}`, system.selectionStart, system.selectionEnd, 'end');
-  const list = byId('aliases');
-  list.textContent = `文件别名：${aliases.join('、')}`;
-  list.hidden = false;
-  system.focus();
-});
+byId('folder').onclick = () => run(() => api.folder());
 
 byId('clear').addEventListener('click', async () => {
   if (await run(() => api.clear())) {
@@ -113,7 +103,7 @@ form.addEventListener('submit', event => {
   finish(() => {
     const secret = key.value;
     key.value = '';
-    return api.apply({ config, key: secret, system: system.value, remember: remember.checked });
+    return api.apply({ config, key: secret, remember: remember.checked });
   });
 });
 

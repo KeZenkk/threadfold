@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, WebContentsView, ipcMain, dialog } = require('electron');
+const { app, BrowserWindow, WebContentsView, ipcMain, dialog, shell } = require('electron');
 const { join } = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { bridge, fromMainFrame } = require('../runtime/ipc.cjs');
@@ -52,7 +52,7 @@ async function openWindow(root) {
   const link = bridge(ipcMain, wc, url, topics);
   const { topicSessions } = await import('../runtime/topic-sessions.mjs');
   const { modelBridge } = await import('./model-bridge.mjs');
-  const executorFor = modelBridge({ ipcMain, WebContentsView, dialog }, win, url, root, registry, topics);
+  const executorFor = modelBridge({ ipcMain, WebContentsView, dialog, shell }, win, url, root, registry, topics);
   const pool = topicSessions(root, registry, topics, link.notify, undefined, executorFor);
   let draining = false;
   win.on('closed', link.dispose);

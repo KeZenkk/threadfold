@@ -44,12 +44,11 @@ async function exercise(root) {
   const agent = await registry.createAgent('星野');
   const topic = await registry.createTopic(agent.id, '随想录');
   await registry.createTopic(agent.id, '另一个话题');
-  const role = join(root, 'Agent', '示例.txt');
-  await fs.mkdir(join(root, 'Agent'));
+  const role = join(root, 'agents', agent.id, 'system.md');
+  await fs.mkdir(join(root, 'agents', agent.id), { recursive: true });
   await fs.writeFile(role, '角色甲 · {{Date}}');
   const baseUrl = `http://127.0.0.1:${server.address().port}/v1`;
   let approved = false;
-  dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [role] });
   dialog.showMessageBox = async (_, opts) => {
     assert((opts.message + opts.detail).includes(baseUrl) && opts.detail.includes('随想录'));
     return { response: Number(approved) };
@@ -96,8 +95,8 @@ async function exercise(root) {
   win.setContentSize(1100, 760);
   await run(`nightMode.value='light'; nightMode.dispatchEvent(new Event('change'))`);
   await wait(child, `document.documentElement.style.colorScheme === 'light' && innerWidth > 500`);
-  await js(child, `baseUrl.value='${baseUrl}'; modelId.value='local-fixture'; remember.checked=true; files.click()`);
-  await wait(child, `document.querySelector('#system').value.includes('{{示例}}')`);
+  await js(child, `baseUrl.value='${baseUrl}'; modelId.value='local-fixture'; remember.checked=true;`);
+  assert(await js(child, `!document.querySelector('#system, #files, textarea') && !window.modelSetup.files`));
   const submit = () => js(child, `key.value='demo-key'; document.querySelector('#apply').click(); key.value === ''`);
   assert(await submit());
   await wait(child, `document.querySelector('#error').textContent.includes('取消')`);
@@ -155,7 +154,7 @@ async function exercise(root) {
   await run(`topicList.querySelector('button').click()`);
   await idle();
   child = await open();
-  assert(await js(child, `!offline.hidden && modelId.value === 'local-fixture' && !system.value`));
+  assert(await js(child, `!offline.hidden && modelId.value === 'local-fixture' && !document.querySelector('#system')`));
   const note = join(root, 'note.md');
   const memo = join(root, 'memo.txt');
   await fs.writeFile(note, 'NOTE_SNAPSHOT');

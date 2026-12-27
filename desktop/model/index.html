@@ -17,7 +17,7 @@
           <span id="state">正在读取…</span>
         </div>
         <p class="context"><bdi id="agent"></bdi> · <bdi id="topic"></bdi></p>
-        <p class="notice">仅发送本次授权的在线对话、系统模板及单独授权的资料，不含离线消息。</p>
+        <p class="notice">仅发送本次授权的在线对话、角色指令及单独授权的资料，不含离线消息。</p>
       </header>
 
       <section id="sources" hidden aria-label="当前授权的文件快照">
@@ -52,15 +52,8 @@
             <input id="temperature" type="number" step="any" placeholder="默认">
           </label>
         </div>
-        <div>
-          <div class="row">
-            <label for="system">系统模板 <small>可选，不保存</small></label>
-            <button id="files" type="button" class="link">选择模板文件</button>
-          </div>
-          <textarea id="system" rows="3" placeholder="可编辑模板，例如：{{角色别名}}&#10;今天是 {{Date}}。"></textarea>
-          <p id="aliases" hidden></p>
-        </div>
         <div class="row">
+          <button id="folder" type="button" class="link">打开角色目录</button>
           <label class="check"><input id="remember" type="checkbox">仅记住公开配置</label>
           <button id="clear" type="button" class="link">清除已存配置</button>
         </div>
