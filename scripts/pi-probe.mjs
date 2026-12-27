@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runAgentLoop } from '@earendil-works/pi-agent-core';
-import { createModels, fauxProvider, fauxAssistantMessage as answer, fauxToolCall } from '@earendil-works/pi-ai';
+import { createModels, fauxProvider, fauxAssistantMessage as answer, fauxToolCall, getCurrentTools } from '@earendil-works/pi-ai';
 import { obj } from '@earendil-works/pi-schema';
 
 export async function probe(mode) {
@@ -59,4 +59,48 @@ export async function probe(mode) {
     if (!receipt.isError) assert.equal(receipt.content[0].text, 'fixture-value');
   }
   return { mode, requests: requests.length, executions };
+}
+
+// Compare the execution table with declarations actually consumed by Pi's provider.
+export async function probeChanges(hook) {
+  const fx = fauxProvider(), models = createModels();
+  models.setProvider(fx.provider);
+  const actual = [], seen = [], users = [], executed = [];
+  const tool = name => ({ name, label: name, description: name, parameters: obj({}),
+    async execute() {
+      executed.push(name);
+      return { content: [{ type: 'text', text: 'receipt' }], details: {} };
+    } });
+  const load = tool('load'), read = tool('read');
+  const user = { role: 'user', content: 'U', timestamp: 1 };
+  const leaf = { role: 'leaf', content: 'M', timestamp: 2 };
+  const names = tools => tools.map(t => t.name);
+  fx.setResponses([answer(fauxToolCall('load', {}, { id: 't1' }), { stopReason: 'toolUse' }), answer('ok')]
+    .map(step => ({ messages }) => {
+      seen.push(names(getCurrentTools(messages)));
+      assert.deepEqual(messages.filter(m => m.role === 'user').map(m => m.content), ['U', 'M']);
+      return step;
+    }));
+  const change = context => ({ ...context, tools: [load, read] });
+  const result = await runAgentLoop([user], {
+    messages: [{ role: 'system', content: 'S', timestamp: 0 }], tools: [load],
+  }, {
+    model: fx.getModel(), toolExecution: 'sequential',
+    prepareNextTurn: ({ context }) => hook === 'prepareNextTurn' ? { context: change(context) } : undefined,
+    prepareRequest: ({ context }) => {
+      const next = hook === 'prepareRequest' && actual.length === 1 ? change(context) : context;
+      actual.push(names(next.tools));
+      return { context: next };
+    },
+    transformContext: async ms => ms.flatMap(m => m === user ? [m, leaf] : [m]),
+    convertToLlm: ms => ms.map(m => m === leaf ? { ...m, role: 'user' } : m),
+  }, event => {
+    if (event.type === 'message_end' && event.message.role === 'user') users.push(event.message);
+  }, new AbortController().signal, (m, c, o) => models.streamSimple(m, c, o));
+  assert.deepEqual(users, [user]);
+  assert.deepEqual(executed, ['load']);
+  assert.deepEqual(actual, [['load'], ['load', 'read']]);
+  assert.deepEqual(seen, [['load'], hook === 'prepareNextTurn' ? ['load', 'read'] : ['load']]);
+  assert.ok(!result.some(m => m.role === 'leaf' || m.content === 'M'));
+  assert.equal(result.at(-1).content[0].text, 'ok');
 }
