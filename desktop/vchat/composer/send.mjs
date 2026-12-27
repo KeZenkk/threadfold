@@ -41,7 +41,7 @@ function showsDraft(last, run) {
   return (run?.phase === 'running' || run?.text || run?.activity) && (run.runId !== last?.runId || last.state === 'pending');
 }
 
-export function createSend(fold, onState, onRows) {
+export function createSend(fold, onState, onRows, { splitDraft = false } = {}) {
   const drafts = new Map();
   let current, revision, history, live, operation, readError;
   let generation = 0;
@@ -79,7 +79,8 @@ export function createSend(fold, onState, onRows) {
       const last = history.at(-1);
       if (showsDraft(last, live)) {
         const tail = row(scope, live.runId, 'assistant', live.text, live.phase, undefined, live.activity);
-        onRows(Object.freeze(history.concat(tail)));
+        if (splitDraft) onRows(history, tail);
+        else onRows(Object.freeze(history.concat(tail)));
       } else if (changed || showsDraft(last, previous)) {
         onRows(history);
       }

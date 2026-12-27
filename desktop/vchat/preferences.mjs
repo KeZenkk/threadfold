@@ -65,7 +65,12 @@ export function bindPreferences(signal, configure) {
     modelRequest = undefined;
     selectPage(button, preset);
   };
-  on(trigger, 'click', () => toggle());
+  on(trigger, 'click', () => {
+    // Give showModal a stable return target even if the window was inactive.
+    // Ctrl+, still restores whichever editor was focused.
+    trigger.focus({ preventScroll: true });
+    toggle();
+  });
   on(get('closePreferences'), 'click', () => dialog.close());
   on(document, 'keydown', event => {
     if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;

@@ -393,8 +393,8 @@ app.whenReady().then(async () => {
     await click('.message-image-thumb', `Boolean(document.querySelector('#imageLightbox[open] #lightboxStage img')?.src)`);
     assert.equal(await js(`document.querySelector('#lightboxCaption').textContent`), 'a.png');
     await js(`document.querySelector('#closeLightbox').click()`);
-    for (let i = 0; i < 40 && await js(`Boolean(document.querySelector('#imageLightbox[open]'))`); i++) await delay(20);
-    assert.equal(await js(`Boolean(document.querySelector('#lightboxStage img'))`), false);
+    for (let i = 0; i < 40 && await js(`Boolean(document.querySelector('#imageLightbox[open], #lightboxStage img'))`); i++) await delay(20);
+    assert.equal(await js(`Boolean(document.querySelector('#imageLightbox[open], #lightboxStage img'))`), false);
     console.log('PASS U05: multimodal image attaches & previews via dynamic lightbox while read-only workspace stays local');
     await pick();
     assert.equal(await js(text),'');

@@ -21,6 +21,10 @@ contextBridge.exposeInMainWorld('modelSetup', {
   folder: () => invoke({ op: 'folder' }),
   note: allow => invoke({ op: allow ? 'allowNote' : 'denyNote' }),
   recall: allow => invoke({ op: allow ? 'allowRecall' : 'denyRecall' }),
+  vcp: (port, diary, token) => invoke({ op: 'allowVcp', port, diary, token }),
+  forget: () => invoke({ op: 'forget' }),
+  forgetKey: baseUrl => invoke({ op: 'forgetKey', baseUrl }),
+  removeProvider: baseUrl => invoke({ op: 'removeProvider', baseUrl }),
   files: () => invoke({ op: 'files' }),
   references: baseUrl => invoke({ op: 'references', baseUrl }),
   resetFiles: () => invoke({ op: 'resetFiles' }),
@@ -28,8 +32,6 @@ contextBridge.exposeInMainWorld('modelSetup', {
     invoke(models === undefined
       ? { op: 'apply', config, key, system, remember, rememberKey, suggestTitle, retrieval, search }
       : { op: 'apply', config, models, key, system, remember, rememberKey, suggestTitle, retrieval, search }),
-  forget: baseUrl => invoke({ op: 'forget', baseUrl }),
-  removeProvider: baseUrl => invoke({ op: 'removeProvider', baseUrl }),
   offline: () => invoke({ op: 'offline' }),
   clear: () => invoke({ op: 'clear' }),
 });

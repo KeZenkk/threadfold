@@ -1,6 +1,50 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPrompt } from '../runtime/prompt/template.mjs';
+import { project } from '../runtime/context.mjs';
+
+test('optional data yields to whole completed turns, never to failed rows or template data', () => {
+  const history = { turns: [
+    { status: 'completed', user: 'older', assistant: '甲'.repeat(60) },
+    { status: 'failed', user: 'ignored'.repeat(1000) },
+    { status: 'completed', user: 'recent', assistant: '乙' },
+    { status: 'pending', runId: 'now', user: 'question' },
+  ] };
+  const original = structuredClone(history);
+  const optional = '{{Time}} PRIVATE ' + '雪'.repeat(50);
+  const render = (contextWindow, extra) => project(history, 'now', { contextWindow },
+    { system: 'role', tail: 'must', ...extra });
+  const full = render(1024, { optional });
+  assert.ok(full.prompt.content.includes(optional));
+  assert.deepEqual(full.cuts, []);
+  const tight = render(512, { optional });
+  assert.deepEqual(tight.messages.map(row => row.role), ['system', 'user', 'assistant', 'user', 'assistant']);
+  assert.equal(tight.prompt.content, render(512, {}).prompt.content);
+  assert.match(tight.prompt.content, /^question[\s\S]*must/);
+  assert.deepEqual(tight.cuts.map(c => c.source), ['optional']);
+  const short = render(256, { optional: 'x' });
+  assert.deepEqual(short.messages.map(row => row.content), ['role', 'recent', [{ type: 'text', text: '乙' }]]);
+  assert.deepEqual(short.cuts.map(c => c.source), ['optional', 'history']);
+  for (const cut of [...short.cuts, ...tight.cuts]) {
+    assert.deepEqual(Object.keys(cut).sort(), ['bytes', 'reason', 'source']);
+    assert.ok(cut.bytes > 0);
+    assert.equal(cut.reason, 'CONTEXT_LIMIT');
+  }
+  assert.throws(() => render(256, { tail: optional }), /CONTEXT_LIMIT/);
+  assert.deepEqual(history, original);
+});
+
+test('tool declarations, escaped data and one continuation share the input budget', () => {
+  const history = { turns: [{ status: 'pending', runId: 'now', user: 'question' }] };
+  const tool = { name: 'read', description: 'Read', parameters: { type: 'object' } };
+  const render = (optional, tools) => project(history, 'now', { contextWindow: 1024, modelId: 'demo' },
+    { system: 'role', optional }, tools);
+  assert.match(render('value', [tool]).prompt.content, /value/);
+  assert.equal(render('x'.repeat(500), [tool]).prompt.content, 'question');
+  assert.match(render('x'.repeat(500), []).prompt.content, /xxx/);
+  assert.equal(render('"'.repeat(200), [tool]).prompt.content, 'question');
+  assert.throws(() => render('', [{ ...tool, description: '字'.repeat(400) }]), /CONTEXT_LIMIT/);
+});
 
 const tray = text => `<---VCP记忆思维区Start--->${text}<---VCP记忆思维区End--->`;
 const snapshot = options => createPrompt(options).snapshot(new AbortController().signal);

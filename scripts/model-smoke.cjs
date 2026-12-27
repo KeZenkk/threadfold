@@ -16,7 +16,7 @@ const wait = (win, condition) => js(win, `(async () => {
     await new Promise(resolve => setTimeout(resolve, 30));
   }
 })()`);
-const requests = [], referenceTurns = [], nativeTurns = [];
+const requests = [], referenceTurns = [], nativeTurns = [], queries = [];
 const longQuestion = '长问'.repeat(6000), longReply = '长答'.repeat(7000);
 const defaultRole = name => `你是${name}。用用户使用的语言回答，明确区分事实和推测。\n`;
 const releaseFirstText = Promise.withResolvers();
@@ -33,6 +33,12 @@ const server = createServer(async (req, res) => {
   let body = '';
   req.setEncoding('utf8');
   for await (const chunk of req) body += chunk;
+  if (req.url === '/v1/memory/search') {
+    assert.equal(req.headers.authorization, 'Bearer fixture-read');
+    queries.push(JSON.parse(body));
+    res.writeHead(200, { 'content-type': 'application/json' });
+    return res.end(JSON.stringify({ direct: [{ diary: 'synthetic', text: 'DIARY_PRIVATE' }] }));
+  }
   if (req.url === '/v1/models') {
     assert.equal(req.method, 'GET');
     assert.equal(body, '');
@@ -500,6 +506,33 @@ async function exercise(root) {
   assert.doesNotMatch(disk, /demo-key|默认甲|默认乙/);
   console.log('PASS system.md refresh / scoped note and recall snapshots / two-hop usage / independent revoke / clean next turn');
 
+  child = await open();
+  assert(await run('!window.foldModel.vcp && !window.foldModel.forget'));
+  dialog.showMessageBox = async (_, opts) => {
+    assert(opts.detail.includes(baseUrl) && opts.detail.includes('second-model') && opts.detail.includes('星野 · 随想录'));
+    return { response: 1 };
+  };
+  await js(child, "diarySettings.open=true; diaryPort.value='" + server.address().port +
+    "'; diaryName.value='synthetic'; diaryToken.value='fixture-read'; diaryAccess.click()");
+  await wait(child, "!setup.inert && !document.getElementById('error').textContent && recallAccess.textContent.includes('撤销 VCP') && !diaryToken.value");
+  assert.equal(queries.length, 0);
+  await dismiss();
+  await send('whale vcp');
+  await idle();
+  assert.equal(nativeTurns.length, 6);
+  assert.equal(nativeTurns[5].tools, undefined);
+  assert.deepEqual(queries, [{ query: 'whale vcp', diaries: ['synthetic'], k: 3, associate: false }]);
+  assert.match(nativeTurns[5].messages.at(-1).content, /DIARY_PRIVATE/);
+  assert.doesNotMatch(JSON.stringify(nativeTurns), /fixture-read/);
+  child = await open();
+  assert(await js(child, "sourceInfo.textContent.includes('命中 1 条') && !diaryToken.value"));
+  await js(child, "document.getElementById('forget').click()");
+  await wait(child, "!setup.inert && !diarySettings.hidden && !sourceInfo.textContent");
+  dialog.showMessageBox = noModelDialog;
+  await dismiss();
+  assert.doesNotMatch(await fs.readFile(historyFile, 'utf8'), /DIARY_PRIVATE|fixture-read/);
+  console.log('PASS VCP one query, scoped authorization and isolation');
+
   // A fresh grant starts with no successful history; length must not create any either.
   child = await open();
   assert(await js(child, `!system.value && !sourceInfo.textContent && contextWindow.value === '2097152'`));
@@ -508,8 +541,8 @@ async function exercise(root) {
   await send('截断检查');
   await wait(win, `chatMessages.querySelector('.message-item.user[data-state="failed"] .message-state')?.textContent.includes('服务端输出已达上限')`);
   await idle();
-  assert.equal(nativeTurns.length, 6);
-  assert.deepEqual(nativeTurns[5].messages.map(m => m.content), ['默认乙', '截断检查']);
+  assert.equal(nativeTurns.length, 7);
+  assert.deepEqual(nativeTurns[6].messages.map(m => m.content), ['默认乙', '截断检查']);
   const partial = `chatMessages.querySelector('.assistant[data-state="failed"] .md-content')?.textContent.trim() === '部分回复' &&
     chatMessages.querySelector('.assistant[data-state="failed"] .message-state').textContent.includes('未完成') &&
     ![...chatMessages.querySelectorAll('.assistant[data-state="completed"]')].some(row => row.textContent.includes('部分回复'))`;
@@ -522,14 +555,45 @@ async function exercise(root) {
   await send(longQuestion);
   await wait(win, `chatMessages.textContent.includes('长答'.repeat(7000))`);
   await idle();
-  assert.equal(nativeTurns.length, 7);
-  assert.deepEqual(nativeTurns[6].messages.map(m => m.content), ['默认乙', longQuestion]);
+  assert.equal(nativeTurns.length, 8);
+  assert.deepEqual(nativeTurns[7].messages.map(m => m.content), ['默认乙', longQuestion]);
   assert.equal(await run(`Array.from(chatMessages.querySelectorAll('.assistant .md-content')).at(-1).textContent.trim()`), longReply);
   console.log('PASS provider length hint / failed partial only / no failed-turn replay / 12000 question → 14000 answer');
-  const loaded = once(win.webContents, 'did-finish-load');
-  win.reload();
-  await loaded;
+  child = await open();
+  assert(await js(child, `!offline.hidden && modelId.value === 'second-model' && !key.value`));
+  await dismiss();
+  assert(!win.contentView.children.includes(child));
+  // Hold only this synthetic topic's first commit until main-frame navigation has revoked the model.
+  const { syncBuiltinESMExports } = require('node:module');
+  const { rename } = fs;
+  const writing = Promise.withResolvers(), release = Promise.withResolvers();
+  fs.rename = async (from, to) => {
+    if (to === historyFile) {
+      writing.resolve();
+      await release.promise;
+    }
+    return rename(from, to);
+  };
+  syncBuiltinESMExports();
+  try {
+    await send('保存中刷新');
+    await writing.promise;
+    const loaded = once(win.webContents, 'did-finish-load');
+    win.reload();
+    await loaded;
+  } finally {
+    fs.rename = rename;
+    syncBuiltinESMExports();
+    release.resolve();
+  }
+  await wait(win, `chatMessages.textContent.includes('保存中刷新')`);
   await idle();
+  const refreshed = JSON.parse(await fs.readFile(historyFile, 'utf8')).turns.filter(t => t.user === '保存中刷新');
+  assert.deepEqual(refreshed.map(t => t.status), ['cancelled']);
+  assert(!Object.hasOwn(refreshed[0], 'assistant'));
+  assert.equal(requests.length, 2);
+  assert.equal(nativeTurns.length, 8);
+  console.log('PASS reload during begin → cancelled once, no POST or offline reply');
   if (encrypted) {
     await wait(win, `runMode.innerText === 'local-fixture'`);
     await choose('offlineChoice');
@@ -537,7 +601,7 @@ async function exercise(root) {
   await send('重载');
   await idle();
   assert.equal(requests.length, 2);
-  assert.equal(nativeTurns.length, 7);
+  assert.equal(nativeTurns.length, 8);
   assert(await run(`chatMessages.textContent.includes('长答'.repeat(7000)) && ${partial}`));
   assert(await run(`chatMessages.textContent.includes('离线回声 · 重载')`));
   if (encrypted) await choose('onlineChoice');

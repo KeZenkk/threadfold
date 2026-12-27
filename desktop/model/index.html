@@ -10,6 +10,7 @@
   <script type="module" src="./form.mjs"></script>
 </head>
 <body>
+  <form id="vcp" hidden autocomplete="off"></form>
   <form id="setup" autocomplete="off" spellcheck="false">
     <main>
       <header>
@@ -22,14 +23,27 @@
         <p class="notice">模型服务与密钥添加一次，所有助手与话题通用。角色目录、自定义系统模板及本地参考资料仍按当前助手与话题严格隔离。</p>
       </header>
 
-      <section id="sources" hidden aria-label="当前授权的文件快照">
+      <section id="sources" hidden aria-label="本话题的资料权限">
         <p id="recipient"></p>
         <div class="row">
           <button type="button" class="link" id="noteAccess">授权全文工具</button>
           <button type="button" class="link" id="recallAccess">授权关键词记忆</button>
         </div>
         <p id="sourceInfo" role="status"></p>
-        <small>仅用所选快照（≤64 KiB）。重新授权此服务将清除这些权限。撤销不收回已发送的内容或回答中的引用。</small>
+        <details id="diarySettings">
+          <summary>使用本机 VCP 日记</summary>
+          <small>每轮只查当前问题，最多取 3 条。与关键词记忆二选一。请使用单独的只读令牌。</small>
+          <div class="columns">
+            <label>本机端口<input form="vcp" type="number" id="diaryPort" min="1" max="65535" required></label>
+            <label>日记库名<input form="vcp" id="diaryName" maxlength="128" required></label>
+          </div>
+          <div class="connection">
+            <label>只读令牌<input form="vcp" type="password" id="diaryToken" autocomplete="off" required></label>
+            <button form="vcp" type="submit" id="diaryAccess">授权日记</button>
+          </div>
+        </details>
+        <small>本地文件只用所选快照（≤64 KiB）。撤销后，旧回答仍可能引用资料。换模型会清除资料权限。</small>
+        <div><button type="button" id="forget" class="link">隔离旧上下文…</button></div>
       </section>
 
       <fieldset id="fields" disabled>

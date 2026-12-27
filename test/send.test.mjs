@@ -83,6 +83,42 @@ test('同修订只替换活动稿，合并通知，终稿不重复，输入不�
   assert.equal(s.state.canSend, true);
 });
 
+test('主窗同修订复用历史数组，活动稿独立替换，结算与切页清空旧稿', async t => {
+  const fixed = Array.from({ length: 511 }, (_, i) => ({ ...completed.turns[0], runId: 'old-' + i }));
+  const docs = [
+    { revision: 1023, turns: [...fixed, turn], live: live('甲') },
+    { revision: 1023, live: live('甲乙') },
+    { revision: 1023, live: live('修订', 'saving') },
+    { revision: 1024, turns: [...fixed, ...completed.turns], live: live('残稿', 'saving') },
+    { revision: 1024, turns: [...fixed, ...completed.turns], live: null },
+  ];
+  let notify;
+  const fold = { snapshot: () => docs.shift(), subscribe(fn) { notify = fn; return () => {}; } };
+  const frames = [];
+  const sender = createSend(fold, () => {}, (rows, draft) => frames.push({ rows, draft }), { splitDraft: true });
+  t.after(() => sender.dispose());
+  await sender.select('A');
+  const { rows, draft } = frames.at(-1);
+  assert.equal(rows.length, 1023);
+  assert.ok(Object.isFrozen(rows) && Object.isFrozen(draft));
+  assert.equal(draft.text, '甲');
+  for (const text of ['甲乙', '修订']) {
+    await notify({ scope: 'A' });
+    assert.equal(frames.at(-1).rows, rows);
+    assert.equal(frames.at(-1).draft.text, text);
+    assert.equal(draft.text, '甲');
+  }
+  await notify({ scope: 'A' });
+  const final = frames.at(-1);
+  assert.equal(final.draft, undefined);
+  assert.equal(final.rows.length, 1024);
+  assert.equal(final.rows.at(-1).text, '甲乙');
+  assert.equal(final.rows[0], rows[0]);
+  await sender.select('B');
+  assert.equal(frames.at(-1).draft, undefined);
+  assert.equal(frames.at(-1).rows[0].scope, 'B');
+});
+
 test('终稿先于 settled 公布：同修订 saving 不重复推行，下一轮仍显示活动稿', async t => {
   const docs = [
     { revision: 1, turns: [turn], live: live('甲乙', 'saving') },

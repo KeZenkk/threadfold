@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { modelConfigs } from './model-catalog.mjs';
 import { createTopicModel } from './topic-model.mjs';
 import { topicTitle } from './vchat/registered.mjs';
+import { createVcpMemory } from '../runtime/vcp-memory.mjs';
 import { fromMainFrame as trusted } from '../runtime/ipc.cjs';
 import { createModelProfile, discoverModels, normalizeBaseUrl } from '../runtime/model-profile.mjs';
 import { modelKeys } from './model-keys.mjs';
@@ -64,6 +65,7 @@ export function modelBridge({ ipcMain, WebContentsView, dialog, shell, bindZoom,
   const windowConfigs = new Map();
   const sessionKeys = new Map();
   let setup, storage, lookup, remembered, globalChoice;
+  let resetEpoch = new AbortController();
   function cancelLookup() {
     lookup?.abort();
     lookup = undefined;
@@ -191,7 +193,7 @@ export function modelBridge({ ipcMain, WebContentsView, dialog, shell, bindZoom,
     return undefined;
   }
   function executorFor({ scope, agentId, id }) {
-    if (entries.has(scope)) return entries.get(scope).execute;
+    if (entries.has(scope)) return entries.get(scope).binding;
     const model = createTopicModel(state => {
       const providers = model.providers();
       sendMode({ scope, ...state, providers, provider: model.config?.baseUrl,
@@ -212,24 +214,53 @@ export function modelBridge({ ipcMain, WebContentsView, dialog, shell, bindZoom,
       const renamed = await registry.renameTopic(agentId, id, name, initial.name);
       if (!renamed.error) sendMode({ renamed });
     }
-    const execute = async input => {
-      if (!entry.explicitOffline && !model.state().online) {
-        try {
-          const snap = await catalogSnapshot();
-          if (snap.defaultModel) await activateEntryFromCatalog(entry, snap.defaultModel, snap);
-        } catch { /* Locked or removed key degrades cleanly to offline responder. */ }
+    function bindRun() {
+      const inner = model.bindRun();
+      if (inner.mode === 'online') {
+        const initial = entry.initial;
+        delete entry.initial;
+        return {
+          mode: 'online',
+          revoked: inner.revoked,
+          async execute(input) {
+            const answer = await inner.execute(input);
+            if (initial && input.history.turns.length === 1) {
+              void nameTopic(input, initial).catch(() => sendMode({ scope, titleError: true }));
+            }
+            return answer;
+          },
+        };
       }
-      const initial = entry.initial;
-      delete entry.initial;
-      if (initial && !model.state().online) initial.approved = false;
-      const answer = await model.execute(input);
-      if (initial && input.history.turns.length === 1) {
-        void nameTopic(input, initial).catch(() => sendMode({ scope, titleError: true }));
-      }
-      return answer;
-    };
-    entry.execute = execute;
-    return execute;
+      const canInherit = !entry.explicitOffline && globalChoice !== false &&
+        (Boolean(globalChoice) || sessionKeys.size > 0 || windowConfigs.size > 0);
+      const revoked = canInherit ? resetEpoch.signal : undefined;
+      return {
+        mode: canInherit ? 'inherit' : 'offline',
+        revoked,
+        async execute(input) {
+          if (!entry.explicitOffline && !model.state().online && !revoked?.aborted) {
+            try {
+              const snap = await catalogSnapshot();
+              if (!revoked?.aborted && snap.defaultModel) {
+                await activateEntryFromCatalog(entry, snap.defaultModel, snap);
+              }
+            } catch { /* Locked or removed key degrades cleanly to offline responder. */ }
+          }
+          const initial = entry.initial;
+          delete entry.initial;
+          if (initial && !model.state().online) initial.approved = false;
+          const activeBinding = model.bindRun();
+          const answer = await activeBinding.execute(input);
+          if (initial && input.history.turns.length === 1) {
+            void nameTopic(input, initial).catch(() => sendMode({ scope, titleError: true }));
+          }
+          return answer;
+        },
+      };
+    }
+    const binding = { bindRun };
+    entry.binding = binding;
+    return binding;
   }
   function revoke(scope) {
     const entry = entries.get(scope);
@@ -269,6 +300,8 @@ export function modelBridge({ ipcMain, WebContentsView, dialog, shell, bindZoom,
   }
   function reset() {
     detach();
+    resetEpoch.abort();
+    resetEpoch = new AbortController();
     windowConfigs.clear();
     sessionKeys.clear();
     remembered = undefined;
@@ -498,13 +531,14 @@ export function modelBridge({ ipcMain, WebContentsView, dialog, shell, bindZoom,
     }
 
     ipcMain.handle('fold:setup', async (event, request) => {
-      if (setup !== child || !trusted(event, frame, page) || busy || !request) return denied;
+      if (setup !== child || !trusted(event, frame, page) || busy || !request || typeof request.op !== 'string') return denied;
       const listing = request.op === 'discover';
       const reference = request.op === 'references';
       const keyCount = Object.keys(request).length;
       const validCount = listing ? keyCount === 3
+        : request.op === 'allowVcp' ? keyCount === 4
         : request.op === 'apply' ? (keyCount === 9 || keyCount === 10)
-        : (reference || request.op === 'forget' || request.op === 'removeProvider') ? keyCount === 2
+        : (reference || request.op === 'forgetKey' || request.op === 'removeProvider') ? keyCount === 2
         : keyCount === 1;
       if (!validCount) return denied;
       cancelLookup();
@@ -548,6 +582,7 @@ export function modelBridge({ ipcMain, WebContentsView, dialog, shell, bindZoom,
               config,
               current: entry?.model.config ?? null,
               defaultModel: snap.defaultModel,
+              explicitOffline: !!entry?.explicitOffline,
               providers,
               variants: saved?.models ? [saved.config, ...saved.models] : (saved?.config ? [saved.config] : []),
               canSaveKey: keys.available(),
@@ -558,6 +593,53 @@ export function modelBridge({ ipcMain, WebContentsView, dialog, shell, bindZoom,
               first: !!agentId && !row,
               sources: entry?.model.sources() ?? { tools: null, memory: null },
             };
+          }
+          case 'allowVcp': case 'forget': {
+            if (!row || !entry) return denied;
+            if (!entry.model.identity && !entry.explicitOffline) {
+              const snap = await catalogSnapshot();
+              if (snap.defaultModel) await activateEntryFromCatalog(entry, snap.defaultModel, snap);
+            }
+            const model = entry.model;
+            const identity = model.identity;
+            if (!identity) return denied;
+            const session = topics.get(row.scope);
+            const { baseUrl, modelId } = model.config;
+            const target = agent + ' · ' + topic + '\n' + baseUrl + ' · ' + modelId;
+            const valid = () => setup === child && !identity.aborted && !lifetime.signal.aborted;
+            if (request.op === 'forget') {
+              const { response } = await dialog.showMessageBox(win, {
+                type: 'question', message: '隔离这个话题的旧上下文？',
+                detail: target + '\n停止正在生成的在线回答，撤销记忆和笔记权限。之后只发送新对话与角色指令。保留本机记录，不删除原始资料，也不能收回已发送的内容。',
+                buttons: ['取消', '隔离旧上下文'], defaultId: 0, cancelId: 0,
+              });
+              if (!valid()) return denied;
+              if (response === 1) {
+                if (session?.activeRunId) session.stop(session.activeRunId);
+                model.forget(identity);
+              }
+              return { sources: model.sources(), isolated: response === 1 };
+            }
+            if (session?.activeRunId || model.sources().memory) return denied;
+            const { port, diary, token } = request;
+            const source = createVcpMemory({ port, diary, token });
+            let accepted = false;
+            try {
+              const { response } = await dialog.showMessageBox(win, {
+                type: 'question', message: '允许每轮在线提问查询本机 VCP 日记？',
+                detail: target + '\n只读服务：http://127.0.0.1:' + port + '/v1/memory/search\n日记库：' + diary +
+                  '\n本轮提问会发送给 VCP，可能经其配置的嵌入或重排服务处理。最多将 3 条、共 8 KiB 的命中内容发给当前模型。本应用只在授权期间保留只读令牌。',
+                buttons: ['取消', '授权本话题'], defaultId: 0, cancelId: 0,
+              });
+              if (!valid() || session?.activeRunId) return denied;
+              if (response === 1) {
+                model.setSource(identity, 'memory', source);
+                accepted = true;
+              }
+              return { sources: model.sources() };
+            } finally {
+              if (!accepted) source.revoke();
+            }
           }
           case 'folder': {
             if (!agentId) return denied;
@@ -590,7 +672,7 @@ export function modelBridge({ ipcMain, WebContentsView, dialog, shell, bindZoom,
             }
             return { sources: model.sources() };
           }
-          case 'forget': {
+          case 'forgetKey': {
             const address = normalizeBaseUrl(request.baseUrl);
             await keys.forget(address);
             await broadcastGlobal();
@@ -659,6 +741,8 @@ export function modelBridge({ ipcMain, WebContentsView, dialog, shell, bindZoom,
         }
       } catch (error) {
         if (error.message === 'KEY_UNAVAILABLE') return { error: '本机密钥不可用，请重新输入或取消记住密钥。' };
+        if (error.message === 'INVALID_SOURCE') return { error: '请检查本机端口、单个日记库名和只读令牌。' };
+        if (error.message === 'CATALOG_LIMIT') return { error: '已存模型过多，请先整理列表。' };
         if (error.message === 'INVALID_PROFILE') return { error: '请检查地址（须以 /v1 结尾）、模型 ID、密钥与参数。' };
         if (error.message === 'INVALID_RESOURCES') return { error: '请选择同一根目录下 Agent 或 TVStxt 内的有效文件，别名不能冲突。' };
         if (/^(INVALID_AGENT|INVALID_PROMPT|PROMPT_)/.test(error.message)) {

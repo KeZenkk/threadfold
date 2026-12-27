@@ -5,7 +5,7 @@ export function bindTurns(signal) {
   const nav = get('turns'), list = nav.firstElementChild, card = nav.lastElementChild;
   const users = log.getElementsByClassName('user');
   const reduce = matchMedia('(prefers-reduced-motion: reduce)');
-  let current, rows;
+  let current, rows, draft;
   function track() {
     if (nav.hidden) return;
     const line = port.getBoundingClientRect().top + port.clientHeight * .25;
@@ -29,7 +29,7 @@ export function bindTurns(signal) {
     if (!button) return hide();
     // Use the row source, not the KaTeX visual and accessibility trees together.
     const index = Array.prototype.indexOf.call(log.children, users[button.dataset.turn]);
-    const reply = rows[index + 1];
+    const reply = rows[index + 1] ?? draft;
     card.firstElementChild.textContent = rows[index].text;
     card.lastElementChild.textContent = reply?.role === 'assistant' ? reply.text : '';
     card.hidden = false;
@@ -37,7 +37,9 @@ export function bindTurns(signal) {
     const half = card.offsetHeight / 2;
     card.style.top = Math.max(half, Math.min(y, nav.clientHeight - half)) + 'px';
   }
-  function update(next) {
+  function update(next, tail) {
+    draft = tail;
+    if (next === rows) return;
     const previous = rows;
     rows = next;
     if (previous?.length === rows.length && previous.at(-1)?.runId === rows.at(-1)?.runId &&

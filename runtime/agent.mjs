@@ -39,8 +39,8 @@ export function createResponder(profile, prompt, onReport, readers = []) {
     try {
       const snapshot = await prompt?.snapshot(input.signal, pendingTurn(input.history, input.runId).user, activity);
       if (signal.aborted) throw new Error(input.signal.aborted ? 'ABORTED' : 'FORBIDDEN');
-      const projection = project(input.history, input.runId, profile.config, snapshot);
-      meter = measure?.(input.meterScope, input.runId);
+      const projection = project(input.history, input.runId, profile.config, snapshot, tools);
+      meter = measure?.(input.meterScope, input.runId, projection.cuts);
       toolRun = tools.length ? createToolRun(tools) : null;
       transport = provider.transport(signal, meter, toolRun);
       const text = await run({ signal, activity, delta: input.delta }, projection, { model: provider.model, stream: transport.stream }, toolRun);

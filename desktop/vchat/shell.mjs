@@ -56,6 +56,8 @@ export function mountShell({ agents, topics }, directory) {
   const resendMsgBtn = get('resendMsgBtn');
   const messages = mountMessages(log, port);
   let currentRows = [];
+  let currentDraft = null;
+  const rowAt = i => i < currentRows.length ? currentRows[i] : (i === currentRows.length ? currentDraft : undefined);
   let activePre = null;
   let activeMsgItem = null;
   let codeCopyTimer = 0;
@@ -87,7 +89,7 @@ export function mountShell({ agents, topics }, directory) {
   function syncJumpBottom() {
     if (!jumpBottom) return;
     const gap = port.scrollHeight - port.clientHeight - port.scrollTop;
-    const visible = currentRows.length > 0 && gap > 120;
+    const visible = (currentRows.length > 0 || !!currentDraft) && gap > 120;
     jumpBottom.hidden = !visible;
     if (visible) {
       jumpBottom.style.top = Math.max(56, port.offsetTop + port.clientHeight - 44) + 'px';
@@ -151,14 +153,16 @@ export function mountShell({ agents, topics }, directory) {
     };
   };
   const updateTurns = bindTurns(signal);
-  sender = createSend(fold, show, rows => {
-    const prevScope = currentRows[0]?.scope;
+  sender = createSend(fold, show, (rows, draft) => {
+    const prevScope = currentRows[0]?.scope ?? currentDraft?.scope;
+    const nextScope = rows[0]?.scope ?? draft?.scope;
     currentRows = rows;
-    if (!rows.length || rows[0]?.scope !== prevScope) hideFloatingActions();
-    messages.update(rows);
-    updateTurns(rows);
+    currentDraft = draft ?? null;
+    if ((!rows.length && !draft) || nextScope !== prevScope) hideFloatingActions();
+    messages.update(rows, draft);
+    updateTurns(rows, draft);
     syncJumpBottom();
-  });
+  }, { splitDraft: true });
 
   if (jumpBottom) {
     port.addEventListener('scroll', () => {
@@ -212,7 +216,7 @@ export function mountShell({ agents, topics }, directory) {
         return;
       }
       const index = Array.prototype.indexOf.call(log.children, item);
-      const row = currentRows[index];
+      const row = rowAt(index);
       if (!row || row.state === 'running' || row.state === 'starting' || (!row.text && !row.images?.length)) {
         activeMsgItem = null;
         msgActions.hidden = true;
@@ -271,7 +275,7 @@ export function mountShell({ agents, topics }, directory) {
   copyMsgBtn?.addEventListener('click', async () => {
     if (!activeMsgItem?.isConnected) return;
     const index = Array.prototype.indexOf.call(log.children, activeMsgItem);
-    const row = currentRows[index];
+    const row = rowAt(index);
     if (!row?.text) return;
     const ok = await writeClipboard(row.text, activeMsgItem.querySelector('.md-content'));
     clearTimeout(msgCopyTimer);
@@ -282,7 +286,7 @@ export function mountShell({ agents, topics }, directory) {
   resendMsgBtn?.addEventListener('click', () => {
     if (!activeMsgItem?.isConnected) return;
     const index = Array.prototype.indexOf.call(log.children, activeMsgItem);
-    const row = currentRows[index];
+    const row = rowAt(index);
     if (!row) return;
     const userRow = row.role === 'user' ? row : currentRows.find(r => r.runId === row.runId && r.role === 'user');
     if (!userRow) return;

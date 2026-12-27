@@ -628,16 +628,25 @@ function checkHistoryLayout() {
     const samples = [];
     const prefix = '活动稿\n新增行\n';
     const full = (prefix + mixed.repeat(Math.ceil(8192 / mixed.length))).slice(0, 8192);
-    const history = [...rows, user('pending')];
+    let reads = 0;
+    const history = new Proxy(Object.freeze([...rows, user('pending')]), {
+      get(target, prop) {
+        if (typeof prop === 'string' && /^\d+$/.test(prop)) reads++;
+        return target[prop];
+      },
+    });
+    view.update(history, assistant('running', prefix));
+    reads = 0;
     for (let end = 32; end <= full.length; end += 32) {
-      const snapshot = [...history, assistant('running', full.slice(0, end))];
+      const snapshot = assistant('running', full.slice(0, end));
       const start = performance.now();
-      view.update(snapshot);
+      view.update(history, snapshot);
       const gap = root.scrollHeight - root.scrollTop - root.clientHeight;
       samples.push(performance.now() - start);
       check(Math.abs(gap) <= 1 && first === root.firstElementChild && last === root.lastElementChild &&
         root.childElementCount === 1024, `流式更新丢失位置或重建气泡：${end}`);
     }
+    check(reads === 0, '同修订更新不应重扫历史');
     const measuredRows = root.childElementCount;
     const live = last.querySelector('.md-content');
     const fences = full.split('```js\n').slice(1);
