@@ -11,6 +11,24 @@ const page = new URL('./model/index.html', import.meta.url).href;
 const preload = fileURLToPath(new URL('./model/preload.cjs', import.meta.url));
 const denied = { error: '请求未获授权。' };
 
+// Only fixed copy and a numeric HTTP status may cross the setup boundary.
+function discoveryMessage(error) {
+  switch (error.message) {
+    case 'DISCOVERY_ADDRESS': return '地址无效，未发送请求。请用 HTTPS 或 http://localhost:端口/v1，路径须为 /v1。';
+    case 'DISCOVERY_KEY': return '密钥格式无效，未发送请求。请检查空格或换行。';
+    case 'DISCOVERY_HTTP_401': return '认证失败（401），请检查此服务的 API 密钥。';
+    case 'DISCOVERY_HTTP_403': return '服务拒绝访问模型列表（403），请检查权限。';
+    case 'DISCOVERY_HTTP_404': return '未找到 /v1/models（404），请检查服务地址或手填模型 ID。';
+    case 'DISCOVERY_SIZE': return '模型列表超过 1 MiB，请手填模型 ID。';
+    case 'DISCOVERY_FORMAT': return '服务未返回标准模型列表，请核对接口或手填模型 ID。';
+    case 'DISCOVERY_EMPTY': return '列表中没有可用的模型 ID，请检查模型权限或手填。';
+  }
+  const status = /^DISCOVERY_HTTP_(\d{3})$/.exec(error.message)?.[1];
+  if (status) return `获取模型失败（HTTP ${status}），请检查服务状态。`;
+  if (error.name === 'TimeoutError') return '获取模型超时（8 秒），请稍后重试。';
+  return '无法完成连接，请检查服务、端口及网络。此处不跟随重定向。';
+}
+
 export function modelBridge({ ipcMain, WebContentsView, dialog, shell }, win, url, root, registry, topics) {
   const wc = win.webContents;
   const entries = new Map();
@@ -214,7 +232,7 @@ export function modelBridge({ ipcMain, WebContentsView, dialog, shell }, win, ur
           default: return denied;
         }
       } catch (error) {
-        if (request.op === 'discover') return { error: '获取失败，请检查地址和密钥，或手动填写模型 ID。' };
+        if (request.op === 'discover') return { error: discoveryMessage(error) };
         if (error.message === 'CATALOG_LIMIT') return { error: '已存模型过多，请先整理列表。' };
         if (error.message === 'INVALID_PROFILE') return { error: '请检查地址（须以 /v1 结尾）、模型 ID、密钥与参数。' };
         if (/^(INVALID_AGENT|INVALID_PROMPT|PROMPT_)/.test(error.message)) return { error: '请检查角色目录中的 system.md。' };

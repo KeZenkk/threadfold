@@ -43,6 +43,7 @@ test('GET models only: sanitized, bounded, no redirects, caller abort', async t 
   let mode = 'list';
   const paths = [];
   const server = createServer((req, res) => {
+    assert.equal(req.headers.host, `127.0.0.1:${server.address().port}`);
     paths.push(req.method + ' ' + req.url);
     assert.equal(req.headers.authorization, 'Bearer ' + key);
     if (mode === 'redirect') return res.writeHead(307, { location: '/elsewhere' }).end();
@@ -52,7 +53,7 @@ test('GET models only: sanitized, bounded, no redirects, caller abort', async t 
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => { server.closeAllConnections(); server.close(); });
-  const base = `http://127.0.0.1:${server.address().port}/v1`;
+  const base = `http://localhost:${server.address().port}/v1`;
   const get = () => discoverModels(base, key, new AbortController().signal);
   assert.deepEqual(await get(), ['alpha', 'a/b']);
   for (mode of ['redirect', 'big']) await assert.rejects(get());

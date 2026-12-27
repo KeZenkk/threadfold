@@ -27,6 +27,8 @@ const server = createServer(async (req, res) => {
   if (req.url === '/v1/models') {
     assert.equal(req.method, 'GET');
     assert.equal(body, '');
+    assert.equal(req.headers.host, `127.0.0.1:${server.address().port}`);
+    if (req.headers.authorization === 'Bearer denied-key') return res.writeHead(401).end('PRIVATE_ERROR');
     assert.equal(req.headers.authorization, 'Bearer demo-key');
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ data: [{ id: 'local-fixture' }, { id: 'choice-b' }, { id: 'not-selected' }] }));
@@ -105,8 +107,13 @@ async function exercise(root) {
   await run(`nightMode.value='light'; nightMode.dispatchEvent(new Event('change'))`);
   await wait(child, `document.documentElement.style.colorScheme === 'light' && innerWidth > 500`);
   assert(await js(child, `!advanced.open && !!document.querySelector('#folder')`));
-  await js(child, `key.value='stale'; baseUrl.value='${baseUrl}'; baseUrl.dispatchEvent(new Event('input'))`);
+  await js(child, `baseUrl.value='http://localhost/v1'; key.value='demo-key'; discover.click()`);
+  await wait(child, `!setup.inert && document.querySelector('#error').textContent.includes('未发送请求')`);
+  await js(child, `key.value='stale'; baseUrl.value='http://localhost:${server.address().port}/v1'; baseUrl.dispatchEvent(new Event('input'))`);
   assert(await js(child, `!key.value`));
+  await js(child, `key.value='denied-key'; discover.click()`);
+  await wait(child, `!setup.inert && document.querySelector('#error').textContent.includes('401')`);
+  assert(await js(child, `!/PRIVATE_ERROR|denied-key/.test(document.body.textContent)`));
   await js(child, `key.value='demo-key'; remember.checked=true; discover.click()`);
   await wait(child, `!setup.inert && candidates.childElementCount === 3`);
   await js(child, `candidates.querySelector('button').click(); candidates.querySelectorAll('input')[1].click()`);
