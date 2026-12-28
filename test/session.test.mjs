@@ -395,3 +395,36 @@ test('history v1 reopens >2 MiB and appends a long 513th pair without losing dat
   assert.equal(doc.turns.at(-1).assistant, answer);
   assert.deepEqual(reopened.receipt(request.requestId, request.user), { runId, revision: 1026, status: 'completed' });
 });
+
+test('snapshot never exposes a committed pending turn as idle before begin settles', async t => {
+  const paused = Promise.withResolvers(), release = Promise.withResolvers();
+  let armed = false;
+  const io = {
+    ...fs,
+    async rename(from, to) {
+      await fs.rename(from, to);
+      if (armed) throw Object.assign(new Error('post-rename'), { code: 'EPERM' });
+    },
+    async rm(target, opts) {
+      if (armed) {
+        armed = false;
+        paused.resolve();
+        await release.promise;
+      }
+      return fs.rm(target, opts);
+    },
+  };
+  const revoked = new AbortController();
+  const s = await fixture(t, { bindRun: () => ({ execute: () => assert.fail('revoked'), revoked: revoked.signal }) }, io);
+  armed = true;
+  const ack = s.send(input(0));
+  revoked.abort();
+  await paused.promise;
+  const snap = s.snapshot();
+  assert.equal(snap.turns.at(-1)?.status, 'pending');
+  assert.equal(snap.live?.phase, 'saving');
+  release.resolve();
+  await ack;
+  await s.idle();
+  assert.equal(s.snapshot().turns.at(-1)?.status, 'cancelled');
+});

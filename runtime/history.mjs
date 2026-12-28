@@ -72,15 +72,16 @@ export async function openHistory(dir, io = fs) {
     const data = JSON.stringify(next);
     const tmp = path + '.' + randomUUID() + '.tmp';
     writing = true;
+    let renamed = false;
     try {
       await io.writeFile(tmp, data, { flag: 'wx', mode: 0o600, flush: true });
       if (await load() !== raw) throw new Error('HISTORY_CHANGED');
-      try { await io.rename(tmp, path); }
+      try { await io.rename(tmp, path); renamed = true; }
       catch (error) { if (await load() !== data) throw error; }
       raw = data;
       doc = next;
     } finally {
-      await io.rm(tmp, { force: true }).catch(() => {});
+      if (!renamed) await io.rm(tmp, { force: true }).catch(() => {});
       writing = false;
     }
   }

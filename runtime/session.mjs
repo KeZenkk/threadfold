@@ -68,8 +68,11 @@ export function createSession(history, notify = () => {}, executor = respond, de
   }
   function snapshot(known) {
     const run = active;
-    const live = run && run.phase !== 'starting' ? {
-      runId: run.runId, seq: run.seq, phase: run.phase, text: run.text,
+    const phase = run && (run.phase !== 'starting' || history.revision >= run.revision)
+      ? (run.phase === 'starting' ? 'saving' : run.phase)
+      : null;
+    const live = phase ? {
+      runId: run.runId, seq: run.seq, phase, text: run.text,
     } : null;
     if (live && run.activity) live.activity = run.activity;
     if (known !== undefined && known === history.revision) return { revision: known, live };
