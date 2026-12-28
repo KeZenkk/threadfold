@@ -4,8 +4,9 @@
 const { join } = require('node:path');
 const { pathToFileURL } = require('node:url');
 
+const runSmoke = require('./run-smoke.cjs');
 if (!process.versions.electron) {
-  return require('./run-smoke.cjs')(__filename, { prefix: 'threadfold-render-', timeout: 60000 });
+  return runSmoke(__filename, { prefix: 'threadfold-render-', timeout: 60000 });
 }
 
 const { app, BrowserWindow, session } = require('electron');
@@ -28,7 +29,7 @@ function expected({ url, resourceType }) {
       return /^(?:[\w-]+\/)*[\w.-]+\.mjs$/.test(asset) ||
         /^vendor\/(marked|highlight|katex)\.min\.js$/.test(asset);
     case 'stylesheet':
-      return asset === 'bubble.css' || asset === 'vendor/katex.min.css';
+      return asset === 'bubble.css' || asset === 'content.css' || asset === 'vendor/katex.min.css';
     case 'font':
       return /^vendor\/(?:fonts\/)?KaTeX_[\w-]+\.(woff2?|ttf)$/.test(asset);
     default:
@@ -49,8 +50,9 @@ async function exercise() {
   });
   isolated.webRequest.onErrorOccurred(({ url, error }) => errors.push(`${url}: ${error}`));
 
+  const { x, y } = runSmoke.testDisplay().workArea;
   const win = new BrowserWindow({
-    show: false,
+    x, y, show: false,
     webPreferences: {
       session: isolated, sandbox: true, contextIsolation: true, nodeIntegration: false,
       webSecurity: true, webviewTag: false
@@ -71,6 +73,8 @@ async function exercise() {
   contents.on('render-process-gone', (_event, details) => errors.push(`渲染进程退出: ${details.reason}`));
   try {
     await win.loadFile(page);
+    // 隐藏窗口的动画帧可能被节流，采样前显示测试窗但不抢焦点。
+    win.showInactive();
     // 固定调用测试入口，不给页面注入任何主进程能力。
     const result = await contents.executeJavaScript('window.runRenderChecks()');
     if (result?.status !== 'PASS') errors.push('页面检查未完成');

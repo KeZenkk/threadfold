@@ -7,7 +7,7 @@ import { openRegistry } from '../runtime/registry.mjs';
 
 async function sandbox(t) {
   const root = await fs.mkdtemp(join(tmpdir(), 'threadfold-reg-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 3 }));
   return root;
 }
 
@@ -27,11 +27,39 @@ test('same names stay separate; renames survive reopening without changing scope
   r.listTopics(a.id)[0].name = 'mutated';
   assert.deepEqual(r.select(a.id, x.id), x);
   await r.renameAgent(a.id, 'new');
-  await r.renameTopic(a.id, x.id, 'renamed');
+  const manual = r.renameTopic(a.id, x.id, 'renamed');
+  const late = r.renameTopic(a.id, x.id, 'suggestion', x.name);
+  await manual;
+  assert.deepEqual(await late, { error: 'FORBIDDEN' });
   const reopened = await openRegistry(root);
   assert.deepEqual(reopened.listAgents(), [{ ...a, name: 'new' }, b]);
   assert.deepEqual(reopened.listTopics(a.id), [{ ...x, name: 'renamed' }]);
   assert.deepEqual(reopened.listTopics(b.id), [y]);
+
+  assert.deepEqual(await reopened.deleteTopic('bad', x.id), { error: 'INVALID' });
+  assert.deepEqual(await reopened.deleteTopic(b.id, x.id), { error: 'FORBIDDEN' });
+  assert.deepEqual(await reopened.deleteTopic(a.id, x.id), {
+    deleted: true,
+    id: x.id,
+    agentId: a.id,
+    scope: x.scope,
+  });
+  assert.deepEqual(reopened.listTopics(a.id), []);
+  assert.deepEqual(reopened.select(a.id, x.id), { error: 'FORBIDDEN' });
+
+  assert.deepEqual(await reopened.deleteAgent('../bad'), { error: 'INVALID' });
+  assert.deepEqual(await reopened.deleteAgent(b.id), {
+    deleted: true,
+    id: b.id,
+    scopes: [y.scope],
+    topicIds: [y.id],
+  });
+  assert.equal(reopened.hasAgent(b.id), false);
+  assert.deepEqual(reopened.listTopics(b.id), { error: 'FORBIDDEN' });
+
+  const afterDelete = await openRegistry(root);
+  assert.deepEqual(afterDelete.listAgents(), [{ ...a, name: 'new' }]);
+  assert.deepEqual(afterDelete.listTopics(a.id), []);
 });
 
 test('transient replacement retries the same file; permanent denial does not publish', async t => {

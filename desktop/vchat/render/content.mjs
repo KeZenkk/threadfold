@@ -2,9 +2,13 @@
 // modules/renderer/{renderTemplateCompiler,mathRenderer}.js
 // CC BY-NC-SA 4.0 https://creativecommons.org/licenses/by-nc-sa/4.0/
 import { applyMarkdownPolicy } from './vendor/markdownPolicy.mjs';
+import { svgDrawing } from './svg.mjs';
+import { htmlBlock } from './inline-html.mjs';
+import { styleCard, copyControl } from './card.mjs';
 
 const HTML = 'http://www.w3.org/1999/xhtml';
 const STATIC_TAGS = new Set([
+    'article', 'section', 'header', 'footer', 'figure', 'figcaption', 'main', 'aside',
     'p', 'br', 'hr', 'div', 'span', 'blockquote', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
     'strong', 'em', 'b', 'i', 'u', 's', 'del', 'ins', 'mark', 'small', 'sup', 'sub', 'kbd', 'samp', 'var',
     'ol', 'ul', 'li', 'dl', 'dt', 'dd', 'table', 'caption', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td',
@@ -65,9 +69,48 @@ const mathExtension = {
     },
 };
 
+// 与 NAS 的稳定切点一样，独占一行的 $$ / \[ 必须等到对应结束行。
+// 同行完整公式也能在换行后结算；普通段内公式仍随段落一起排版。
+const displayOpen = /^ {0,3}(\$\$|\\\[)[ \t]*(?:\n|$)/;
+export function mathBoundary(line) {
+    if (!/^ {0,3}[$\\]/.test(line)) return false;
+    const open = displayOpen.exec(line);
+    if (open) return open[1] === '$$' ? '$$' : '\\]';
+    const text = line.trim();
+    return expressionAt(text, 0, {})?.end === text.length;
+}
+
+// 多行显示公式里的空行不能被 Marked 当成段落分隔。保留原本的 p 和
+// 转义文本结构，重建时仍只走 appendText 的 KaTeX / 失败原文分支。
+const displayExtension = {
+    name: 'vchatDisplay',
+    level: 'block',
+    start(src) {
+        const index = src.search(/\n {0,3}(?:\$\$|\\\[)[ \t]*(?:\n|$)/);
+        if (index >= 0) return index + 1;
+    },
+    tokenizer(src, tokens) {
+        const open = displayOpen.exec(src);
+        if (!open) return;
+        const start = src.indexOf(open[1]);
+        const expression = expressionAt(src, start, tokens);
+        if (!expression) return;
+        const { end } = expression;
+        if (src.slice(src.lastIndexOf('\n', end - 1) + 1, end - 2).trim()) return;
+        const after = /^[ \t]*(?:\n|$)/.exec(src.slice(end));
+        if (!after) return;
+        return { type: 'vchatDisplay', raw: src.slice(0, end + after[0].length), text: src.slice(start, end) };
+    },
+    renderer({ text }) { return `<p>${mathExtension.renderer({ raw: text })}</p>\n`; },
+};
+
 function parseTemplate(document, html) {
     const template = document.createElement('template');
-    template.innerHTML = html;
+    // Even an inert template checks style attributes against the host CSP.
+    // Treat declarations as plain data; styleCard still validates every value.
+    template.innerHTML = /\bstyle\s*=/i.test(html) ? html.replace(/<[a-z](?:[^<>"']|"[^"]*"|'[^']*')*>/gi,
+        tag => tag.replace(/"[^"]*"|'[^']*'|\sstyle(?=\s*=)/gi,
+            part => /^\s/.test(part) ? ' data-card-style' : part)) : html;
     return template.content;
 }
 
@@ -118,24 +161,125 @@ function copyHighlight(document, from, to) {
     }
 }
 
-function renderCode(context, node, block) {
-    const { document, hljs } = context;
+function codeLanguage(name) {
+    return /^[a-z0-9_+#.-]+$/i.test(name) && hljs.getLanguage(name) ? name : null;
+}
+
+function highlight(document, text, language) {
+    const result = hljs.highlight(text, { language, ignoreIllegals: true });
+    const fragment = document.createDocumentFragment();
+    copyHighlight(document, parseTemplate(document, result.value), fragment);
+    return fragment.textContent === text ? fragment : null;
+}
+
+function renderCode({ document }, node, block) {
     const code = document.createElement('code');
     const text = node.textContent;
-    const language = block && /^language-([a-z0-9_+#.-]+)$/i.exec(node.className)?.[1];
-    if (language && hljs.getLanguage(language)) {
-        const result = hljs.highlight(text, { language, ignoreIllegals: true });
-        copyHighlight(document, parseTemplate(document, result.value), code);
-        if (code.textContent === text) {
-            code.classList.add('hljs', 'language-' + language);
-            return code;
-        }
-    }
-    code.textContent = text;
+    const language = block && /^language-/i.test(node.className) && codeLanguage(node.className.slice('language-'.length));
+    const spans = language && highlight(document, text, language);
+    if (spans) {
+        code.classList.add('hljs', 'language-' + language);
+        code.append(spans);
+    } else code.textContent = text;
     return code;
 }
 
-// 只新建允许的 HTML 标签，不搬运模板节点、属性或命名空间。链接只保留可见内容。
+// NAS streamManager.patchOpenCode：活动行只追加字面量；行完成后只高亮一次。
+// 换行也是源码，不用占位符。关闭围栏时再由 Marked/hljs 恢复整块的跨行语法。
+export function openCode(document, info) {
+    const pre = document.createElement('pre');
+    pre.className = 'vcp-stream-code-block';
+    const code = document.createElement('code');
+    code.className = 'vcp-stream-code-lines';
+    const language = codeLanguage(info.trim().split(/\s+/, 1)[0]);
+    if (language) code.classList.add('hljs', 'language-' + language);
+    pre.append(code);
+    const newLine = () => {
+        const span = document.createElement('span');
+        span.className = 'vcp-stream-code-line';
+        span.append(document.createTextNode(''));
+        return span;
+    };
+    let line = newLine();
+    code.append(line);
+    function append(delta) {
+        let start = 0, lines;
+        for (let i = delta.indexOf('\n'); i !== -1; i = delta.indexOf('\n', start)) {
+            line.firstChild.appendData(delta.slice(start, i));
+            const text = line.firstChild.data;
+            const cr = text.endsWith('\r');
+            const source = cr ? text.slice(0, -1) : text;
+            const spans = language && source && highlight(document, source, language);
+            if (spans) line.replaceChildren(spans, cr ? '\r\n' : '\n');
+            else line.firstChild.appendData('\n');
+            line.dataset.vcpStreamCodeCompleted = 'true';
+            line = newLine();
+            (lines ??= document.createDocumentFragment()).append(line);
+            start = i + 1;
+        }
+        if (start < delta.length) line.firstChild.appendData(delta.slice(start));
+        if (lines) code.append(lines);
+    }
+    return { pre, append };
+}
+
+function previewBlock(document, pre) {
+    const canvas = svgDrawing(document)(pre.textContent, true);
+    if (!canvas) return pre;
+    const block = document.createElement('div');
+    block.className = 'svg-block';
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    block.append(toggle, canvas, pre);
+    showSource(block, false);
+    toggle.addEventListener('click', () => showSource(block, pre.hidden));
+    return block;
+}
+
+function showSource(block, source) {
+    const [toggle, canvas, pre] = block.children;
+    canvas.hidden = source;
+    pre.hidden = !source;
+    toggle.textContent = source ? '查看预览' : '查看源码';
+}
+
+// 终稿可能校正前面的列表或引用。只在同一行重排时对齐同序同标题/源码的控件，
+// 先同步到离屏树再比较节点，展开、收起和查看源码都不算正文变化。
+export function restoreControls(body, fragment) {
+    for (const selector of ['details', '.svg-block', '.html-block']) {
+        const previous = body.querySelectorAll(selector);
+        if (!previous.length) continue;
+        fragment.querySelectorAll(selector).forEach((block, i) => {
+            const old = previous[i];
+            if (!old) return;
+            if (selector === 'details') {
+                const summary = ':scope > summary';
+                if (old.querySelector(summary)?.textContent === block.querySelector(summary)?.textContent) {
+                    block.open = old.open;
+                }
+            } else if (!old.lastElementChild.hidden && old.lastElementChild.textContent === block.lastElementChild.textContent) {
+                if (selector === '.html-block') block.querySelector('.html-source').click();
+                else showSource(block, true);
+            }
+        });
+    }
+}
+
+// Project the incomplete HTML into inert markup only. No fenced-code tokens,
+// HTML guests, source actions or live script contexts are available here.
+export function draftCard(document, html) {
+    const card = document.createElement('div');
+    card.className = 'visual-card';
+    try {
+        rebuild({ document, katex, assistant: true, card: true, draft: true }, parseTemplate(document, html), card);
+    } catch (error) {
+        if (!(error instanceof RangeError)) throw error;
+        return null;
+    }
+    return card.textContent.trim() || card.querySelector('canvas') ? card : null;
+}
+
+// 只新建允许的 HTML 标签，不搬运模板节点、事件或命名空间。链接只保留可见内容。
 function rebuild(context, from, to) {
     const { document } = context;
     for (let node = from.firstChild; node; node = node.nextSibling) {
@@ -143,9 +287,25 @@ function rebuild(context, from, to) {
             appendText(context, to, node);
             continue;
         }
-        if (node.nodeType !== 1 || node.namespaceURI !== HTML) continue;
+        if (node.nodeType !== 1) continue;
+        if (context.assistant && node.localName === 'svg' && node.namespaceURI === 'http://www.w3.org/2000/svg') {
+            const xml = new XMLSerializer().serializeToString(node);
+            const drawing = svgDrawing(document)(xml, !context.draft);
+            to.append(drawing ?? document.createTextNode(xml));
+            continue;
+        }
+        if (node.namespaceURI !== HTML) continue;
         const tag = node.localName;
-        if (tag === 'a' || tag === 'details' || tag === 'summary') {
+        if (tag === 'details' || tag === 'summary') {
+            if (!context.assistant || (tag === 'summary' && to.localName !== 'details')) {
+                rebuild(context, node, to);
+                continue;
+            }
+            const element = document.createElement(tag);
+            if (tag === 'details' && node.hasAttribute('open')) element.open = true;
+            rebuild(context, node, element);
+            to.append(element);
+        } else if (tag === 'a') {
             rebuild(context, node, to);
         } else if (tag === 'pre') {
             const pre = document.createElement('pre');
@@ -155,16 +315,28 @@ function rebuild(context, from, to) {
             } else {
                 pre.textContent = node.textContent;
             }
-            to.append(pre);
+            const kind = context.fences?.get(node.dataset.preview);
+            if (kind === 'html' && document.defaultView.foldPreview?.inlineHtml) {
+                to.append(htmlBlock(document, pre));
+            } else {
+                to.append(kind === 'svg' ? previewBlock(document, pre) : pre);
+            }
         } else if (tag === 'code') {
             to.append(renderCode(context, node, false));
+        } else if (tag === 'button' && context.card && !context.draft && to.lastElementChild?.localName === 'code' &&
+                   /^(?:复制(?:链接|地址|代码|确认链接)?|copy)$/i.test(node.textContent.trim())) {
+            to.append(copyControl(to.lastElementChild));
         } else if (STATIC_TAGS.has(tag)) {
             const element = document.createElement(tag);
+            const card = context.assistant && !context.card && node.hasAttribute('data-card-style') &&
+                ['div', 'section', 'article', 'figure', 'aside', 'main'].includes(tag);
+            if (card) element.className = 'visual-card';
+            if (card || context.card) styleCard(node, element);
             if (tag === 'ol' && node.hasAttribute('start')) element.start = node.start;
             if ((tag === 'th' || tag === 'td') && ['left', 'center', 'right'].includes(node.align)) {
                 element.align = node.align;
             }
-            rebuild(context, node, element);
+            rebuild(card ? { ...context, card: true } : context, node, element);
             to.append(element);
         } else if (tag === 'img') {
             if (node.alt) to.append(node.alt);
@@ -179,8 +351,22 @@ const { marked, hljs, katex } = globalThis;
 const parser = applyMarkdownPolicy(new marked.Marked());
 parser.use({
     breaks: true,
-    extensions: [mathExtension],
+    extensions: [mathExtension, displayExtension],
     renderer: {
+        // 原生 HTML 可以伪造 language-svg，不能凭 class 或固定属性开启交互。
+        code(token) {
+            const fences = this.options.fences;
+            if (!fences) return false;
+            const kind = /^(?:xml|image\/svg\+xml)?$/i.test(token.lang) && /^\s*(?:<\?xml[^>]*>\s*)?<svg[\s>]/i.test(token.text)
+                ? 'svg' : token.lang.toLowerCase();
+            if (kind !== 'svg' && kind !== 'html') return false;
+            const open = /^ {0,3}(`{3,}|~{3,})/.exec(token.raw);
+            const close = /\n {0,3}(`{3,}|~{3,})[ \t\n]*$/.exec(token.raw);
+            if (!open || !close?.[1].startsWith(open[1])) return false;
+            const key = crypto.randomUUID();
+            fences.set(key, kind);
+            return marked.Renderer.prototype.code.call(this, token).replace('<pre>', `<pre data-preview="${key}">`);
+        },
         // 静态消息只保留任务状态，不引入可交互的 input。
         checkbox({ checked }) { return checked ? '[x] ' : '[ ] '; },
         text(token) {
@@ -192,8 +378,40 @@ parser.use({
     },
 });
 
-/** 只供用户消息与已提交的回答调用。 */
-export function renderContent(document, text) {
+// 用 Marked 自身判断列数、转义管道和表格终点。后续只给它空列头、
+// 原始对齐行和新增行；不把已有单元格再送进内联分词、KaTeX 或 DOM。
+export function openTable(document, header, separator) {
+    const context = { document, katex, assistant: true };
+    function parse(source, row) {
+        try {
+            const [token] = parser.lexer(source);
+            if (token?.type !== 'table' || (row && !token.rows.length)) return;
+            if (row) token.header = [];
+            const template = parseTemplate(document, parser.parser([token]));
+            const fragment = document.createDocumentFragment();
+            rebuild(context, row ? template.querySelector('tbody') : template, fragment);
+            return { fragment, columns: token.align.length };
+        } catch (error) {
+            if (!(error instanceof RangeError)) throw error;
+            // 未能解析的行交还给普通尾稿，不能丢失原文。
+        }
+    }
+    const head = parse(header + '\n' + separator, false);
+    if (!head) return;
+    const schema = '|' + ' |'.repeat(head.columns) + '\n' + separator + '\n';
+    const table = head.fragment.firstElementChild;
+    if (table?.localName !== 'table') return;
+    function append(line) {
+        const row = parse(schema + line, true);
+        if (!row) return false;
+        (table.tBodies[0] ?? table.createTBody()).append(row.fragment);
+        return true;
+    }
+    return { fragment: head.fragment, table, append };
+}
+
+/** 用户仅静态正文；助手的完整块与终稿共享同一套净化策略。 */
+export function renderContent(document, text, role) {
     const fragment = document.createDocumentFragment();
     // 保守子集：首字符非空格，只含非 ASCII、字母数字和无语法的标点。
     // 与 Marked 单段落输出一致，包括段落后的换行；不拼接 HTML。
@@ -204,8 +422,10 @@ export function renderContent(document, text) {
         return fragment;
     }
     try {
-        const template = parseTemplate(document, parser.parse(text));
-        rebuild({ document, hljs, katex }, template, fragment);
+        const assistant = role === 'assistant';
+        const fences = assistant ? new Map() : null;
+        const template = parseTemplate(document, parser.parse(text, { fences }));
+        rebuild({ document, katex, fences, assistant }, template, fragment);
     } catch (error) {
         // 极深的 Markdown 嵌套可能耗尽解析器调用栈，安全保留完整原文。
         if (!(error instanceof RangeError)) throw error;

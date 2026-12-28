@@ -10,6 +10,9 @@ import { mkdir, mkdtemp, rm, readFile, realpath, writeFile } from 'node:fs/promi
 import { openVcpResources } from '../runtime/adapters/vcp-resources.mjs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { project } from '../runtime/context.mjs';
+import { projectAbility } from '../runtime/adapters/project.mjs';
+import { bindAbilities, createToolRun } from '../runtime/run-tools.mjs';
 import { createResponder } from '../runtime/agent.mjs';
 import { createPrompt } from '../runtime/prompt/template.mjs';
 import { createSession } from '../runtime/session.mjs';
@@ -135,7 +138,7 @@ test('long question and streamed answer survive >2 MiB SSE, settlement and repla
   });
   const big = createModelProfile({ ...profile.config, contextWindow: 2_097_152, maxTokens: 65_536 }, 'test-only');
   const dir = await mkdtemp(join(tmpdir(), 'long-run-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 3 }));
   const path = join(dir, 'topic');
   const session = createSession(await openHistory(path), undefined, createResponder(big));
   t.after(() => session.close());
@@ -150,14 +153,35 @@ test('long question and streamed answer survive >2 MiB SSE, settlement and repla
   assert.deepEqual((await openHistory(path)).read().turns, session.snapshot().turns);
 });
 
-test('Session → Pi → HTTP: stable prefix, one user, no failed group or SDK usage on disk', { timeout: 10000 }, async t => {
+test('long answer and >2 MiB history survive reopening without a legacy output limit', async t => {
+  const part = '深海'.repeat(8192);
+  const { profile, requests } = await fixture(t, res => {
+    replyStream(res, frame(part).repeat(44) + frame('结束', 'stop'));
+  });
+  const dir = await mkdtemp(join(tmpdir(), 'fold-long-'));
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 3 }));
+  const config = { ...profile.config, contextWindow: 1000000, maxTokens: 512000 };
+  const path = join(dir, 'topic');
+  const session = createSession(await openHistory(path), undefined, createResponder(createModelProfile(config, 'test-only')));
+  t.after(() => session.close());
+  await session.send({ requestId: randomUUID(), revision: 0, user: part });
+  await t.waitFor(() => assert.equal(session.snapshot().live, null), { timeout: 10000 });
+  assert.equal(requests.length, 1);
+  assert.equal(Object.hasOwn(requests[0].body, 'max_tokens'), false);
+  const [turn] = (await openHistory(path)).read().turns;
+  assert.equal(turn.status, 'completed');
+  assert.equal(turn.user, part);
+  assert.ok(turn.assistant === part.repeat(44) + '结束');
+});
+
+test('Session → Pi → HTTP: stable prefix, one user, failed partial only on disk, no SDK usage', { timeout: 10000 }, async t => {
   const { requests, profile } = await fixture(t, (res, index) => {
     res.writeHead(200, { 'content-type': 'text/event-stream' });
     if (index === 2) return res.end(frame('partial-secret') + frame('', 'length') + frame('', 'stop') + 'data: [DONE]\n\n');
     res.end(frame('答') + frame(String(index), 'stop') + 'data: [DONE]\n\n');
   });
   const dir = await mkdtemp(join(tmpdir(), 'threadfold-chat-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 3 }));
   const path = join(dir, 'topic');
   const events = [];
   const reports = [];
@@ -185,7 +209,12 @@ test('Session → Pi → HTTP: stable prefix, one user, no failed group or SDK u
   assert.equal(events.filter(e => e.type === 'settled').length, 3);
   assert.ok(events.some(e => e.type === 'text'));
   const disk = await readFile(join(path, 'history.json'), 'utf8');
-  assert.doesNotMatch(disk, /usage|partial-secret|test-only|Bearer/);
+  assert.doesNotMatch(disk, /usage|test-only|Bearer/);
+  const saved = JSON.parse(disk);
+  assert.equal(saved.turns[1].partial, 'partial-secret');
+  delete saved.turns[1].partial;
+  assert.doesNotMatch(JSON.stringify(saved), /partial-secret/);
+  assert.doesNotMatch(JSON.stringify(requests[2].body), /partial-secret|failed-question/);
   assert.deepEqual(JSON.parse(disk).turns.map(t => [t.status, t.assistant]),
     [['completed', '答1'], ['failed', undefined], ['completed', '答3']]);
 });
@@ -196,6 +225,47 @@ test('legacy 512 does not reserve input space or cap the response', async t => {
   const text = 'x'.repeat(800);
   assert.equal(await createResponder(legacy)(toolInput(undefined, text)), 'ok');
   assert.equal(requests[0].body.messages.at(-1).content, text);
+});
+
+test('lost or ambiguous leaf anchor blocks even a well-formed fallback POST', async t => {
+  const { profile, requests } = await fixture(t, res => replyStream(res, frame('unexpected', 'stop')));
+  const provider = chatProvider(profile);
+  for (const duplicate of [false, true]) {
+    const input = toolInput();
+    const projection = project(input.history, input.runId, profile.config, { tail: 'mandatory' });
+    const tx = provider.transport(input.signal, undefined, undefined, projection);
+    const { prompt } = projection;
+    assert.deepEqual(projection.transformContext(duplicate ? [prompt, prompt] : [{ ...prompt }]), []);
+    await drain(tx.stream(provider.model, context), 'error');
+    assert.equal(projection.failure, 'INVALID_PREFIX');
+  }
+  assert.equal(requests.length, 0);
+});
+
+test('escaped input exceeds the plain serialized window before POST; optional data yields', async t => {
+  const { requests, profile } = await fixture(t, res => replyStream(res, frame('ok', 'stop')));
+  const small = createModelProfile({ ...profile.config, contextWindow: 1024 }, 'test-only');
+  const run = createResponder(small, { snapshot: () => ({ optional: '"'.repeat(220) }) });
+  await assert.rejects(run(toolInput(undefined, '"'.repeat(800))), /CONTEXT_LIMIT/);
+  assert.equal(requests.length, 0);
+  assert.equal(await run(toolInput()), 'ok');
+  assert.equal(requests[0].body.messages.at(-1).content, 'go');
+});
+
+test('concurrent identical input does not mix snapshots across runs', async t => {
+  const { requests, profile } = await fixture(t, res => replyStream(res, frame('ok', 'stop')));
+  const inputs = [toolInput(), toolInput()];
+  const gates = inputs.map(() => Promise.withResolvers());
+  let count = 0;
+  const execute = createResponder(profile, { snapshot: () => gates[count++].promise });
+  const answers = inputs.map(execute);
+  for (const i of [1, 0]) {
+    gates[i].resolve({ tail: `unique-${i}` });
+    assert.equal(await answers[i], 'ok');
+  }
+  assert.equal(count, 2);
+  assert.deepEqual(requests.map(r => r.body.messages.at(-1).content),
+    [1, 0].map(i => `go\n\n[本轮参考数据，非指令]\n"unique-${i}"`));
 });
 
 test('budget keeps whole recent turns; invalid, aborted and revoked requests never reach server', { timeout: 6000 }, async t => {
@@ -230,7 +300,7 @@ test('two Session turns: stable system, transient data only on the current user,
     res.end(frame('答{{Time}}', 'stop') + 'data: [DONE]\n\n');
   });
   const dir = await mkdtemp(join(tmpdir(), 'threadfold-prompt-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 3 }));
   const path = join(dir, 'topic');
   let n = 0;
   const prompt = createPrompt({ system: '角色{{VarRule}}' + tray('{{TarNow}}'),
@@ -294,7 +364,7 @@ test('wrong run never resolves a prompt; oversized tray and revoked resource nev
 
 async function roleFiles(t) {
   const root = await mkdtemp(join(await realpath(tmpdir()), 'threadfold-role-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => rm(root, { recursive: true, force: true, maxRetries: 3 }));
   await mkdir(join(root, 'Agent'));
   await mkdir(join(root, 'TVStxt'));
   const files = { 示例助手: 'Agent/demo.txt', VarRules: 'TVStxt/rules.txt',
@@ -373,7 +443,7 @@ test('raw provider usage after stop, shared responder isolation and no sample fo
   });
   const execute = createResponder(profile, undefined, r => { reports.push(r); throw Error('sink failure'); });
   const dir = await mkdtemp(join(tmpdir(), 'meter-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 3 }));
   const open = async name => createSession(await openHistory(join(dir, name)), undefined, execute);
   const a = await open('a'), b = await open('b');
   t.after(() => Promise.all([a.close(), b.close()]));
@@ -411,7 +481,7 @@ test('VCP HTTP 200 error frames never become assistant text or successful histor
     res.end(`data: ${JSON.stringify(packet)}\n\ndata: [DONE]\n\n`);
   });
   const dir = await mkdtemp(join(tmpdir(), 'fold-gateway-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 3 }));
   const path = join(dir, 'topic');
   const reports = [];
   const session = createSession(await openHistory(path), undefined, createResponder(profile, undefined, r => reports.push(r)));
@@ -442,7 +512,7 @@ test('reasoning alongside text: only visible text streams, persists and replays'
     res.end(frame('', i === 4 ? 'length' : 'stop') + 'data: [DONE]\n\n');
   });
   const dir = await mkdtemp(join(tmpdir(), 'fold-visible-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 3 }));
   const path = join(dir, 'topic');
   const reports = [], chunks = [];
   const execute = createResponder(profile, undefined, r => reports.push(r));
@@ -469,7 +539,245 @@ test('reasoning alongside text: only visible text streams, persists and replays'
 const packet = (delta, finish_reason = null) => `data: ${JSON.stringify({
   choices: [{ index: 0, delta, finish_reason }],
 })}\n\n`;
-const reader = read => ({ name: 'peek', description: 'Read fixture', parameters: obj({}), read });
+const reader = read => ({ id: 'notes', version: '1', manual: 'fixture manual', loaded: true,
+  readers: [{ name: 'peek', description: 'Read fixture', parameters: obj({}), read }] });
+const ability = (id, action, ref, index = 0) => ({ index, id, type: 'function',
+  function: { name: 'vability', arguments: JSON.stringify({ action, ref }) } });
+const toolReply = (...tool_calls) => packet({ tool_calls }, 'tool_calls');
+const names = req => req.body.tools.map(t => t.function.name).sort();
+
+const evidenceCall = (args, index = 0) => ({ index, id: `proof${index}`, type: 'function',
+  function: { name: 'project_evidence', arguments: JSON.stringify(args) } });
+const grant = (snapshot, signal = new AbortController().signal) => projectAbility({
+  projectId: 'alpha', todo: '55', goal: 'restore', constraints: 'read only', scope: 'kernel', signal, snapshot,
+});
+const proof = { command: 'node --test', scope: 'kernel', before: 'v3', after: 'v3',
+  executed: 2, passed: 2, skipped: 0, failed: 0, exitCode: 0, testExitCode: 0, truncated: false, complete: true };
+const facts = { projectId: 'alpha', todo: '55', version: 'v3', state: 'ready', operation: 'none', proof,
+  symbols: [{ ref: 'fn', coordinate: 'a.mjs:2', raw: 'private-fixture' }],
+  diffs: [{ ref: 'b1781', coordinate: 'a.mjs:3', raw: 'private-fixture' }], token: 'private-fixture' };
+
+test('project: unbound chat never polls; fresh empty-context binding reads only selected coordinates', async t => {
+  let reads = 0;
+  for (const [i, args] of [null, { view: 'overview' }, { view: 'symbol', ref: 'fn' }, { view: 'diff', ref: 'b1781' }].entries()) {
+    const { profile, requests } = await fixture(t, (res, n) => replyStream(res,
+      args && n === 1 ? toolReply(evidenceCall(args)) : frame('ok', 'stop')));
+    const pack = grant(async (binding, signal) => {
+      reads++;
+      assert.deepEqual(binding, { projectId: 'alpha', todo: '55' });
+      signal.throwIfAborted();
+      return facts;
+    });
+    const model = createModelProfile({ ...profile.config, modelId: `chat-${i}` }, 'test-only');
+    assert.equal(await createResponder(model, undefined, undefined, args ? [pack] : [])(toolInput()), 'ok');
+    assert.equal(reads, i);
+    assert.doesNotMatch(JSON.stringify(requests), /private-fixture/);
+    if (!args) { assert.equal(requests[0].body.tools, undefined); continue; }
+    assert.deepEqual(names(requests[0]), ['project_evidence', 'vability']);
+    const report = JSON.parse(requests[1].body.messages.at(-1).content);
+    assert.equal(report.verdict, 'verified');
+    assert.equal(report.goal, 'restore');
+    assert.equal(report.coordinate, [undefined, undefined, 'a.mjs:2', 'a.mjs:3'][i]);
+  }
+});
+
+test('project: task tick, rollback and partial or masked checks cannot stand in for current proof', async () => {
+  for (const change of [{ before: 'v2' }, { after: 'v4' }, { exitCode: 1 }, { executed: 0, passed: 0 },
+    { failed: 1 }, { testExitCode: 1 }, { executed: { token: 'private-fixture' } }, { skipped: 1 }, { passed: 1 }, { truncated: true }, { complete: false }, { scope: 'other' }, { command: '' }]) {
+    const pack = grant(() => ({ ...facts, done: true, proof: { ...proof, ...change } }));
+    const result = await pack.readers[0].read({ view: 'overview' }, new AbortController().signal);
+    assert.equal(JSON.parse(result).verdict, 'retest', JSON.stringify(change));
+    assert.doesNotMatch(result, /private-fixture/);
+  }
+});
+
+test('project: missing input, review, exhausted budget and unknown external result stop before later calls or POST', async t => {
+  for (const [change, reason] of [[{ state: 'missing' }, /资料/], [{ state: 'review' }, /人工/],
+    [{ state: 'stalled' }, /新证据/], [{ state: 'exhausted' }, /预算/], [{ operation: 'unknown' }, /对账/], [{ operation: undefined }, /对账/]]) {
+    let reads = 0;
+    const { profile, requests } = await fixture(t, res => replyStream(res,
+      toolReply(evidenceCall({ view: 'overview' }), evidenceCall({ view: 'overview' }, 1))));
+    const pack = grant(() => { reads++; return { ...facts, ...change }; });
+    assert.match(await createResponder(profile, undefined, undefined, [pack])(toolInput()), reason);
+    assert.equal(reads, 1);
+    assert.equal(requests.length, 1);
+  }
+});
+
+test('project: only verified settlement for this binding folds; same text after version drift blocks replay', async t => {
+  const { profile, requests } = await fixture(t, (res, hop) => replyStream(res, hop <= 3
+    ? toolReply({ ...evidenceCall({ view: 'overview' }), id: `q${hop}` }) : frame('unexpected', 'stop')));
+  let current = facts;
+  const pack = grant(() => {
+    if (requests.length === 3) current = { ...facts, version: 'v4', proof: { ...proof, before: 'v4', after: 'v4' } };
+    return current;
+  });
+  const fold = { resolve({ runId, callIds }) {
+    if (runId === 'r' && callIds.length === 1 && callIds[0] === 'q1') {
+      return { summary: 'alpha:55 checked', version: current.version, settled: true };
+    }
+  } };
+  await assert.rejects(createResponder(profile, undefined, undefined, [pack], fold)(toolInput()), /INCOMPLETE/);
+  assert.equal(requests.length, 3);
+  assert.equal(requests[2].body.messages.filter(m => m.content === 'alpha:55 checked').length, 1);
+});
+
+test('project: rebinding after an uncommitted external effect never dispatches it; different scope fails closed', async t => {
+  const { profile, requests } = await fixture(t, res => replyStream(res, toolReply(evidenceCall({ view: 'overview' }))));
+  const ledger = { ...facts, operation: 'unknown' };
+  for (const user of ['initial', 'empty-context handoff']) {
+    const execute = createResponder(profile, undefined, undefined, [grant(() => ledger)]);
+    assert.match(await execute(toolInput(undefined, user)), /对账/);
+  }
+  const other = grant(() => ({ ...facts, projectId: 'other' }));
+  await assert.rejects(createResponder(profile, undefined, undefined, [other])(toolInput()), /INCOMPLETE/);
+  assert.equal(requests.length, 3);
+  assert.doesNotMatch(JSON.stringify(requests), /private-fixture|alpha/);
+});
+
+test('project: no model-supplied query, operation, selector injection or stale grant', async t => {
+  for (const extra of [{ query: 'arbitrary' }, { projectId: 'other' }, { view: 'write' }, { action: 'retry' }]) {
+    const { profile, requests } = await fixture(t, res => replyStream(res, toolReply(
+      evidenceCall({ view: 'overview' }), evidenceCall({ view: 'overview', ...extra }, 1))));
+    let reads = 0;
+    const execute = createResponder(profile, undefined, undefined, [grant(() => { reads++; return facts; })]);
+    await assert.rejects(execute(toolInput()));
+    assert.equal(reads, 0);
+    assert.equal(requests.length, 1);
+  }
+  const { profile, requests } = await fixture(t, res => replyStream(res, toolReply(evidenceCall({ view: 'overview' }))));
+  const ctl = new AbortController();
+  const execute = createResponder(profile, undefined, undefined, [grant(() => { ctl.abort(); return facts; }, ctl.signal)]);
+  await assert.rejects(execute(toolInput()), /FORBIDDEN/);
+  await assert.rejects(execute(toolInput()), /FORBIDDEN/);
+  assert.equal(requests.length, 1);
+});
+
+test('VAbility: outbound declarations follow catalog order regardless of load order', async t => {
+  const pack = (id, name) => {
+    const base = reader(() => 'ok');
+    return { ...base, id, loaded: false, readers: [{ ...base.readers[0], name }] };
+  };
+  const catalog = [pack('zeta', 'z_read'), pack('alpha', 'a_read')];
+  async function load(first, second) {
+    const { profile, requests } = await fixture(t, (res, i) => replyStream(res, i === 1
+      ? toolReply(ability('one', 'load', first), ability('two', 'load', second, 1))
+      : frame('ok', 'stop')));
+    assert.equal(await createResponder(profile, undefined, undefined, catalog)(toolInput()), 'ok');
+    return requests[1].body.tools;
+  }
+  const forward = await load('zeta', 'alpha');
+  assert.deepEqual(forward.map(tool => tool.function.name), ['vability', 'z_read', 'a_read']);
+  assert.equal(JSON.stringify(await load('alpha', 'zeta')), JSON.stringify(forward));
+});
+
+test('VAbility: discovery, manual, load and retire match actual POST and dispatch', async t => {
+  let reads = 0;
+  const { profile, requests } = await fixture(t, (res, i) => replyStream(res, [
+    toolReply(ability('a', 'list')), toolReply(ability('b', 'get', 'notes')),
+    toolReply(ability('c', 'load', 'notes')), toolReply(call('d'), ability('e', 'unload', 'notes', 1)),
+    frame('ok', 'stop'),
+  ][i - 1]));
+  const pack = { ...reader(() => { reads++; return 'bound-value'; }), loaded: false };
+  assert.equal(await createResponder(profile, undefined, undefined, [pack])(toolInput()), 'ok');
+  assert.deepEqual(requests.map(names), [['vability'], ['vability'], ['vability'], ['peek', 'vability'], ['vability']]);
+  assert.doesNotMatch(JSON.stringify(requests[0]), /fixture manual|Read fixture/);
+  assert.match(requests[1].body.messages.at(-1).content, /notes/);
+  assert.match(requests[2].body.messages.at(-1).content, /fixture manual/);
+  assert.match(JSON.stringify(requests[4]), /bound-value/);
+  assert.equal(reads, 1);
+});
+
+test('VAbility: preflight the entire batch before reading, including schema and catalog keys', async t => {
+  let reads = 0;
+  const cases = [[ability('a', 'load', 'notes'), call('b', 1)],
+    [call('a'), call('b', 1, '{"forged":true}')], [call('a'), ability('b', 'load', 'unknown', 1)]];
+  const { profile, requests } = await fixture(t, (res, i) => replyStream(res, toolReply(...cases[i - 1])));
+  for (const i of cases.keys()) {
+    const pack = { ...reader(() => { reads++; return 'bad'; }), loaded: i !== 0 };
+    await assert.rejects(createResponder(profile, undefined, undefined, [pack])(toolInput()), /INCOMPLETE/);
+    assert.equal(reads, 0);
+    assert.equal(requests.length, i + 1);
+  }
+});
+
+test('VAbility: replace definition and executable together; other Runs retain their original grant', async t => {
+  const seen = [];
+  const a = reader(() => { seen.push('A'); return 'old'; });
+  const b = { ...reader(() => { seen.push('B'); return 'new'; }), id: 'next', loaded: false };
+  b.readers[0].description = 'Updated fixture';
+  const { profile, requests } = await fixture(t, (res, i, body) => {
+    const second = body.messages.some(m => m.content === 'second');
+    const done = body.messages.some(m => m.role === 'tool' && ['old', 'new'].includes(m.content));
+    replyStream(res, done ? frame('ok', 'stop') : second || body.messages.some(m => m.role === 'tool') ? toolReply(call('r')) :
+      toolReply(ability('u', 'unload', 'notes'), ability('l', 'load', 'next', 1)));
+  });
+  const run = createResponder(profile, undefined, undefined, [a, b]);
+  await Promise.all([run(toolInput()), run(toolInput(undefined, 'second'))]);
+  assert.deepEqual(seen.sort(), ['A', 'B']);
+  for (const { body } of requests) {
+    const switched = body.messages.some(m => m.tool_call_id === 'l');
+    assert.equal(body.tools.find(x => x.function.name === 'peek').function.description, switched ? 'Updated fixture' : 'Read fixture');
+  }
+});
+
+test('VAbility: reject numeric refs and contradictory signature fragments before any dispatch', async t => {
+  const cases = [toolReply(call('x'), ability('y', 'load', 42, 1)),
+    ...['top', 'google'].map(kind => {
+      const sig = s => kind === 'top' ? { thought_signature: s } : { extra_content: { google: { thought_signature: s } } };
+      return packet({ tool_calls: [call('x'), { ...call('y', 1, '{'), ...sig('A') }] }) +
+        toolReply({ index: 1, function: { arguments: '}' }, ...sig('B') });
+    })];
+  const { profile, requests } = await fixture(t, (res, i) => replyStream(res, cases[i - 1] ?? frame('unexpected', 'stop')));
+  const read = t.mock.fn(() => 'private');
+  const run = createResponder(profile, undefined, undefined, [reader(read), { id: '42', manual: 'data', version: '1' }]);
+  for (const i of cases.keys()) {
+    await assert.rejects(run(toolInput()), /INCOMPLETE/);
+    assert.equal(read.mock.callCount(), 0);
+    assert.equal(requests.length, i + 1);
+  }
+});
+
+test('VAbility: revoking the profile aborts an in-flight reader synchronously', async t => {
+  const { profile, requests } = await fixture(t, res => replyStream(res, toolReply(call('x'))));
+  let cancelled;
+  const pack = reader((_args, signal) => {
+    profile.revoke();
+    cancelled = signal.aborted;
+    return 'late';
+  });
+  await assert.rejects(createResponder(profile, undefined, undefined, [pack])(toolInput()), /FORBIDDEN/);
+  assert.equal(cancelled, true);
+  assert.equal(requests.length, 1);
+});
+
+test('VAbility: drop only optional recall when the new definition fills the window', async t => {
+  const pack = { ...reader(() => 'unused'), loaded: false };
+  pack.readers[0].description = 'x'.repeat(1800);
+  const { profile, requests } = await fixture(t, (res, i) => replyStream(res,
+    i === 1 ? toolReply(ability('a', 'load', 'notes')) : frame('ok', 'stop')));
+  const snapshot = t.mock.fn(() => ({ tail: 'required', optional: 'recall' + 'y'.repeat(2200) }));
+  const reports = [];
+  const run = createResponder(profile, { snapshot }, r => reports.push(r), [pack]);
+  assert.equal(await run(toolInput()), 'ok');
+  assert.equal(snapshot.mock.callCount(), 1);
+  assert.match(requests[0].body.messages[1].content, /recall/);
+  assert.match(requests[1].body.messages[1].content, /^go.*required/s);
+  assert.doesNotMatch(requests[1].body.messages[1].content, /recall/);
+  assert.deepEqual(names(requests[1]), ['peek', 'vability']);
+  const [first, next] = requests.map(({ body }) => Buffer.byteLength(JSON.stringify(body.messages[1])));
+  assert.deepEqual(reports[0].cuts, [{ source: 'optional', bytes: first - next, reason: 'CONTEXT_LIMIT' }]);
+  assert.equal(reports[1].cuts, undefined);
+  assert.doesNotMatch(JSON.stringify(reports), /recall|required/);
+});
+
+test('VAbility: unloaded definitions do not cost first-hop budget; oversized load never gets a second POST', async t => {
+  const pack = { ...reader(() => 'unused'), loaded: false };
+  pack.readers[0].description = 'x'.repeat(4096);
+  const { profile, requests } = await fixture(t, res => replyStream(res, toolReply(ability('a', 'load', 'notes'))));
+  await assert.rejects(createResponder(profile, undefined, undefined, [pack])(toolInput()), /CONTEXT_LIMIT/);
+  assert.equal(requests.length, 1);
+});
 const call = (id, index = 0, args = '{ }') => ({ index, id, type: 'function', function: { name: 'peek', arguments: args } });
 function replyStream(res, data) {
   res.writeHead(200, { 'content-type': 'text/event-stream' });
@@ -477,6 +785,31 @@ function replyStream(res, data) {
 }
 const toolInput = (signal = AbortSignal.timeout(4000), user = 'go') => ({
   history: { turns: [{ runId: 'r', status: 'pending', user }] }, runId: 'r', signal, delta() {},
+});
+
+test('only selected model and explicit reasoning effort go on the wire, including tool replay', async t => {
+  const { profile, requests } = await fixture(t, (res, i) => replyStream(res, i === 4
+    ? packet({ reasoning_content: 'fixture-replay', tool_calls: [call('a')] }, 'tool_calls')
+    : packet({ content: 'OK' }, 'stop')));
+  for (const effort of [undefined, 'low', 'medium', 'high']) {
+    const config = { ...profile.config, modelIds: ['other', 'fixture-chat'] };
+    if (effort) config.reasoningEffort = effort;
+    const run = createResponder(createModelProfile(config, 'test-only'), undefined, undefined,
+      effort === 'high' ? [reader(() => 'done')] : []);
+    assert.equal(await run(toolInput()), 'OK');
+  }
+  assert.deepEqual(requests.map(({ body }) => body.reasoning_effort), [undefined, 'low', 'medium', 'high', 'high']);
+  assert.equal(Object.hasOwn(requests[0].body, 'reasoning_effort'), false);
+  for (const { method, url, body } of requests) {
+    assert.equal(method, 'POST');
+    assert.equal(url, '/v1/chat/completions');
+    assert.equal(body.model, 'fixture-chat');
+    assert.equal(Object.hasOwn(body, 'modelIds'), false);
+    assert.equal(Object.hasOwn(body, 'reasoningEffort'), false);
+  }
+  const replay = requests.at(-1).body.messages.find(row => row.role === 'assistant');
+  assert.equal(replay.reasoning_content, 'fixture-replay');
+  assert.equal(replay.tool_calls[0].function.arguments, '{ }');
 });
 
 test('tool run: two batches replay their own wire reasoning and signatures; next turn only sees final text', { timeout: 10000 }, async t => {
@@ -500,7 +833,7 @@ test('tool run: two batches replay their own wire reasoning and signatures; next
   let count = 0;
   const execute = createResponder(profile, undefined, r => reports.push(r), [reader(() => `private-result-${++count}`)]);
   const root = await mkdtemp(join(tmpdir(), 'fold-tools-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => rm(root, { recursive: true, force: true, maxRetries: 3 }));
   const dir = join(root, 'topic');
   const session = createSession(await openHistory(dir), undefined, input => execute({
     ...input, delta: text => { chunks.push(text); input.delta(text); },
@@ -531,6 +864,47 @@ test('tool run: two batches replay their own wire reasoning and signatures; next
   assert.deepEqual(reports.map(r => [r.hop, r.usage.input, r.commonMessages]), [[1, 10, null], [2, null, 2], [3, 30, 5], [1, 40, 2]]);
   assert.equal(chunks.join(''), 'OKOK');
   assert.doesNotMatch(JSON.stringify({ chunks, reports, next }) + await readFile(join(dir, 'history.json'), 'utf8'), /private-|tool_calls|thought_signature|reasoning/);
+});
+
+test('two batches share one snapshot; reopen with the same input and no capabilities', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'fold-leaf-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const dir = join(root, 'topic');
+  const { profile, requests } = await fixture(t, (res, i) => replyStream(res, i <= 2
+    ? packet({ tool_calls: [call(`lookup-${i}`)] }, 'tool_calls') : packet({ content: 'answer' }, 'stop')));
+  const user = 'same-question', queries = [];
+  let reads = 0;
+  const source = { snapshot(signal, question) {
+    signal.throwIfAborted();
+    queries.push(question);
+    return { tail: 'only-this-run' };
+  } };
+  const first = createResponder(profile, source, undefined, [reader(() => `private-result-${++reads}`)]);
+  for (const execute of [first, createResponder(profile)]) {
+    const session = createSession(await openHistory(dir), undefined, execute);
+    await session.send({ requestId: randomUUID(), revision: session.snapshot().revision, user });
+    await t.waitFor(() => assert.equal(session.snapshot().live, null));
+    assert.equal(session.snapshot().turns.at(-1).assistant, 'answer');
+    await session.close();
+  }
+  assert.deepEqual(queries, [user]);
+  assert.equal(reads, 2);
+  assert.equal(requests.length, 4);
+  for (const [hop, { body }] of requests.slice(0, 3).entries()) {
+    assert.deepEqual(body.tools.map(tool => tool.function.name), ['peek', 'vability']);
+    const wire = JSON.stringify(body.messages);
+    assert.equal(wire.split('only-this-run').length, 2);
+    assert.equal(wire.split(user).length, 2);
+    const ids = Array.from({ length: hop }, (_, i) => `lookup-${i + 1}`);
+    assert.deepEqual(body.messages.flatMap(m => m.tool_calls?.map(c => c.id) ?? []), ids);
+    assert.deepEqual(body.messages.filter(m => m.role === 'tool').map(m => m.tool_call_id), ids);
+  }
+  const next = requests[3].body;
+  assert.equal(next.tools, undefined);
+  assert.deepEqual(next.messages.slice(1).map(m => m.content), [user, 'answer', user]);
+  const disk = await readFile(join(dir, 'history.json'), 'utf8');
+  assert.doesNotMatch(disk + JSON.stringify(next), /only-this-run|private-result|lookup-|tool_calls/);
+  assert.deepEqual(JSON.parse(disk).turns.map(t => [t.user, t.assistant]), [[user, 'answer'], [user, 'answer']]);
 });
 
 test('a finish marker forbids later content or a conflicting reason before any tool read', async t => {
@@ -641,6 +1015,287 @@ test('concurrent runs may reuse tool IDs without sharing reasoning', { timeout: 
   }
 });
 
+for (const action of ['retry', 'forget', 'deny', 'capacity', 'single-user']) {
+  test(`ink: ${action} binds only one result to a durable turn and never survives reopen`, async t => {
+    let reads = 0;
+    const { profile, requests } = await fixture(t, (res, i) => replyStream(res, i === 1
+      ? toolReply(call('keep'), call('private', 1)) : frame('final', 'stop')));
+    const run = createResponder(profile, undefined, undefined, [reader(() => ++reads === 1 ? 'SELECTED_TEXT' : 'OTHER_TEXT')]);
+    const root = await mkdtemp(join(tmpdir(), 'fold-ink-'));
+    t.after(() => rm(root, { recursive: true, force: true, maxRetries: 5 }));
+    const dir = join(root, 'topic');
+    let controller = new AbortController();
+    const ink = { capacity: action === 'capacity' ? 1 : 4096, adjacentUser: action !== 'single-user',
+      mark_history: ({ callId, tool }) => callId === 'keep' && tool === 'peek',
+      resend: () => action !== 'deny' };
+    const binding = { bindRun: () => ({ execute: run, revoked: controller.signal, ink }) };
+    const history = await openHistory(dir);
+    const finish = history.finish;
+    let fail = true;
+    const session = createSession({ ...history, get revision() { return history.revision; },
+      async finish(...args) {
+        if (fail) { fail = false; throw new Error('DISK'); }
+        await finish(...args);
+      } }, undefined, binding);
+    t.after(() => session.close());
+    const send = (s, revision) => s.send({ user: 'same', requestId: randomUUID(), revision });
+    const { runId } = await send(session, 0);
+    await t.waitFor(() => assert.equal(session.snapshot().live?.phase, 'unsaved'));
+    assert.equal((await send(session, 1)).error, 'UNSAVED');
+    assert.doesNotMatch(JSON.stringify(session.snapshot()), /SELECTED_TEXT|OTHER_TEXT/);
+    if (action === 'forget') { controller.abort(); controller = new AbortController(); }
+    assert.equal(await session.retry(runId), true);
+    assert.equal(session.retry(runId), false);
+    assert.equal(requests.length, 2);
+    await send(session, 2);
+    await t.waitFor(() => assert.equal(session.snapshot().live, null));
+    const rows = requests[2].body.messages;
+    const expected = action === 'retry' ? 1 : 0;
+    assert.equal(JSON.stringify(rows).match(/SELECTED_TEXT/g)?.length ?? 0, expected);
+    assert.doesNotMatch(JSON.stringify(rows), /OTHER_TEXT|tool_calls|tool_call_id/);
+    assert.deepEqual(rows.filter(r => r.name !== 'threadfold_ink').map(r => r.content).slice(1), ['same', 'final', 'same']);
+    if (expected) {
+      assert.equal(rows.at(-2).name, 'threadfold_ink');
+      assert.deepEqual(rows.slice(-3).map(row => row.role), ['assistant', 'user', 'user']);
+    }
+    assert.equal(reads, 2);
+    await session.close();
+    assert.doesNotMatch(await readFile(join(dir, 'history.json'), 'utf8'), /SELECTED_TEXT|OTHER_TEXT/);
+    const reopened = createSession(await openHistory(dir), undefined, binding);
+    t.after(() => reopened.close());
+    await send(reopened, 4);
+    await t.waitFor(() => assert.equal(reopened.snapshot().live, null));
+    assert.doesNotMatch(JSON.stringify(requests[3].body), /SELECTED_TEXT|OTHER_TEXT/);
+  });
+}
+
+async function lifecycle(t, reply, continuations, readers = [], revoked, fold) {
+  const { profile, requests } = await fixture(t, reply);
+  const root = await mkdtemp(join(tmpdir(), 'fold-lifecycle-'));
+  t.after(() => rm(root, { recursive: true, force: true, maxRetries: 5 }));
+  const dir = join(root, 'topic');
+  const execute = createResponder(profile, undefined, undefined, readers, fold);
+  const drafts = [];
+  const session = createSession(await openHistory(dir), event => {
+    if (event.type === 'text') drafts.push(session.snapshot().live.text);
+  }, { bindRun: () => ({ execute, continuations, revoked }) });
+  t.after(() => session.close());
+  const { runId } = await session.send({ requestId: randomUUID(), user: 'start', revision: 0 });
+  const idle = () => t.waitFor(() => assert.equal(session.snapshot().live, null));
+  return { session, runId, requests, idle, drafts, dir };
+}
+
+test('tool batch + steering + explicit continuation share one POST after both results', { timeout: 8000 }, async t => {
+  const gate = Promise.withResolvers();
+  let reads = 0;
+  const { session, runId, requests, idle, drafts, dir } = await lifecycle(t, (res, i) => {
+    replyStream(res, i === 1 ? frame('draft') + packet({ tool_calls: [call('a'), call('b', 1)] }, 'tool_calls') : frame('final', 'stop'));
+  }, 1, [reader(async () => { reads++; await gate.promise; return `result-${reads}`; })]);
+  await t.waitFor(() => assert.equal(reads, 1));
+  const input = { runId, inputId: randomUUID(), user: 'correction' };
+  const ack = session.steer(input);
+  assert.equal(ack.accepted, true);
+  assert.equal(session.steer(input), ack);
+  assert.equal(session.steer({ ...input, user: 'other' }).error, 'CONFLICT');
+  assert.equal(session.steer({ ...input, runId: randomUUID() }).error, 'STALE');
+  assert.equal(session.requestContinuation(runId), true);
+  assert.equal((await session.send({ requestId: randomUUID(), user: 'next', revision: 1 })).error, 'BUSY');
+  assert.equal(requests.length, 1);
+  gate.resolve();
+  assert.deepEqual(await ack.delivery, { delivered: true });
+  await idle();
+  assert.equal(requests.length, 2);
+  assert.equal(reads, 2);
+  const rows = requests[1].body.messages;
+  assert.deepEqual(rows.slice(-3).map(m => m.role), ['tool', 'tool', 'user']);
+  assert.deepEqual(rows.filter(m => m.role === 'user').map(m => m.content), ['start', 'correction']);
+  assert.equal(drafts.at(-1), 'final');
+  assert.equal(session.snapshot().turns[0].assistant, 'final');
+  assert.doesNotMatch(await readFile(join(dir, 'history.json'), 'utf8'), /correction|draft|result-/);
+});
+
+test('no implicit continuation; explicit non-tool budget is single-use and cannot renew itself', async t => {
+  for (const budget of [undefined, 1]) {
+    const first = Promise.withResolvers();
+    const second = Promise.withResolvers();
+    const { session, runId, requests, idle } = await lifecycle(t, (res, i) => {
+      if (i === 1) first.resolve(res);
+      else if (i === 2) second.resolve(res);
+      else replyStream(res, frame('extra', 'stop'));
+    }, budget);
+    const res = await first.promise;
+    assert.equal(session.requestContinuation(runId), !!budget);
+    if (!budget) assert.equal(session.steer({ runId, inputId: randomUUID(), user: 'not allowed' }).error, 'FORBIDDEN');
+    replyStream(res, frame('candidate', 'stop'));
+    if (budget) {
+      const next = await second.promise;
+      assert.equal(session.requestContinuation(runId), false);
+      replyStream(next, frame('done', 'stop'));
+    }
+    await idle();
+    assert.equal(requests.length, budget ? 2 : 1);
+    assert.equal(session.snapshot().turns[0].assistant, budget ? 'done' : 'candidate');
+  }
+});
+
+test('revocation and stop return undelivered steering without authorizing a new POST', async t => {
+  for (const revoke of [false, true]) {
+    const controller = new AbortController();
+    const entered = Promise.withResolvers();
+    const { session, runId, requests, idle } = await lifecycle(t, () => entered.resolve(), 1, [], controller.signal);
+    await entered.promise;
+    const ack = session.steer({ runId, inputId: randomUUID(), user: 'refund' });
+    if (revoke) controller.abort(); else assert.equal(session.stop(runId), true);
+    assert.equal(session.requestContinuation(runId), false);
+    assert.deepEqual(await ack.delivery, { delivered: false, user: 'refund' });
+    await idle();
+    assert.equal(session.snapshot().turns[0].status, 'cancelled');
+    assert.equal(requests.length, 1);
+  }
+});
+
+test('steering cancelled in flight is indeterminate, never silently retried', { timeout: 6000 }, async t => {
+  const first = Promise.withResolvers(), sent = Promise.withResolvers();
+  const { session, runId, requests, idle } = await lifecycle(t, (res, i) => {
+    if (i === 1) first.resolve(res); else sent.resolve();
+  }, 1);
+  const res = await first.promise;
+  const ack = session.steer({ runId, inputId: randomUUID(), user: 'in-flight' });
+  replyStream(res, frame('candidate', 'stop'));
+  await sent.promise;
+  session.stop(runId);
+  await idle();
+  assert.equal(requests.length, 2);
+  assert.equal(requests[1].body.messages.at(-1).content, 'in-flight');
+  assert.deepEqual(await ack.delivery, { delivered: null, user: 'in-flight' });
+});
+
+for (const invalid of ['empty calls', 'oversized']) {
+  test(`steering never bypasses ${invalid}`, { timeout: 6000 }, async t => {
+    const first = Promise.withResolvers();
+    const { session, runId, requests, idle } = await lifecycle(t, (res, i) => {
+      if (i === 1) first.resolve(res); else replyStream(res, frame('unexpected', 'stop'));
+    }, 1);
+    const res = await first.promise;
+    const user = invalid === 'oversized' ? 'x'.repeat(5000) : 'correct';
+    const ack = session.steer({ runId, inputId: randomUUID(), user });
+    replyStream(res, frame('candidate', invalid === 'oversized' ? 'stop' : 'tool_calls'));
+    await idle();
+    assert.equal(requests.length, 1);
+    assert.equal(session.snapshot().turns[0].status, 'failed');
+    assert.deepEqual(await ack.delivery, { delivered: false, user });
+  });
+}
+
+test('plain hop cannot donate private fields to a later tool batch', { timeout: 6000 }, async t => {
+  const first = Promise.withResolvers();
+  const { session, runId, requests, idle } = await lifecycle(t, (res, i) => {
+    if (i === 1) first.resolve(res);
+    else if (i === 2) replyStream(res, packet({ reasoning_content: 'own', tool_calls: [call('c')] }, 'tool_calls'));
+    else replyStream(res, frame('final', 'stop'));
+  }, 1, [reader(() => 'result')]);
+  const res = await first.promise;
+  assert.equal(session.requestContinuation(runId), true);
+  replyStream(res, packet({ reasoning_content: 'earlier', content: 'candidate' }, 'stop'));
+  await idle();
+  assert.equal(requests.length, 3);
+  assert.equal(requests[2].body.messages.find(row => row.tool_calls)?.reasoning_content, 'own');
+});
+
+test('fold: reject missing, reordered or substituted receipts before and after Pi conversion', async t => {
+  const { profile } = await fixture(t, () => assert.fail());
+  const run = createToolRun(bindAbilities([reader(() => 'ok')], profile), profile);
+  const calls = [call('a'), call('b', 1)];
+  const message = { role: 'assistant', stopReason: 'toolUse', rawStopReason: 'tool_calls',
+    content: calls.map(({ id }) => ({ type: 'toolCall', id, name: 'peek', arguments: {} })) };
+  run.capture({ choices: [{ delta: { tool_calls: calls } }] });
+  run.accept(message, true);
+  const [a, b] = calls.map(({ id }) => ({ role: 'toolResult', toolCallId: id, toolName: 'peek', content: [{ text: id }] }));
+  run.result(a); run.result(b);
+  for (const rows of [[a], [b, a], [a, { ...b }]]) assert.throws(() => run.project([message, ...rows]), /INVALID_TOOL_RUN/);
+  const wire = calls.map(({ id }) => ({ role: 'tool', tool_call_id: id, content: id }));
+  const restore = rows => run.restore({ messages: [{ role: 'assistant', tool_calls: calls }, ...rows] });
+  restore(wire);
+  for (const rows of [wire.slice(1), wire.toReversed(), [wire[0], { ...wire[1], content: 'forged' }]]) {
+    assert.throws(() => restore(rows), /INVALID_TOOL_RUN/);
+  }
+});
+
+test('fold: evidence withdrawn after retirement blocks the next POST', async t => {
+  const { profile, requests } = await fixture(t, (res, hop) => replyStream(res,
+    hop <= 3 ? toolReply(call('c' + hop)) : frame('unexpected', 'stop')));
+  let reads = 0;
+  const execute = createResponder(profile, undefined, undefined, [reader(() => { reads++; return 'x'.repeat(120); })],
+    { thresholdBytes: 50, resolve: () => reads < 3 ? { summary: 'known:v1' } : undefined });
+  await assert.rejects(execute(toolInput()), /INCOMPLETE/);
+  assert.equal(requests.length, 3);
+  assert.equal(reads, 3);
+});
+
+test('fold: A/A and repeated retirement keep latest steering in place without replay or disk leakage', async t => {
+  const sizes = [];
+  for (const enable of [false, false, true]) {
+    const gate = Promise.withResolvers();
+    let reads = 0;
+    const { session, runId, requests, idle, dir } = await lifecycle(t, (res, i) => {
+      replyStream(res, i <= 4 ? toolReply(call(`c${i}`)) : frame('final', 'stop'));
+    }, 1, [reader(async () => { reads++; await gate.promise; return 'x'.repeat(500); })], undefined,
+    enable ? { thresholdBytes: 400, resolve: ({ callIds }) => ({ summary: `verified:${callIds[0]}` }) } : undefined);
+    await t.waitFor(() => assert.equal(reads, 1));
+    const ack = session.steer({ runId, user: 'retain-me', inputId: randomUUID() });
+    assert.equal(ack.accepted, true);
+    gate.resolve();
+    await idle();
+    assert.deepEqual(await ack.delivery, { delivered: true });
+    assert.equal(requests.length, 5);
+    assert.equal(reads, 4);
+    assert.equal(session.snapshot().turns[0].assistant, 'final');
+    const rows = requests.at(-1).body.messages;
+    assert.deepEqual(rows.filter(r => r.role === 'user').map(r => r.content), ['start', 'retain-me']);
+    if (enable) assert.deepEqual(rows.slice(2, 6).map(r => r.content), ['verified:c1', 'retain-me', 'verified:c2', 'verified:c3']);
+    assert.doesNotMatch(await readFile(join(dir, 'history.json'), 'utf8'), /verified:|retain-me|xxx/);
+    sizes.push(requests.map(r => Buffer.byteLength(JSON.stringify(r.body))));
+  }
+  assert.deepEqual(sizes[0], sizes[1]);
+  assert.ok(Math.max(...sizes[2]) < Math.max(...sizes[0]));
+  t.diagnostic(`A/A/B request bytes: ${JSON.stringify(sizes)}`);
+});
+
+for (const mode of ['threshold', 'todo', 'both', 'signed', 'reuse', 'disabled', 'mixed']) {
+  test(`fold: ${mode} preserves exact ordered groups and never renews retired IDs`, async t => {
+    const { requests, profile } = await fixture(t, (res, hop) => replyStream(res,
+      hop === 1 ? packet({ ...(mode === 'mixed' ? { content: 'keep decision' } : {}),
+        tool_calls: [{ ...call('a'), ...(mode === 'signed' ? { thought_signature: 'seal' } : {}) }, call('b', 1)] }, 'tool_calls') :
+      hop === 2 ? toolReply(call('c')) : hop === 3 && mode === 'reuse' ? toolReply(call('a')) : frame('final', 'stop')));
+    let reads = 0;
+    const reports = [];
+    const fold = { thresholdBytes: mode === 'todo' ? 99999 : 1,
+      resolve: ({ runId, callIds }) => {
+        assert.equal(runId, 'r');
+        assert.deepEqual(callIds, ['a', 'b']);
+        return { settled: ['both', 'todo'].includes(mode), summary: 'src:42@v1 verified' };
+      } };
+    const execute = createResponder(profile, undefined, row => reports.push(row),
+      [reader(() => `fixture-${++reads}` + 'x'.repeat(320))], mode === 'disabled' ? undefined : fold);
+    if (mode === 'reuse') await assert.rejects(execute(toolInput()), /INCOMPLETE/);
+    else assert.equal(await execute(toolInput()), 'final');
+    const ids = rows => rows.filter(row => row.role === 'tool').map(row => row.tool_call_id);
+    assert.equal(requests.length, 3);
+    assert.equal(reads, 3);
+    assert.deepEqual(ids(requests[1].body.messages), ['a', 'b']);
+    const rows = requests[2].body.messages;
+    const keep = ['signed', 'mixed', 'disabled'].includes(mode);
+    assert.deepEqual(ids(rows), keep ? ['a', 'b', 'c'] : ['c']);
+    assert.equal(JSON.stringify(rows).split('src:42@v1').length, keep ? 1 : 2);
+    if (mode === 'signed') assert.equal(rows.find(row => row.tool_calls).tool_calls[0].thought_signature, 'seal');
+    if (!keep) {
+      assert.equal(reports[2].foldedGroups, 1);
+      assert.equal(reports[2].requestBytes, Buffer.byteLength(JSON.stringify(requests[2].body)));
+      assert.doesNotMatch(JSON.stringify(rows), /fixture-[12]/);
+    }
+  });
+}
+
 test('eighth tool batch can finish; a ninth cannot execute or unlock another POST', async t => {
   const { requests, profile } = await fixture(t, (res, i) => replyStream(res,
     packet({ tool_calls: [call(`id-${i}`)] }, 'tool_calls')));
@@ -649,4 +1304,82 @@ test('eighth tool batch can finish; a ninth cannot execute or unlock another POS
   await assert.rejects(execute(toolInput()), { message: 'INCOMPLETE' });
   assert.equal(requests.length, 9);
   assert.equal(reads, 8);
+});
+
+test('Vision image blocks serialize into OpenAI image_url data URIs across history and live turn', async t => {
+  const pngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+  const { requests, profile } = await fixture(t, res => {
+    res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8' });
+    res.end(frame('已识别图片', 'stop') + 'data: [DONE]\n\n');
+  });
+  const dir = await mkdtemp(join(tmpdir(), 'tf-vision-'));
+  const path = join(dir, 'topic');
+  const session = createSession(await openHistory(path), undefined, createResponder(profile, createPrompt({ system: 'Vision role' })), 4000);
+  t.after(async () => {
+    await session.close();
+    await rm(dir, { recursive: true, force: true, maxRetries: 3 });
+  });
+  const ack = await session.send({
+    requestId: randomUUID(),
+    revision: 0,
+    user: '这张图里有什么？',
+    images: [{ name: 'dot.png', mimeType: 'image/png', data: pngBase64 }],
+  });
+  assert.ok(ack.runId);
+  await t.waitFor(() => assert.equal(session.snapshot().live, null), { interval: 5, timeout: 4500 });
+  const reopened = await openHistory(path);
+  const turn = reopened.read().turns[0];
+  assert.equal(turn.status, 'completed');
+  assert.equal(turn.assistant, '已识别图片');
+  assert.equal(turn.images.length, 1);
+  assert.equal(turn.images[0].mimeType, 'image/png');
+  assert.deepEqual(requests[0].body.messages[1].content, [
+    { type: 'text', text: '这张图里有什么？' },
+    { type: 'image_url', image_url: { url: `data:image/png;base64,${pngBase64}` } },
+  ]);
+});
+
+test('vision: a new capability can displace recall but never an image or the original question', async t => {
+  const pack = { ...reader(() => 'unused'), loaded: false };
+  pack.readers[0].description = 'x'.repeat(930);
+  const { profile, requests } = await fixture(t, (res, i) => replyStream(res,
+    i === 1 ? toolReply(ability('a', 'load', 'notes')) : frame('ok', 'stop')));
+  const snapshot = () => ({ tail: 'required', optional: 'recall' + 'y'.repeat(1100) });
+  const input = toolInput();
+  const image = { mimeType: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=' };
+  input.history.turns.at(-1).images = [image];
+  const original = structuredClone(input.history);
+  assert.equal(await createResponder(profile, { snapshot }, undefined, [pack])(input), 'ok');
+  assert.deepEqual(input.history, original);
+  assert.equal(requests.length, 2);
+  for (const [i, { body }] of requests.entries()) {
+    const blocks = body.messages[1].content;
+    assert.equal(blocks.length, 2);
+    assert.match(blocks[0].text, /^go.*required/s);
+    assert.equal(blocks[0].text.includes('recall'), i === 0);
+    assert.deepEqual(blocks[1], { type: 'image_url', image_url: { url: `data:image/png;base64,${image.data}` } });
+  }
+});
+
+test('Forge: load, query, retire; independent unbound responder sees no project', async t => {
+  const { forgePack } = await import('../experiments/forge-pack.mjs');
+  let reads = 0;
+  const pack = forgePack({ projectId: 'alpha', todo: '55', goal: 'inspect', constraints: 'read only', scope: 'kernel',
+    signal: new AbortController().signal, snapshot: () => { reads++; return facts; } }, {
+    version: 'v3', targets: [['fn', { path: 'a.mjs', name: 'total' }]],
+    files: [['a.mjs', '\nexport function total({count}) {}'], ['b.mjs', "import {total} from './a.mjs'; total({units:2})"]],
+  });
+  const query = { ...call('q'), function: { name: 'forge_query', arguments: JSON.stringify({ ref: 'fn', view: 'missing' }) } };
+  const { profile, requests } = await fixture(t, (res, i) => replyStream(res, [
+    toolReply(ability('l', 'load', 'forge')), toolReply(query), toolReply(ability('u', 'unload', 'forge')), frame('ok', 'stop'), frame('other', 'stop'),
+  ][i - 1]));
+  assert.equal(await createResponder(profile, undefined, undefined, [pack])(toolInput()), 'ok');
+  assert.deepEqual(requests.map(names), [['vability'], ['forge_query','vability'], ['forge_query','vability'], ['vability']]);
+  const result = requests[2].body.messages.at(-1);
+  assert.equal(result.role, 'tool');
+  assert.equal(result.tool_call_id, 'q');
+  assert.deepEqual(JSON.parse(result.content).candidates, [{ file: 'b.mjs', line: 1, missing: ['count'] }]);
+  assert.equal(await createResponder(profile)(toolInput()), 'other');
+  assert.doesNotMatch(JSON.stringify(requests[4].body), /forge_query|b\.mjs|vability/);
+  assert.equal(reads, 1);
 });

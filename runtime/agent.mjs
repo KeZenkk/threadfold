@@ -4,7 +4,7 @@ import { offlineProvider } from './provider.mjs';
 import { chatProvider } from './chat-provider.mjs';
 import { isText } from './history.mjs';
 import { createRequestMeter } from './request-meter.mjs';
-import { bindReaders, createToolRun } from './run-tools.mjs';
+import { bindAbilities, createToolRun, ReaderStop } from './run-tools.mjs';
 
 // The desktop still injects no profile. No environment-driven fallback.
 export async function respond(input) {
@@ -13,50 +13,95 @@ export async function respond(input) {
   return run(input, projection, offlineProvider(projection.prompt));
 }
 
-export function createResponder(profile, prompt, onReport, readers = []) {
-  const tools = bindReaders(readers, profile);
+export function createResponder(profile, prompt, onReport, abilities = [], fold) {
+  const catalog = bindAbilities(abilities, profile);
+  const grants = [prompt?.signal, ...abilities.map(pack => pack.signal)].filter(Boolean);
+  const revoked = grants.length ? AbortSignal.any(grants) : undefined;
   const measure = typeof onReport === 'function' ? createRequestMeter(onReport) : null;
   const provider = chatProvider(profile);
   return async input => {
     input.signal.throwIfAborted();
-    const snapshot = await prompt?.snapshot(input.signal, pendingTurn(input.history, input.runId).user);
-    const signal = prompt?.signal ? AbortSignal.any([input.signal, prompt.signal]) : input.signal;
-    if (signal.aborted) throw new Error(input.signal.aborted ? 'ABORTED' : 'FORBIDDEN');
-    const projection = project(input.history, input.runId, profile.config, snapshot, tools);
-    const meter = measure?.(input.meterScope, input.runId, projection.cuts);
-    const toolRun = tools.length ? createToolRun(tools) : null;
-    const transport = provider.transport(signal, meter, toolRun);
+    const signal = revoked ? AbortSignal.any([input.signal, revoked]) : input.signal;
+    if (revoked?.aborted) throw new Error('FORBIDDEN');
+    let showing = false;
+    function activity(label) {
+      if (signal.aborted) return;
+      showing = !!label;
+      input.activity?.(label);
+    }
+    function clear() {
+      if (showing) {
+        showing = false;
+        input.activity?.('');
+      }
+    }
+    signal.addEventListener('abort', clear, { once: true });
+    let transport, projection, meter, toolRun;
     let outcome = 'failed';
     try {
-      const text = await run({ ...input, signal }, projection, { model: provider.model, stream: transport.stream }, toolRun);
+      const snapshot = await prompt?.snapshot(signal, pendingTurn(input.history, input.runId).user, activity);
+      if (signal.aborted) throw new Error(input.signal.aborted ? 'ABORTED' : 'FORBIDDEN');
+      toolRun = catalog.size ? createToolRun(catalog, profile, input.runId, fold) : null;
+      projection = project(input.history, input.runId, profile.config, snapshot, toolRun?.tools, input.ink);
+      meter = measure?.(input.meterScope, input.runId, projection.cuts);
+      transport = provider.transport(signal, meter, toolRun, projection);
+      const text = await run({ ...input, signal, activity }, projection, { model: provider.model, stream: transport.stream }, toolRun, transport.turns);
       outcome = 'completed';
       return text;
     } catch (error) {
       if (input.signal.aborted) throw new Error('ABORTED');
-      if (prompt?.signal?.aborted) throw new Error('FORBIDDEN');
-      throw new Error(transport.failure() ?? (error?.message === 'OUTPUT_LIMIT' ? 'OUTPUT_LIMIT' : 'INCOMPLETE'));
+      if (revoked?.aborted || toolRun?.revokedDuringBatch) throw new Error('FORBIDDEN');
+      if (!transport) throw error;
+      if (error instanceof ReaderStop) {
+        outcome = 'completed';
+        input.delta(error.message, 'replace');
+        return error.message;
+      }
+      throw new Error(projection.failure ?? transport.failure() ?? (error?.message === 'OUTPUT_LIMIT' ? 'OUTPUT_LIMIT' : 'INCOMPLETE'));
     } finally {
+      signal.removeEventListener('abort', clear);
+      clear();
       toolRun?.clear();
       meter?.finish(signal.aborted ? 'aborted' : outcome);
     }
   };
 }
 
-async function run({ signal, delta }, { messages, prompt }, { model, stream }, toolRun) {
+async function run({ signal, delta, activity, inbox, ink }, { messages, prompt, transformContext, cuts }, { model, stream }, toolRun, turns) {
   const result = await runAgentLoop([prompt], { messages, tools: toolRun?.tools ?? [] }, {
-    model, convertToLlm: items => items, toolExecution: 'sequential',
+    model, transformContext: toolRun ? items => toolRun.project(transformContext ? transformContext(items) : items) : transformContext,
+    convertToLlm: items => items, toolExecution: 'sequential',
+    finishTurn: turns && (turn => turns.finish(turn, inbox)),
+    getSteeringMessages: inbox && turns?.steering,
+    prepareNextTurn: ({ context }) => {
+      delta('', 'replace');
+      return toolRun?.prepare(context);
+    },
   }, event => {
+    if (event.type === 'tool_execution_start') activity('正在调用工具');
+    if (event.type === 'tool_execution_end') activity(event.isError ? '工具调用失败' : '工具调用完成');
     if (event.type === 'message_end') {
       const { message } = event;
       if (message.role === 'assistant') {
-        if (toolRun) toolRun.accept(message);
-        else if (message.content.some(part => part.type === 'toolCall')) throw new Error('INCOMPLETE');
+        if (toolRun) toolRun.accept(message, turns.canContinue);
+        else if (message.stopReason === 'toolUse' || message.content.some(part => part.type === 'toolCall')) {
+          throw new Error('INCOMPLETE');
+        }
       }
       // Pi converts thrown reader errors to tool messages. Never forward diagnostics.
-      if (message.role === 'toolResult' && message.isError) throw new Error('INCOMPLETE');
+      if (message.role === 'toolResult') {
+        if (message.isError) throw new Error('INCOMPLETE');
+        if (message.details instanceof ReaderStop) throw message.details;
+        if (ink) {
+          const text = message.content[0].text;
+          const reason = ink.stage(message.toolCallId, message.toolName, text);
+          if (reason) cuts.push({ source: 'ink', bytes: Buffer.byteLength(text), reason });
+        }
+        toolRun.result(message, ink?.marked(message.toolCallId));
+      }
     }
     const part = event.assistantMessageEvent;
-    if (event.type === 'message_update' && part?.type === 'text_delta') delta(part.delta);
+    if (event.type === 'message_update' && part?.type === 'text_delta' && !signal.aborted) delta(part.delta);
   }, signal, stream);
   signal.throwIfAborted();
   const final = result.at(-1);

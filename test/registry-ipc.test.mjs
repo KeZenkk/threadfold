@@ -8,7 +8,7 @@ import { registryBridge } from '../runtime/registry-ipc.mjs';
 
 test('registry IPC limits sender, fields, ownership and storage errors', async t => {
   const root = await mkdtemp(join(tmpdir(), 'fold-reg-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => rm(root, { recursive: true, force: true, maxRetries: 3 }));
   const registry = await openRegistry(root);
   const handlers = new Map();
   const frame = { url: 'file:///main.html' };
@@ -25,6 +25,11 @@ test('registry IPC limits sender, fields, ownership and storage errors', async t
   const topic = await call('createTopic', { agentId, name: 'T' });
   assert.deepEqual(await call('select', { agentId, id: topic.id }), topic);
   assert.equal((await call('select', { agentId: other.id, id: topic.id })).error, 'FORBIDDEN');
+  assert.equal((await call('deleteTopic', { agentId: other.id, id: topic.id })).error, 'FORBIDDEN');
+  assert.equal((await call('deleteTopic', { agentId, id: topic.id, extra: 1 })).error, 'INVALID');
+  assert.equal((await call('deleteTopic', { agentId, id: topic.id })).deleted, true);
+  assert.equal((await call('deleteAgent', { id: other.id })).deleted, true);
+  assert.equal((await call('listTopics', { agentId: other.id })).error, 'FORBIDDEN');
   registry.listAgents = () => { throw Error(root); };
   assert.deepEqual(await call('listAgents'), { error: 'STORAGE' });
   dispose();

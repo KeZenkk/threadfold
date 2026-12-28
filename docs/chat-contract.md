@@ -22,20 +22,20 @@
 
 [createSend](../desktop/vchat/composer/send.mjs) 返回 `select(scope|null)`、`edit(text)`、`send()`、`stop()`、`retry()`、`dispose()`。先订阅再选页，按 scope 保留内存草稿；`select(null)` 清空展示，销毁时退订。界面用 `onState({scope,text,canSend,phase,status})` 控制输入和按钮，`status` 是提示文案，不是历史状态。
 
-1. [Session](../runtime/session.mjs) 先 `history.begin` 写入 `{requestId,runId,user,status:'pending'}`，修订 +1，再调用 `execute`。`started/text/unsaved/settled` 只标脏；按当前页串行拉快照，不逐条拼事件。
-2. `live` 是 `null` 或 `{runId,seq,phase,text}`，阶段为 `running/saving/unsaved`。`text` 是累计稿，同修订也要替换。`onRows(rows)` 给出整页只读行 `{scope,runId,role,text,state,failure?}`，按 `(scope,runId,role)` 更新，不能追加旧稿。
+1. [Session](../runtime/session.mjs) 先在 `history.begin` 前通过 `bindRun` 绑定执行世代并写入 `{requestId,runId,user,images?,status:'pending'}`，修订 +1，再调用 `execute`。`started/text/activity/unsaved/settled` 只标脏；按当前页串行拉快照，不逐条拼事件。
+2. `live` 是 `null` 或 `{runId,seq,phase,text,activity?}`，阶段为 `running/saving/unsaved`。`text` 是累计稿，同修订也要替换。`onRows(rows)` 给出整页只读行 `{scope,runId,role,text,images?,state,activity?,failure?}`，按 `(scope,runId,role)` 更新，不能追加旧稿。
    主窗传 `createSend(fold, onState, onRows, { splitDraft: true })`。`onRows(history, draft?)` 在同页同修订复用冻结的历史数组，累计稿单独更新。缺少 draft 时移除旧稿，终稿以历史为准。默认保留单参数回调。
-3. `history.finish` 成功再 +1。只有 `completed` 有 `assistant`。若 turns 已结算而同 runId 的 live 仍在 `saving`，只显示历史，不追加残稿。`failed/cancelled/interrupted` 只保留用户行；重开遗留 pending 记 `interrupted`，不重发。保存失败留在 `unsaved`，可复制或重试。
+3. `history.finish` 成功再 +1。只有 `completed` 有 `assistant`。若 turns 已结算而同 runId 的 live 仍在 `saving`，只显示历史，不追加残稿。首字前用同键空稿显示等待或活动，不写入正文。失败时可用 `partial` 保留可见片段并标为未完成，不进下一轮请求；主动停止和中断不保留草稿。重开遗留 pending 记 `interrupted`，不重发。保存失败留在 `unsaved`，可复制或重试。
 
-## H2：按话题授权
+## H2：共享服务目录与话题授权
 
-主窗以已打开的 scope 请求 `fold:catalog`，只收取可用模型 ID、服务地址、是否为当前授权和不透明票据。临时离线／恢复由 `fold:select-model` 传布尔值；换模型或跨话题复用连接由 `fold:switch` 提交 scope 和票据，[主进程](../desktop/model-bridge.mjs) 复核窗口、活动连接、运行状态并单独确认。星标只影响本次连接的显示顺序。选择器不持有密钥或角色正文。
+主窗通过 `fold:catalog` 读取公开服务和全局默认模型，`fold:mode` 发布变化。新话题可自动继承已启用的服务；`fold:select-model(scope, false)` 让该话题临时离线。显式选择可复用同址有效密钥，无密钥时只能预填设置。发送准入时固定在线目标或离线决定，保存期间不升级离线消息。主窗不持有密钥。
 
 仅在设置的[独立沙箱视图](../desktop/model/index.html)输入密钥。该视图使用独立会话分区，关闭即销毁。发现仅发认证 GET，不跟随重定向。主进程按注册表 ID 读取 `agents/<id>/system.md` 并注入[执行器](../desktop/topic-model.mjs)，不接受聊天 IPC 传入 URL、凭据、历史、模板内容、文件路径或工具。打开角色目录不向主窗回传路径。
 
-默认执行离线 respond。执行器仅把本次授权实际选择在线的 runId 对应轮次交给主线 createResponder；临时切离线不撤权，恢复时不补发离线轮次；模型变更重新确认、重新划分边界。只选取完成的问答及当前提问。撤销、刷新或关闭窗口即结束授权；切换话题不转移授权。可选公开设置从本机加载，不恢复密钥或文件访问权。用量按整轮逐字段相加，任一跳缺失的字段显示未知，未知值不是零。详见 [后端接口](backend-api.md)。
+默认执行离线 respond。执行器仅把本次授权实际选择在线的 runId 对应轮次交给主线 createResponder；临时切离线不撤权，恢复时不补发离线轮次；同一次授权所选模型共享该服务的在线轮次与文件权限；新授权重新划分边界。只选取完成的问答及当前提问。撤销、刷新或关闭窗口即结束授权；切换话题不转移授权。可选公开设置从本机加载，勾选加密保存后可在设置中留空复用同地址密钥，重开后可自动继承服务，但不恢复旧问答出站资格或文件访问权。忘记某服务密钥将撤销其所有话题的活动授权、在途执行、尚未绑定的继承请求和持久密钥。用量按整轮逐字段相加，任一跳缺失的字段显示未知，未知值不是零。详见 [后端接口](backend-api.md)。
 
-设置页的 `modelSetup.vcp(port, diary, token)` 只申请本机单库检索，`recall(false)` 撤销当前召回。`forget()` 确认后还会撤销笔记、终止在线生成并隔离旧问答。聊天窗口拿不到日记令牌和召回正文，本机可见回答可能包含模型引用。
+设置页的 `modelSetup.vcp(port, diary, token)` 只申请本机单库检索，`recall(false)` 撤销当前召回。`forget()` 确认后还会撤销笔记与参考资料、终止在线生成，并隔离同一话题所有服务的旧问答。主动日记检索须另选授权，每轮至多一次。聊天窗口拿不到日记令牌和召回正文，本机可见回答可能包含模型引用。
 
 `delta(chunk)` 只送新增文本；返回完整终稿覆盖累计稿，不返回 SDK 对象。断流或不完整响应应抛错。透传 `AbortSignal` 并释放上游资源：`stop` → `cancelled`；显式传入的 `deadline` 到期（毫秒，默认不设）、非法分片、异常或非法终稿 → `failed`。迟到分片和返回值不得复活本轮。不要自动重试或恢复失败请求；受权的原生工具续跳限同一 Run。
 

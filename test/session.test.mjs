@@ -7,6 +7,36 @@ import { randomUUID } from 'node:crypto';
 import { openHistory } from '../runtime/history.mjs';
 import { createSession } from '../runtime/session.mjs';
 import { project } from '../runtime/context.mjs';
+import { createResponder } from '../runtime/agent.mjs';
+import { createModelProfile } from '../runtime/model-profile.mjs';
+import { createInk } from '../runtime/ink.mjs';
+
+test('ink deletion and generation changes fence late derived receipts even with reused call IDs', () => {
+  const controller = new AbortController();
+  const policy = { capacity: 4096, mark_history: () => true, resend: () => true, adjacentUser: true };
+  const store = createInk(policy, controller.signal);
+  const other = createInk(policy, controller.signal);
+  const begin = id => store.begin(id, controller.signal);
+  const a = begin('a');
+  a.stage('k', 'peek', 'first');
+  assert.deepEqual(a.rows('a'), []);
+  a.settle(true);
+  a.stage('late', 'peek', 'stale-summary');
+  const b = begin('b');
+  b.stage('k', 'peek', 'second');
+  b.settle(false);
+  assert.deepEqual(b.rows('b'), []);
+  assert.equal(b.rows('a').length, 1);
+  assert.deepEqual(other.begin('b', controller.signal).rows('a'), []);
+  const c = begin('c');
+  c.stage('k', 'peek', 'pending');
+  store.clear();
+  c.settle(true);
+  c.stage('late', 'peek', 'deleted-summary');
+  assert.deepEqual(c.rows('a'), []);
+  assert.deepEqual(c.rows('c'), []);
+  controller.abort();
+});
 
 const input = (revision = 0) => ({ requestId: randomUUID(), user: '你好', revision });
 async function fixture(t, execute, io = fs, deadline = 5000) {
@@ -15,7 +45,7 @@ async function fixture(t, execute, io = fs, deadline = 5000) {
   const history = await openHistory(dir, io);
   const events = [];
   const session = createSession(history, e => events.push(e), execute, deadline);
-  t.after(async () => { await session.close(); await fs.rm(root, { recursive: true, force: true }); });
+  t.after(async () => { await session.close(); await fs.rm(root, { recursive: true, force: true, maxRetries: 5 }); });
   const idle = () => t.waitFor(() => assert.equal(session.snapshot().live, null), { timeout: 4000, interval: 5 });
   return { ...session, idle, dir, file: join(dir, 'history.json'), history, events };
 }
@@ -96,6 +126,7 @@ test('stop fences late frames, cancelled group never becomes context, old stop i
   late('stale');
   assert.equal(s.snapshot().turns[0].status, 'cancelled');
   assert.equal(s.snapshot().turns[0].assistant, undefined);
+  assert.equal(Object.hasOwn(s.snapshot().turns[0], 'partial'), false);
   const b = await s.send(input(2));
   assert.equal(s.stop(a.runId), false);
   assert.equal(project(s.snapshot(), b.runId).messages.length, 1);
@@ -134,9 +165,40 @@ test('failure hints are bounded session-only codes, not exception strings or mod
   assert.doesNotMatch(await fs.readFile(s.file, 'utf8'), /failure|private-secret|CONTEXT_LIMIT|HTTP_/);
 });
 
+test('provider length: reopen the visible partial, never replay the failed group or its hint', async t => {
+  const profile = createModelProfile({ baseUrl: 'https://fixture.invalid/v1', modelId: 'fixture',
+    contextWindow: 65536 }, 'fixture-only');
+  const partial = '未完成'.repeat(4096);
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (_, init) => {
+    requests.push(JSON.parse(init.body));
+    const first = requests.length === 1;
+    const packet = { choices: [{ index: 0, delta: { content: first ? partial : '答' }, finish_reason: first ? 'length' : 'stop' }] };
+    return new Response(`data: ${JSON.stringify(packet)}\n\ndata: [DONE]\n\n`, { headers: { 'content-type': 'text/event-stream' } });
+  });
+  const s = await fixture(t, createResponder(profile));
+  const request = input();
+  const { runId } = await s.send(request);
+  await s.idle();
+  const failed = { requestId: request.requestId, runId, user: request.user, status: 'failed', partial };
+  assert.deepEqual(s.snapshot().turns, [{ ...failed, failure: 'OUTPUT_LIMIT' }]);
+  await s.close();
+  const reopened = createSession(await openHistory(s.dir), undefined, createResponder(profile));
+  t.after(() => reopened.close());
+  assert.deepEqual(reopened.snapshot().turns, [failed]);
+  assert.doesNotMatch(await fs.readFile(s.file, 'utf8'), /failure|OUTPUT_LIMIT/);
+  await reopened.send({ ...input(2), user: '继续' });
+  await t.waitFor(() => assert.equal(reopened.snapshot().live, null));
+  assert.equal(reopened.snapshot().turns[1].assistant, '答');
+  assert.equal(requests.length, 2);
+  assert.deepEqual(requests[1].messages, [requests[0].messages[0], { role: 'user', content: '继续' }]);
+  assert.doesNotMatch(JSON.stringify(requests[1]), /你好|未完成|OUTPUT_LIMIT/);
+});
+
 test('failed begin does not dispatch; failed finish freezes, retry persists without rerun', async t => {
   let calls = 0, fail = true;
-  const s = await fixture(t, () => { calls++; fail = true; return 'saved'; }, {
+  let lateDraft;
+  const s = await fixture(t, ({ delta }) => { calls++; lateDraft = delta; fail = true; return 'saved'; }, {
     ...fs, async rename(...args) {
       if (fail) throw Object.assign(new Error(), { code: 'ENOSPC' });
       await fs.rename(...args);
@@ -150,6 +212,8 @@ test('failed begin does not dispatch; failed finish freezes, retry persists with
   await t.waitFor(() => assert.equal(s.snapshot().live?.phase, 'unsaved'));
   assert.equal(s.snapshot().live.text, 'saved');
   assert.equal((await s.send(input())).error, 'UNSAVED');
+  lateDraft('', 'replace');
+  assert.equal(s.snapshot().live.text, 'saved');
   fail = false;
   assert.ok(await s.retry(ack.runId));
   assert.equal(calls, 1);

@@ -51,7 +51,7 @@ export function createPreview() {
   }
   async function grantImage(path) {
     const epoch = generation;
-    check(/\.(png|jpe?g)$/i.test(path));
+    check(/\.(png|jpe?g|webp|gif)$/i.test(path));
     const stat = await inspect(path);
     check(epoch === generation && stat.size <= 4194304n && grants.size < 320);
     return issue({ path, stat, kind: 'image' });
@@ -105,10 +105,22 @@ export function createPreview() {
     }
     lookup(handle);
     if (!image) return { text: new TextDecoder('utf-8', { fatal: true }).decode(bytes) };
-    const png = /\.png$/i.test(item.path);
-    check(png ? bytes.length >= 45 && bytes.subarray(0, 16).toString('hex') === '89504e470d0a1a0a0000000d49484452'
-      : bytes.length >= 16 && bytes.readUIntBE(0, 3) === 0xffd8ff && bytes.readUInt16BE(bytes.length - 2) === 0xffd9);
-    return { dataUrl: `data:image/${png ? 'png' : 'jpeg'};base64,${bytes.toString('base64')}` };
+    const lower = item.path.toLowerCase();
+    let mime;
+    if (lower.endsWith('.png')) {
+      check(bytes.length >= 45 && bytes.subarray(0, 16).toString('hex') === '89504e470d0a1a0a0000000d49484452');
+      mime = 'image/png';
+    } else if (lower.endsWith('.gif')) {
+      check(bytes.length >= 14 && ['GIF87a', 'GIF89a'].includes(bytes.subarray(0, 6).toString('ascii')));
+      mime = 'image/gif';
+    } else if (lower.endsWith('.webp')) {
+      check(bytes.length >= 16 && bytes.subarray(0, 4).toString('ascii') === 'RIFF' && bytes.subarray(8, 12).toString('ascii') === 'WEBP');
+      mime = 'image/webp';
+    } else {
+      check(bytes.length >= 16 && bytes.readUIntBE(0, 3) === 0xffd8ff && bytes.readUInt16BE(bytes.length - 2) === 0xffd9);
+      mime = 'image/jpeg';
+    }
+    return { dataUrl: `data:${mime};base64,${bytes.toString('base64')}` };
   }
   function clear() {
     generation++;

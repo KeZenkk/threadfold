@@ -1,56 +1,15 @@
-import { randomUUID } from 'node:crypto';
-import { createModelProfile, validateModelId } from '../runtime/model-profile.mjs';
-
-export const modelKey = config => `${config.baseUrl} ${config.modelId}`;
-
-export function savedModels(saved) {
-  return saved ? [saved.config, ...(saved.models ?? [])] : [];
-}
-
-export function toSettings(previous, config, candidates) {
-  const unique = new Map();
-  for (const item of [config, ...savedModels(previous), ...candidates]) {
-    const key = modelKey(item);
-    if (!unique.has(key)) unique.set(key, item);
-  }
-  unique.delete(modelKey(config));
-  if (unique.size > 128) throw new Error('CATALOG_LIMIT');
-  return { config, aliases: previous?.aliases ?? [], models: [...unique.values()] };
-}
-
-// Only main holds these factories. A connection vanishes with its last topic grant.
-export function connection(config, key, ids, saved) {
-  if (!Array.isArray(ids) || ids.length > 128) throw new Error('INVALID_PROFILE');
-  const profile = createModelProfile(config, key);
-  try {
-    const base = profile.config;
-    const known = new Map(savedModels(saved).map(m => [modelKey(m), m]));
-    const models = new Map();
-    for (const id of new Set([base.modelId, ...ids])) {
-      const item = { ...base, modelId: validateModelId(id) };
-      const settings = id === base.modelId ? base : known.get(modelKey(item)) ?? Object.freeze(item);
-      const token = randomUUID();
-      models.set(token, { config: settings, issue: () => createModelProfile(settings, key) });
-    }
-    return { profile, models };
-  } catch (error) {
-    profile.revoke();
-    throw error;
-  }
-}
-
-export function choices(entries, current) {
-  const seen = new Set();
-  const rows = [];
-  for (const group of new Set([current.models, ...Array.from(entries.values(), item => item.models)])) {
-    if (!group) continue;
-    for (const [token, { config }] of group) {
-      const key = modelKey(config);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      rows.push({ token, modelId: config.modelId, baseUrl: config.baseUrl,
-        current: !!current.model.config && key === modelKey(current.model.config) });
+// Public settings only. A saved model is not a grant. Never widen the approved IDs.
+export function modelConfigs(config, saved) {
+  const ids = config.modelIds ?? [config.modelId];
+  const known = new Map();
+  if (saved?.models) {
+    for (const row of [...saved.models, saved.config]) {
+      if (row.baseUrl === config.baseUrl) known.set(row.modelId, row);
     }
   }
-  return rows;
+  return new Map(ids.map(id => {
+    if (id === config.modelId) return [id, config];
+    const row = known.get(id) ?? config;
+    return [id, Object.freeze({ ...row, modelId: id, modelIds: ids })];
+  }));
 }

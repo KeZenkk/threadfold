@@ -59,7 +59,7 @@ async function openChat(t, execute) {
     disposePreview();
     link.dispose();
     await session.close();
-    await rm(root, { recursive: true, force: true });
+    await rm(root, { recursive: true, force: true, maxRetries: 3 });
   });
   await send.select(scope);
   const phase = expected => t.waitFor(() => assert.equal(view.state.phase, expected), { timeout: 5000 });
@@ -97,7 +97,9 @@ test('已打开图片和工作区时只发送原文；增量替换为唯一终�
   const { runId, delta } = input;
   const { requestId } = input.history.turns[0];
   assert.deepEqual(commands.filter(c => c.op === 'send'), [{ v: 1, scope, op: 'send', requestId, revision: 0, user }]);
-  assert.deepEqual(Object.keys(input).sort(), ['delta', 'history', 'meterScope', 'runId', 'signal']);
+  assert.deepEqual(Object.keys(input).sort(), ['activity', 'delta', 'history', 'meterScope', 'runId', 'signal']);
+  assert.equal(typeof input.activity, 'function');
+  assert(!Object.hasOwn(request, 'activity'));
   // H2 meters are keyed by identity, never by a topic ID, path or message.
   assert.deepEqual(input.meterScope, {});
   assert(Object.isFrozen(input.meterScope));
@@ -127,9 +129,9 @@ test('已打开图片和工作区时只发送原文；增量替换为唯一终�
 });
 
 for (const status of ['failed', 'cancelled']) {
-  test(`${status}：撤掉流式稿，下一次只投影新提示，不自动重发`, async t => {
+  test(`${status}：断流保留片段，主动停止撤稿；不投影未完成轮、不自动重发`, async t => {
     const { execute, calls } = synthetic();
-    const { send, view, phase, history } = await openChat(t, execute);
+    const { send, view, phase, history, root } = await openChat(t, execute);
     send.edit('未完成的问题');
     await send.send();
     const [{ input, reply }] = calls;
@@ -146,7 +148,11 @@ for (const status of ['failed', 'cancelled']) {
       reply.reject(new Error('模拟断流'));
     }
     await phase('idle');
-    assert.deepEqual(view.rows, [{ scope, runId: input.runId, role: 'user', text: '未完成的问题', state: status }]);
+    const expected = [{ scope, runId: input.runId, role: 'user', text: '未完成的问题', state: status }];
+    if (status === 'failed') expected.push({ scope, runId: input.runId, role: 'assistant', text: '半截', state: status });
+    assert.deepEqual(view.rows, expected);
+    const [disk] = (await openHistory(join(root, 'topic'))).read().turns;
+    assert.equal(disk.partial, status === 'failed' ? '半截' : undefined);
     assert.equal(Object.hasOwn(history.read().turns[0], 'assistant'), false);
     assert.equal(calls.length, 1);
     await send.send();
