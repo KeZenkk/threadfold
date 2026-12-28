@@ -19,10 +19,11 @@ function hasOutput(delta) {
 
 export function chatProvider(profile) {
   const { baseUrl, modelId, contextWindow, temperature } = profile.config;
+  const reasoningEffort = Object.hasOwn(profile.config, 'reasoningEffort') ? profile.config.reasoningEffort : undefined;
   const models = createModels();
   models.setProvider(createProvider({ id: providerId, api: completions, auth, models: [{
     id: modelId, name: modelId, provider: providerId, api: 'openai-completions', baseUrl,
-    input: ['text'], reasoning: false, contextWindow,
+    input: ['text', 'image'], reasoning: false, contextWindow,
     // Pi catalog metadata only. Never pass maxTokens as a stream option.
     maxTokens: contextWindow,
     // Pi requires catalog prices. No price is known; never publish SDK cost.
@@ -63,13 +64,27 @@ export function chatProvider(profile) {
       if (!permit || init?.method !== 'POST' || String(url) !== `${baseUrl}/chat/completions` ||
           typeof init.body !== 'string') throw new Error('FORBIDDEN');
       const limit = contextWindow - (toolRun ? 64 : 0);
+      const size = body => {
+        if (!body.includes('image_url')) return Buffer.byteLength(body);
+        const payload = JSON.parse(body);
+        let images = 0;
+        for (const row of payload.messages) {
+          if (row.role !== 'user' || !Array.isArray(row.content)) continue;
+          for (const part of row.content) {
+            if (part.type !== 'image_url' || !part.image_url?.url?.startsWith('data:image/')) continue;
+            part.image_url.url = '';
+            images++;
+          }
+        }
+        return Buffer.byteLength(JSON.stringify(payload)) + images * 1600;
+      };
       let body = init.body;
-      if (Buffer.byteLength(body) > limit) {
+      if (size(body) > limit) {
         if (projection?.dropOptional) {
           try { body = projection.dropOptional(body); }
           catch { failure = 'INVALID_PREFIX'; throw new Error(failure); }
         }
-        if (body === init.body || Buffer.byteLength(body) > limit) {
+        if (body === init.body || size(body) > limit) {
           failure = 'CONTEXT_LIMIT';
           throw new Error(failure);
         }
@@ -106,7 +121,10 @@ export function chatProvider(profile) {
       let finish;
       return models.stream(model, context, {
         fetch: post, signal, maxRetries: 0, cacheRetention: 'none',
-        onPayload: toolRun?.restore,
+        onPayload(payload) {
+          toolRun?.restore(payload);
+          if (reasoningEffort !== undefined) payload.reasoning_effort = reasoningEffort;
+        },
         onProviderStreamEvent(chunk) {
           if (chunk?.vcp_incomplete === true ||
               (typeof chunk?.id === 'string' && gatewayErrorId.test(chunk.id))) {

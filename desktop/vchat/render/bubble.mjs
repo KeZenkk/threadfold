@@ -62,9 +62,83 @@ export function createMessageSkeleton(document, row) {
     return { messageItem, contentDiv };
 }
 
-export function setMessageState(messageItem, row) {
+export function sameRowImages(left, right) {
+    const a = left?.length ? left : null;
+    const b = right?.length ? right : null;
+    if (!a && !b) return true;
+    if (!a || !b || a.length !== b.length) return false;
+    return a.every((img, i) => img.name === b[i].name && img.mimeType === b[i].mimeType && img.data === b[i].data);
+}
+
+export function setMessageImages(messageItem, images) {
+    let gallery = messageItem.querySelector('.message-attachments');
+    if (!images?.length) {
+        if (gallery) {
+            for (const url of gallery._blobUrls ?? []) URL.revokeObjectURL(url);
+            gallery.remove();
+        }
+        return;
+    }
+    const doc = messageItem.ownerDocument;
+    if (!gallery) {
+        gallery = doc.createElement('div');
+        gallery.className = 'message-attachments';
+        const body = messageItem.querySelector('.md-content');
+        body.before(gallery);
+    } else {
+        for (const url of gallery._blobUrls ?? []) URL.revokeObjectURL(url);
+        gallery.replaceChildren();
+    }
+    const urls = [];
+    for (const img of images) {
+        try {
+            const bytes = Uint8Array.fromBase64(img.data);
+            const url = URL.createObjectURL(new Blob([bytes], { type: img.mimeType }));
+            urls.push(url);
+            const btn = doc.createElement('button');
+            btn.type = 'button';
+            btn.className = 'message-image-thumb';
+            btn.title = btn.ariaLabel = `查看图片 · ${img.name}`;
+            const pic = doc.createElement('img');
+            pic.src = url;
+            pic.alt = img.name;
+            pic.loading = 'lazy';
+            btn.append(pic);
+            gallery.append(btn);
+        } catch { /* Ignore malformed history image entry. */ }
+    }
+    gallery._blobUrls = urls;
+}
+
+export function disposeMessageMedia(messageItem) {
+    const gallery = messageItem?.querySelector?.('.message-attachments');
+    if (gallery?._blobUrls) {
+        for (const url of gallery._blobUrls) URL.revokeObjectURL(url);
+        gallery._blobUrls = [];
+    }
+}
+
+export function setMessageState(messageItem, row, previous) {
+    // 活动独立于 Markdown 正文和聊天模式会隐藏的名字栏。
+    if (row.activity || previous?.activity) {
+        const body = messageItem.querySelector('.md-content');
+        let status = previous?.activity && body.previousElementSibling;
+        if (row.activity) {
+            if (!status) {
+                status = messageItem.ownerDocument.createElement('small');
+                status.className = 'message-activity';
+                status.setAttribute('role', 'status');
+                body.before(status);
+            }
+            if (previous?.activity !== row.activity) status.textContent = row.activity;
+        } else status.remove();
+        const hidden = !!row.activity && !row.text;
+        if (body.hidden !== hidden) body.hidden = hidden;
+    }
+    if (previous?.state === row.state && previous.failure === row.failure) return;
+    const hint = row.state === 'failed' ? failureLabels.get(row.failure) : undefined;
     messageItem.dataset.state = row.state;
     // pending 由活动回答显示进度；切到 completed 时清除旧说明，不改正文。
-    const hint = row.state === 'failed' ? failureLabels.get(row.failure) : undefined;
-    messageItem.querySelector('.message-state').textContent = hint ?? stateLabels[row.state] ?? '';
+    messageItem.querySelector('.message-state').textContent = row.role === 'assistant' && row.state === 'failed'
+        ? '回复未完成 · 已保留收到的内容' : hint ?? stateLabels[row.state] ?? '';
 }

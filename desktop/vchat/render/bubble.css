@@ -3,6 +3,8 @@
  * 原作及本改编沿用 CC BY-NC-SA 4.0：https://creativecommons.org/licenses/by-nc-sa/4.0/
  * Threadfold：限本模块气泡，去掉头像偏移，独立挂载时使用主题变量的回退色。
  */
+@import url('./content.css');
+
 .message-item.threadfold-message {
     display: flex;
     flex-shrink: 0;
@@ -55,6 +57,48 @@
     color: var(--highlight-text, inherit);
 }
 
+.threadfold-message .reply-wait {
+    display: inline-flex;
+    align-items: center;
+    gap: .55em;
+    color: var(--muted, currentColor);
+}
+.threadfold-message .reply-wait i {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 1.35em;
+    height: .3em;
+    color: var(--action-fill, currentColor);
+    background: radial-gradient(circle closest-side, currentColor 90%, transparent) center / .3em .3em no-repeat;
+}
+.threadfold-message .reply-wait i::before,
+.threadfold-message .reply-wait i::after {
+    content: '';
+    width: .3em;
+    height: .3em;
+    border-radius: 50%;
+    background: currentColor;
+}
+@media (prefers-reduced-motion: no-preference) {
+    .threadfold-message .reply-wait i::before,
+    .threadfold-message .reply-wait i::after {
+        animation: reply-ripple 1.35s ease-in-out infinite;
+    }
+    .threadfold-message .reply-wait i::after { animation-delay: -.675s; }
+}
+@keyframes reply-ripple {
+    0%, 100% { transform: translateY(.08em); opacity: .45; }
+    50% { transform: translateY(-.18em); opacity: 1; }
+}
+.threadfold-message:has(.reply-wait) .message-state { display: none; }
+
+.threadfold-message .message-activity {
+    color: var(--secondary-text, inherit);
+    line-height: 1.5;
+}
+
+.threadfold-message .name-time-block:has(+ .message-activity) .message-state,
 .threadfold-message .message-state:empty {
     display: none;
 }
@@ -64,7 +108,6 @@
     max-width: var(--chat-bubble-max-width, 82%);
     padding: 10px 15px;
     border-radius: 12px;
-    overflow-wrap: anywhere;
     line-height: 1.5;
 }
 
@@ -80,26 +123,12 @@
     border-bottom-left-radius: 5px;
 }
 
-/* 活动稿是纯文本；终稿换行由富文本处理。 */
-.threadfold-message.assistant:not([data-state="completed"]) .md-content {
-    white-space: pre-wrap;
-}
-
 .threadfold-message .md-content > :first-child { margin-top: 0; }
 .threadfold-message .md-content > :last-child { margin-bottom: 0; }
-.threadfold-message .md-content :is(pre, .katex-display, table) {
+.threadfold-message .md-content table {
     display: block;
     max-width: 100%;
     overflow-x: auto;
-}
-/* inline-flex 从可见公式继承基线；带滚动的 inline-block 会改用底边。 */
-.threadfold-message .md-content span:not(.katex-display) > .katex {
-    display: inline-flex;
-    max-width: 100%;
-    overflow-x: auto;
-    /* 容纳分式的上下延伸和 KaTeX .vlist-t2 的 -2px 右边距，不改变正文间距。 */
-    padding: 0.5em 2px;
-    margin: -0.5em -2px;
 }
 .threadfold-message .md-content pre {
     padding: 0.75em 1em;
@@ -123,4 +152,40 @@
 .threadfold-message .hljs :is(.hljs-comment, .hljs-quote) {
     color: var(--secondary-text, inherit);
     font-style: italic;
+}
+
+.threadfold-message .message-attachments {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    max-width: var(--chat-bubble-max-width, 82%);
+    margin-bottom: 6px;
+}
+
+.threadfold-message.user .message-attachments {
+    justify-content: flex-end;
+}
+
+.threadfold-message .message-image-thumb {
+    appearance: none;
+    padding: 0;
+    margin: 0;
+    border: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+    border-radius: 12px;
+    overflow: hidden;
+    background: color-mix(in srgb, currentColor 5%, transparent);
+    cursor: zoom-in;
+    max-width: 180px;
+    max-height: 180px;
+    display: inline-flex;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.1);
+}
+
+.threadfold-message .message-image-thumb img {
+    display: block;
+    max-width: 180px;
+    max-height: 180px;
+    width: auto;
+    height: auto;
+    object-fit: cover;
 }

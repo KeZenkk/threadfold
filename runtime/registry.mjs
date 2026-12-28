@@ -37,11 +37,10 @@ export async function openRegistry(root, io = fs) {
   }
 
   let tail = Promise.resolve();
-  function write(name, change) {
+  function commit(change) {
     const task = tail.then(async () => {
-      if (!validName(name)) return { error: 'INVALID' };
       const next = structuredClone(state);
-      const row = change(next, name.trim());
+      const row = change(next);
       if (!row) return { error: 'FORBIDDEN' };
       const tmp = `${path}.${randomUUID()}.tmp`;
       try {
@@ -61,20 +60,28 @@ export async function openRegistry(root, io = fs) {
         throw error;
       }
       state = next;
-      return { ...row };
+      return structuredClone(row);
     });
     tail = task.catch(() => {});
     return task;
+  }
+
+  function write(name, change) {
+    if (!validName(name)) return tail.then(() => ({ error: 'INVALID' }));
+    const trimmed = name.trim();
+    return commit(next => change(next, trimmed));
   }
 
   function rename(row, name) {
     if (row) row.name = name;
     return row;
   }
+  const hasAgent = agentId => state.agents.some(a => a.id === agentId);
   const owned = (doc, agentId, id) => doc.topics.find(t => t.agentId === agentId && t.id === id);
   return {
+    hasAgent,
     listAgents: () => structuredClone(state.agents),
-    listTopics: agentId => state.agents.some(a => a.id === agentId)
+    listTopics: agentId => hasAgent(agentId)
       ? structuredClone(state.topics.filter(t => t.agentId === agentId)) : { error: 'FORBIDDEN' },
     select: (agentId, id) => structuredClone(owned(state, agentId, id) ?? { error: 'FORBIDDEN' }),
     createAgent: name => write(name, (doc, name) => {
@@ -90,6 +97,35 @@ export async function openRegistry(root, io = fs) {
       doc.topics.push(row);
       return row;
     }),
-    renameTopic: (agentId, id, name) => write(name, (doc, name) => rename(owned(doc, agentId, id), name)),
+    renameTopic: (agentId, id, name, expected) => write(name, (doc, name) => {
+      const row = owned(doc, agentId, id);
+      if (expected !== undefined && row?.name !== expected) return;
+      return rename(row, name);
+    }),
+    deleteTopic: (agentId, id) => {
+      if (!isId(agentId) || !isId(id)) return tail.then(() => ({ error: 'INVALID' }));
+      return commit(doc => {
+        const index = doc.topics.findIndex(t => t.agentId === agentId && t.id === id);
+        if (index < 0) return;
+        const [row] = doc.topics.splice(index, 1);
+        return { deleted: true, id: row.id, agentId: row.agentId, scope: row.scope };
+      });
+    },
+    deleteAgent: id => {
+      if (!isId(id)) return tail.then(() => ({ error: 'INVALID' }));
+      return commit(doc => {
+        const index = doc.agents.findIndex(a => a.id === id);
+        if (index < 0) return;
+        doc.agents.splice(index, 1);
+        const removed = doc.topics.filter(t => t.agentId === id);
+        doc.topics = doc.topics.filter(t => t.agentId !== id);
+        return {
+          deleted: true,
+          id,
+          scopes: removed.map(t => t.scope),
+          topicIds: removed.map(t => t.id),
+        };
+      });
+    },
   };
 }

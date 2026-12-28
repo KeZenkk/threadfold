@@ -2,11 +2,12 @@ import { constants as fsConstants, promises as fs } from 'node:fs';
 import path from 'node:path';
 import { TextDecoder, types } from 'node:util';
 import { isBindingName } from './prompt/template.mjs';
-import { createModelProfile } from './model-profile.mjs';
+import { createModelProfile, normalizeBaseUrl } from './model-profile.mjs';
 
 const PROFILE_FILE = 'profile.json';
 const MAX_BYTES = 64 * 1024;
 const MAX_ALIASES = 128;
+const MAX_EXTRA_MODELS = 128;
 const ERROR_CODES = new Set(['INVALID_SETTINGS', 'SETTINGS_STORAGE']);
 const FAKE_KEY = 'profile-store-validation-fixture-only';
 const OPEN_FLAGS = fsConstants.O_RDONLY
@@ -59,8 +60,8 @@ function ownDataSnapshot(value, allowedKeys, exactCount) {
   return snapshot;
 }
 
-function snapshotArray(value, parse, keyOf) {
-  if (!Array.isArray(value) || types.isProxy(value) || value.length > MAX_ALIASES) {
+function snapshotArray(value, parse, keyOf, maxLength) {
+  if (types.isProxy(value) || !Array.isArray(value) || (maxLength !== undefined && value.length > maxLength)) {
     fail('INVALID_SETTINGS');
   }
   let keys;
@@ -97,32 +98,89 @@ function snapshotArray(value, parse, keyOf) {
   for (let index = 0; index < value.length; index += 1) {
     if (!Object.hasOwn(snapshot, index)) fail('INVALID_SETTINGS');
   }
-  return snapshot;
+  return Object.freeze(snapshot);
+}
+
+function snapshotAliases(value) {
+  return snapshotArray(value, name => {
+    if (!isBindingName(name)) fail('INVALID_SETTINGS');
+    return name;
+  }, name => name, MAX_ALIASES);
 }
 
 function normalizeConfig(value) {
   try {
     const profile = createModelProfile(value, FAKE_KEY);
-    const normalized = { ...profile.config };
     profile.revoke();
-    return Object.freeze(normalized);
+    return profile.config;
   } catch {
     fail('INVALID_SETTINGS');
   }
 }
 
+const modelKey = config => `${config.baseUrl} ${config.modelId}`;
+
 function snapshotSettings(value) {
   const snapshot = ownDataSnapshot(value, new Set(['config', 'aliases', 'models']));
-  const config = normalizeConfig(snapshot.config);
-  const aliases = snapshotArray(snapshot.aliases, name => {
-    if (!isBindingName(name)) fail('INVALID_SETTINGS');
-    return name;
-  }, name => name);
-  const settings = { config, aliases: Object.freeze(aliases) };
+  const settings = { config: normalizeConfig(snapshot.config), aliases: snapshotAliases(snapshot.aliases) };
   if (Object.hasOwn(snapshot, 'models')) {
-    settings.models = Object.freeze(snapshotArray(snapshot.models, normalizeConfig, m => m.baseUrl + ' ' + m.modelId));
+    settings.models = snapshotArray(snapshot.models, normalizeConfig, modelKey, MAX_EXTRA_MODELS);
   }
   return Object.freeze(settings);
+}
+
+// Only the provider directory groups IDs. load() retains each model's own settings.
+function listProviders(settings) {
+  if (!settings) return [];
+  if (settings.providers) return settings.providers;
+  if (!settings.models?.length) return [settings.config];
+  const groups = new Map();
+  for (const config of [settings.config, ...settings.models]) {
+    let group = groups.get(config.baseUrl);
+    if (!group) groups.set(config.baseUrl, group = { config, ids: new Set() });
+    for (const id of config.modelIds ?? [config.modelId]) group.ids.add(id);
+  }
+  return Array.from(groups.values(), ({ config, ids }) => ids.size === (config.modelIds?.length ?? 1)
+    ? config : Object.freeze({ ...config, modelIds: Object.freeze([...ids]) }));
+}
+
+function savedDocument(previous, { config, aliases, models }) {
+  if (models || previous?.models) {
+    // A provider-only save must not overwrite other models at the same address.
+    const retained = models ? previous?.providers ?? [] : [previous.config, ...previous.models];
+    if (!retained.length) return { version: 2, config, models, aliases };
+    const selected = modelKey(config);
+    const byModel = new Map((models ?? []).map(item => [modelKey(item), item]));
+    for (const item of retained) {
+      const key = modelKey(item);
+      if (key !== selected && !byModel.has(key)) byModel.set(key, item);
+    }
+    if (byModel.size > MAX_EXTRA_MODELS) fail('INVALID_SETTINGS');
+    return { version: 2, config, models: [...byModel.values()], aliases };
+  }
+  // Native provider saves replace only the explicitly selected address, newest first.
+  const providers = previous?.providers ?? (previous ? [previous.config] : []);
+  const others = providers.filter(item => item.baseUrl !== config.baseUrl);
+  return others.length ? { version: 2, providers: [config, ...others], aliases }
+    : { version: 1, config, aliases };
+}
+
+function removedDocument(previous, targetUrl) {
+  if (!previous) return null;
+  if (previous.providers) {
+    const next = previous.providers.filter(item => item.baseUrl !== targetUrl);
+    if (next.length === previous.providers.length) return null;
+    if (!next.length) return 'EMPTY';
+    return next.length > 1 ? { version: 2, providers: next, aliases: previous.aliases }
+      : { version: 1, config: next[0], aliases: previous.aliases };
+  }
+  const all = [previous.config, ...(previous.models ?? [])];
+  const remaining = all.filter(item => item.baseUrl !== targetUrl);
+  if (remaining.length === all.length) return null;
+  if (!remaining.length) return 'EMPTY';
+  return remaining.length > 1
+    ? { version: 2, config: remaining[0], models: remaining.slice(1), aliases: previous.aliases }
+    : { version: 1, config: remaining[0], aliases: previous.aliases };
 }
 
 function samePath(left, right) {
@@ -232,11 +290,17 @@ function decodeSettings(buffer) {
     fail('SETTINGS_STORAGE');
   }
   try {
-    const { version, ...fields } = ownDataSnapshot(parsed, new Set(['version', 'config', 'aliases', 'models']));
+    if (Object.hasOwn(parsed, 'providers')) {
+      const { version, providers, aliases } = ownDataSnapshot(parsed, new Set(['version', 'providers', 'aliases']), 3);
+      if (version !== 2 || !Array.isArray(providers) || !providers.length) fail('SETTINGS_STORAGE');
+      const configs = providers.map(normalizeConfig);
+      if (new Set(configs.map(config => config.baseUrl)).size !== configs.length) fail('SETTINGS_STORAGE');
+      return { providers: configs, aliases: snapshotAliases(aliases) };
+    }
+    const { version, ...fields } = parsed;
     if (version !== (Object.hasOwn(fields, 'models') ? 2 : 1)) fail('SETTINGS_STORAGE');
     return snapshotSettings(fields);
-  } catch (error) {
-    if (error instanceof Error && error.message === 'SETTINGS_STORAGE') throw error;
+  } catch {
     fail('SETTINGS_STORAGE');
   }
 }
@@ -256,91 +320,109 @@ export async function openProfileStore(dir) {
     return queued.result;
   }
 
+  async function read() {
+    await verifyDirectory(directory);
+    const bytes = await readProfileBytes(directory);
+    return bytes === null ? null : decodeSettings(bytes);
+  }
+
   async function load() {
-    return run(async () => {
-      await verifyDirectory(directory);
-      const bytes = await readProfileBytes(directory);
-      if (bytes === null) return null;
-      return decodeSettings(bytes);
-    });
+    const latest = await run(read);
+    return latest?.providers ? Object.freeze({ config: latest.providers[0], aliases: latest.aliases }) : latest;
+  }
+
+  async function list() {
+    return Object.freeze(listProviders(await run(read)));
+  }
+
+  async function writeDocument(data) {
+    const bytes = Buffer.from(JSON.stringify(data), 'utf8');
+    if (bytes.byteLength > MAX_BYTES) fail('INVALID_SETTINGS');
+    const file = profilePath(directory);
+
+    const temporary = path.join(
+      directory.path,
+      `.${PROFILE_FILE}.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2)}.tmp`
+    );
+    let handle;
+    let created = false;
+    try {
+      handle = await fs.open(temporary, 'wx', 0o600);
+      created = true;
+      await handle.writeFile(bytes);
+      await handle.sync();
+      await handle.close();
+      handle = undefined;
+      await fs.rename(temporary, file);
+    } catch (error) {
+      if (handle) {
+        try {
+          await handle.close();
+        } catch {
+          // Cleanup below remains best effort.
+        }
+      }
+      if (created) {
+        try {
+          await fs.unlink(temporary);
+        } catch {
+          // Preserve the fixed storage error even when cleanup races.
+        }
+      }
+      preserveStorageError(error);
+    }
+  }
+
+  async function unlinkProfile() {
+    await verifyDirectory(directory);
+    const file = profilePath(directory);
+    let stat;
+    try {
+      stat = await fs.lstat(file);
+    } catch (error) {
+      if (error?.code === 'ENOENT') return undefined;
+      fail('SETTINGS_STORAGE');
+    }
+    validateRegularProfileStat(stat);
+    try {
+      await fs.unlink(file);
+    } catch (error) {
+      if (error?.code === 'ENOENT') return undefined;
+      fail('SETTINGS_STORAGE');
+    }
+    return undefined;
   }
 
   async function save(input) {
     const snapshot = snapshotSettings(input);
-    const serialized = JSON.stringify({ version: snapshot.models ? 2 : 1, ...snapshot });
-    const bytes = Buffer.from(serialized, 'utf8');
-    if (bytes.byteLength > MAX_BYTES) fail('INVALID_SETTINGS');
     return run(async () => {
-      await verifyDirectory(directory);
-      const file = profilePath(directory);
-      let existing;
-      try {
-        existing = await fs.lstat(file);
-      } catch (error) {
-        if (error?.code !== 'ENOENT') fail('SETTINGS_STORAGE');
-      }
-      if (existing) {
-        validateRegularProfileStat(existing);
-        const existingBytes = await readProfileBytes(directory);
-        if (existingBytes === null) fail('SETTINGS_STORAGE');
-        decodeSettings(existingBytes);
-      }
+      const data = savedDocument(await read(), snapshot);
+      await writeDocument(data);
+    });
+  }
 
-      const temporary = path.join(
-        directory.path,
-        `.${PROFILE_FILE}.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2)}.tmp`
-      );
-      let handle;
-      let created = false;
-      try {
-        handle = await fs.open(temporary, 'wx', 0o600);
-        created = true;
-        await handle.writeFile(bytes);
-        await handle.sync();
-        await handle.close();
-        handle = undefined;
-        await fs.rename(temporary, file);
-      } catch (error) {
-        if (handle) {
-          try {
-            await handle.close();
-          } catch {
-            // Cleanup below remains best effort.
-          }
-        }
-        if (created) {
-          try {
-            await fs.unlink(temporary);
-          } catch {
-            // Preserve the fixed storage error even when cleanup races.
-          }
-        }
-        preserveStorageError(error);
+  async function remove(baseUrl) {
+    let target;
+    try {
+      target = normalizeBaseUrl(baseUrl);
+    } catch {
+      fail('INVALID_SETTINGS');
+    }
+    return run(async () => {
+      const next = removedDocument(await read(), target);
+      if (!next) return false;
+      if (next === 'EMPTY') {
+        await unlinkProfile();
+        return true;
       }
+      await writeDocument(next);
+      return true;
     });
   }
 
   async function clear() {
-    return run(async () => {
-      await verifyDirectory(directory);
-      const file = profilePath(directory);
-      let stat;
-      try {
-        stat = await fs.lstat(file);
-      } catch (error) {
-        if (error?.code === 'ENOENT') return undefined;
-        fail('SETTINGS_STORAGE');
-      }
-      validateRegularProfileStat(stat);
-      try {
-        await fs.unlink(file);
-      } catch (error) {
-        if (error?.code === 'ENOENT') return undefined;
-        fail('SETTINGS_STORAGE');
-      }
-      return undefined;
-    });
+    return run(unlinkProfile);
   }
 
-  return Object.freeze({ load, save, clear });
+  return Object.freeze({ load, list, save, remove, clear });
 }

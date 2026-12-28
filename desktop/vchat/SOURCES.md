@@ -11,10 +11,10 @@
 | 上游（工作副本） | 本目录与改动 |
 |---|---|
 | main.html · 5e838f10cfeed857 | main.html 直接提取顶栏、助手/话题/设置、账户、主区、输入卡；去掉图标商标、源码推广、空态字标和未接服务，改用中性标题与通用头像。不迁移原脚本和 preload。 |
-| style.css · 3cfcfcf1cf2f9863；styles/themes.css · 3a9264fbe6c89d4e | 同路径及递归引入的 styles/、assets/。保留原级联和当前主题两张昼夜壁纸；27 套主题 CSS 中其余主题仅配色，不分发其壁纸。去除宣传背景、字标字体及其他外部资源引用，规范行尾。 |
-| styles/ui-system/chat-input.css · 1808fab1a0d22a1a；styles/messageRenderer.css · b9d9d5d0b2ba7037 | 同路径。bindings.css、navigation.mjs 和 shell.mjs 对接受限窗口、搜索、主题、真实目录、预览及增量气泡。原应用设置仅接本地外观项。 |
+| style.css · 3cfcfcf1cf2f9863；styles/themes.css · 3a9264fbe6c89d4e | 同路径及实际生效的 styles/、assets/。保留原级联与当前激活的 `claude-Warm` 主题骨架及昼夜浅海壁纸（`mingyue-shallows-light.webp` / `mingyue-shallows-dark.webp`）与本地矢量场景（`moonfold.svg`）；清理 26 套未挂载的死主题文件与 132 个未命中字体分片（仅保留 Material Symbols 图标字体与对应许可，中英文排版走系统原生字体栈）。去除宣传背景、字标字体及其他外部资源引用，规范行尾。 |
+| styles/ui-system/chat-input.css · 1808fab1a0d22a1a；styles/messageRenderer.css · b9d9d5d0b2ba7037 | 同路径。bindings.css、navigation.mjs 和 shell.mjs 对接受限窗口、主进程 `window-state.json` 界面偏好与分栏宽度持久化、搜索、主题、助手/话题级联删除、多模态图片粘贴/拖拽与动态灯箱、悬浮复制/重试/回到底部玻璃胶囊及增量气泡。 |
 
-本地图标和字体：[Material Symbols](assets/font/vcp-ui/Material-Symbols-LICENSE)、[Noto Sans SC](assets/font/vcp-ui/Noto-Sans-SC-LICENSE)。vendor/atom-one-*.css 为 highlight.js 样式，见 [BSD 许可](render/vendor/highlight.js.LICENSE)。原交接记录以下保留用于追踪贡献，不代表当前窗口外观。
+本地图标字体：[Material Symbols](assets/font/vcp-ui/Material-Symbols-LICENSE)。代码高亮统一由 `render/bubble.css` 按 Atom One 词类分组适配深浅主题，见 [BSD 许可](render/vendor/highlight.js.LICENSE)。原交接记录以下保留用于追踪贡献，不代表当前窗口外观。
 
 样式精简（基于 `8c6dc775`）：沿用上表来源和许可。主窗保留侧栏页签和列表，标题栏尺寸从通知表移入 `styles/ui-system/shell.css`；移除未迁入的全局设置、通知、侧聊、工具面板等样式及旧直链。当前设置由 `preferences.css` 和独立的 `../model/form.css` 负责。`styles/messageRenderer.css` 按本地渲染器保留表格、代码高亮和分隔线，公式仍由 KaTeX 样式提供。
 

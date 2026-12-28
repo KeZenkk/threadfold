@@ -57,124 +57,133 @@ body[data-vcp-theme="light"] {
     background-color: var(--table-row-hover-bg-color);
 }
 
-/* --- Markdown Code Rendering --- */
-.message-item .md-content code {
-    background-color: rgba(0, 0, 0, 0.2);
-    padding: 0.2em 0.4em;
-    border-radius: 3px;
-    font-size: 0.9em;
-    font-family: var(--vcp-chat-code-font-family, 'Consolas', 'Monaco', 'Courier New', monospace);
-}
-
-.message-item .md-content pre {
-    background-color: rgba(42, 45, 53, 0.5);
-    padding: 10px;
+/* --- Markdown Code Rendering (Theme-Aware Abyssal / Sunlit Sea-Glass) --- */
+.message-item .md-content :not(pre) > code {
+    background-color: var(--my-inline-code-bg, rgba(92, 225, 255, 0.13));
+    color: var(--my-inline-code-fg, #8ceeff);
+    border: 1px solid color-mix(in srgb, var(--border-color, rgba(114, 206, 250, 0.24)) 55%, transparent);
+    padding: 0.14em 0.44em;
     border-radius: 6px;
-    white-space: pre-wrap;
-    word-break: break-all;
-    overflow-x: auto;
     font-size: 0.9em;
-    margin-top: 8px;
-    border: 1px solid var(--border-color);
-    color: #abb2bf;
-    font-family: var(--vcp-chat-code-font-family, 'Consolas', 'Monaco', 'Courier New', monospace);
-}
-
-.message-item .md-content pre code {
-    padding: 0;
-    background: none;
-    color: #abb2bf;
-    font-family: var(--vcp-chat-code-font-family, 'Consolas', 'Monaco', 'Courier New', monospace);
-}
-
-/* Dark theme syntax highlighting overrides (Atom One Dark / Dracula inspired). */
-.message-item .md-content pre .hljs-comment {
-    color: #5c6370;
-    font-style: italic;
-}
-
-.message-item .md-content pre .hljs-keyword {
-    color: #c678dd;
-}
-
-.message-item .md-content pre .hljs-built_in {
-    color: #e06c75;
-}
-
-.message-item .md-content pre .hljs-string {
-    color: #98c379;
-}
-
-.message-item .md-content pre .hljs-number {
-    color: #d19a66;
-}
-
-.message-item .md-content pre .hljs-title,
-.message-item .md-content pre .hljs-class .hljs-title {
-    color: #61afef;
-}
-
-.message-item .md-content pre .hljs-params {
-    color: #abb2bf;
-}
-
-.message-item .md-content pre .hljs-meta {
-    color: #e5c07b;
-}
-
-/* Light theme code blocks and syntax highlighting. */
-body[data-vcp-theme="light"] .message-item .md-content :not(pre) > code,
-body.light-theme .message-item .md-content :not(pre) > code {
-    background-color: color-mix(in srgb, var(--primary-text, #1B211F) 5.5%, transparent);
-    border: 1px solid color-mix(in srgb, var(--border-color, #D2CBC0) 48%, transparent);
-    border-radius: 5px;
-    padding: 0.12em 0.42em;
-    color: var(--vcp-inline-code-text, color-mix(in srgb, var(--primary-text, #1B211F) 92%, transparent));
+    font-family: var(--vcp-chat-code-font-family, 'JetBrains Mono', 'Cascadia Code', 'Consolas', 'SF Mono', 'Monaco', monospace);
     overflow-wrap: anywhere;
 }
 
-body[data-vcp-theme="light"] .message-item .md-content pre {
-    background-color: rgba(255, 250, 240, 0.5);
-    color: #333333;
-    border-color: rgba(0, 0, 0, 0.1);
+.message-item .md-content pre {
+    background-color: var(--my-code-bg, rgba(5, 14, 29, 0.76));
+    padding: 12px 14px;
+    border-radius: 10px;
+    white-space: pre-wrap;
+    word-break: break-word;
+    overflow-x: auto;
+    font-size: 0.9em;
+    line-height: 1.55;
+    margin-top: 8px;
+    border: 1px solid var(--my-code-border, var(--border-color));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    color: #dbe6f5;
+    font-family: var(--vcp-chat-code-font-family, 'JetBrains Mono', 'Cascadia Code', 'Consolas', 'SF Mono', 'Monaco', monospace);
 }
 
-body[data-vcp-theme="light"] .message-item .md-content pre code {
-    color: #333333;
+.message-item .md-content pre code {
+    display: block;
+    padding: 0;
+    background: none;
+    border: 0;
+    color: inherit;
+    font-family: inherit;
 }
 
-body[data-vcp-theme="light"] .message-item .md-content pre .hljs-keyword {
-    color: #d73a49;
-}
+.hljs-emphasis { font-style: italic; }
+.hljs-strong { font-weight: 700; }
+.hljs-link { text-decoration: underline; }
 
-body[data-vcp-theme="light"] .message-item .md-content pre .hljs-built_in {
-    color: #6f42c1;
-}
-
-body[data-vcp-theme="light"] .message-item .md-content pre .hljs-string {
-    color: #032f62;
-}
-
-body[data-vcp-theme="light"] .message-item .md-content pre .hljs-comment {
-    color: #6a737d;
+/* Dark theme syntax highlighting (Atom One Dark / Abyssal palette) */
+.message-item .md-content pre :is(.hljs-comment, .hljs-quote) {
+    color: #7688a3;
     font-style: italic;
 }
 
-body[data-vcp-theme="light"] .message-item .md-content pre .hljs-number {
-    color: #005cc5;
+.message-item .md-content pre :is(.hljs-keyword, .hljs-doctag, .hljs-formula) {
+    color: #d68cff;
 }
 
-body[data-vcp-theme="light"] .message-item .md-content pre .hljs-title,
-body[data-vcp-theme="light"] .message-item .md-content pre .hljs-class .hljs-title {
-    color: #6f42c1;
+.message-item .md-content pre :is(.hljs-deletion, .hljs-name, .hljs-section, .hljs-selector-tag, .hljs-subst) {
+    color: #f27e8d;
 }
 
-body[data-vcp-theme="light"] .message-item .md-content pre .hljs-params {
-    color: #24292e;
+.message-item .md-content pre .hljs-literal {
+    color: #5ce1ff;
 }
 
-body[data-vcp-theme="light"] .message-item .md-content pre .hljs-meta {
-    color: #e36209;
+.message-item .md-content pre :is(.hljs-string, .hljs-regexp, .hljs-addition, .hljs-attribute, .hljs-meta .hljs-string) {
+    color: #8ee6a8;
+}
+
+.message-item .md-content pre :is(.hljs-attr, .hljs-number, .hljs-selector-attr, .hljs-selector-class, .hljs-selector-pseudo, .hljs-template-variable, .hljs-type, .hljs-variable) {
+    color: #f2b777;
+}
+
+.message-item .md-content pre :is(.hljs-title, .hljs-class .hljs-title, .hljs-bullet, .hljs-link, .hljs-selector-id, .hljs-symbol) {
+    color: #73c2ff;
+}
+
+.message-item .md-content pre :is(.hljs-built_in, .hljs-title.class_, .hljs-meta) {
+    color: #f0cf7b;
+}
+
+.message-item .md-content pre .hljs-params {
+    color: #dbe6f5;
+}
+
+/* Light theme code blocks and syntax highlighting */
+:is(body[data-vcp-theme="light"], body.light-theme) .message-item .md-content :not(pre) > code {
+    background-color: var(--my-inline-code-bg, color-mix(in srgb, var(--primary-text, #10263c) 6.5%, transparent));
+    border-color: color-mix(in srgb, var(--border-color, #9cc2e3) 52%, transparent);
+    color: var(--my-inline-code-fg, var(--vcp-inline-code-text, #0f4c81));
+}
+
+:is(body[data-vcp-theme="light"], body.light-theme) .message-item .md-content pre {
+    background-color: var(--my-code-bg, rgba(244, 249, 255, 0.78));
+    color: #1f3247;
+    border-color: var(--my-code-border, rgba(18, 65, 112, 0.14));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72);
+}
+
+:is(body[data-vcp-theme="light"], body.light-theme) .message-item .md-content pre :is(.hljs-keyword, .hljs-doctag, .hljs-formula) {
+    color: #9d28a3;
+}
+
+:is(body[data-vcp-theme="light"], body.light-theme) .message-item .md-content pre :is(.hljs-deletion, .hljs-name, .hljs-section, .hljs-selector-tag, .hljs-subst) {
+    color: #c93b4b;
+}
+
+:is(body[data-vcp-theme="light"], body.light-theme) .message-item .md-content pre .hljs-literal {
+    color: #0674a6;
+}
+
+:is(body[data-vcp-theme="light"], body.light-theme) .message-item .md-content pre :is(.hljs-built_in, .hljs-title.class_, .hljs-meta) {
+    color: #9e6700;
+}
+
+:is(body[data-vcp-theme="light"], body.light-theme) .message-item .md-content pre :is(.hljs-string, .hljs-regexp, .hljs-addition, .hljs-attribute, .hljs-meta .hljs-string) {
+    color: #227a43;
+}
+
+:is(body[data-vcp-theme="light"], body.light-theme) .message-item .md-content pre :is(.hljs-comment, .hljs-quote) {
+    color: #6b7d91;
+}
+
+:is(body[data-vcp-theme="light"], body.light-theme) .message-item .md-content pre :is(.hljs-attr, .hljs-number, .hljs-selector-attr, .hljs-selector-class, .hljs-selector-pseudo, .hljs-template-variable, .hljs-type, .hljs-variable) {
+    color: #a85808;
+}
+
+:is(body[data-vcp-theme="light"], body.light-theme) .message-item .md-content pre :is(.hljs-title, .hljs-class .hljs-title, .hljs-bullet, .hljs-link, .hljs-selector-id, .hljs-symbol) {
+    color: #1660c7;
+}
+
+:is(body[data-vcp-theme="light"], body.light-theme) .message-item .md-content pre .hljs-params {
+    color: #1f3247;
 }
 
 /* --- Markdown Horizontal Rule Refinement --- */

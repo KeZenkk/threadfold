@@ -138,7 +138,7 @@ test('long question and streamed answer survive >2 MiB SSE, settlement and repla
   });
   const big = createModelProfile({ ...profile.config, contextWindow: 2_097_152, maxTokens: 65_536 }, 'test-only');
   const dir = await mkdtemp(join(tmpdir(), 'long-run-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 3 }));
   const path = join(dir, 'topic');
   const session = createSession(await openHistory(path), undefined, createResponder(big));
   t.after(() => session.close());
@@ -153,14 +153,35 @@ test('long question and streamed answer survive >2 MiB SSE, settlement and repla
   assert.deepEqual((await openHistory(path)).read().turns, session.snapshot().turns);
 });
 
-test('Session → Pi → HTTP: stable prefix, one user, no failed group or SDK usage on disk', { timeout: 10000 }, async t => {
+test('long answer and >2 MiB history survive reopening without a legacy output limit', async t => {
+  const part = '深海'.repeat(8192);
+  const { profile, requests } = await fixture(t, res => {
+    replyStream(res, frame(part).repeat(44) + frame('结束', 'stop'));
+  });
+  const dir = await mkdtemp(join(tmpdir(), 'fold-long-'));
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 3 }));
+  const config = { ...profile.config, contextWindow: 1000000, maxTokens: 512000 };
+  const path = join(dir, 'topic');
+  const session = createSession(await openHistory(path), undefined, createResponder(createModelProfile(config, 'test-only')));
+  t.after(() => session.close());
+  await session.send({ requestId: randomUUID(), revision: 0, user: part });
+  await t.waitFor(() => assert.equal(session.snapshot().live, null), { timeout: 10000 });
+  assert.equal(requests.length, 1);
+  assert.equal(Object.hasOwn(requests[0].body, 'max_tokens'), false);
+  const [turn] = (await openHistory(path)).read().turns;
+  assert.equal(turn.status, 'completed');
+  assert.equal(turn.user, part);
+  assert.ok(turn.assistant === part.repeat(44) + '结束');
+});
+
+test('Session → Pi → HTTP: stable prefix, one user, failed partial only on disk, no SDK usage', { timeout: 10000 }, async t => {
   const { requests, profile } = await fixture(t, (res, index) => {
     res.writeHead(200, { 'content-type': 'text/event-stream' });
     if (index === 2) return res.end(frame('partial-secret') + frame('', 'length') + frame('', 'stop') + 'data: [DONE]\n\n');
     res.end(frame('答') + frame(String(index), 'stop') + 'data: [DONE]\n\n');
   });
   const dir = await mkdtemp(join(tmpdir(), 'threadfold-chat-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 3 }));
   const path = join(dir, 'topic');
   const events = [];
   const reports = [];
@@ -188,7 +209,12 @@ test('Session → Pi → HTTP: stable prefix, one user, no failed group or SDK u
   assert.equal(events.filter(e => e.type === 'settled').length, 3);
   assert.ok(events.some(e => e.type === 'text'));
   const disk = await readFile(join(path, 'history.json'), 'utf8');
-  assert.doesNotMatch(disk, /usage|partial-secret|test-only|Bearer/);
+  assert.doesNotMatch(disk, /usage|test-only|Bearer/);
+  const saved = JSON.parse(disk);
+  assert.equal(saved.turns[1].partial, 'partial-secret');
+  delete saved.turns[1].partial;
+  assert.doesNotMatch(JSON.stringify(saved), /partial-secret/);
+  assert.doesNotMatch(JSON.stringify(requests[2].body), /partial-secret|failed-question/);
   assert.deepEqual(JSON.parse(disk).turns.map(t => [t.status, t.assistant]),
     [['completed', '答1'], ['failed', undefined], ['completed', '答3']]);
 });
@@ -274,7 +300,7 @@ test('two Session turns: stable system, transient data only on the current user,
     res.end(frame('答{{Time}}', 'stop') + 'data: [DONE]\n\n');
   });
   const dir = await mkdtemp(join(tmpdir(), 'threadfold-prompt-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 3 }));
   const path = join(dir, 'topic');
   let n = 0;
   const prompt = createPrompt({ system: '角色{{VarRule}}' + tray('{{TarNow}}'),
@@ -338,7 +364,7 @@ test('wrong run never resolves a prompt; oversized tray and revoked resource nev
 
 async function roleFiles(t) {
   const root = await mkdtemp(join(await realpath(tmpdir()), 'threadfold-role-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => rm(root, { recursive: true, force: true, maxRetries: 3 }));
   await mkdir(join(root, 'Agent'));
   await mkdir(join(root, 'TVStxt'));
   const files = { 示例助手: 'Agent/demo.txt', VarRules: 'TVStxt/rules.txt',
@@ -417,7 +443,7 @@ test('raw provider usage after stop, shared responder isolation and no sample fo
   });
   const execute = createResponder(profile, undefined, r => { reports.push(r); throw Error('sink failure'); });
   const dir = await mkdtemp(join(tmpdir(), 'meter-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 3 }));
   const open = async name => createSession(await openHistory(join(dir, name)), undefined, execute);
   const a = await open('a'), b = await open('b');
   t.after(() => Promise.all([a.close(), b.close()]));
@@ -455,7 +481,7 @@ test('VCP HTTP 200 error frames never become assistant text or successful histor
     res.end(`data: ${JSON.stringify(packet)}\n\ndata: [DONE]\n\n`);
   });
   const dir = await mkdtemp(join(tmpdir(), 'fold-gateway-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 3 }));
   const path = join(dir, 'topic');
   const reports = [];
   const session = createSession(await openHistory(path), undefined, createResponder(profile, undefined, r => reports.push(r)));
@@ -486,7 +512,7 @@ test('reasoning alongside text: only visible text streams, persists and replays'
     res.end(frame('', i === 4 ? 'length' : 'stop') + 'data: [DONE]\n\n');
   });
   const dir = await mkdtemp(join(tmpdir(), 'fold-visible-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 3 }));
   const path = join(dir, 'topic');
   const reports = [], chunks = [];
   const execute = createResponder(profile, undefined, r => reports.push(r));
@@ -761,6 +787,31 @@ const toolInput = (signal = AbortSignal.timeout(4000), user = 'go') => ({
   history: { turns: [{ runId: 'r', status: 'pending', user }] }, runId: 'r', signal, delta() {},
 });
 
+test('only selected model and explicit reasoning effort go on the wire, including tool replay', async t => {
+  const { profile, requests } = await fixture(t, (res, i) => replyStream(res, i === 4
+    ? packet({ reasoning_content: 'fixture-replay', tool_calls: [call('a')] }, 'tool_calls')
+    : packet({ content: 'OK' }, 'stop')));
+  for (const effort of [undefined, 'low', 'medium', 'high']) {
+    const config = { ...profile.config, modelIds: ['other', 'fixture-chat'] };
+    if (effort) config.reasoningEffort = effort;
+    const run = createResponder(createModelProfile(config, 'test-only'), undefined, undefined,
+      effort === 'high' ? [reader(() => 'done')] : []);
+    assert.equal(await run(toolInput()), 'OK');
+  }
+  assert.deepEqual(requests.map(({ body }) => body.reasoning_effort), [undefined, 'low', 'medium', 'high', 'high']);
+  assert.equal(Object.hasOwn(requests[0].body, 'reasoning_effort'), false);
+  for (const { method, url, body } of requests) {
+    assert.equal(method, 'POST');
+    assert.equal(url, '/v1/chat/completions');
+    assert.equal(body.model, 'fixture-chat');
+    assert.equal(Object.hasOwn(body, 'modelIds'), false);
+    assert.equal(Object.hasOwn(body, 'reasoningEffort'), false);
+  }
+  const replay = requests.at(-1).body.messages.find(row => row.role === 'assistant');
+  assert.equal(replay.reasoning_content, 'fixture-replay');
+  assert.equal(replay.tool_calls[0].function.arguments, '{ }');
+});
+
 test('tool run: two batches replay their own wire reasoning and signatures; next turn only sees final text', { timeout: 10000 }, async t => {
   const details = [{ type: 'reasoning.text', text: 'private-detail', signature: 'private-seal', index: 0 }];
   const google = { google: { thought_signature: 'private-google' } };
@@ -782,7 +833,7 @@ test('tool run: two batches replay their own wire reasoning and signatures; next
   let count = 0;
   const execute = createResponder(profile, undefined, r => reports.push(r), [reader(() => `private-result-${++count}`)]);
   const root = await mkdtemp(join(tmpdir(), 'fold-tools-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => rm(root, { recursive: true, force: true, maxRetries: 3 }));
   const dir = join(root, 'topic');
   const session = createSession(await openHistory(dir), undefined, input => execute({
     ...input, delta: text => { chunks.push(text); input.delta(text); },
@@ -1253,4 +1304,59 @@ test('eighth tool batch can finish; a ninth cannot execute or unlock another POS
   await assert.rejects(execute(toolInput()), { message: 'INCOMPLETE' });
   assert.equal(requests.length, 9);
   assert.equal(reads, 8);
+});
+
+test('Vision image blocks serialize into OpenAI image_url data URIs across history and live turn', async t => {
+  const pngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+  const { requests, profile } = await fixture(t, res => {
+    res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8' });
+    res.end(frame('已识别图片', 'stop') + 'data: [DONE]\n\n');
+  });
+  const dir = await mkdtemp(join(tmpdir(), 'tf-vision-'));
+  const path = join(dir, 'topic');
+  const session = createSession(await openHistory(path), undefined, createResponder(profile, createPrompt({ system: 'Vision role' })), 4000);
+  t.after(async () => {
+    await session.close();
+    await rm(dir, { recursive: true, force: true, maxRetries: 3 });
+  });
+  const ack = await session.send({
+    requestId: randomUUID(),
+    revision: 0,
+    user: '这张图里有什么？',
+    images: [{ name: 'dot.png', mimeType: 'image/png', data: pngBase64 }],
+  });
+  assert.ok(ack.runId);
+  await t.waitFor(() => assert.equal(session.snapshot().live, null), { interval: 5, timeout: 4500 });
+  const reopened = await openHistory(path);
+  const turn = reopened.read().turns[0];
+  assert.equal(turn.status, 'completed');
+  assert.equal(turn.assistant, '已识别图片');
+  assert.equal(turn.images.length, 1);
+  assert.equal(turn.images[0].mimeType, 'image/png');
+  assert.deepEqual(requests[0].body.messages[1].content, [
+    { type: 'text', text: '这张图里有什么？' },
+    { type: 'image_url', image_url: { url: `data:image/png;base64,${pngBase64}` } },
+  ]);
+});
+
+test('vision: a new capability can displace recall but never an image or the original question', async t => {
+  const pack = { ...reader(() => 'unused'), loaded: false };
+  pack.readers[0].description = 'x'.repeat(930);
+  const { profile, requests } = await fixture(t, (res, i) => replyStream(res,
+    i === 1 ? toolReply(ability('a', 'load', 'notes')) : frame('ok', 'stop')));
+  const snapshot = () => ({ tail: 'required', optional: 'recall' + 'y'.repeat(1100) });
+  const input = toolInput();
+  const image = { mimeType: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=' };
+  input.history.turns.at(-1).images = [image];
+  const original = structuredClone(input.history);
+  assert.equal(await createResponder(profile, { snapshot }, undefined, [pack])(input), 'ok');
+  assert.deepEqual(input.history, original);
+  assert.equal(requests.length, 2);
+  for (const [i, { body }] of requests.entries()) {
+    const blocks = body.messages[1].content;
+    assert.equal(blocks.length, 2);
+    assert.match(blocks[0].text, /^go.*required/s);
+    assert.equal(blocks[0].text.includes('recall'), i === 0);
+    assert.deepEqual(blocks[1], { type: 'image_url', image_url: { url: `data:image/png;base64,${image.data}` } });
+  }
 });

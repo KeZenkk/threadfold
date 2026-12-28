@@ -45,6 +45,33 @@ function input(user, delta = () => {}) {
   return { runId, delta, signal: AbortSignal.timeout(4000), history: { turns: [{ runId, user, status: 'pending' }] } };
 }
 
+test('same model ID at two services never crosses grants', async t => {
+  const reply = res => res.end(frame('answer', 'stop') + done);
+  const a = await loopback(t, reply);
+  const b = await loopback(t, reply);
+  const one = a.profile('same'), two = b.profile('same');
+  const topic = createTopicModel(() => {});
+  const turns = [];
+  async function ask(text) {
+    const request = input(text);
+    request.history.turns.unshift(...turns);
+    const assistant = await topic.execute(request);
+    turns.push({ runId: request.runId, user: text, assistant, status: 'completed' });
+  }
+  topic.activate(one);
+  await ask('A only');
+  topic.activate(two);
+  await ask('B only');
+  assert.deepEqual(b.requests[0].messages.slice(1).map(x => x.content), ['B only']);
+  assert.equal(topic.configs().length, 2);
+  assert(topic.select({ provider: one.config.baseUrl, modelId: 'same', reasoningEffort: 'medium' }));
+  await ask('back to A');
+  assert.deepEqual(a.requests[1].messages.slice(1).map(x => x.content), ['A only', 'answer', 'back to A']);
+  assert.equal(a.requests[1].reasoning_effort, 'medium');
+  topic.revoke();
+  for (const p of [one, two]) assert.throws(() => p.authorize(p.config.baseUrl + '/chat/completions'), /FORBIDDEN/);
+});
+
 test('one session switches from offline to a fresh authorized history and back', { timeout: 10000 }, async t => {
   const { requests, profile } = await loopback(t, (res, index) => {
     res.end(frame(`answer-${index}`, index === 2 ? 'length' : 'stop') + done);
@@ -103,7 +130,11 @@ async function authorizedPanel(t, profile) {
   const root = await mkdtemp(join(await realpath(tmpdir()), 'fold-refresh-'));
   t.after(() => rm(root, { recursive: true, force: true, maxRetries: 5 }));
   const row = { scope: 'chat', agentId: randomUUID(), id: randomUUID(), name: 'fixture' };
-  const registry = { select: () => row, listAgents: () => [{ id: row.agentId, name: 'fixture' }] };
+  const registry = {
+    select: () => row,
+    listAgents: () => [{ id: row.agentId, name: 'fixture' }],
+    listTopics: () => [row],
+  };
   const topics = new Map(), handlers = new Map();
   const ipcMain = Object.assign(new EventEmitter(), {
     handle: (key, fn) => handlers.set(key, fn), removeHandler: key => handlers.delete(key),
@@ -117,7 +148,8 @@ async function authorizedPanel(t, profile) {
     loadURL(page) { this.mainFrame.url = page; }, close() { this.emit('destroyed'); } });
   class WebContentsView { webContents = panel; setBackgroundColor() {} setVisible() {} }
   const dialog = { showMessageBox: async () => ({ response: 1 }) };
-  const executorFor = modelBridge({ ipcMain, WebContentsView, dialog }, win, url, root, registry, topics);
+  const safeStorage = { isEncryptionAvailable: () => false };
+  const executorFor = modelBridge({ ipcMain, WebContentsView, dialog, bindZoom() {}, safeStorage }, win, url, root, registry, topics);
   const history = await openHistory(join(root, 'topic'));
   const pool = topicSessions(root, registry, topics, () => {}, async () => history, executorFor);
   t.after(() => pool.close());
@@ -126,7 +158,8 @@ async function authorizedPanel(t, profile) {
   const event = sender => ({ sender, senderFrame: sender.mainFrame });
   assert.deepEqual(await handlers.get('fold:configure')(event(wc), row.scope), { ok: true });
   assert.deepEqual(await handlers.get('fold:setup')(event(panel), {
-    op: 'apply', config: profile('one').config, ids: [], key: 'fixture', remember: false,
+    op: 'apply', config: profile('one').config, key: 'fixture', system: '',
+    remember: false, rememberKey: false, suggestTitle: false, retrieval: false, search: false,
   }), { ok: true });
   const setup = (request, sender = panel) => handlers.get('fold:setup')(event(sender), request);
   return { wc, session, history, root, dialog, setup };
@@ -435,4 +468,66 @@ test('removing a reader interrupts an active stream without revoking the model o
   assert.deepEqual(topic.sources(), { tools: null, memory: { name: 'memo.md', lines: [1] } });
   topic.revoke();
   assert.deepEqual(topic.sources(), { tools: null, memory: null });
+});
+
+test('changing model preserves reader access and the original revocation lifetime', async t => {
+  const call = { index: 0, id: 'switched', type: 'function', function: { name: 'read_note', arguments: '{}' } };
+  const { profile, requests } = await loopback(t, (res, i) => res.end(i === 1 ?
+    'data: ' + JSON.stringify({ choices: [{ index: 0, delta: { tool_calls: [call] }, finish_reason: 'tool_calls' }] }) + '\n\n' + done : frame('ok', 'stop') + done));
+  const { baseUrl } = profile('one').config;
+  const original = createModelProfile({ baseUrl, modelId: 'one', modelIds: ['one', 'two'], contextWindow: 4096 }, 'test-only');
+  const topic = createTopicModel(() => {});
+  t.after(() => topic.revoke());
+  topic.activate(original);
+  topic.setSource(topic.identity, 'tools', note);
+  const old = topic.identity;
+  assert(topic.select({ provider: baseUrl, modelId: 'two', reasoningEffort: null }));
+  assert(old.aborted);
+  assert.equal(await topic.execute(input('go')), 'ok');
+  assert.equal(requests.length, 2);
+  assert.equal(requests[0].model, 'two');
+  assert.match(JSON.stringify(requests[1].messages.at(-1)), /TOOL_ONLY/);
+  original.revoke();
+  await assert.rejects(topic.execute(input('stop')));
+  assert.equal(requests.length, 2);
+});
+
+test('topic isolation also retires dormant providers, their questions and their readers', async t => {
+  const answer = res => res.end(frame('answer', 'stop') + done);
+  const a = await loopback(t, answer), b = await loopback(t, answer);
+  const topic = createTopicModel(() => {});
+  t.after(() => topic.revoke());
+  const one = a.profile('one');
+  topic.activate(one);
+  topic.setSource(topic.identity, 'tools', note);
+  const old = input('old-question');
+  await topic.execute(old);
+  topic.activate(b.profile('two'));
+  topic.forget(topic.identity);
+  if (!topic.hasGrant(one.config.baseUrl)) topic.activate(a.profile('one'));
+  assert(topic.select({ provider: one.config.baseUrl, modelId: 'one', reasoningEffort: null }));
+  const next = input('new-question');
+  next.history.turns.unshift({ ...old.history.turns[0], status: 'completed', assistant: 'answer' });
+  await topic.execute(next);
+  assert.deepEqual(a.requests[1].messages.slice(1).map(x => x.content), ['new-question']);
+  assert.equal(a.requests[1].tools, undefined);
+});
+
+test('topic isolation releases local materials and memory together, retaining only the role', async t => {
+  const { requests, profile } = await loopback(t, res => res.end(frame('ok', 'stop') + done));
+  const topic = createTopicModel(() => {});
+  t.after(() => topic.revoke());
+  const grant = new AbortController();
+  const memory = new AbortController();
+  topic.activate(profile('one'), { signal: grant.signal, snapshot: () => ({ system: 'custom', optional: 'local-hit' }) },
+    { revoke: () => grant.abort() }, [note.reader]);
+  topic.setSource(topic.identity, 'memory', { recall: () => 'memory-hit', revoke: () => memory.abort() });
+  await topic.execute(input('before'));
+  assert.match(requests[0].messages.at(-1).content, /local-hit.*memory-hit/s);
+  assert.equal(requests[0].tools[0].function.name, note.reader.name);
+  topic.forget(topic.identity, createPrompt({ system: 'role-only' }));
+  assert(grant.signal.aborted && memory.signal.aborted);
+  await topic.execute(input('after'));
+  assert.equal(requests[1].tools, undefined);
+  assert.deepEqual(requests[1].messages.map(row => row.content), ['role-only', 'after']);
 });

@@ -4,6 +4,29 @@ import { join } from 'node:path';
 
 export const isId = value => typeof value === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value);
 export const isText = value => typeof value === 'string' && /\S/.test(value);
+const IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
+export const isImage = value => Boolean(
+  value && typeof value === 'object' && !Array.isArray(value) &&
+  Object.keys(value).length === 3 &&
+  typeof value.name === 'string' && value.name.length > 0 && value.name.length <= 256 &&
+  IMAGE_MIMES.has(value.mimeType) &&
+  typeof value.data === 'string' && value.data.length > 0 && value.data.length <= 6_000_000 &&
+  value.data.length % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(value.data)
+);
+export const hasImages = list => Array.isArray(list) && list.length >= 1 && list.length <= 8 && list.every(isImage);
+export function sameImages(left, right) {
+  const a = left?.length ? left : null;
+  const b = right?.length ? right : null;
+  if (!a && !b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  return a.every((img, i) => img.name === b[i].name && img.mimeType === b[i].mimeType && img.data === b[i].data);
+}
+
+function validUserTurn(t) {
+  const withImages = Object.hasOwn(t, 'images');
+  if (withImages && !hasImages(t.images)) return false;
+  return isText(t.user) || (withImages && t.user === '');
+}
 
 function parse(raw) {
   const doc = JSON.parse(raw);
@@ -12,8 +35,9 @@ function parse(raw) {
     doc.revision === doc.turns.length * 2 - Number(doc.turns.at(-1)?.status === 'pending') &&
     doc.turns.every((t, i) => {
       if (!isId(t?.requestId) || !isId(t.runId) || ids.has(t.requestId) || ids.has(t.runId) ||
-          t.requestId === t.runId || !isText(t.user)) return false;
+          t.requestId === t.runId || !validUserTurn(t)) return false;
       ids.add(t.requestId).add(t.runId);
+      if (Object.hasOwn(t, 'partial') && (t.status !== 'failed' || !isText(t.partial))) return false;
       if (t.status === 'completed') return isText(t.assistant);
       return !Object.hasOwn(t, 'assistant') && (['failed', 'cancelled', 'interrupted'].includes(t.status) ||
         (t.status === 'pending' && i === doc.turns.length - 1));
@@ -61,17 +85,22 @@ export async function openHistory(dir, io = fs) {
   const history = {
     get revision() { return doc.revision; },
     read: () => structuredClone(doc),
-    receipt(requestId, user) {
+    receipt(requestId, user, images) {
       const prior = doc.turns.find(t => t.requestId === requestId);
       if (!prior) return;
-      if (prior.user !== user) return { error: 'CONFLICT' };
+      if (prior.user !== user || !sameImages(prior.images, images)) return { error: 'CONFLICT' };
       return { runId: prior.runId, revision: doc.revision, status: prior.status };
     },
-    async begin({ requestId, user, revision }, runId) {
-      if (!isId(requestId) || !isId(runId) || !isText(user) || runId === requestId) throw new Error('INVALID');
+    async begin({ requestId, user, images, revision }, runId) {
+      const validPayload = images === undefined
+        ? isText(user)
+        : (hasImages(images) && (isText(user) || user === ''));
+      if (!isId(requestId) || !isId(runId) || !validPayload || runId === requestId) throw new Error('INVALID');
       if (doc.revision !== revision || doc.turns.at(-1)?.status === 'pending' ||
           doc.turns.some(t => [requestId, runId].some(id => id === t.requestId || id === t.runId))) throw new Error('CONFLICT');
-      await commit([...doc.turns, { requestId, runId, user, status: 'pending' }]);
+      const turn = { requestId, runId, user, status: 'pending' };
+      if (images) turn.images = images.map(({ name, mimeType, data }) => ({ name, mimeType, data }));
+      await commit([...doc.turns, turn]);
     },
     async finish(runId, revision, status, assistant) {
       const last = doc.turns.at(-1);
@@ -80,6 +109,7 @@ export async function openHistory(dir, io = fs) {
           (status === 'completed' && !isText(assistant))) throw new Error('INVALID');
       const turn = { ...last, status };
       if (status === 'completed') turn.assistant = assistant;
+      else if (status === 'failed' && isText(assistant)) turn.partial = assistant;
       await commit([...doc.turns.slice(0, -1), turn]);
     },
   };

@@ -7,6 +7,7 @@ const { mkdtempSync, rmSync, statSync, writeFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join, resolve } = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
+const runSmoke = require('./run-smoke.cjs');
 
 if (!process.versions.electron) {
   const { values } = require('node:util').parseArgs({ options: {
@@ -17,12 +18,12 @@ if (!process.versions.electron) {
     assert(values.check && statSync(values.shots).isDirectory(), '--shots 需配合 --check 并指定已有目录');
     args.push(`--shots=${resolve(values.shots)}`);
   }
-  return require('./run-smoke.cjs')(__filename, {
+  return runSmoke(__filename, {
     prefix: 'threadfold-vchat-', timeout: values.check ? 60000 : 0, args,
   });
 }
 
-const { app, BrowserWindow, dialog } = require('electron');
+const { app, BrowserWindow, dialog, screen } = require('electron');
 const { openWindow } = require('../desktop/main.cjs');
 const checking = app.commandLine.hasSwitch('check');
 const shots = app.commandLine.getSwitchValue('shots');
@@ -45,7 +46,9 @@ async function previewDirectory(api, reopened) {
     if (renamed.scope !== draft.scope) throw new Error('改名改变话题身份');
   }
   const list = { agents: api.listAgents(), topics: api.listAgents().flatMap(a => api.listTopics(a.id)) };
-  if (list.agents.length !== (reopened ? 4 : 2) || list.topics.length !== (reopened ? 5 : 3) || list.topics[1].name !== '创作手记' ||
+  const added = reopened ? ['<已改名>', '独立空白稿', '首发不取名'] : [];
+  assert.deepEqual(list.topics.slice(3).map(item => item.name), added);
+  if (list.agents.length !== (reopened ? 4 : 2) || list.topics.length !== 3 + added.length || list.topics[1].name !== '创作手记' ||
       list.topics[0].name !== list.topics[2].name || list.topics[0].scope === list.topics[2].scope) {
     throw new Error('目录数据不一致');
   }
@@ -56,20 +59,64 @@ app.enableSandbox();
 app.commandLine.appendSwitch('disable-background-networking');
 app.on('window-all-closed', () => {}); // 检查期间销毁原窗，再从同一临时历史重开。
 
-async function open(root, reopened) {
+async function open(root, reopened, display) {
   const { openRegistry } = await import('../runtime/registry.mjs');
   await previewDirectory(await openRegistry(root), reopened);
-  const win = await openWindow(root);
+  const stateFile = join(root, 'window-state.json');
+  if (checking && !reopened) writeFileSync(stateFile, JSON.stringify({ width: 2200, height: 1520, zoom: 2 }));
+  const win = checking ? await openWindow(root, root, root, display)
+    : await openWindow(root, join(app.getPath('appData'), 'threadfold'));
   const closed = once(win, 'closed');
   if (checking) {
+    assert.equal(screen.getDisplayMatching(win.getBounds()).id, display.id, 'VChat 测试屏');
+    const wc = win.webContents;
+    // Keep focus-dependent effects testable without activating the native window.
+    wc.debugger.attach();
+    await wc.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
+    const adjusted = Math.sqrt(1.2);
+    async function ctrl(keyCode, expected) {
+      for (const type of ['keyDown', 'keyUp']) wc.sendInputEvent({ type, keyCode, modifiers: ['control'] });
+      for (let i = 0; i < 100 && Math.abs(wc.getZoomFactor() - expected) > 0.001; i++) await delay(20);
+      assert(Math.abs(wc.getZoomFactor() - expected) < 0.001, `Ctrl+${keyCode}: ${wc.getZoomFactor()}`);
+    }
+    if (reopened) {
+      const saved = JSON.parse(require('node:fs').readFileSync(stateFile, 'utf8'));
+      assert(!('zoom' in saved));
+      assert(Math.abs(saved.manualZoom - adjusted) < 0.001);
+      assert.equal(wc.getZoomFactor(), saved.manualZoom);
+      const target = screen.getDisplayMatching(win.getBounds());
+      assert.equal(target.id, saved.lastDisplayId);
+      const frame = saved.displays[target.id];
+      assert(frame.maximized && win.isMaximized());
+      win.unmaximize();
+      const normal = win.getNormalBounds();
+      for (const key of ['x', 'y', 'width', 'height']) {
+        const origin = key === 'x' || key === 'y' ? target.workArea[key] : 0;
+        assert(Math.abs(normal[key] - origin - frame[key]) <= 1,
+          `还原外框 ${key}: ${JSON.stringify({ normal, frame, origin, scale: target.scaleFactor })}`);
+      }
+      await ctrl('0', 1);
+      console.log('PASS restored display / normal bounds / maximize / manual zoom / Ctrl+0');
+    }
+    assert.equal(wc.getZoomFactor(), 1, '旧自动 zoom 或手动重置不应放大界面');
     win.setContentSize(1100, 760);
-    await checkPage(win.webContents, reopened);
+    await checkPage(wc, reopened);
+    if (!reopened) {
+      const area = display.workArea;
+      win.setBounds({ x: area.x + 40, y: area.y + 30, width: 800, height: 600 });
+      await ctrl('=', adjusted);
+      win.maximize();
+    }
     win.close();
   }
   await closed;
+  if (checking && reopened) {
+    assert.equal(JSON.parse(require('node:fs').readFileSync(stateFile, 'utf8')).manualZoom, 1, 'Ctrl+0 后应持久化 100%');
+  }
 }
 async function checkPage(wc, reopened) {
   // 只传入固定的页面操作及 JSON 数据，不把测试能力挂到 window 上。
+  wc.setBackgroundThrottling(false);
   const js = (fn, ...args) => wc.executeJavaScript(`(${fn})(...${JSON.stringify(args)})`);
   async function wait(condition, ...args) {
     for (let i = 0; i < 160; i++) {
@@ -77,6 +124,48 @@ async function checkPage(wc, reopened) {
       await delay(50);
     }
     throw new Error(`等待超时: ${condition} / ${await js(() => document.querySelector('#status').textContent)}`);
+  }
+  const darkWater = () => {
+    const light = document.querySelector('.water-light path');
+    return !light.getAnimations().length && +getComputedStyle(light).opacity === 0;
+  };
+  async function checkGlint(name) {
+    await wait(() => document.hasFocus());
+    const point = await js(scene => {
+      const dark = document.body.classList.contains('dark-theme');
+      const [w,h,u,v,align] = scene === 'star' ? [1600,1000,1250,292,.5] :
+        dark ? [1536,1024,924,356,.44] : [1536,1024,945,352,.46];
+      const k = Math.max(innerWidth / w, innerHeight / h);
+      return { x: Math.round(innerWidth / 2 + (u - w / 2) * k), y: Math.round((innerHeight - h*k)*align + v*k),
+        active: document.hasFocus() && !matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active), (prefers-reduced-transparency: reduce)').matches };
+    }, name);
+    const tap = dx => {
+      for (const type of ['mouseDown', 'mouseUp']) wc.sendInputEvent({ type, x: point.x + dx, y: point.y, button: 'left', clickCount: 1 });
+    };
+    wc.sendInputEvent({ type: 'mouseMove', x: point.x, y: point.y });
+    await js(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))));
+    assert(await js(darkWater), '移过高光不应出现鼠标阴影');
+    tap(-55);
+    assert(await js(darkWater), '空白处不亮');
+    await wait(({ x, y }) => [x, x + 8].every(px => document.elementFromPoint(px, y)?.matches('#chatMessages, .chat-messages-container')), point);
+    tap(8);
+    const peak = await js(() => {
+      const light = document.querySelector('.water-light path');
+      const animations = light.getAnimations();
+      if (!animations.length) return null;
+      const [a] = animations;
+      a.pause(); a.currentTime = 110;
+      const r = light.getBoundingClientRect();
+      return { count: animations.length, x: r.x + r.width / 2, y: r.y + r.height / 2,
+        width: r.width, opacity: +getComputedStyle(light).opacity };
+    });
+    console.log('glint', name, point, peak);
+    if (!point.active) return assert.equal(peak, null);
+    assert(peak && peak.count === 1 && peak.opacity > .7 && peak.width < 32 &&
+      Math.hypot(peak.x - point.x, peak.y - point.y) < 2, '只在画中高光原位闪烁');
+    await shot(name);
+    await js(() => document.querySelector('.water-light path').getAnimations()[0].play());
+    await wait(darkWater);
   }
   const settled = selector => wait(s => !document.querySelector(s).getAnimations({ subtree: true })
     .some(a => a instanceof window.CSSTransition && a.playState === 'running'), selector);
@@ -153,13 +242,17 @@ async function checkPage(wc, reopened) {
         count: animations.length, forced, reduced,
         live: status.role === 'status' && !!status.textContent,
         clipped: getComputedStyle(status).clipPath !== 'none',
+        running: status.dataset.phase === 'running',
+        replying: status.textContent === '正在回复' && status.clientWidth >= status.scrollWidth && status.clientHeight > 0 &&
+          !document.getElementById('stop').hidden && !document.getElementById('stop').disabled,
         idle: status.dataset.phase === 'idle' && !status.classList.contains('attention'),
         mode: document.getElementById('runMode').innerText,
         modeVisible: !!document.getElementById('runMode').getClientRects().length,
       };
     });
     assert.equal(state.visible, active, JSON.stringify(state));
-    assert(state.live && state.clipped === (state.idle || (active && !state.forced)), JSON.stringify(state));
+    assert(state.live && state.clipped === state.idle, JSON.stringify(state));
+    if (state.running) assert(state.replying, JSON.stringify(state));
     assert.equal(state.modeVisible, state.idle, JSON.stringify(state));
     if (state.idle) assert.equal(state.mode, '离线回声');
     if (active && !state.forced && !state.reduced) assert(state.moving, JSON.stringify(state));
@@ -189,37 +282,14 @@ async function checkPage(wc, reopened) {
       const title = getComputedStyle(document.querySelector('.chat-header'));
       const r = title.borderTopLeftRadius;
       return parseFloat(r) > 0 && [title.borderTopRightRadius, title.borderBottomLeftRadius, title.borderBottomRightRadius].every(x => x === r) &&
-        document.querySelector('.thread-weave').getBoundingClientRect().width > 0;
-    }), '圆角标题或空会话曲线不可见');
+        document.querySelector('.water-light').getBoundingClientRect().width > 0;
+    }), '圆角标题或反光层不可见');
     const away = { type: 'mouseMove', x: 90, y: 170 };
     wc.sendInputEvent(away);
-    await js(() => Promise.allSettled(document.querySelector('.thread-weave')
-      .getAnimations({ subtree: true }).map(a => a.finished)).then(() => true));
+    await wait(darkWater);
     await shot('empty');
-    const page = await js(() => {
-      const svg = document.querySelector('.thread-weave');
-      const p = new DOMPoint(-65, -5).matrixTransform(svg.getScreenCTM());
-      return { x: Math.round(p.x), y: Math.round(p.y),
-        active: document.hasFocus() && !matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)').matches,
-        rows: [...svg.children].map(row => row.getAttribute('d')) };
-    });
-    wc.sendInputEvent({ type: 'mouseMove', x: page.x, y: page.y });
-    const changed = rows => [...document.querySelector('.thread-weave').children]
-      .map((row, i) => row.getAttribute('d') !== rows[i]);
-    if (page.active) {
-      await wait(rows => [...document.querySelector('.thread-weave').children]
-        .some((row, i) => row.getAttribute('d') !== rows[i]), page.rows);
-      await shot('hover');
-    } else {
-      await js(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))));
-    }
-    const moved = await js(changed, page.rows);
-    assert.equal(moved.some(Boolean), page.active, '动效偏好与指针反馈不一致');
-    assert(!moved.slice(moved.length / 2).some(Boolean), '左页扰动扩散到了右页');
+    await checkGlint('sea');
     wc.sendInputEvent(away);
-    await wait(rows => [...document.querySelector('.thread-weave').children]
-      .every((row, i) => row.getAttribute('d') === rows[i]), page.rows);
-    console.log('PASS page hover / return', moved.filter(Boolean).length, '/', moved.length);
     BrowserWindow.fromWebContents(wc).setIgnoreMouseEvents(false);
     await click('#toggleSidebarModeBtn');
     await settled('#sidebar');
@@ -259,31 +329,26 @@ async function checkPage(wc, reopened) {
       el('showTopics').click();
       if (!visible('createTopic') || !visible('createAgent')) return false;
       el('nextUiAccountSettingsBtn').click();
-      if (!el('preferences').matches(':modal')) return false;
-      const choice = el('themeChoice');
-      if (!visible('themeChoice') || choice.length !== 27) return false;
-      const palette = el('palette');
-      for (const option of choice.options) {
-        if (option.value === '深海溟月') continue;
-        const loaded = new Promise((resolve, reject) => {
-          palette.onload = resolve;
-          palette.onerror = () => reject(new Error('主题无法加载：' + option.value));
-        });
-        choice.value = option.value;
+      if (!el('preferences').matches(':modal') || !visible('sendKey') || visible('agentScene') ||
+          !el('modelPanel').hidden || el('modelTab').disabled || el('artTab').disabled) return false;
+      document.querySelector('.pref-nav [aria-controls="prefAppearance"]').click();
+      if (visible('sendKey')) return false;
+      const choice = el('agentScene');
+      if (!visible('agentScene') || choice.disabled || el('themeChoice') || el('palette')) return false;
+      const scenes = ['theme', '282', '182', '28', 'auto'];
+      if (choice.length !== scenes.length) return false;
+      for (const value of scenes) {
+        choice.value = value;
         choice.dispatchEvent(new Event('change'));
-        await loaded;
-        const layers = document.querySelectorAll('.thread-weave path');
-        if (!layers.length || [...layers].some(path => getComputedStyle(path).stroke === 'none')) {
-          throw new Error('主题缺少粒子色：' + option.value);
+        const light = document.querySelector('.water-light path');
+        if (getComputedStyle(light).fill === 'none' || +getComputedStyle(light).opacity || light.getAnimations().length) {
+          throw new Error('切换主题时高光应静止：' + value);
         }
-        if (!palette.sheet?.cssRules.length || getComputedStyle(document.body).backgroundImage.includes('mingyue-')) {
-          throw new Error('主题未切换：' + option.value);
-        }
+        const sea = value === 'theme' || value === 'auto';
+        const style = getComputedStyle(document.body);
+        if (choice.value !== value || !style.backgroundImage.includes(sea ? 'mingyue-shallows-light' : 'moonfold.svg') ||
+            style.getPropertyValue('--sky-hue').trim() !== (sea ? '' : value)) throw new Error('主题未切换：' + value);
       }
-      palette.onload = palette.onerror = null;
-      choice.value = '深海溟月';
-      choice.dispatchEvent(new Event('change'));
-      if (!getComputedStyle(document.body).backgroundImage.includes('mingyue-shallows-light')) return false;
       el('closePreferences').click();
       if (el('preferences').open) return false;
       el('themeToggle').click();
@@ -295,7 +360,16 @@ async function checkPage(wc, reopened) {
     await type('第二个话题');
     assert(await js(() => {
       const card = document.querySelector('.chat-input-card');
-      document.getElementById('messageInput').focus();
+      const input = document.getElementById('messageInput');
+      input.focus();
+      const inner = getComputedStyle(input);
+      if (inner.outlineStyle !== 'none' || inner.boxShadow !== 'none') {
+        throw new Error(`矩形内框: ${inner.outline}, ${inner.boxShadow}`);
+      }
+      const ring = getComputedStyle(card);
+      if (input.matches(':focus-visible') && (ring.outlineStyle !== 'solid' || !parseFloat(ring.borderRadius))) {
+        throw new Error('输入卡片缺少圆角焦点提示');
+      }
       const edge = getComputedStyle(card, '::after');
       const send = document.getElementById('sendMessageBtn');
       return !send.disabled && send.getBoundingClientRect().width >= 36 &&
@@ -331,6 +405,7 @@ async function checkPage(wc, reopened) {
     await select(1);
     await wait(idle);
     assert.match(await scenery(), /moonfold\.svg/);
+    await shot('moonfold');
     await click('#agentList button', 0);
     assert.equal(await scenery(), sea);
     await wait(idle);
@@ -362,21 +437,18 @@ async function checkPage(wc, reopened) {
       return stop.getBoundingClientRect().width > 0 && writes === 0;
     }), '忙时可停止，编辑草稿不重写历史');
     await click('#toggleInspector');
-    await settled('.thread-weave');
-    assert(await js(() => {
-      const weave = document.querySelector('.thread-weave');
-      return !weave.getClientRects().length && !weave.getAnimations({ subtree: true }).length;
-    }), '流式时仍在绘制空态折页');
+    await settled('.water-light');
+    assert(await js(darkWater), '流式时仅保留壁纸，交互光应熄灭');
     assert(await js(async () => {
-      const svg = document.querySelector('.thread-weave');
+      const svg = document.querySelector('.water-light');
       let writes = 0;
       const observer = new MutationObserver(changes => { writes += changes.length; });
-      observer.observe(svg, { subtree: true, attributes: true, attributeFilter: ['d'] });
-      svg.parentElement.dispatchEvent(new PointerEvent('pointermove', { pointerType: 'mouse' }));
+      observer.observe(svg, { subtree: true, attributes: true, childList: true });
+      document.querySelector('.chat-messages-container').dispatchEvent(new PointerEvent('pointermove', { pointerType: 'mouse' }));
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       observer.disconnect();
-      return writes === 0;
-    }), '回复期间鼠标移动不应改写粒子');
+      return writes === 0 && getComputedStyle(svg).pointerEvents === 'none' && !svg.getAnimations({ subtree: true }).length;
+    }), '回复期间鼠标移动不应改写反光层');
     await checkLight(true);
     await shot('stream');
     assert(await js(async () => {
@@ -466,6 +538,36 @@ async function checkPage(wc, reopened) {
     await wait(() => document.body.classList.contains('dark-theme'));
     assert(await checkTheme(false));
     await shot('chat');
+    if (shots && !reopened) {
+      await js(async () => {
+        const { mountMessages } = await import(new URL('./render/index.mjs', document.baseURI).href);
+        const chat = document.getElementById('chatMessages');
+        const fixture = document.createElement('div');
+        fixture.id = 'visualFixture';
+        fixture.className = 'chat-messages';
+        chat.style.display = 'none';
+        chat.after(fixture);
+        const view = mountMessages(fixture, chat.parentElement);
+        fixture.dispose = () => { view.dispose(); fixture.remove(); chat.style.removeProperty('display'); };
+        const cards = [['#52dfc3','北岸','潮位 1.24 m'],['#85beff','南湾','潮位 1.18 m'],['#c1a2ff','星港','潮位 0.93 m']];
+        const text = '<article style="background:linear-gradient(120deg,#0a1727,#152039);color:#ecf4ff;padding:24px;border-radius:16px">' +
+          '<div style="color:#8fb4dc;font-size:12px;letter-spacing:3px">OCEAN   /   03　 ·　 DEMO</div>' +
+          '<div style="font-size:25px;font-weight:700;margin:12px 0">近岸潮汐观测</div>' +
+          '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px">' +
+          cards.map(([color,name,value]) => `<div style="background:#ffffff09;padding:14px;border-radius:10px;border-top:2px solid ${color}"><b style="color:${color}">${name}</b><div style="margin-top:6px">${value}</div></div>`).join('') + '</div>' +
+          '<svg viewBox="0 0 560 160"><path d="M90 42H470 M280 42V100" stroke="#6888ad" stroke-width="2"/>' +
+          cards.map(([color], i) => `<circle cx="${90+i*190}" cy="42" r="7" fill="${color}"/>`).join('') +
+          '<rect x="185" y="90" width="190" height="52" rx="12" fill="#243958"/><text x="280" y="121" font-size="16" fill="white" text-anchor="middle">海岸观测中心</text>' +
+          '<g transform="translate(280 42)"><g><path d="M0 -16L4 -6H-4Z" fill="white"/><animateTransform attributeName="transform" type="rotate" from="0 0 0" to="360 0 0" dur="1.1s" repeatCount="indefinite"/></g></g></svg>' +
+          '<div style="font-size:13px;color:#91afce">模拟数据　·　三座测站在线，观测链路正常</div></article>';
+        view.update([{ scope:'local/demo', runId:'card', role:'assistant', state:'completed', text }]);
+        const chart = fixture.querySelector('.visual-card :is(img,canvas)');
+        if (!chart || fixture.querySelectorAll('.visual-card b').length !== 3) throw Error('视觉卡片未挂载');
+        if (chart.decode) await chart.decode();
+      });
+      await shot('visual-card');
+      await js(() => document.getElementById('visualFixture').dispose());
+    }
     await click('#toggleInspector');
     await wait(() => document.querySelector('#detailAgent').textContent === '星野' && !document.getElementById('vcpSidePane').hidden);
     const scene = await js(async () => {
@@ -514,6 +616,23 @@ async function checkPage(wc, reopened) {
       return Math.abs(r.left + r.right - innerWidth) < 2 && Math.abs(r.top + r.bottom - innerHeight) < 2;
     }), '设置终点必须为窗口正中');
     await shot('settings');
+    for (const [keyCode, id] of [['', 'prefGeneral'], ['Down', 'prefAppearance'], ['Right', 'prefArt'],
+      ['End', 'prefKeys'], ['Home', 'prefGeneral']]) {
+      if (keyCode) for (const type of ['keyDown', 'keyUp']) wc.sendInputEvent({ type, keyCode });
+      await wait(page => document.activeElement.matches(`.pref-nav [aria-controls="${page}"][aria-current="page"]`), id);
+      assert(await js(page => {
+        const nav = document.querySelector('.pref-nav');
+        const body = document.getElementById(page);
+        const rect = body.getBoundingClientRect();
+        const menu = nav.getBoundingClientRect();
+        return nav.querySelectorAll('[aria-current]').length === 1 &&
+          [...nav.children].every(button => {
+            const panel = document.getElementById(button.getAttribute('aria-controls'));
+            return panel.hidden === (panel !== body) && !!panel.getClientRects().length === (panel === body);
+          }) && rect.width > 0 && rect.height > 0 && Math.abs(menu.right - rect.left) <= 1 &&
+          Math.abs(menu.top - rect.top) <= 1 && Math.abs(menu.bottom - rect.bottom) <= 1;
+      }, id), `设置单页或菜单错位：${id}`);
+    }
     console.log('settings leave', await genie(false));
     await settled('#preferences');
     // HTMLElement.click() bypasses the modal backdrop; exercise Chromium hit testing.
@@ -605,34 +724,57 @@ async function checkPage(wc, reopened) {
     assert(await js(() => !document.querySelector('#messageInput').disabled && document.activeElement.id === 'messageInput' &&
       document.querySelector('#firstStep').hidden && !document.querySelector('#topicList').childElementCount &&
       document.querySelector('#sendMessageBtn').disabled && !document.querySelector('#chatMessages').childElementCount));
-    const particles = await js(() => {
-      const group = document.querySelector('.thread-weave');
-      const paths = [...group.children];
-      const animations = group.getAnimations({ subtree: true });
-      if (document.hasFocus() && !matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)').matches) {
-        if (!animations.length || animations.length !== paths.length) return null;
-        for (const a of animations) { a.pause(); a.currentTime = 100; }
-      }
-      return { paths: paths.length, points: paths.reduce((n,p) => n + p.getAttribute('d').split('M').length - 1, 0), animations: animations.length };
-    });
-    assert(particles?.points > particles?.paths, '粒子入场缺失');
-    console.log('particles', particles);
-    if (particles.animations) {
-      await shot('gather');
-      await js(() => document.querySelector('.thread-weave').getAnimations({ subtree: true }).forEach(a => a.play()));
-    }
+    assert(await js(darkWater), '新建助手时无入场扫光');
     await shot('first-topic');
-    assert(await js(() => document.querySelector('.thread-weave').getBoundingClientRect().width > 0));
     await js(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: ',', ctrlKey: true, cancelable: true }));
+      if (!preferences.open || prefGeneral.hidden) throw new Error('快捷键未打开通用页');
+      document.querySelector('.pref-nav [aria-controls="prefAppearance"]').click();
       const picker = document.getElementById('agentScene');
       picker.value = '28';
       picker.dispatchEvent(new Event('change'));
+      closePreferences.click();
     });
+    await settled('#preferences');
+    await settled('#vcpSidePane');
+    await shot('sunset');
+    await checkGlint('star');
     await change('renameAgent', '潮汐');
-    await change('createTopic', '随想录');
-    await wait(idle);
+    await click('#createTopic');
+    assert(await js(() => !directoryEditor.open && document.activeElement === messageInput && topicList.childElementCount === 1 &&
+      topicList.querySelector('.active [aria-current]')?.title === '新话题' && renameTopic.disabled));
+    await type('潮汐的颜色。下一句不作标题');
+    await click('#sendMessageBtn');
+    await wait(() => document.querySelector('#chatMessages .assistant[data-state="completed"]'));
+    assert(await js(() => topicList.childElementCount === 1 && topicName.textContent === '潮汐的颜色'));
     await type('新话题草稿');
-    await change('renameTopic', '<未发送>');
+    await change('renameTopic', '<已改名>');
+    await js(() => {
+      railQuery.value = '不匹配';
+      railQuery.dispatchEvent(new Event('input'));
+      document.querySelector('[data-section="topics"]').click();
+    });
+    await click('#quickNewTopicBtn');
+    assert(await js(() => !directoryEditor.open && document.activeElement === messageInput && !messageInput.value &&
+      !railQuery.value && !topicList.hidden && topicList.childElementCount === 2 && !chatMessages.childElementCount &&
+      topicList.querySelectorAll('[aria-current]').length === 1 && topicList.querySelector('.active [aria-current]')?.title === '新话题' &&
+      renameTopic.disabled && runMode.disabled));
+    await type('独立空白稿');
+    await click('#createTopic');
+    assert.equal(await draft(), '独立空白稿');
+    await click('#topicList button');
+    await wait(idle);
+    assert.equal(await draft(), '新话题草稿');
+    await click('#topicList button', 1);
+    assert.equal(await draft(), '独立空白稿');
+    await js(() => { topicList.lastElementChild.dataset.probe = 'draft'; });
+    await click('#sendMessageBtn');
+    await wait(() => document.querySelector('#chatMessages .assistant[data-state="completed"]'));
+    assert(await js(() => topicList.childElementCount === 2 && topicName.textContent === '独立空白稿' &&
+      topicList.lastElementChild.dataset.probe === 'draft' && topicList.querySelector('[aria-current]').title === '独立空白稿' &&
+      !chatMessages.textContent.includes('潮汐的颜色')));
+    await click('#topicList button');
+    await wait(idle);
     assert.equal(await draft(), '新话题草稿');
     await change('createAgent', '2');
     await type('首发不取名');
@@ -643,7 +785,29 @@ async function checkPage(wc, reopened) {
     assert.equal(await draft(), '新话题草稿');
     await click('#agentList button', 3);
     assert.equal(await draft(), '首发不取名');
-    await settled('.thread-weave');
+    await click('#nextUiAccountSettingsBtn');
+    await settled('#preferences');
+    await click('#artTab');
+    assert(await js(() => artTab.ariaCurrent === 'page' && agentArt.getClientRects().length &&
+      prefGeneral.hidden && modelPanel.hidden), '助手图像未独立显示');
+    for (const kind of ['Avatar', 'Cover']) {
+      await wait(k => !document.getElementById('pick' + k).disabled, kind);
+      await click('#pick' + kind);
+      await wait(k => !document.getElementById('reset' + k).disabled, kind);
+    }
+    await js(async () => {
+      for (const selector of ['#agentList .active .avatar', '#avatarPreview', '#coverPreview', '#inspectorHome .portrait']) {
+        const style = getComputedStyle(document.querySelector(selector));
+        const bg = selector.endsWith('.portrait') ? style.content : style.backgroundImage;
+        if (!bg.includes('blob:')) throw new Error(selector + ': ' + document.getElementById('agentArt').innerText);
+        const image = new Image();
+        image.src = bg.slice(5, -2);
+        await image.decode();
+      }
+    });
+    await click('#closePreferences');
+    await settled('#preferences');
+    await settled('.water-light');
     assert.equal(await js(() => document.querySelectorAll('#topicList button').length), 0);
     assert(await js(() => {
       const send = document.getElementById('sendMessageBtn');
@@ -656,12 +820,14 @@ async function checkPage(wc, reopened) {
     await select(1);
     await wait(idle);
     assert.equal(await draft(), '改名不丢稿');
+    assert(await js(() => !document.querySelector('#chatMessages.has-agent-avatar, #inspectorHome.has-agent-cover')));
   }
   await select(2);
   await wait(idle);
   assert.equal(await draft(), reopened ? '' : '新话题草稿');
   assert(await js(() => document.querySelector('#currentChatAgentName').textContent === '潮汐' &&
-    document.querySelector('#topicName').textContent === '<未发送>' && !document.querySelector('#chatMessages').childElementCount));
+    document.querySelector('#topicName').textContent === '<已改名>' && document.querySelector('#topicList').childElementCount === 2 &&
+    document.querySelector('#chatMessages').textContent.includes('潮汐的颜色') && !document.querySelector('#chatMessages').textContent.includes('独立空白稿')));
   if (reopened) {
     await select(3);
     await wait(idle);
@@ -671,6 +837,18 @@ async function checkPage(wc, reopened) {
     await select(2);
     await wait(idle);
     console.log('PASS REG / create / rename / empty agent / same-name isolation / reopen / first send once');
+    await select(3);
+    await wait(idle);
+    await wait(() => document.querySelector('#inspectorHome.has-agent-cover') && document.querySelector('#chatMessages.has-agent-avatar .assistant .chat-avatar'));
+    assert(await js(() => getComputedStyle(document.querySelector('.assistant .chat-avatar')).backgroundImage.includes('blob:') &&
+      getComputedStyle(document.querySelector('#inspectorHome .portrait')).maskImage.includes('linear-gradient')));
+    await click('#resetAvatar');
+    await wait(() => !document.querySelector('#chatMessages.has-agent-avatar'));
+    await click('#resetCover');
+    await wait(() => !document.querySelector('#inspectorHome.has-agent-cover'));
+    await select(2);
+    await wait(idle);
+    console.log('PASS agent avatar / cover / Blob decode / isolation / reopen / reset');
     await click('#pickImage');
     await wait(() => !!document.querySelector('#attachmentPreviewArea canvas'));
     await select(1);
@@ -710,6 +888,42 @@ async function checkPage(wc, reopened) {
     await shot('narrow');
     await checkSlide('vcpSidePane', 'toggleInspector');
     await shot('inspector-narrow');
+    const covers = await js(async () => {
+      const home = document.getElementById('inspectorHome');
+      const art = home.querySelector('.portrait');
+      const sizes = [];
+      for (const [w, h] of [[320, 560], [560, 320]]) {
+        const canvas = document.createElement('canvas');
+        canvas.width = w; canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.fillRect(0, 0, w, h);
+        const url = URL.createObjectURL(await new Promise(resolve => canvas.toBlob(resolve)));
+        try {
+          const img = new Image();
+          img.src = url;
+          await img.decode();
+          home.style.setProperty('--agent-cover', `url("${url}")`);
+          home.classList.add('has-agent-cover');
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          const box = art.getBoundingClientRect();
+          const style = getComputedStyle(art);
+          const stops = Array.from(style.maskImage.matchAll(/([\d.]+)%/g), m => Number(m[1]));
+          if (style.objectFit !== 'contain' || !style.maskImage.includes('linear-gradient') ||
+              !(stops[0] <= 45 && stops.at(-1) - stops[0] >= 45) ||
+              Math.abs(box.top - home.getBoundingClientRect().top) > 1 || box.bottom > document.getElementById('inspectorTitle').getBoundingClientRect().top + 1) {
+            throw new Error('自定义封面裁切或遮挡标题');
+          }
+          sizes.push([box.width, box.height]);
+        } finally {
+          home.classList.remove('has-agent-cover');
+          home.style.removeProperty('--agent-cover');
+          URL.revokeObjectURL(url);
+        }
+      }
+      return sizes;
+    });
+    console.log('portrait / landscape', covers);
+    assert(covers[0][1] > covers[0][0] * 564 / 768 && Math.abs(covers[1][1] - covers[1][0] * 320 / 560) < 1);
     await click('#hideInspector');
     await js(() => { document.getElementById('chatMessages').parentElement.scrollTop = 0; });
     await js(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
@@ -758,6 +972,15 @@ async function checkPage(wc, reopened) {
     }), '侧栏焦点、页签切换或输入法 Esc 异常');
     console.log('PASS narrow sidebar / preview cleared on scope change');
     await settled('#sidebar');
+    const tidePosition = () => js(() => {
+      const style = getComputedStyle(document.body);
+      const m = document.querySelector('.water-light').getScreenCTM();
+      return [style.backgroundAttachment, style.backgroundPosition, style.backgroundSize, m.e, m.f, m.a, m.d];
+    });
+    const rest = await tidePosition();
+    assert.deepEqual(rest.slice(0, 3), ['fixed, fixed', '50% 50%, 50% 50%', 'cover, cover']);
+    await type('继续\n'.repeat(7));
+    const typing = await tidePosition();
     await type('继续');
     await click('#sendMessageBtn');
     await wait(idle);
@@ -770,6 +993,10 @@ async function checkPage(wc, reopened) {
     });
     await wait(() => document.querySelector('#turns button:last-child[aria-current]') &&
       document.querySelectorAll('#turns button').length === 2);
+    const bottom = await tidePosition();
+    console.log('tide geometry', { rest, typing, bottom });
+    assert.deepEqual(typing, rest, '多行输入不能挤动壁纸潮光');
+    assert.deepEqual(bottom, rest, '消息增加及滚动不能带走壁纸潮光');
     const tick = await js(() => {
       const box = document.querySelector('#turns button').getBoundingClientRect();
       return { x: Math.round(box.right - 5), y: Math.round(box.top + box.height / 2) };
@@ -780,9 +1007,12 @@ async function checkPage(wc, reopened) {
     for (const type of ['mouseDown', 'mouseUp']) wc.sendInputEvent({ type, ...tick, button: 'left', clickCount: 1 });
     await wait(() => document.querySelector('#turns button:first-child[aria-current]') &&
       document.querySelector('#chatMessages').parentElement.scrollTop < 50);
+    assert.deepEqual(await tidePosition(), rest, '跳到首轮时壁纸潮光位置应保持不变');
     await select(2);
     await wait(idle);
-    assert(await js(() => document.querySelector('#turns').hidden && !document.querySelector('#turns button')));
+    await click('#quickNewTopicBtn');
+    assert(await js(() => !document.querySelector('#chatMessages').childElementCount &&
+      document.querySelector('#turns').hidden && !document.querySelector('#turns button')));
     console.log('PASS turn navigation / preview / jump / empty scope');
   }
 }
@@ -801,10 +1031,11 @@ app.whenReady().then(async () => {
       writeFileSync(file, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64'));
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] });
     }
-    await open(root, false);
+    const display = checking ? runSmoke.testDisplay() : undefined;
+    await open(root, false, display);
     if (checking) {
-      await open(root, true);
-      console.log('PASS VChat / sandbox / scopes / drafts / stop / rich text / 27 themes / reopen');
+      await open(root, true, display);
+      console.log('PASS VChat / sandbox / scopes / drafts / stop / rich text / assistant themes / reopen');
     }
   } finally {
     rmSync(root, { recursive: true, force: true, maxRetries: 3 });

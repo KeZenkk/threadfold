@@ -1,8 +1,6 @@
 /* style.css - Main Entry Point */
 @layer vcp-ui.legacy, vcp-ui.next-shell, vcp-ui.tokens, vcp-ui.base, vcp-ui.components, vcp-ui.utilities, vcp-ui.appearance;
 
-@import url('./vendor/atom-one-dark.min.css') layer(vcp-ui.legacy);
-@import url('./vendor/atom-one-light.min.css') layer(vcp-ui.legacy);
 @import url('./styles/base.css') layer(vcp-ui.legacy);
 @import url('./styles/layout.css') layer(vcp-ui.legacy);
 @import url('./styles/components.css') layer(vcp-ui.legacy);

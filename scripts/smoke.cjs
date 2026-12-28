@@ -1,5 +1,6 @@
 'use strict';
-if (!process.versions.electron) return require('./run-smoke.cjs')(__filename);
+const runSmoke = require('./run-smoke.cjs');
+if (!process.versions.electron) return runSmoke(__filename);
 const { app } = require('electron');
 const assert = require('node:assert/strict');
 const { once } = require('node:events');
@@ -13,7 +14,9 @@ app.on('window-all-closed', () => {});
 const deadline = setTimeout(() => { console.error('directory smoke timeout'); app.exit(1); }, 45000);
 
 async function exercise(root) {
-  let win = await openWindow(root);
+  const display = runSmoke.testDisplay();
+  const open = () => openWindow(root, undefined, root, display);
+  let win = await open();
   const js = source => win.webContents.executeJavaScript(source);
   assert.equal(win.webContents.session.isSpellCheckerEnabled(), false);
   const url = win.webContents.getURL();
@@ -77,7 +80,17 @@ async function exercise(root) {
   assert.equal(await js(`document.getElementById('messageInput').disabled`), false);
   assert.equal(await js(`document.getElementById('firstStep').hidden && document.activeElement.id`), 'messageInput');
   assert.equal(await js(`document.getElementById('sendMessageBtn').disabled`), true);
-  await submitDialog('createTopic', topicName);
+  const chat = `document.querySelector('#chatMessages').textContent`;
+  const send = async text => {
+    await js(`(() => { const input = document.querySelector('#messageInput');
+      input.value = ${JSON.stringify(text)}; input.dispatchEvent(new Event('input',{bubbles:true})); })()`);
+    await click('sendMessageBtn');
+    await wait(`${chat}.includes('${text}') && ${ready}`);
+  };
+  await click('createTopic');
+  assert(await js(`!directoryEditor.open && topicList.querySelector('[aria-current]')?.title === '新话题'`));
+  assert.deepEqual(await js(`foldRegistry.listAgents().then(([a]) => foldRegistry.listTopics(a.id))`), []);
+  await send(topicName);
   await wait(hasTopicAndInput);
   assert.equal(await js("document.getElementById('firstStep').hidden && document.activeElement.id"), 'messageInput');
   assert.equal(await js(`document.querySelectorAll('#agentList button').length`), 1);
@@ -104,19 +117,14 @@ async function exercise(root) {
   await submitDialog('renameTopic', '话题二');
   await checkRenamed();
   await close();
-  win = await openWindow(root);
+  win = await open();
   await checkRenamed();
-  const chat = `document.querySelector('#chatMessages').textContent`;
-  const send = async text => {
-    await js(`(() => { const input = document.querySelector('#messageInput');
-      input.value = ${JSON.stringify(text)}; input.dispatchEvent(new Event('input',{bubbles:true})); })()`);
-    await click('sendMessageBtn');
-    await wait(`${chat}.includes('${text}') && ${ready}`);
-  };
   await send('ONLY_FIRST');
   await submitDialog('createAgent', '助手丙');
   await wait(`document.querySelectorAll('#agentList button').length === 2`);
-  await submitDialog('createTopic', '话题二');
+  await click('createTopic');
+  await send('ONLY_SECOND');
+  await submitDialog('renameTopic', '话题二');
   await wait(`${hasTopicAndInput} && !${chat}.includes('ONLY_FIRST')`);
   const other = (await js('foldRegistry.listAgents()')).find(row => row.id !== agent.id);
   const [second] = await js(`foldRegistry.listTopics('${other.id}')`);
@@ -124,7 +132,6 @@ async function exercise(root) {
   assert.notEqual(second.scope, topic.scope);
   assert.equal((await js(`foldRegistry.select('${other.id}','${topic.id}')`)).error, 'FORBIDDEN');
   assert.ok(!(await js(chat)).includes('ONLY_FIRST'));
-  await send('ONLY_SECOND');
   const verify = async () => {
     await wait(hasTopicAndInput);
     for (const [name, own, foreign] of [['助手乙','ONLY_FIRST','ONLY_SECOND'], ['助手丙','ONLY_SECOND','ONLY_FIRST']]) {
@@ -136,7 +143,7 @@ async function exercise(root) {
   };
   await verify();
   await close();
-  win = await openWindow(root);
+  win = await open();
   await verify();
   console.log('PASS U02 directory creation, rename, stable IDs, ownership and same-name history isolation across reopen');
   const { readFile, rename } = require('node:fs/promises');
@@ -190,7 +197,7 @@ async function exercise(root) {
   const single = async () => assert.equal((await js(chat)).split(last.assistant).length, 2);
   await single();
   await close();
-  win = await openWindow(root);
+  win = await open();
   await verify();
   await single();
   assert.deepEqual(await disk(), saved);
@@ -205,7 +212,7 @@ async function exercise(root) {
   assert.equal(completed.turns.length, saved.turns.length + 1);
   assert.equal(completed.turns.at(-1).runId, ack.runId);
   await close();
-  win = await openWindow(root);
+  win = await open();
   await wait(ready);
   await js(`foldRegistry.select('${other.id}','${second.id}')`);
   const retried = await js(replay);
@@ -251,7 +258,7 @@ async function exercise(root) {
   }));
   await require('node:fs/promises').writeFile(join(dir, 'history.json'),
     JSON.stringify({ version: 1, revision: 2 * turns.length, turns }));
-  win = await openWindow(root);
+  win = await open();
   await wait(hasTopicAndInput);
   await switchTo('助手丙');
   await wait(`${chat}.includes('回复 512') && ${ready}`);
@@ -267,12 +274,25 @@ async function exercise(root) {
   assert.equal(tail.count, 1024);
   assert.ok(tail.top >= tail.min && tail.bottom <= tail.max + 1, `latest reply outside chat: ${JSON.stringify(tail)}`);
   console.log('PASS JOIN latest reply visible in 512-turn history', tail);
+  await js(`(() => {
+    const port = document.getElementById('chatMessages').parentElement;
+    port.scrollTo({ top: 0, behavior: 'instant' });
+    port.dispatchEvent(new Event('scroll'));
+  })()`);
+  await wait(`!document.getElementById('jumpBottom').hidden`);
+  await click('jumpBottom');
+  await wait(`document.getElementById('jumpBottom').hidden`);
+  console.log('PASS scroll-to-bottom capsule shows on upward scroll and hides at tail');
+  await type('第513轮');
+  await enter();
+  await wait(`${chat}.includes('离线回声 · 第513轮') && ${ready}`);
+  assert.equal((await disk()).turns.length, 513);
   await close();
   // Restore the actual pending checkpoint captured before the failed save above.
   await require('node:fs/promises').writeFile(join(dir, 'history.json'), JSON.stringify(pending));
   let recovered;
   for (let i = 0; i < 2; i++) {
-    win = await openWindow(root);
+    win = await open();
     await verify();
     const snapshot = await js(`fold.snapshot('${second.scope}')`);
     assert.equal(snapshot.live, null);
@@ -288,6 +308,31 @@ async function exercise(root) {
     recovered = state;
   }
   console.log('PASS A06 pending checkpoint interrupted once, no resend on two reopens');
+  win = await open();
+  await wait(hasTopicAndInput);
+  await switchTo('助手丙');
+  await wait(`${chat}.includes('ONLY_SECOND') && ${ready}`);
+  await js(`(() => {
+    const item = document.querySelector('#chatMessages > .message-item.user[data-state="interrupted"]');
+    item.scrollIntoView({ block: 'center', behavior: 'instant' });
+    item.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
+  })()`);
+  await wait(`!document.getElementById('msgActions').hidden && !document.getElementById('resendMsgBtn').hidden && !document.getElementById('copyMsgBtn').hidden`);
+  await click('resendMsgBtn');
+  await wait(`${chat}.includes(${JSON.stringify('离线回声 · ' + last.user)}) && ${ready}`);
+  await click('deleteTopic');
+  await wait(`Boolean(document.querySelector('dialog[open]'))`);
+  await click('saveEntry');
+  await wait(`!document.querySelector('dialog[open]') && document.querySelectorAll('#topicList button').length === 0`);
+  const fsStat = p => require('node:fs/promises').stat(p).then(() => true, () => false);
+  assert.equal(await fsStat(dir), false, '删除话题后磁盘目录须同步清理');
+  await click('deleteAgent');
+  await wait(`Boolean(document.querySelector('dialog[open]'))`);
+  await click('saveEntry');
+  await wait(`!document.querySelector('dialog[open]') && document.querySelectorAll('#agentList button').length === 1 && ${chat}.includes('ONLY_FIRST')`);
+  assert.equal(await fsStat(join(root, 'agents', other.id)), false, '删除助手后角色目录须同步清理');
+  await close();
+  console.log('PASS hover message actions, interrupted retry, and cascade topic/agent deletion');
   console.log('PASS U03 synthetic IME, newline, draft, stop, failed save, retry and reopen');
 }
 

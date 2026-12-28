@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { isId, isText } from './history.mjs';
+import { hasImages, isId, isText, sameImages } from './history.mjs';
 import { respond } from './agent.mjs';
 import { createInk } from './ink.mjs';
 
@@ -71,6 +71,7 @@ export function createSession(history, notify = () => {}, executor = respond, de
     const live = run && run.phase !== 'starting' ? {
       runId: run.runId, seq: run.seq, phase: run.phase, text: run.text,
     } : null;
+    if (live && run.activity) live.activity = run.activity;
     if (known !== undefined && known === history.revision) return { revision: known, live };
     const doc = history.read();
     for (const turn of doc.turns) {
@@ -100,11 +101,20 @@ export function createSession(history, notify = () => {}, executor = respond, de
     else revoked?.addEventListener('abort', revoke, { once: true });
     const timer = deadline == null ? undefined : setTimeout(() => run.controller.abort('timeout'), deadline);
     const aborted = Promise.withResolvers();
-    const interrupt = () => aborted.resolve(null);
+    function activity(label) {
+      if (active !== run || run.phase !== 'running' || (signal.aborted && label) || (run.activity ?? '') === label) return;
+      run.activity = label;
+      publish(run, 'activity');
+    }
+    const interrupt = () => {
+      aborted.resolve(null);
+      if (run.activity) activity('');
+    };
     signal.addEventListener('abort', interrupt, { once: true });
     function delta(chunk, mode) {
       if (!running(run.runId)) return;
       if (typeof chunk !== 'string') return run.controller.abort('invalid');
+      if (run.activity && chunk) run.activity = '';
       if (mode === 'replace') {
         if (run.text === chunk) return;
         run.text = chunk;
@@ -113,7 +123,7 @@ export function createSession(history, notify = () => {}, executor = respond, de
     }
     try {
       signal.throwIfAborted();
-      const input = { history: history.read(), runId: run.runId, signal, delta, meterScope };
+      const input = { history: history.read(), runId: run.runId, signal, delta, activity, meterScope };
       if (run.inbox) input.inbox = run.inbox;
       if (ink) input.ink = run.ink = ink.begin(run.runId, signal);
       const answer = await Promise.race([aborted.promise, execute(input)]);
@@ -129,9 +139,10 @@ export function createSession(history, notify = () => {}, executor = respond, de
         if (publicFailures.has(code)) failures.set(run.runId, code);
         else if (typeof code === 'string' && /^HTTP_5\d\d$/.test(code)) failures.set(run.runId, 'HTTP_5XX');
       }
-      run.text = '';
+      if (run.status === 'cancelled') run.text = '';
     } finally {
       run.inbox?.close();
+      if (run.activity) activity('');
       clearTimeout(timer);
       revoked?.removeEventListener('abort', revoke);
       signal.removeEventListener('abort', interrupt);
@@ -140,10 +151,15 @@ export function createSession(history, notify = () => {}, executor = respond, de
   }
   function send(input) {
     if (closing) return { error: 'CLOSED' };
-    const { requestId, user, revision } = input;
-    if (!isId(requestId) || !isText(user) || !Number.isSafeInteger(revision) || revision < 0) return { error: 'INVALID' };
-    if (active?.requestId === requestId) return active.user === user ? active.ack : { error: 'CONFLICT' };
-    const prior = history.receipt(requestId, user);
+    const { requestId, user, images, revision } = input;
+    const validContent = images === undefined
+      ? isText(user)
+      : (hasImages(images) && typeof user === 'string' && (isText(user) || user === ''));
+    if (!isId(requestId) || !validContent || !Number.isSafeInteger(revision) || revision < 0) return { error: 'INVALID' };
+    if (active?.requestId === requestId) {
+      return (active.user === user && sameImages(active.images, images)) ? active.ack : { error: 'CONFLICT' };
+    }
+    const prior = history.receipt(requestId, user, images);
     if (prior) return prior;
     if (active) return { error: active.phase === 'unsaved' ? 'UNSAVED' : 'BUSY' };
     if (revision !== history.revision) return { error: 'STALE' };
@@ -152,10 +168,10 @@ export function createSession(history, notify = () => {}, executor = respond, de
       ink?.clear();
       ink = binding.ink ? createInk(binding.ink, binding.revoked) : undefined;
     }
-    const run = { requestId, user, runId: randomUUID(), controller: new AbortController(),
+    const run = { requestId, user, ...(images ? { images } : {}), runId: randomUUID(), controller: new AbortController(),
       revision: revision + 1, phase: 'starting', seq: 0, text: '' };
     active = run;
-    run.ack = history.begin({ requestId, user, revision }, run.runId).then(() => {
+    run.ack = history.begin({ requestId, user, ...(images ? { images } : {}), revision }, run.runId).then(() => {
       if (binding.revoked?.aborted || run.controller.signal.aborted) {
         run.status = 'cancelled';
         run.done = commit(run);

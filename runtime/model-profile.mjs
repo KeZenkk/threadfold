@@ -1,7 +1,7 @@
 import { types } from 'node:util';
 
 const REQUIRED_KEYS = ['baseUrl', 'modelId', 'contextWindow'];
-const ALLOWED_KEYS = new Set([...REQUIRED_KEYS, 'temperature', 'maxTokens']);
+const ALLOWED_KEYS = new Set([...REQUIRED_KEYS, 'temperature', 'maxTokens', 'modelIds', 'reasoningEffort']);
 const MODEL_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
 const BASE_URL_RE = /^([Hh][Tt][Tt][Pp][Ss]?):\/\/(\[[0-9a-fA-F:.]+\]|[^/:]+)(?::([1-9][0-9]{0,4}))?(\/v1\/?)$/;
 const HOST_LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
@@ -14,6 +14,12 @@ function forbidden() {
   throw new Error('FORBIDDEN');
 }
 
+function readOwnData(input, key) {
+  const desc = Object.getOwnPropertyDescriptor(input, key);
+  if (!desc || !desc.enumerable || !Object.hasOwn(desc, 'value')) invalidProfile();
+  return desc.value;
+}
+
 function readPlainConfig(input) {
   if (input === null || typeof input !== 'object' || types.isProxy(input)) invalidProfile();
   const proto = Object.getPrototypeOf(input);
@@ -21,12 +27,7 @@ function readPlainConfig(input) {
   const values = Object.create(null);
   for (const key of Reflect.ownKeys(input)) {
     if (typeof key !== 'string' || !ALLOWED_KEYS.has(key)) invalidProfile();
-    const desc = Object.getOwnPropertyDescriptor(input, key);
-    if (!desc || !desc.enumerable || !Object.hasOwn(desc, 'value') ||
-        Object.hasOwn(desc, 'get') || Object.hasOwn(desc, 'set')) {
-      invalidProfile();
-    }
-    values[key] = desc.value;
+    values[key] = readOwnData(input, key);
   }
   for (const key of REQUIRED_KEYS) {
     if (!Object.hasOwn(values, key)) invalidProfile();
@@ -34,7 +35,7 @@ function readPlainConfig(input) {
   return values;
 }
 
-function normalizeBaseUrl(raw) {
+export function normalizeBaseUrl(raw) {
   if (typeof raw !== 'string' || raw.length === 0 || raw.length > 512) invalidProfile();
   for (let i = 0; i < raw.length; i++) {
     const code = raw.charCodeAt(i);
@@ -75,8 +76,33 @@ function normalizeBaseUrl(raw) {
   return `${parsed.origin}/v1`;
 }
 
+export function isModelId(value) {
+  return typeof value === 'string' && MODEL_ID_RE.test(value);
+}
+
 export function validateModelId(value) {
-  if (typeof value !== 'string' || !MODEL_ID_RE.test(value)) invalidProfile();
+  if (!isModelId(value)) invalidProfile();
+  return value;
+}
+
+function snapshotModelIds(value, modelId) {
+  if (types.isProxy(value) || !Array.isArray(value) || Object.getPrototypeOf(value) !== Array.prototype) {
+    invalidProfile();
+  }
+  // Only the dense own indices and the array's length are allowed.
+  if (Reflect.ownKeys(value).length !== value.length + 1) invalidProfile();
+  const ids = new Set();
+  for (let i = 0; i < value.length; i++) {
+    const id = validateModelId(readOwnData(value, i));
+    if (ids.has(id)) invalidProfile();
+    ids.add(id);
+  }
+  if (!ids.has(modelId)) invalidProfile();
+  return Object.freeze([...ids]);
+}
+
+export function validateReasoningEffort(value) {
+  if (value !== 'low' && value !== 'medium' && value !== 'high') invalidProfile();
   return value;
 }
 
@@ -94,7 +120,7 @@ function validateTemperature(value) {
   return Object.is(value, -0) ? 0 : value;
 }
 
-function validateApiKey(value) {
+export function validateApiKey(value) {
   if (typeof value !== 'string' || value.length < 1 || value.length > 4096) invalidProfile();
   for (let i = 0; i < value.length; i++) {
     const code = value.charCodeAt(i);
@@ -130,7 +156,7 @@ export async function discoverModels(base, key, caller) {
   if (!Array.isArray(payload?.data)) throw new Error('DISCOVERY_FORMAT');
   const ids = new Set();
   for (const row of payload.data) {
-    if (typeof row?.id === 'string' && MODEL_ID_RE.test(row.id) && !row.id.includes(key)) ids.add(row.id);
+    if (isModelId(row?.id) && !row.id.includes(key)) ids.add(row.id);
     if (ids.size === 512) break;
   }
   if (!ids.size) throw new Error('DISCOVERY_EMPTY');
@@ -139,7 +165,8 @@ export async function discoverModels(base, key, caller) {
 
 // Keep the controller private and the profile's public three-key contract intact.
 const revocations = new WeakMap();
-export const profileRevocation = profile => revocations.get(profile);
+// Model variants share the same credential closure, not the same config object.
+export const profileRevocation = profile => revocations.get(profile.authorize);
 
 // Trusted main-process configuration and in-memory credential holder.
 export function createModelProfile(config, apiKey) {
@@ -151,6 +178,10 @@ export function createModelProfile(config, apiKey) {
   if (Object.hasOwn(values, 'maxTokens') && tokenCount(values.maxTokens, 1) >= contextWindow) invalidProfile();
 
   const normalized = { baseUrl, modelId, contextWindow };
+  if (Object.hasOwn(values, 'modelIds')) normalized.modelIds = snapshotModelIds(values.modelIds, modelId);
+  if (Object.hasOwn(values, 'reasoningEffort')) {
+    normalized.reasoningEffort = validateReasoningEffort(values.reasoningEffort);
+  }
   if (Object.hasOwn(values, 'temperature') && values.temperature !== undefined) {
     normalized.temperature = validateTemperature(values.temperature);
   }
@@ -177,6 +208,6 @@ export function createModelProfile(config, apiKey) {
     authorize: Object.freeze(authorize),
     revoke: Object.freeze(revoke),
   });
-  revocations.set(profile, controller.signal);
+  revocations.set(authorize, controller.signal);
   return profile;
 }

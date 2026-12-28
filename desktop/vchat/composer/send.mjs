@@ -4,7 +4,7 @@
 // Threadfold 只接 fold，不接旧桥、队列或 DOM。
 
 const labels = {
-  loading: '正在读页…', idle: '就绪', sending: '提交中…', running: '回复中 · 可继续写草稿',
+  loading: '正在读页…', idle: '就绪', sending: '发送中', running: '正在回复',
   saving: '正在保存…', unsaved: '未保存，请重试或先复制结果。',
 };
 const errors = {
@@ -13,24 +13,32 @@ const errors = {
   CLOSED: '正在关闭，请保存后重开。', UNSAVED: labels.unsaved,
 };
 
-function row(scope, runId, role, text, state, prior, failure) {
+import { sameRowImages } from '../render/bubble.mjs';
+
+function row(scope, runId, role, text, state, prior, activity, failure, images) {
   // select() clears history on scope changes. Never assume a revision is append-only.
-  if (prior && prior.runId === runId && prior.role === role && prior.state === state && prior.text === text && prior.failure === failure) return prior;
-  return Object.freeze({ scope, runId, role, text, state, ...(failure ? { failure } : {}) });
+  if (prior && prior.runId === runId && prior.role === role && prior.state === state &&
+      prior.text === text && prior.failure === failure && sameRowImages(prior.images, images)) return prior;
+  const item = { scope, runId, role, text, state };
+  if (activity) item.activity = activity;
+  if (failure) item.failure = failure;
+  if (images?.length) item.images = Object.freeze(images.map(img => Object.freeze({ ...img })));
+  return Object.freeze(item);
 }
 
 function project(scope, turns, prior) {
   const rows = [];
-  for (const { runId, user, status, assistant, failure } of turns) {
-    rows.push(row(scope, runId, 'user', user, status, prior[rows.length], failure));
-    if (status === 'completed') rows.push(row(scope, runId, 'assistant', assistant, status, prior[rows.length]));
+  for (const { runId, user, images, status, assistant, partial, failure } of turns) {
+    rows.push(row(scope, runId, 'user', user, status, prior[rows.length], undefined, failure, images));
+    const text = status === 'completed' ? assistant : partial;
+    if (text) rows.push(row(scope, runId, 'assistant', text, status, prior[rows.length]));
   }
   return Object.freeze(rows);
 }
 
 // 只有最后一轮能活动。finish 先公布终态、live 后退出，同轮此时只显示历史。
 function showsDraft(last, run) {
-  return run?.text && (run.runId !== last?.runId || last.state === 'pending');
+  return (run?.phase === 'running' || run?.text || run?.activity) && (run.runId !== last?.runId || last.state === 'pending');
 }
 
 export function createSend(fold, onState, onRows, { splitDraft = false } = {}) {
@@ -40,18 +48,21 @@ export function createSend(fold, onState, onRows, { splitDraft = false } = {}) {
   let disposed = false;
 
   function canSend() {
-    return (current.create || revision >= 0) && !readError && !current.sending && !live && !!current.text.trim();
+    return (current.create || revision >= 0) && !readError && !current.sending && !live &&
+      (!!current.text.trim() || !!current.images?.length);
   }
 
   function publish() {
-    const { scope, text, sending, error } = current;
+    const { scope, text, images = [], sending, error } = current;
     let phase = sending ? 'sending' : 'idle';
     if (error) phase = 'error';
     if (!current.create && revision < 0) phase = 'loading';
     if (readError) phase = 'error';
     if (live) phase = live.phase;
     const issue = readError || operation?.error || (phase === 'error' && error);
-    onState({ scope, text, canSend: canSend(), phase, status: issue || labels[phase], attention: !!issue });
+    const payload = { scope, text, canSend: canSend(), phase, status: issue || labels[phase], attention: !!issue };
+    if (images.length) payload.images = images;
+    onState(payload);
   }
 
   function apply(doc) {
@@ -64,10 +75,10 @@ export function createSend(fold, onState, onRows, { splitDraft = false } = {}) {
     readError = '';
     const stageChanged = previous?.runId !== live?.runId || previous?.phase !== live?.phase;
     if (stageChanged) operation = null;
-    if (changed || stageChanged || previous?.text !== live?.text) {
+    if (changed || stageChanged || previous?.text !== live?.text || previous?.activity !== live?.activity) {
       const last = history.at(-1);
       if (showsDraft(last, live)) {
-        const tail = row(scope, live.runId, 'assistant', live.text, live.phase);
+        const tail = row(scope, live.runId, 'assistant', live.text, live.phase, undefined, live.activity);
         if (splitDraft) onRows(history, tail);
         else onRows(Object.freeze(history.concat(tail)));
       } else if (changed || showsDraft(last, previous)) {
@@ -117,7 +128,7 @@ export function createSend(fold, onState, onRows, { splitDraft = false } = {}) {
   // A local draft is keyed by the assistant object, never an IPC scope.
   function compose(owner, create) {
     if (disposed) return;
-    if (!drafts.has(owner)) drafts.set(owner, { owner, create, text: '' });
+    if (!drafts.has(owner)) drafts.set(owner, { owner, create, text: '', images: [] });
     activate(drafts.get(owner));
   }
 
@@ -140,7 +151,7 @@ export function createSend(fold, onState, onRows, { splitDraft = false } = {}) {
     }
     if (current?.scope === scope) return refresh(current);
     if (owner && current?.owner === owner && !current.sending) attach(current, scope);
-    if (!drafts.has(scope)) drafts.set(scope, { scope, text: '' });
+    if (!drafts.has(scope)) drafts.set(scope, { scope, text: '', images: [] });
     activate(drafts.get(scope));
     return refresh(current);
   }
@@ -164,6 +175,18 @@ export function createSend(fold, onState, onRows, { splitDraft = false } = {}) {
     publish();
   }
 
+  function setImages(nextList) {
+    if (!current) return;
+    const normalized = Array.isArray(nextList)
+      ? nextList.slice(0, 8).map(({ name, mimeType, data }) => Object.freeze({ name, mimeType, data }))
+      : [];
+    if (sameRowImages(current.images, normalized)) return;
+    current.images = normalized;
+    current.requestId = null;
+    current.error = '';
+    publish();
+  }
+
   async function send() {
     if (!current || !canSend()) return;
     const draft = current;
@@ -172,10 +195,11 @@ export function createSend(fold, onState, onRows, { splitDraft = false } = {}) {
     draft.error = '';
     publish();
     const text = draft.text;
+    const images = draft.images?.length ? draft.images.map(({ name, mimeType, data }) => ({ name, mimeType, data })) : undefined;
     let base = revision;
     if (draft.create) {
       try {
-        const scope = await draft.create(draft.owner);
+        const scope = await draft.create(draft.owner, text.trim() ? text : (images?.[0]?.name ?? '图片对话'));
         if (disposed) return;
         attach(draft, scope);
         // Only a snapshot opens the registered scope. Never use another page's revision.
@@ -194,12 +218,17 @@ export function createSend(fold, onState, onRows, { splitDraft = false } = {}) {
       }
     }
     let ack;
-    try { ack = await fold.send(draft.scope, requestId, base, text); }
+    try {
+      ack = await (images
+        ? fold.send(draft.scope, requestId, base, text, images)
+        : fold.send(draft.scope, requestId, base, text));
+    }
     catch { /* 未确认时保留请求 ID，供原文重试。 */ }
     // 即便改回原文，迟到的确认也不能清空新稿。
     if (draft.requestId === requestId) {
       if (ack?.runId) {
         draft.text = '';
+        draft.images = [];
         draft.requestId = null;
       } else {
         draft.error = ack?.error ? errors[ack.error] || '未接收，草稿保留。' : '未收到确认，可用原文重试。';
@@ -233,5 +262,18 @@ export function createSend(fold, onState, onRows, { splitDraft = false } = {}) {
     unsubscribe();
   }
 
-  return { select, compose, edit, send, stop: () => operate('stop', 'running'), retry: () => operate('retry', 'unsaved'), dispose };
+  async function resend(text = '', nextImages) {
+    if (!current || disposed) return;
+    const normalized = Array.isArray(nextImages)
+      ? nextImages.slice(0, 8).map(({ name, mimeType, data }) => Object.freeze({ name, mimeType, data }))
+      : [];
+    current.text = String(text ?? '');
+    current.images = normalized;
+    current.requestId = null;
+    current.error = '';
+    publish();
+    if (canSend()) await send();
+  }
+
+  return { select, compose, edit, setImages, send, resend, forget: key => drafts.delete(key), stop: () => operate('stop', 'running'), retry: () => operate('retry', 'unsaved'), dispose };
 }

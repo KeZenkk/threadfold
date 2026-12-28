@@ -1,4 +1,6 @@
 /* Adapt the upstream selectors to the independent desktop host. */
+@import url('./render/content.css');
+
 :root {
   --s1: 4px;
   --s2: 8px;
@@ -52,7 +54,8 @@ html body {
 html body.dark-theme { color-scheme: dark; }
 
 /* One static illustration; the active assistant supplies the sky, not the UI palette. */
-html body[data-scene="moonfold"] {
+html[data-vcp-wallpaper-scope="global"] body[data-scene="moonfold"] {
+  background-position: center;
   --zenith: light-dark(oklch(75% .10 var(--sky-hue)), oklch(22% .075 var(--sky-hue)));
   --horizon: light-dark(oklch(94% .05 calc(var(--sky-hue) + 85)), oklch(48% .10 calc(var(--sky-hue) + 38)));
   --next-wallpaper: url('../assets/wallpaper/moonfold.svg'),
@@ -108,28 +111,19 @@ html .resizer#resizerRight {
 .resizer:active::after { opacity: .85; }
 
 
-/* Sibling of the log: the renderer never touches the particles. */
-.thread-weave[hidden] { display: none; transition: none; }
-.thread-weave {
-  position: absolute;
+/* Inert viewport coordinates; only the clicked detail ever lights up. */
+.water-light {
+  position: fixed;
   inset: 0;
   z-index: -1;
-  margin: auto;
-  width: min(86%, 25rem);
-  height: min(94%, 25rem);
+  width: 100%;
+  height: 100%;
   pointer-events: none;
-  fill: none;
-  stroke-linecap: round;
-  stroke: var(--thread-sky);
+  color: white;
 }
-.thread-weave .verso { stroke: color-mix(in oklab, var(--thread-sky) 35%, var(--action-fill)); }
-.thread-weave .crest { stroke: var(--button-bg); }
-#chatMessages:not(:empty) + .thread-weave { display: none; opacity: 0; }
-@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-  .thread-weave { transition: opacity var(--glide), display var(--glide) allow-discrete; }
-  #chatMessages:not(:empty) + .thread-weave path {
-    transform: var(--scatter);
-    transition: transform 320ms ease-in;
+@media (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
+  body[data-scene="moonfold"] #nextUiMainPanel:has(#chatMessages:empty)::before {
+    background: color-mix(in srgb, var(--primary-bg) 18%, transparent);
   }
 }
 /* Empty directories reuse the sidebar's editor, even when the drawer is closed. */
@@ -244,6 +238,22 @@ body:not(.chat-header-capsule) [id="chatAgentAvatar"] {
   color: var(--highlight-text);
 }
 
+#directoryConfirmHint {
+  margin: 12px 0 16px;
+  font-size: var(--label);
+  line-height: 1.55;
+  color: var(--muted);
+}
+
+#directoryEditor[data-mode="delete"] #saveEntry {
+  background: color-mix(in srgb, #dc3b3b 86%, var(--action-fill));
+  color: #fff;
+}
+
+#sidebar :is(#deleteAgent, #deleteTopic):not(:disabled):hover {
+  color: #dc3b3b;
+}
+
 [id="directoryEditor"] footer {
   display: flex;
   justify-content: flex-end;
@@ -317,16 +327,6 @@ body:not(.chat-header-capsule) [id="chatAgentAvatar"] {
   color: var(--muted);
 }
 
-[id="chatMessages"] .assistant:not([data-state="completed"]) .md-content {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-[id="chatMessages"] .md-content :is(pre,.katex-display) {
-  max-width: 100%;
-  overflow-x: auto;
-}
-
 [id="vcpSidePane"]:not([hidden]) {
   display: flex;
   background: var(--primary-bg);
@@ -382,10 +382,8 @@ body:not(.chat-header-capsule) [id="chatAgentAvatar"] {
   interactivity: inert;
   pointer-events: none;
 }
-/* A global 1ms duration still interpolates flex-basis on the first drag frame. */
-@media (prefers-reduced-motion: reduce) {
-  #sidebar, #vcpSidePane { transition-property: none; }
-}
+/* A duration-only reduced-motion rule would otherwise animate every resize. */
+#sidebar, #vcpSidePane { transition-property: none; }
 @media (prefers-reduced-motion: no-preference) {
   #sidebar { transform-origin: left center; }
   #vcpSidePane { transform-origin: right center; }
@@ -541,6 +539,17 @@ body:not(.chat-presentation-messenger) #chatMessages .assistant .md-content {
   box-shadow: var(--glass-rim), var(--lift);
   padding: var(--s3) var(--s2) var(--s2);
 }
+#nextUiMainPanel #messageInput:focus {
+  outline: none;
+  box-shadow: none;
+}
+#nextUiMainPanel .chat-input-card:has(#messageInput:focus-visible) {
+  outline: 2px solid color-mix(in srgb, var(--action-fill) 58%, transparent);
+  outline-offset: -2px;
+}
+@media (forced-colors: active) {
+  #nextUiMainPanel .chat-input-card:has(#messageInput:focus-visible) { outline-color: Highlight; }
+}
 #nextUiMainPanel .chat-input-card:focus-within {
   border-color: color-mix(in srgb, var(--action-fill) 48%, var(--rim));
   background-color: color-mix(in srgb, var(--panel) 74%, transparent);
@@ -548,7 +557,9 @@ body:not(.chat-presentation-messenger) #chatMessages .assistant .md-content {
 }
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
   #nextUiMainPanel .chat-input-card {
-    transition: background-color var(--glide), border-color var(--ui-ease), box-shadow var(--glide);
+    outline: 2px solid transparent;
+    outline-offset: -2px;
+    transition: background-color var(--glide), border-color var(--ui-ease), box-shadow var(--glide), outline-color var(--ui-ease);
   }
   #nextUiMainPanel .chat-input-card::after {
     content: '';
@@ -558,10 +569,14 @@ body:not(.chat-presentation-messenger) #chatMessages .assistant .md-content {
     pointer-events: none;
     border-radius: inherit;
     transform-origin: var(--glint, center);
+    mask-image: linear-gradient(90deg, transparent, black 14% 86%, transparent),
+      linear-gradient(transparent, black 28% 72%, transparent);
+    mask-composite: intersect;
     background: radial-gradient(ellipse farthest-side at var(--glint, center),
-      var(--rim), color-mix(in srgb, var(--thread-sea) 20%, transparent) 32%,
-      transparent 55%, color-mix(in srgb, var(--thread-sky) 16%, transparent) 68%,
-      var(--rim) 71%, transparent 79%);
+      color-mix(in srgb, var(--thread-sky) 19%, transparent),
+      color-mix(in srgb, var(--thread-sea) 6%, transparent) 35%,
+      color-mix(in srgb, var(--thread-sky) 18%, transparent) 59%,
+      color-mix(in srgb, var(--rim) 42%, transparent) 68%, transparent 94%);
     opacity: 0;
   }
   :is(#themeToggle, #toggleSidebarModeBtn, #toggleInspector, #hideInspector, #nextUiAccountSettingsBtn, #closePreferences, .chat-input-actions button) {
@@ -595,8 +610,10 @@ body:not(.chat-presentation-messenger) #chatMessages .assistant .md-content {
 #nextUiMainPanel .notice { margin-top: var(--s2); }
 #nextUiMainPanel #status { flex: 1; text-align: right; margin-right: var(--s2); }
 /* Authorize in a separate window; keep idle announcements accessible. */
-#nextUiMainPanel #runMode { display: none; }
-#createForModel, #runMode {
+#nextUiMainPanel #runMode {
+  display: none;
+  min-width: 0;
+  anchor-name: --model-trigger;
   background: transparent;
   border: none;
   font: inherit;
@@ -605,53 +622,148 @@ body:not(.chat-presentation-messenger) #chatMessages .assistant .md-content {
   border-radius: var(--pill);
   padding: var(--s1) var(--s2);
 }
-#createForModel:enabled:hover, #nextUiMainPanel #runMode:enabled:hover { background: var(--primary-bg); }
-#runMode span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
-#runMode { anchor-name: --model-trigger; }
+#nextUiMainPanel #runMode:enabled:hover, body:has(#modelPicker:popover-open) #runMode { background: var(--selection); }
+#runMode span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 body:has(#modelPicker:popover-open) #runMode::after { rotate: 180deg; }
+body:has(#offlineChoice[aria-pressed="true"]) #runMode::before { background: var(--muted); }
+
+/* Size against the space above the trigger, keeping its right edge even on narrow windows. */
 #modelPicker {
   position: fixed;
   position-anchor: --model-trigger;
-  --menu-width: min(21rem, 68vw);
-  inset: auto min(anchor(right), 100vw - var(--menu-width) - var(--s2)) calc(anchor(top) + var(--s2)) auto;
-  margin: 0;
+  position-area: top span-left;
+  inset: 0;
+  margin: auto 0 var(--s2) auto;
   box-sizing: border-box;
-  width: var(--menu-width);
-  max-height: 60dvh;
+  width: min(22rem, 100% - var(--s2));
+  height: fit-content;
+  max-height: min(30rem, 100% - 2 * var(--s2));
+  flex-direction: column;
+  gap: var(--s2);
+  padding: var(--s3);
   overflow: auto;
-  padding: var(--s2);
+  overscroll-behavior: contain;
   color: var(--ink);
   background: var(--next-material-sheen), var(--frost);
   backdrop-filter: blur(var(--s5));
   border: 1px solid var(--rim);
-  border-radius: var(--s4);
+  border-radius: var(--surface-radius);
   box-shadow: var(--glass-rim), var(--lift);
   font: var(--label)/1.5 var(--ui-font);
 }
-#modelPicker :is(strong, small) { display: block; padding: var(--s1) var(--s2); color: var(--muted); font-size: var(--small); }
-#modelPicker button {
-  width: 100%; min-height: var(--control); padding: var(--s2); border: 0;
-  border-radius: var(--corner); color: inherit; background: transparent;
-  font: inherit; cursor: pointer; text-align: start; overflow-wrap: anywhere;
+#modelPicker:popover-open { display: flex; }
+#modelPicker > :not(#modelList) { flex: none; }
+#modelPickerTitle { padding-inline: var(--s2); font-weight: 600; }
+#modelPicker small {
+  display: block;
+  padding: var(--s1) var(--s2);
+  font: 500 var(--small)/1.5 var(--ui-font);
+  color: var(--muted);
 }
-#modelPicker button:is(:hover,:focus-visible) { background: var(--glass); }
 #modelSearch {
-  box-sizing: border-box; width: 100%; padding: var(--s2);
-  border: 1px solid var(--rim); border-radius: var(--corner);
-  background: var(--glass); color: inherit; font: inherit;
+  box-sizing: border-box;
+  width: 100%;
+  height: var(--control);
+  padding-inline: var(--s3);
+  border: 1px solid var(--edge);
+  border-radius: var(--corner);
+  background: var(--glass);
+  color: inherit;
+  font: inherit;
 }
-#modelList { max-height: min(32dvh, 18rem); overflow: auto; overscroll-behavior: contain; margin-block: var(--s1); }
-#modelList > div { display: grid; grid-template-columns: minmax(0, 1fr) var(--control); align-items: center; }
-#modelList small { padding: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#modelList .model-star { padding: 0; text-align: center; font-size: 1.15rem; color: var(--action-fill); }
-#modelHint:empty { display: none; }
-#modelPicker #manageModels { border-top: 1px solid var(--rim); color: var(--action-fill); }
-#modelPicker [aria-pressed="true"] { background: var(--selection); }
-#modelPicker [aria-pressed="true"]::before { content: '✓'; float: right; color: var(--action-fill); }
+#modelSearch::placeholder { color: var(--muted); }
+#modelEmpty { text-align: center; }
+#modelList {
+  min-height: calc(var(--control) + var(--s6));
+  overflow: auto;
+  scrollbar-width: thin;
+  scroll-padding: var(--s1);
+}
+#modelList section:not([hidden]) ~ section { margin-top: var(--s1); }
+#modelList section small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#modelPicker button {
+  min-width: 0;
+  min-height: var(--control);
+  padding: var(--s1) var(--s2);
+  border: 0;
+  border-radius: var(--corner);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+#modelPicker button:focus-visible { outline-offset: -2px; }
+#modelPicker button:enabled:hover { background: var(--edge); }
+#modelList .model-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--control);
+  gap: var(--s1);
+}
+#modelPicker .model-star { padding-inline: 0; color: var(--muted); }
+#modelPicker .model-star[aria-pressed="true"], #modelPicker #manageModels { color: var(--action-fill); }
+#modelPicker #manageModels { text-align: start; }
+#modelPicker :is(.model-option, #offlineChoice) {
+  position: relative;
+  width: 100%;
+  text-align: start;
+  padding-inline-end: var(--s8);
+  overflow-wrap: anywhere;
+}
+#modelPicker :is(.model-option, #offlineChoice)[aria-pressed="true"] {
+  background: var(--selection);
+  font-weight: 600;
+}
+#modelPicker :is(.model-option, #offlineChoice)[aria-pressed="true"]::after {
+  content: '';
+  position: absolute;
+  right: var(--s3);
+  top: 50%;
+  width: var(--s1);
+  height: var(--s2);
+  border: solid var(--action-fill);
+  border-width: 0 2px 2px 0;
+  transform: translateY(-60%) rotate(45deg);
+}
+#reasoningEffort {
+  display: grid;
+  grid-template-columns: auto repeat(4, minmax(0, 1fr));
+  align-items: center;
+  padding: var(--s1);
+  gap: var(--s1);
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+  border-radius: var(--s4);
+  font-size: var(--small);
+}
+#reasoningEffort::before { content: attr(aria-label); color: var(--muted); padding-inline: var(--s2); }
+#reasoningEffort button { padding-inline: 0; min-height: var(--s8); }
+#reasoningEffort button[aria-pressed="true"] {
+  color: var(--action-fill);
+  background: var(--panel);
+  box-shadow: var(--glass-rim), 0 1px var(--s1) var(--edge);
+  font-weight: 600;
+}
+#reasoningEffort button:disabled { cursor: default; opacity: .55; }
+@media (forced-colors: active) {
+  #reasoningEffort button[aria-pressed="true"] { border: 1px solid Highlight; }
+}
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
   #runMode::after { transition: rotate var(--ui-ease); }
-  #modelPicker { transform-origin: bottom right; transition: transform var(--glide), opacity var(--ui-ease); }
-  @starting-style { #modelPicker:popover-open { transform: translateY(var(--s2)) scale(.94); opacity: 0; } }
+  #modelPicker {
+    --travel: 210ms cubic-bezier(.5,-.35,.75,.55);
+    transform-origin: bottom right;
+    transition: transform var(--travel), opacity var(--ui-ease),
+      display var(--travel) allow-discrete, overlay var(--travel) allow-discrete;
+  }
+  #modelPicker:popover-open { --travel: var(--spring); }
+  #modelPicker:not(:popover-open) {
+    pointer-events: none;
+    interactivity: inert;
+    transform: translateY(var(--s2)) scale(.94, .9);
+    opacity: 0;
+  }
+  @starting-style {
+    #modelPicker:popover-open { transform: translateY(var(--s2)) scale(.94, .9); opacity: 0; }
+  }
 }
 #usageText { white-space: pre-line; font-variant-numeric: tabular-nums; padding-block: var(--s2); }
 #runMode::after {
@@ -683,10 +795,13 @@ body:has(#modelPicker:popover-open) #runMode::after { rotate: 180deg; }
   border-radius: 50%;
   background: var(--action-fill);
 }
-/* Keep the live region in the accessibility tree and the stop button in place. */
+/* Announce progress once, beside the composer tools, even in forced colors. */
+#nextUiMainPanel #status:is([data-phase="sending"], [data-phase="running"]):not(.attention) {
+  text-align: start;
+  margin-left: var(--s2);
+}
+#chatMessages .assistant[data-state="running"] .message-state { display: none; }
 @media (forced-colors: none) {
-  #status:is([data-phase="sending"], [data-phase="running"]):not(.attention),
-  #chatMessages .assistant[data-state="running"] .message-state { clip-path: inset(50%); }
   #nextUiMainPanel .chat-input-card:has(> .chat-input-actions > #status:is([data-phase="sending"], [data-phase="running"]):not(.attention)) {
     border-color: color-mix(in srgb, var(--thread-sky) 60%, var(--rim));
     box-shadow: var(--glass-rim), 0 0 var(--s5) color-mix(in srgb, var(--thread-sky) 24%, transparent);
@@ -723,6 +838,78 @@ body :is(button,select,input,[tabindex]):focus-visible {
   outline: 2px solid var(--action-fill);
   outline-offset: 1px;
 }
+
+/* Liquid-Glass O(1) Floating Overlays: Jump-to-Bottom, Code Copy, Message Copy & Retry */
+.floating-glass-pill {
+  appearance: none;
+  border: 1px solid var(--rim);
+  border-radius: var(--pill);
+  background: var(--next-material-sheen), color-mix(in srgb, var(--frost) 88%, var(--panel));
+  backdrop-filter: blur(16px) saturate(145%);
+  box-shadow: var(--glass-rim), 0 6px 20px rgb(6 18 38 / 20%);
+  color: var(--ink);
+  font: 500 12px/1.2 var(--ui-font);
+  padding: 5px 11px;
+  min-height: 26px;
+  cursor: pointer;
+  white-space: nowrap;
+  user-select: none;
+}
+.floating-glass-pill:hover {
+  border-color: color-mix(in srgb, var(--action-fill) 52%, var(--rim));
+  background: var(--next-material-sheen), color-mix(in srgb, var(--selection) 75%, var(--frost));
+  color: var(--action-fill);
+}
+.floating-glass-pill.is-accent {
+  border-color: color-mix(in srgb, var(--action-fill) 42%, var(--rim));
+  color: var(--action-fill);
+}
+.jump-bottom-pill {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9;
+  padding: 6px 14px;
+  min-height: 30px;
+  font-size: 12.5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.jump-bottom-pill[hidden],
+.code-copy-pill[hidden],
+.floating-msg-actions[hidden],
+.floating-msg-actions [hidden] {
+  display: none !important;
+}
+.jump-bottom-pill.is-streaming::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--action-fill);
+  box-shadow: 0 0 8px var(--action-fill);
+}
+.code-copy-pill {
+  position: absolute;
+  transform: translateX(-100%);
+  z-index: 9;
+}
+.floating-msg-actions {
+  position: absolute;
+  z-index: 9;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.floating-msg-actions[data-align="end"] {
+  transform: translateX(-100%);
+}
+body.sidebar-overlay:has(#sidebar:not([hidden])) :is(.jump-bottom-pill, .code-copy-pill, .floating-msg-actions) {
+  pointer-events: none;
+  opacity: 0;
+}
+
 @media (prefers-reduced-motion: no-preference) {
   body button:not(:disabled) { transition: scale var(--ui-ease), background-color var(--ui-ease); }
   body button:enabled:active { scale: .97; }
@@ -735,4 +922,60 @@ body :is(button,select,input,[tabindex]):focus-visible {
     backdrop-filter: none;
   }
   #nextUiMainPanel::before { background: var(--primary-bg); }
+}
+
+#nextUiMainPanel .chat-input-card.is-dragover {
+  border-color: var(--action-fill);
+  box-shadow: var(--glass-rim), 0 0 0 2px color-mix(in srgb, var(--action-fill) 32%, transparent);
+}
+
+dialog.image-lightbox[open] {
+  border: 1px solid var(--rim);
+  border-radius: var(--r-card);
+  padding: var(--s3);
+  max-width: min(90vw, 1080px);
+  max-height: 88vh;
+  background: var(--frost);
+  color: var(--ink);
+  backdrop-filter: var(--glass-filter);
+  box-shadow: var(--glass-rim), 0 24px 64px rgba(0, 0, 0, 0.36);
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: var(--s2);
+}
+
+dialog.image-lightbox::backdrop {
+  background: rgba(8, 12, 20, 0.56);
+  backdrop-filter: blur(8px);
+}
+
+dialog.image-lightbox > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+  font-size: var(--t-meta);
+  color: var(--muted);
+}
+
+dialog.image-lightbox > header > button {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--pill);
+  border: 1px solid var(--line);
+  background: var(--surface-soft);
+  color: var(--ink);
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+}
+
+dialog.image-lightbox img {
+  max-width: 100%;
+  max-height: calc(88vh - 72px);
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border-radius: calc(var(--r-card) - 6px);
+  margin: 0 auto;
 }

@@ -1,11 +1,58 @@
 const get = id => document.getElementById(id);
 
-export function bindPreferences(signal) {
+export function bindPreferences(signal, configure) {
   const on = (node, type, fn) => node.addEventListener(type, fn, { signal });
   const dialog = get('preferences');
   // showModal restores the invoking button or the focused editor on close.
   const trigger = get('nextUiAccountSettingsBtn');
-  const toggle = () => {
+  const nav = dialog.querySelector('.pref-nav');
+  const buttons = [...nav.querySelectorAll('button[aria-controls]')];
+  const artTab = get('artTab');
+  const modelTab = get('modelTab');
+  const scene = get('agentScene');
+  artTab.disabled = scene.disabled = true;
+  modelTab.disabled = !window.foldModel;
+  let modelRequest;
+
+  async function selectPage(button, preset) {
+    for (const item of buttons) {
+      get(item.getAttribute('aria-controls')).hidden = item !== button;
+      if (item === button) item.ariaCurrent = 'page';
+      else item.removeAttribute('aria-current');
+    }
+    button.focus();
+    // Preload hides the native view with its slot; only closing detaches it.
+    if (button !== modelTab || modelRequest) return;
+    const panel = get('modelPanel');
+    panel.textContent = '';
+    const request = modelRequest = configure(preset);
+    const result = await request;
+    if (modelRequest === request) {
+      if (result?.error) {
+        modelRequest = undefined;
+        panel.textContent = result.error;
+      } else {
+        panel.textContent = '';
+      }
+    }
+  }
+  for (const button of buttons) on(button, 'click', () => selectPage(button));
+  on(nav, 'keydown', event => {
+    if (event.isComposing || event.keyCode === 229 || event.altKey || event.ctrlKey || event.metaKey) return;
+    const enabled = buttons.filter(button => !button.disabled);
+    const index = enabled.indexOf(event.target);
+    let next;
+    switch (event.key) {
+      case 'Home': next = enabled[0]; break;
+      case 'End': next = enabled.at(-1); break;
+      case 'ArrowLeft': case 'ArrowUp': next = enabled.at(index - 1); break;
+      case 'ArrowRight': case 'ArrowDown': next = enabled[(index + 1) % enabled.length]; break;
+      default: return;
+    }
+    event.preventDefault();
+    next.click();
+  });
+  const toggle = (button = buttons[0], preset) => {
     if (dialog.open) return dialog.close();
     if (document.querySelector('dialog:modal')) return;
     const gear = trigger.firstElementChild.getBoundingClientRect();
@@ -15,6 +62,8 @@ export function bindPreferences(signal) {
     dialog.style.setProperty('--source-x', (x - innerWidth / 2) + 'px');
     dialog.style.setProperty('--source-y', (y - innerHeight / 2) + 'px');
     dialog.showModal();
+    modelRequest = undefined;
+    selectPage(button, preset);
   };
   on(trigger, 'click', () => {
     // Give showModal a stable return target even if the window was inactive.
@@ -31,20 +80,28 @@ export function bindPreferences(signal) {
   });
   signal.addEventListener('abort', () => dialog.close(), { once: true });
 
-  // Only these selects persist. The HTML options define both valid values and defaults.
-  function restore(select, key) {
+  // Persist across restarts via foldPrefs (window-state.json) with localStorage session mirror.
+  function readSaved(key) {
     try {
-      const saved = localStorage.getItem(key);
-      if (saved !== null) {
-        for (const option of select.options) {
-          if (option.value === saved) { option.selected = true; break; }
-        }
+      const fromHost = window.foldPrefs?.get(key);
+      if (fromHost !== null && fromHost !== undefined) return fromHost;
+      return localStorage.getItem(key);
+    } catch { return null; }
+  }
+  function restore(select, key) {
+    const saved = readSaved(key);
+    if (saved !== null) {
+      for (const option of select.options) {
+        if (option.value === saved) { option.selected = true; break; }
       }
-    } catch { /* Storage unavailable: keep the HTML default. */ }
+    }
   }
   function save(key, value) {
-    try { localStorage.setItem(key, value); }
-    catch { /* Keep the selection for this window. */ }
+    try {
+      window.foldPrefs?.set(key, value);
+      if (value === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, value);
+    } catch { /* Keep the selection for this window. */ }
   }
   function bind(select, apply) {
     const key = `threadfold.preferences.${select.id}`;
@@ -79,25 +136,6 @@ export function bindPreferences(signal) {
     changeNight();
   });
 
-  const choice = get('themeChoice');
-  const palette = get('palette');
-  const base = document.querySelector('link[href="style.css"]');
-  const defaultSheet = [...base.sheet.cssRules].find(rule => rule.href?.endsWith('/styles/themes.css')).styleSheet;
-  const defaultTheme = '深海溟月';
-  on(palette, 'load', () => { if (palette.hasAttribute('href')) defaultSheet.disabled = true; });
-  on(palette, 'error', () => {
-    choice.value = defaultTheme;
-    changePalette();
-  });
-  const changePalette = bind(choice, value => {
-    if (value === defaultTheme) {
-      palette.removeAttribute('href');
-      defaultSheet.disabled = false;
-    } else {
-      palette.href = `styles/themes/themes${encodeURIComponent(value)}.css`;
-    }
-  });
-
   bind(get('messageMode'), mode => {
     document.body.classList.toggle('chat-presentation-messenger', mode === 'messenger');
   });
@@ -108,7 +146,6 @@ export function bindPreferences(signal) {
       : '输入消息，Shift + Enter 换行';
   });
 
-  const scene = get('agentScene');
   let sceneKey, automatic;
   function paintScene() {
     const hue = scene.value === 'auto' ? automatic : scene.value;
@@ -124,13 +161,25 @@ export function bindPreferences(signal) {
     paintScene();
     save(sceneKey, scene.value);
   });
-  return (id, order) => {
+  function selectAgent(id, order) {
     sceneKey = `threadfold.preferences.agentScene.${id}`;
     // The first assistant inherits the theme. Space later skies by the golden angle.
     automatic = order === '1' ? 'theme' : (282 + (order - 2) * 137.508) % 360;
-    scene.disabled = false;
+    artTab.disabled = scene.disabled = false;
+    modelTab.disabled = !window.foldModel;
     scene.value = 'auto';
     restore(scene, sceneKey);
     paintScene();
-  };
+  }
+  function removeAgent(id) {
+    save(`threadfold.preferences.agentScene.${id}`, null);
+  }
+  function clearAgent() {
+    sceneKey = undefined;
+    artTab.disabled = scene.disabled = true;
+    scene.value = 'auto';
+    delete document.body.dataset.scene;
+    document.body.style.removeProperty('--sky-hue');
+  }
+  return { selectAgent, removeAgent, clearAgent, openModel: preset => toggle(modelTab, preset) };
 }

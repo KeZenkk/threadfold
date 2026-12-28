@@ -13,7 +13,7 @@ const profile = createModelProfile({
 }, 'local-fixture-only');
 ```
 
-- 仅普通数据对象。除 temperature 可选外均必需。拒绝多余字段、访问器、非有限数。baseUrl 仅 HTTPS 或明确的 `http://127.0.0.1:端口/v1`（兼容输入 `http://localhost:端口/v1`，发现、授权与存储统一为 IPv4 回环地址，不解析该别名），路径固定 `/v1`（可有一个尾斜杠，输出去掉）；不含用户信息、转义、查询、片段、反斜杠和路径回退。modelId 为 1–128 位 ASCII 字母数字及 `._:/-`，首位字母数字。contextWindow 为至少 256 的安全整数，仅用于估算输入。旧版 `maxTokens` 仍按正安全整数且小于窗口校验，随后丢弃，不回写。首包与续跳均不传 `max_tokens` 或 `max_completion_tokens`，服务端决定输出长度；temperature 为 0–2。apiKey 为 1–4096 可见 ASCII 非空白字符，不读环境、不写盘。
+- 仅普通数据对象。必需字段为 baseUrl、modelId、contextWindow；可选 temperature、modelIds（不重复且包含 modelId）、reasoningEffort（low / medium / high）。拒绝多余字段、访问器、非有限数。baseUrl 仅 HTTPS 或明确的 `http://127.0.0.1:端口/v1`（兼容输入 `http://localhost:端口/v1`，发现、授权与存储统一为 IPv4 回环地址，不解析该别名），路径固定 `/v1`（可有一个尾斜杠，输出去掉）；不含用户信息、转义、查询、片段、反斜杠和路径回退。modelId 为 1–128 位 ASCII 字母数字及 `._:/-`，首位字母数字。contextWindow 为至少 256 的安全整数，仅用于估算输入。旧版 `maxTokens` 仍按正安全整数且小于窗口校验，随后丢弃，不回写。首包与续跳均不传 `max_tokens` 或 `max_completion_tokens`，服务端决定输出长度；temperature 为 0–2。apiKey 为 1–4096 可见 ASCII 非空白字符，不读环境、不写盘。
 - 返回冻结对象 `{ config, authorize, revoke }`，config 是上述规范化字段的冻结副本。`authorize(url)` 仅对字符串 `config.baseUrl + '/chat/completions'` 精确匹配返回 `Bearer <key>`，仅供请求出口调用，禁止打印/回显。`revoke()` 同步幂等，释放密钥引用，之后拒绝新授权；已发出的请求由调用方另用 AbortSignal 停止。配置变更必须重新授权，不复用旧凭据。
 - 输入无效抛 `Error('INVALID_PROFILE')`，目标错或已撤销抛 `Error('FORBIDDEN')`。错误和可序列化对象不得带密钥。单测覆盖变异、错误目标、撤销、脱敏和无效参数。
 
@@ -39,9 +39,9 @@ const session = createSession(history, notify, execute);
 - 桌面主进程可把 `{ bindRun }` 作为 `createSession` 的第三个参数。每轮在 `history.begin()` 前捕获具体执行器及在线授权世代。撤权覆盖 `starting` 和 `running`，同一份结果开始保存后只允许重试写入。公开 `stop` 只接受 `running`。
 - F4 仅可信宿主可在 `bindRun()` 绑定同一世代的 `revoked: AbortSignal` 与 `ink: { capacity, mark_history, resend, adjacentUser }`，默认不绑定。`capacity` 为本话题保留的编码字节预算；两个同步策略分别收到 `{ runId, callId, tool }`，仅显式 `true` 允许保留或再次发送。只对确认支持相邻 user 的协议启用 `adjacentUser: true`，在可见的原问答后单列具名 `threadfold_ink` 资料，不并入用户原话。容量或窗口不足整条舍弃并计量。切授权/删除前撤销原世代，清掉已提交和待保存内容；`finish` 成功才生效，重试不执行工具。History v1 不变，关闭即清空，不支持持久化或 UI 读取。
 - F2 仅可信宿主可为 `bindRun()` 返回值指定正安全整数 `continuations`（允许有补充或明确继续请求的批次数，默认关；不增加总预算）。`session.steer({runId,inputId,user})` 仅作用于该 Session 的 running Run，补充 ID 为 UUID。同 ID 同文复用 `{accepted:true,delivery}`，异文 `CONFLICT`；未授权或额度不足 `FORBIDDEN`，错轮 `STALE`。`await delivery` 得到 `{delivered:true}` 表示收到有效 SSE 响应头，不保证生成成功；未发为 `{delivered:false,user}`，已尝试出站但未确认则为 `{delivered:null,user}`。不自动重投。`session.requestContinuation(runId)` 仅请求合并到下一跳，布尔值不表示已发送。均不经 IPC 暴露，不写入历史或原始用户输入。
-- `project(history, runId, config, snapshot?, tools = [], ink?)` 返回 `{ messages, prompt, cuts, transformContext?, dropOptional?, attachInk? }`。`prompt` 是原文；有资料时只在 Pi 的逐跳投影中替换本 Run 的输入对象，兼容单条 user。锚点缺失或重复时锁定 `failure: INVALID_PREFIX` 并禁止 POST。固定部分含 system、本轮原文与强制 `tail`。普通模式估算 JSON 转义与协议封装（至少预留 64 字节），每跳校验最终请求体不超过窗口。工具模式估算 JSON 消息、声明与模型名，另预留 128 字节封装和 256 字节续跳。超窗先整块舍弃 `optional`，再按时间从早到晚移除完整问答。跳过未完成组。无 config 时沿用 Faux 投影。
+- `project(history, runId, config, snapshot?, tools = [], ink?)` 返回 `{ messages, prompt, cuts, transformContext?, dropOptional?, attachInk? }`。`prompt` 是原文；有资料时只在 Pi 的逐跳投影中替换本 Run 的输入对象，兼容单条 user。锚点缺失或重复时锁定 `failure: INVALID_PREFIX` 并禁止 POST。固定部分含 system、本轮原文（显式图片单独估算）与强制 `tail`。普通模式估算 JSON 转义与协议封装（至少预留 64 字节），每跳校验最终请求体不超过窗口。工具模式估算 JSON 消息、声明与模型名，另预留 128 字节封装和 256 字节续跳。超窗先整块舍弃 `optional`，再按时间从早到晚移除完整问答。跳过未完成组。无 config 时沿用 Faux 投影。
 - 每次 POST 单独校验原始 `finish_reason`。终稿要求 `stop`，工具批次要求 `tool_calls`。`length` 对应 `OUTPUT_LIMIT`，后续 `stop` 不能覆盖。未知或冲突原因、结束后新增内容返回 `INVALID_STREAM`。允许相同的空结束帧及纯用量尾帧。
-- `INVALID_PREFIX` / `CONTEXT_LIMIT` 在发包前拒绝。默认每个 Run 仅一个 POST；不另设单 POST 生成时限或累计响应字节配额，沿用取消信号和底层网络栈行为；拒绝授权为 `FORBIDDEN`，非 200 为 `HTTP_<状态码>`，错误类型或无正文为 `INVALID_STREAM`。VCP 若以 HTTP 200 包装上游失败，按流事件 `vcp_incomplete: true` 或已知 VCP 错误帧 ID 拒绝为 `GATEWAY_ERROR`，不将该帧正文交给窗口，不匹配普通回答中的错误字样。无结构标志的代理改写不能据此识别。只接收 `stop` 且具有有效正文的终稿。Pi 单独返回的 `thinking` 块不展示、不写历史、不进跨轮请求或统计摘要；同轮工具续跳见下节；仅 `text_delta` 参与流式展示，仅 `text` 块组成最终正文。不依据正文标签猜测块类型。中途取消、断流、截断、只有推理而无正文、工具调用或未知块均不作为成功回答。Session 只持久化既有状态，不把内部错误转给窗口。
+- `INVALID_PREFIX` / `CONTEXT_LIMIT` 在发包前拒绝。默认每个 Run 仅一个 POST；不另设单 POST 生成时限或累计响应字节配额，沿用取消信号和底层网络栈行为；拒绝授权为 `FORBIDDEN`，非 200 为 `HTTP_<状态码>`，错误类型或无正文为 `INVALID_STREAM`。VCP 若以 HTTP 200 包装上游失败，按流事件 `vcp_incomplete: true` 或已知 VCP 错误帧 ID 拒绝为 `GATEWAY_ERROR`，不将该帧正文交给窗口，不匹配普通回答中的错误字样。无结构标志的代理改写不能据此识别。只接收 `stop` 且具有有效正文的终稿。Pi 单独返回的 `thinking` 块不展示、不写历史、不进跨轮请求或统计摘要；同轮工具续跳见下节；仅 `text_delta` 参与流式展示，仅 `text` 块组成最终正文。不依据正文标签猜测块类型。中途取消、断流、截断、只有推理而无正文、工具调用或未知块均不作为成功回答。Session 可在失败轮持久化已展示的 `partial`，只向窗口传递白名单故障码，不泄露内部错误。
 - 执行器仍只返回文本。主进程可按 H2.6-B/C 接收独立诊断；不是计费接口，不使用 SDK 补出的零值。
 - `node --test test/model-profile.test.mjs test/chat-provider.test.mjs test/session.test.mjs test/snapshots.test.mjs test/topic-sessions.test.mjs`：用实际 `createModelProfile` 与合成凭据核对回环报文、故障、撤销后零新增请求、错误目标拒绝和历史脱敏。
 
@@ -55,7 +55,7 @@ const session = createSession(history, notify, execute);
 - F5 仅在宿主确认协议允许独立折叠时传 `fold: { thresholdBytes, resolve({ runId, callIds }) }`。同步 `resolve` 从同一授权世代核对完整有序调用、版本、覆盖与未决事项，无可用证据则返回空；返回 `{ summary, settled }` 的 summary 必须是已核准的可复查事实，不得取自未受信正文或私有协议字段。调用组回执 UTF-8 总字节达阈值或明确 Todo 结算时，仅用更短的摘要替代旧完整组。失效须撤销原 Run。混合正文、装卸、已标记 ink、签名或推理链及最新批次保留。摘要仅参与当轮投影，Pi 仍持原始对象；启用时计量附 `foldedGroups`（累计）及 `requestBytes`（本跳），不代表 token、缓存或常量内存。未在桌面默认启用。
 - 一次 Run 对应一个用户输入，可有多个 HTTP SSE 请求。Pi 串行执行，默认只允许已声明的、参数完整且以 `tool_calls` 结束并执行成功的批次续跳。另有显式授权时，同一 Turn 的工具、补充和继续请求共用一次 POST 许可；最多 8 批、16 次调用、9 个 POST。每次读取前检查授权，每个 POST 重新授权；单次本地工具读取仍限 30 秒，不对整轮生成计时。显式指定的 Session 期限不随续跳重置。启用工具时额外按整个请求 UTF-8 字节数与 contextWindow - 64 比较，超出拒发，不截断中间交换。取消、截断、重复 ID、工具异常或授权失效禁止继续发送。撤销凭据同步中止在途 reader；话题撤权仍需停止整个在途 Run。若换装或回执使实际编码超窗，仅在本轮锚点匹配时整块舍弃可选召回，仍超窗则拒发。
 - 每个 Run 独占 Chat Completions 续接状态。按批次拼接 `reasoning_content`、`reasoning`、`reasoning_text`，保留 `reasoning_opaque`；支持的 `reasoning_details` 由 Pi 1.12.0 聚合。按调用 ID 恢复原始参数串、`thought_signature` 或 `extra_content.google.thought_signature`，与 Pi 配对的工具结果一起发送。同轮快照不重新求值。此处不是对原生 Claude、Gemini 或其他 API 的支持声明。
-- 成功、失败或取消均释放续接状态。只把最终回答正文交给历史；新用户轮即使仍声明工具，也只继承已完成问答。不保存或补造旧推理、工具结果或签名；要求跨轮回传的渠道可能拒绝，按失败处理。此隔离不删除模型在正式回答中主动引用的文字。
+- 成功、失败或取消均释放续接状态。只有最终回答正文作为成功回答，失败片段仅供展示；新用户轮即使仍声明工具，也只继承已完成问答。不保存或补造旧推理、工具结果或签名；要求跨轮回传的渠道可能拒绝，按失败处理。此隔离不删除模型在正式回答中主动引用的文字。
 - `node --test test/chat-provider.test.mjs`：本机 HTTP 回环核对三跳报文、下一轮首包、磁盘、并发同 ID、撤权与限额；非真实渠道验证。
 
 ### 单库召回和隔离
@@ -131,9 +131,9 @@ const execute = createResponder(profile, role); // 作为 createSession 的第�
 
 ## H2.6-A · 本地配置存储
 
-可信主进程调用 `const store = await openProfileStore(dir)`，dir 是应用独占的已存在本地目录。冻结返回 `{ load, save, clear }`，三个方法均异步；仅一个实例写该目录，按调用顺序串行，失败不阻塞后续调用。
+可信主进程调用 `const store = await openProfileStore(dir)`，dir 是应用独占的已存在本地目录。冻结返回 `{ load, list, save, clear }`，均异步；仅一个实例写该目录，按调用顺序串行，失败不阻塞后续调用。
 
-- `profile.json` ≤64 KiB。旧版 `{ version: 1, config, aliases }` 仍可读取；保存多模型目录写 `{ version: 2, config, aliases, models }`。`models` 最多 128 个额外公开配置，按规范地址与模型 ID 去重；`aliases` 仅兼容保留，不授予文件访问权。`save` 输入不带 version，成功返回 undefined。拒绝额外字段、访问器和代理；临时文件独占写，同目录原子改名。
+- `profile.json` ≤64 KiB。旧版 `{ version: 1, config, aliases }` 仍可读取；保存多模型目录写 `{ version: 2, config, aliases, models }`。也兼容多服务 `{ version: 2, providers, aliases }`。`list()` 按地址聚合公开模型列表，不作为授权依据；`load()` 对 providers 返回首选配置与别名。`models` 最多 128 个额外公开配置，按规范地址与模型 ID 去重；`aliases` 仅兼容保留，不授予文件访问权。`save` 输入不带 version，成功返回 undefined。拒绝额外字段、访问器和代理；临时文件独占写，同目录原子改名。
 - `load()` 缺失返回 null，否则返回重新校验、深冻结的 `{ config, aliases, models? }`。损坏、超限、链接或未知版本拒绝，不静默覆盖。`clear()` 幂等删除该配置，不删除历史或资源。坏输入 `INVALID_SETTINGS`，坏档或 I/O 错误 `SETTINGS_STORAGE`，不输出敏感值。
 - 这是用户偏好，不是授权。载入后必须由宿主重新确认模型目标、重新提供内存密钥和资源授权。此包不做凭据落盘、网络、IPC 或自动装配。测试只用临时目录和假数据，覆盖往返、异步变异、串行、损坏、越界、清理和无凭据落盘。
 

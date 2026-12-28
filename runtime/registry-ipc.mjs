@@ -3,8 +3,8 @@ import { isId } from './history.mjs';
 
 const fields = new Map([
   ['listAgents', []], ['listTopics', ['agentId']], ['select', ['agentId', 'id']],
-  ['createAgent', ['name']], ['renameAgent', ['id', 'name']],
-  ['createTopic', ['agentId', 'name']], ['renameTopic', ['agentId', 'id', 'name']],
+  ['createAgent', ['name']], ['renameAgent', ['id', 'name']], ['deleteAgent', ['id']],
+  ['createTopic', ['agentId', 'name']], ['renameTopic', ['agentId', 'id', 'name']], ['deleteTopic', ['agentId', 'id']],
 ]);
 
 export function registryBridge(ipc, contents, url, registry) {
