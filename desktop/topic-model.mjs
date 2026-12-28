@@ -1,3 +1,4 @@
+import { lightMemo } from './lightmemo.mjs';
 import { isDeepStrictEqual } from 'node:util';
 import { createResponder, respond } from '../runtime/agent.mjs';
 
@@ -47,6 +48,7 @@ export function createTopicModel(publish) {
         return text;
       } }],
     }] : [];
+    if (memory?.allowSearch === true) abilities.push(lightMemo(memory, controller.signal, () => grant.current));
     const run = createResponder(grant.profile, source, ({ runId, usage }) => {
       const row = grant.current;
       if (active !== grant || controller.signal.aborted || row?.id !== runId) return;
