@@ -7,6 +7,7 @@ import { createVcpMemory } from '../runtime/vcp-memory.mjs';
 import { fromMainFrame as trusted } from '../runtime/ipc.cjs';
 import { createModelProfile, discoverModels, normalizeBaseUrl } from '../runtime/model-profile.mjs';
 import { modelKeys } from './model-keys.mjs';
+import { webSearch } from './web-search.mjs';
 import { agentFiles } from '../runtime/prompt/agent.mjs';
 import { approveNote } from './note-tool.mjs';
 import { openProfileStore } from '../runtime/profile-store.mjs';
@@ -226,11 +227,30 @@ export function modelBridge({ ipcMain, WebContentsView, dialog, shell, bindZoom,
   }
   function executorFor({ scope, agentId, id }) {
     if (entries.has(scope)) return entries.get(scope).binding;
+    const approve = message => async value => {
+      const identity = model.identity;
+      const valid = () => identity && !identity.aborted && identity === model.identity && model.state().online &&
+        !wc.isDestroyed() && wc.getURL() === url && entries.get(scope)?.model === model;
+      if (!valid()) return false;
+      const topic = registry.listTopics(agentId).find(item => item.id === id);
+      if (!topic) return false;
+      const { response } = await dialog.showMessageBox(win, {
+        type: 'question', buttons: ['取消', '仅允许这一次'], defaultId: 0, cancelId: 0, message,
+        detail: JSON.stringify(value) + '\n\n话题：' + JSON.stringify(topic.name) +
+          '\n结果将发给 ' + model.config.modelId + ' · ' + model.config.baseUrl + '。请勿批准含隐私或令牌的请求。',
+      });
+      return response === 1 && valid();
+    };
+    const optionalPacks = [];
+    const search = webSearch({ key: process.env.THREADFOLD_BRAVE_SEARCH_KEY,
+      approve: approve('将以下搜索词发送给 Brave Search？可能计费。') });
+    if (search) optionalPacks.push({ id: 'web-search', version: '1', loaded: false,
+      manual: search.description, readers: [search] });
     const model = createTopicModel(state => {
       const providers = model.providers();
       sendMode({ scope, ...state, providers, provider: model.config?.baseUrl,
         reasoningEffort: model.config?.reasoningEffort, explicitOffline: !!entry?.explicitOffline });
-    });
+    }, optionalPacks);
     const entry = { scope, agentId, id, model, explicitOffline: false };
     entries.set(scope, entry);
     async function nameTopic(input, initial) {
