@@ -7,6 +7,7 @@ import { createVcpMemory } from '../runtime/vcp-memory.mjs';
 import { fromMainFrame as trusted } from '../runtime/ipc.cjs';
 import { createModelProfile, discoverModels, normalizeBaseUrl } from '../runtime/model-profile.mjs';
 import { modelKeys } from './model-keys.mjs';
+import { urlFetch } from './url-fetch.mjs';
 import { webSearch } from './web-search.mjs';
 import { agentFiles } from '../runtime/prompt/agent.mjs';
 import { approveNote } from './note-tool.mjs';
@@ -246,6 +247,11 @@ export function modelBridge({ ipcMain, WebContentsView, dialog, shell, bindZoom,
       approve: approve('将以下搜索词发送给 Brave Search？可能计费。') });
     if (search) optionalPacks.push({ id: 'web-search', version: '1', loaded: false,
       manual: search.description, readers: [search] });
+    if (process.env.THREADFOLD_URL_FETCH === '1') {
+      const page = urlFetch({ approve: approve('访问以下网址并将正文发给当前模型？') });
+      optionalPacks.push({ id: 'url-fetch', version: '1', loaded: false,
+        manual: page.description, readers: [page] });
+    }
     const model = createTopicModel(state => {
       const providers = model.providers();
       sendMode({ scope, ...state, providers, provider: model.config?.baseUrl,

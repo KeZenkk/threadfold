@@ -17,7 +17,9 @@
   "dependencies": {
     "@earendil-works/pi-agent-core": "1.12.0",
     "@earendil-works/pi-ai": "1.12.0",
-    "@earendil-works/pi-schema": "1.12.0"
+    "@earendil-works/pi-schema": "1.12.0",
+    "ipaddr.js": "^2.2.0",
+    "parse5": "^7.3.0"
   },
   "devDependencies": {
     "acorn": "8.15.0",
