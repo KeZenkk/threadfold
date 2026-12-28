@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Run from the reconstructed VCPChat root, after installing dependencies.
+set -euo pipefail
+test -f modules/fold/verify-workspace.mjs
+node modules/fold/verify-workspace.mjs
+node --test --test-reporter=tap \
+  modules/fold/test/*.test.mjs \
+  tests/topic-submission.test.cjs \
+  tests/chat-data-service-required.test.js \
+  tests/chat-data-service-startup.test.js \
+  tests/mobile-sync-degraded-mode.test.js \
+  tests/mobile-sync-central-adapter.test.js \
+  tests/deepmemo-central-adapter.test.js \
+  tests/chat-core-client*.test.mjs \
+  tests/chat-core-host*.test.js \
+  tests/chat-core-effects.test.js \
+  tests/chat-core-group.test.js \
+  tests/chat-core-context-host.test.mjs \
+  tests/chat-core-down.test.js \
+  tests/side-chat-core.test.mjs \
+  tests/composer-draft-store.test.mjs \
+  tests/main-chat-draft-owner.test.mjs \
+  tests/hosted-fc-rendering.test.mjs \
+  tests/live-fc.test.mjs \
+  tests/agent-unread-badge.test.cjs \
+  tests/desktop-task-notification.test.mjs \
+  tests/model-trajectory-recorder.test.js \
+  tests/topic-title-input.test.cjs \
+  tests/topic-unread-unified.test.js \
+  tests/topic-auto-summary-background.test.mjs \
+  tests/chat-reply-finish.test.cjs \
+  tests/history-mutation-queue.test.cjs \
+  tests/topic-library-query.test.cjs \
+  tests/topic-archive-{host,fence,transaction,location}.test.cjs \
+  tests/side-chat-{authorization,ipc-metadata,branch-projection,branch-race}.test.mjs
