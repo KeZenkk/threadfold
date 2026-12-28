@@ -65,7 +65,7 @@ async function open(root, reopened, display) {
   const stateFile = join(root, 'window-state.json');
   if (checking && !reopened) writeFileSync(stateFile, JSON.stringify({ width: 2200, height: 1520, zoom: 2 }));
   const win = checking ? await openWindow(root, root, root, display)
-    : await openWindow(root, join(app.getPath('appData'), 'threadfold'));
+    : await openWindow(root, root);
   const closed = once(win, 'closed');
   if (checking) {
     assert.equal(screen.getDisplayMatching(win.getBounds()).id, display.id, 'VChat 测试屏');
@@ -454,7 +454,7 @@ async function checkPage(wc, reopened) {
     assert(await js(async () => {
       const style = getComputedStyle(document.querySelector('#inspectorHome .portrait'));
       const image = new Image();
-      image.src = new URL('assets/portrait.svg', document.baseURI).href;
+      image.src = new URL('desktop/vchat/assets/portrait.svg', document.baseURI).href;
       await image.decode();
       return style.backgroundImage.includes(image.src) && style.maskImage.includes('linear-gradient');
     }), '立绘必须能解码，且应用了渐隐遮罩');
@@ -540,7 +540,7 @@ async function checkPage(wc, reopened) {
     await shot('chat');
     if (shots && !reopened) {
       await js(async () => {
-        const { mountMessages } = await import(new URL('./render/index.mjs', document.baseURI).href);
+        const { mountMessages } = await import(new URL('./desktop/vchat/render/index.mjs', document.baseURI).href);
         const chat = document.getElementById('chatMessages');
         const fixture = document.createElement('div');
         fixture.id = 'visualFixture';
@@ -573,7 +573,7 @@ async function checkPage(wc, reopened) {
     const scene = await js(async () => {
       const art = getComputedStyle(document.querySelector('#inspectorHome .portrait'));
       const image = new Image();
-      image.src = new URL('assets/wallpaper/moonfold.svg', document.baseURI).href;
+      image.src = new URL('desktop/vchat/assets/wallpaper/moonfold.svg', document.baseURI).href;
       await image.decode();
       return { cover: art.backgroundImage, sky: getComputedStyle(document.body).backgroundImage,
         src: image.src, mask: art.maskImage };

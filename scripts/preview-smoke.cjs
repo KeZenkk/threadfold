@@ -30,7 +30,7 @@ const { setTimeout: delay } = require('node:timers/promises');
 const assert = require('node:assert/strict');
 // Executed in the real chat document, without replacing its message list or preload.
 async function mountPreviewFixture(source) {
-  const { mountMessages } = await import(new URL('./render/index.mjs', document.baseURI).href);
+  const { mountMessages } = await import(new URL('./desktop/vchat/render/index.mjs', document.baseURI).href);
   const root = document.createElement('div');
   root.id = 'previewFixture';
   root.hidden = true;

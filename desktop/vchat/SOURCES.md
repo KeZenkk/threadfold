@@ -1,5 +1,7 @@
 # Threadfold · SHELL / SEND 交接
 
+> 当前生产入口为根 `main.html`，接入 [VCPChat 41464eb6](https://github.com/lioensky/VCPChat/tree/41464eb6f93c362f196367b6f45b69873e896d40) 的原生渲染。主窗和装配已为折页改编；原作 lioensky 及贡献者，CC BY-NC-SA 4.0。以下为早期迁移记录，不是现行入口清单。
+
 `npm start` 使用持久目录；`node scripts/vchat.cjs` 使用临时样例目录，退出清除。二者共用 `desktop/main.cjs` 的 `openWindow`。预览加 `--check --shots <已有目录>` 输出宽窄窗口截图。
 
 基于 #8 的 `foldRegistry`、`registered.mjs` 与会话池接入 #6 侧栏编辑及空助手保护，#7 的[预览界面](workspace/SOURCES.md)使用 #8 的 `foldPreview` 句柄。`scripts/smoke.cjs`、`scripts/preview-smoke.cjs` 分别实测本地目录与预览。

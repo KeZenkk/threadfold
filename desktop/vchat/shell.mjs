@@ -805,5 +805,3 @@ export async function bootDirectory(registry, presentation) {
     get('status').textContent = '无法加载本地目录，请重新打开窗口';
   }
 }
-
-

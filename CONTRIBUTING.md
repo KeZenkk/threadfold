@@ -1,5 +1,7 @@
 # 参与 Threadfold
 
+> 当前分支按 [原生主窗交接说明](docs/native-handoff.md) 分工。请从 `next/vchat-native` 建自己的任务分支，PR 也指向 `next/vchat-native`。下文为旧架构阶段的历史分工。
+
 [项目首页](README.md) · [施工图与验收矩阵](docs/blueprint.md)
 
 ## 两个人今天就能开工

@@ -19,7 +19,9 @@ test('package entry and shell assets resolve from the repository root', () => {
   assert.ok(existsSync(resolve(root, packageJson.main)), `missing package main: ${packageJson.main}`);
   assert.match(read(packageJson.main), /desktop[\\/]main\.cjs/);
 
-  const shell = 'desktop/vchat/main.html';
+  const shell = 'main.html';
+  assert.match(read(shell), /src="fold\/main\.mjs"/);
+  assert.doesNotMatch(read(shell), /desktop\/vchat\/render\/index\.mjs/);
   assert.ok(existsSync(resolve(root, shell)), `missing shell document: ${shell}`);
   for (const reference of localReferences(read(shell))) {
     assert.ok(existsSync(resolve(root, dirname(shell), reference)), `missing shell asset: ${reference}`);

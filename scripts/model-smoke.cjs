@@ -670,6 +670,16 @@ async function exercise(root) {
   assert.equal(requests.length, 2);
   assert.equal(nativeTurns.length, 8);
   assert(await run("chatMessages.textContent.includes('长答'.repeat(7000))"), 'long answer lost on reload');
+  // A long turn can push the failed row outside VChat's live DOM window.
+  const cold = await run(`(() => {
+    const row = chatMessages.querySelector('.assistant[data-state="failed"]');
+    if (!row) throw new Error('Missing failed row after reload');
+    const evicted = row.dataset.vcpDomEvicted === 'true';
+    row.scrollIntoView({ block: 'center', behavior: 'instant' });
+    return evicted;
+  })()`);
+  console.log('Reloaded failed row: cold shell =', cold);
+  await wait(win, partial);
   assert(await run(partial), 'failed partial lost on reload');
   assert(await run(`chatMessages.textContent.includes('离线回声 · 重载')`));
   await run(`createAgent.click(); entryName.value='123'; saveEntry.click()`);

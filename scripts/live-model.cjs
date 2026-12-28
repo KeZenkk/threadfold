@@ -18,7 +18,7 @@ if (!process.versions.electron) {
       // Seed only that opaque binding before Chromium starts. Never copy the
       // service key files, cookies, chat history or the live browser profile.
       const { readFileSync, writeFileSync } = require('node:fs');
-      const state = join(process.env.APPDATA, 'threadfold', 'Local State');
+      const state = join(process.env.APPDATA, require('../package.json').name, 'Local State');
       const encrypted = JSON.parse(readFileSync(state, 'utf8')).os_crypt?.encrypted_key;
       if (typeof encrypted !== 'string' || !encrypted) throw new Error('系统加密配置不可用，未发送。');
       writeFileSync(join(profile, 'Local State'), JSON.stringify({ os_crypt: { encrypted_key: encrypted } }),
@@ -28,7 +28,7 @@ if (!process.versions.electron) {
 const { app, safeStorage } = require('electron');
 const scratch = app.getPath('userData');
 const modelRoot = app.commandLine.getSwitchValue('fixture') ||
-  (app.commandLine.hasSwitch('send') && join(app.getPath('appData'), 'threadfold'));
+  (app.commandLine.hasSwitch('send') && join(app.getPath('appData'), require('../package.json').name));
 if (!modelRoot) {
   console.error('自动回归缺少隔离模型目录，未发送。');
   return app.exit(1);
@@ -268,11 +268,8 @@ app.whenReady().then(async () => {
   const wc = win.webContents;
   wc.setBackgroundThrottling(false);
   const mainUrl = require('node:url').pathToFileURL(join(__dirname, '..', 'main.html')).href;
-  if (wc.getURL() !== mainUrl || !await wc.executeJavaScript(
-    "chatMessages.dataset.chatSurface === 'interactive' && !!document.querySelector('#nextUiTopbar #nextUiHomeTab')")) {
-    throw Error('unexpected window');
-  }
-  console.log('VChat root main.html / interactive ChatSurface');
+  if (wc.getURL() !== mainUrl) throw Error('unexpected window');
+  stage = '等待主窗目录和交互层挂载';
   const wait = (contents, condition, timeout = 10000) => contents.executeJavaScript(`(async () => {
     const start = performance.now();
     while (!(${condition})) {
@@ -280,7 +277,10 @@ app.whenReady().then(async () => {
       await new Promise(resolve => setTimeout(resolve, 40));
     }
   })()`);
-  await wait(wc, `document.getElementById('status').dataset.phase === 'idle' && !runMode.disabled`);
+  await wait(wc, `document.getElementById('status').dataset.phase === 'idle' && !runMode.disabled &&
+    chatMessages.dataset.chatSurface === 'interactive' && chatMessages.dataset.renderer === 'vchat' &&
+    !!document.querySelector('#nextUiTopbar #nextUiHomeTab')`);
+  console.log('VChat root main.html / interactive ChatSurface');
   if (chat) {
     stage = streamProbe ? 'VChat 实时正文绘制' : '继承已选模型并核对两轮问答';
     await wc.insertCSS('fold-html { display: none !important; }');

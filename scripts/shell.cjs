@@ -7,7 +7,7 @@ const { tmpdir } = require('node:os');
 const { openWindow } = require('../desktop/main.cjs');
 
 app.whenReady().then(async () => {
-  const page = join(__dirname, '../desktop/vchat/main.html');
+  const page = join(__dirname, '../main.html');
   await access(page);
   const root = await mkdtemp(join(tmpdir(), 'threadfold-shell-'));
   try {
