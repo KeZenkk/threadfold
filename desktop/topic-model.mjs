@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { createResponder, respond } from '../runtime/agent.mjs';
 
-export function createTopicModel(publish) {
+export function createTopicModel(publish, page = null) {
   let active = null;
 
   function state() {
@@ -47,6 +47,8 @@ export function createTopicModel(publish) {
         return text;
       } }],
     }] : [];
+    if (page) abilities.push({ id: 'url-fetch', version: '1', loaded: false,
+      manual: page.description, readers: [page] });
     const run = createResponder(grant.profile, source, ({ runId, usage }) => {
       const row = grant.current;
       if (active !== grant || controller.signal.aborted || row?.id !== runId) return;
