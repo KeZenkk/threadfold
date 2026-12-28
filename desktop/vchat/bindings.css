@@ -58,7 +58,7 @@ html[data-vcp-wallpaper-scope="global"] body[data-scene="moonfold"] {
   background-position: center;
   --zenith: light-dark(oklch(75% .10 var(--sky-hue)), oklch(22% .075 var(--sky-hue)));
   --horizon: light-dark(oklch(94% .05 calc(var(--sky-hue) + 85)), oklch(48% .10 calc(var(--sky-hue) + 38)));
-  --next-wallpaper: url('../assets/wallpaper/moonfold.svg'),
+  --next-wallpaper: url('./assets/wallpaper/moonfold.svg'),
     linear-gradient(165deg, var(--zenith) 5%, var(--horizon) 58%, var(--zenith));
 }
 
@@ -477,7 +477,7 @@ body:not(.chat-header-capsule) [id="chatAgentAvatar"] {
 }
 #turns p:empty { display: none; }
 .main-content:has(#turns:not([hidden])) #chatMessages { padding-inline-end: var(--s8); }
-body:not(.chat-presentation-messenger) #chatMessages .md-content {
+body.chat-presentation-bubble #chatMessages .md-content {
   background: var(--frost);
   color: var(--ink);
   font: 400 var(--body-size)/1.65 var(--ui-font);
@@ -487,11 +487,11 @@ body:not(.chat-presentation-messenger) #chatMessages .md-content {
   padding: var(--s3) var(--s4);
   backdrop-filter: none;
 }
-body:not(.chat-presentation-messenger) #chatMessages .user .md-content {
+body.chat-presentation-bubble #chatMessages .user .md-content {
   background: var(--selection);
   border-end-end-radius: var(--s2);
 }
-body:not(.chat-presentation-messenger) #chatMessages .assistant .md-content {
+body.chat-presentation-bubble #chatMessages .assistant .md-content {
   border-end-start-radius: var(--s2);
 }
 #chatMessages .sender-name { color: var(--ink); font-size: var(--small); font-weight: 600; }

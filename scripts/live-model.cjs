@@ -59,16 +59,16 @@ async function measure(question) {
     const observer = new MutationObserver(() => {
       const row = chatMessages.querySelector('.assistant');
       const body = row?.querySelector('.md-content:not([hidden])');
-      const text = body && !body.querySelector('.reply-wait') ? body.textContent : '';
+      const text = body && !body.querySelector('.reply-wait, .thinking-indicator') ? body.textContent : '';
       if (text && previous !== text) {
         first ??= performance.now();
         previous = text;
         updates++;
       }
       if (row?.dataset.state === 'running' && row.querySelector('canvas')) svgDuringStream = true;
-      if (!chatMessages.childElementCount || ['running','saving'].includes(status.dataset.phase)) return;
+      if (!chatMessages.childElementCount || !['idle','error','unsaved'].includes(status.dataset.phase)) return;
       observer.disconnect();
-      if (row?.dataset.state !== 'completed') return reject(new Error('incomplete'));
+      if (row?.dataset.state !== 'completed' || !text.trim()) return reject(new Error('incomplete'));
       resolve({ firstTextMs: first == null ? null : Math.round(first - start), completedMs: Math.round(performance.now() - start),
         updates, svgDuringStream, canvas: !!row.querySelector('canvas'), table: !!row.querySelector('table'),
         card: !!row.querySelector('.visual-card'), animated: !!row.querySelector('.svg-block img'),
@@ -123,7 +123,7 @@ async function checkStream(wc, config, wait) {
         const panel = row?.querySelector('.reply-reasoning');
         if (panel && !panel.open) marks.thinking = true;
         const body = row?.querySelector('.md-content:not([hidden])');
-        if (body && body.getClientRects().length && !body.querySelector('.reply-wait') && body.innerText && last !== body.innerText) {
+        if (body && body.getClientRects().length && !body.querySelector('.reply-wait, .thinking-indicator') && body.innerText && last !== body.innerText) {
           last = body.innerText;
           marks.firstPaintMs ??= Math.round(performance.now() - start);
           marks.frames++;
@@ -138,7 +138,15 @@ async function checkStream(wc, config, wait) {
       } finally { clearTimeout(timer); off(); cancelAnimationFrame(id); }
     })()`);
     console.log('STREAM paint', stats);
-    if (wire.text > 1 && wire.lastMs - wire.firstMs > 600 && stats.frames < 2) throw Error('no intermediate frames');
+    if (wire.text < 2 || stats.frames < 2) throw Error('no intermediate frames');
+    console.log('PASS multiple live frames before terminal');
+  } catch (error) {
+    const state = await wc.executeJavaScript(`({ phase: document.getElementById('status').dataset.phase,
+      user: chatMessages.querySelector('.user')?.dataset.state,
+      assistant: chatMessages.querySelector('.assistant')?.dataset.state,
+      length: chatMessages.querySelector('.assistant .md-content')?.innerText?.length })`);
+    console.error('STREAM diagnostic', state);
+    throw error;
   } finally {
     console.log('STREAM wire', wire);
     globalThis.fetch = send;
@@ -258,6 +266,13 @@ app.whenReady().then(async () => {
   await modelKeys(probeRoot, safeStorage).save(service, await modelKeys(modelRoot, safeStorage).load(service));
   const win = await openWindow(root, undefined, probeRoot, runSmoke.testDisplay());
   const wc = win.webContents;
+  wc.setBackgroundThrottling(false);
+  const mainUrl = require('node:url').pathToFileURL(join(__dirname, '..', 'main.html')).href;
+  if (wc.getURL() !== mainUrl || !await wc.executeJavaScript(
+    "chatMessages.dataset.chatSurface === 'interactive' && !!document.querySelector('#nextUiTopbar #nextUiHomeTab')")) {
+    throw Error('unexpected window');
+  }
+  console.log('VChat root main.html / interactive ChatSurface');
   const wait = (contents, condition, timeout = 10000) => contents.executeJavaScript(`(async () => {
     const start = performance.now();
     while (!(${condition})) {
@@ -267,7 +282,7 @@ app.whenReady().then(async () => {
   })()`);
   await wait(wc, `document.getElementById('status').dataset.phase === 'idle' && !runMode.disabled`);
   if (chat) {
-    stage = '继承已选模型并核对两轮问答';
+    stage = streamProbe ? 'VChat 实时正文绘制' : '继承已选模型并核对两轮问答';
     await wc.insertCSS('fold-html { display: none !important; }');
     if (streamProbe) await checkStream(wc, config, wait);
     else await checkChat(wc, root, config, wait);

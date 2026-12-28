@@ -17,7 +17,7 @@ export function bindTurns(signal) {
       else hi = mid;
     }
     const next = list.children[lo];
-    if (next === current) return;
+    if (!next || next === current) return;
     current?.removeAttribute('aria-current');
     current = next;
     current.setAttribute('aria-current', 'location');

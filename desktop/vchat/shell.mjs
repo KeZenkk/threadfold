@@ -9,7 +9,7 @@ import { bindModelPicker } from './model-picker.mjs';
 import { mountMotion } from './motion.mjs';
 import { images } from './attachments/images.mjs';
 import { createSend } from './composer/send.mjs';
-import { mountMessages } from './render/index.mjs';
+import { mountRenderer } from '../../fold/renderer.mjs';
 
 const get = id => document.getElementById(id);
 
@@ -33,7 +33,7 @@ function listButton(list, kind, name) {
 }
 
 /** The directory owner supplies opaque scopes. No file names, history or IPC in the sidebar. */
-export function mountShell({ agents, topics }, directory) {
+export function mountShell({ agents, topics }, directory, presentation) {
   const events = new AbortController();
   const { signal } = events;
   let sender;
@@ -54,7 +54,10 @@ export function mountShell({ agents, topics }, directory) {
   const msgActions = get('msgActions');
   const copyMsgBtn = get('copyMsgBtn');
   const resendMsgBtn = get('resendMsgBtn');
-  const messages = mountMessages(log, port);
+  const messages = mountRenderer({ root: log, signal, send: () => sender.send(), stop: () => sender.stop(), settings: {
+    enableSmoothStreaming: !matchMedia('(prefers-reduced-motion: reduce)').matches,
+    minChunkBufferSize: 1, smoothStreamIntervalMs: 0,
+  } });
   let currentRows = [];
   let currentDraft = null;
   const rowAt = i => i < currentRows.length ? currentRows[i] : (i === currentRows.length ? currentDraft : undefined);
@@ -111,7 +114,16 @@ export function mountShell({ agents, topics }, directory) {
   input.addEventListener('input', resizeInput, { signal });
 
   let switchingModel = false, draftReady = false;
-  function show({ text, images: draftImages = [], canSend, phase, status: label, attention }) {
+  let pendingPaint, latestState;
+  function show(state) {
+    latestState = state;
+    // A Fold commit may arrive before the interactive surface has replaced its
+    // live draft. Don't announce readiness until this topic's DOM is current.
+    const { text, images: draftImages = [], canSend: enabled, attention } = state;
+    const waiting = pendingPaint && state.phase === 'idle';
+    const phase = waiting ? 'rendering' : state.phase;
+    const label = waiting ? '正在显示…' : state.status;
+    let canSend = enabled && !waiting;
     draftReady = canSend;
     canSend = canSend && !switchingModel;
     if (input.value !== text) { input.value = text; resizeInput(); }
@@ -162,9 +174,20 @@ export function mountShell({ agents, topics }, directory) {
     currentRows = rows;
     currentDraft = draft ?? null;
     if ((!rows.length && !draft) || nextScope !== prevScope) hideFloatingActions();
-    messages.update(rows, draft);
-    updateTurns(rows, draft);
-    syncJumpBottom();
+    const ready = pendingPaint = messages.update(rows, draft);
+    ready.then(painted => {
+      if (signal.aborted || pendingPaint !== ready) return;
+      pendingPaint = null;
+      if (!painted) return;
+      if (latestState?.phase === 'idle') show(latestState);
+      updateTurns(rows, draft);
+      syncJumpBottom();
+    }, () => {
+      if (signal.aborted || pendingPaint !== ready) return;
+      pendingPaint = null;
+      status.dataset.phase = 'error';
+      status.textContent = '消息显示失败，请重新打开话题';
+    });
   }, { splitDraft: true });
 
   if (jumpBottom) {
@@ -375,10 +398,10 @@ export function mountShell({ agents, topics }, directory) {
     if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229 &&
         (get('sendKey').value !== 'modifier' || event.ctrlKey || event.metaKey)) {
       event.preventDefault();
-      if (!event.repeat && !switchingModel) sender.send();
+      if (!event.repeat && !switchingModel && !submit.disabled) void messages.sendMessage();
     }
   }, { signal });
-  submit.addEventListener('click', sender.send, { signal });
+  submit.addEventListener('click', messages.sendMessage, { signal });
   stop.addEventListener('click', sender.stop, { signal });
   retry.addEventListener('click', sender.retry, { signal });
   function expand(open) {
@@ -410,7 +433,7 @@ export function mountShell({ agents, topics }, directory) {
   firstAction.addEventListener('click', () => get('createAgent').click(), { signal });
   const modes = new Map();
   const modeButton = get('runMode');
-  const { selectAgent, removeAgent, clearAgent, openModel } = bindPreferences(signal, preset =>
+  const { selectAgent, removeAgent, clearAgent, openModel } = bindPreferences(signal, presentation, preset =>
     window.foldModel.configure(topic?.scope ?? (agent ? { agentId: agent.id } : null), preset));
   let catalog = [];
   let defaultModel = null;
@@ -769,7 +792,7 @@ export function mountShell({ agents, topics }, directory) {
   return dispose;
 }
 
-async function bootDirectory(registry) {
+export async function bootDirectory(registry, presentation) {
   get('messageInput').disabled = true;
   get('sendMessageBtn').disabled = true;
   try {
@@ -777,10 +800,10 @@ async function bootDirectory(registry) {
     if (!Array.isArray(agents)) throw new Error('Directory unavailable');
     const groups = await Promise.all(agents.map(a => registry.listTopics(a.id)));
     if (!groups.every(Array.isArray)) throw new Error('Topics unavailable');
-    mountShell({ agents, topics: groups.flat() }, registry);
+    mountShell({ agents, topics: groups.flat() }, registry, presentation);
   } catch {
     get('status').textContent = '无法加载本地目录，请重新打开窗口';
   }
 }
 
-void bootDirectory(globalThis.foldRegistry);
+

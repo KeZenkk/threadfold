@@ -18,6 +18,7 @@ async function exercise(root) {
   const open = async () => {
     const window = await openWindow(root, undefined, root, display);
     // showInactive() must not steal OS focus from the user during IME checks.
+    window.webContents.setBackgroundThrottling(false);
     window.webContents.debugger.attach();
     await window.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
     return window;
@@ -26,7 +27,7 @@ async function exercise(root) {
   const js = source => win.webContents.executeJavaScript(source);
   assert.equal(win.webContents.session.isSpellCheckerEnabled(), false);
   const url = win.webContents.getURL();
-  assert.equal(url, require('node:url').pathToFileURL(join(__dirname, '../desktop/vchat/main.html')).href);
+  assert.equal(url, require('node:url').pathToFileURL(join(__dirname, '../main.html')).href);
   assert.equal(await js("typeof window.electronAPI"), 'undefined');
   assert.equal(await js("fold.snapshot('local/one').then(r => r.ok === true || Array.isArray(r.turns))"), false);
   console.log('JOIN', url, 'legacy bridge absent; demo scope unavailable');
@@ -62,7 +63,8 @@ async function exercise(root) {
 
   const agentName = '助手甲';
   const topicName = '话题一';
-  const ready = `document.getElementById('status').textContent === '就绪'`;
+  // Backend readiness precedes VChat's progressive history projection.
+  const ready = `document.getElementById('status').textContent === '就绪' && !chatMessages.hasAttribute('aria-busy')`;
   const hasTopicAndInput = `document.querySelector('#topicList button') !== null && !document.getElementById('messageInput').disabled && ${ready}`;
 
   await wait(`document.getElementById('status').textContent === '请先新建助手'`);
@@ -266,6 +268,19 @@ async function exercise(root) {
     JSON.stringify({ version: 1, revision: 2 * turns.length, turns }));
   win = await open();
   await wait(hasTopicAndInput);
+  await js(`(() => {
+    window.interruptedBatch = null;
+    const observer = new MutationObserver(() => {
+      if (!chatMessages.inert || !chatMessages.textContent.includes('回复 512')) return;
+      observer.disconnect();
+      window.interruptedBatch = chatMessages.querySelectorAll(':scope > .message-item').length;
+      [...agentList.querySelectorAll('button')].find(b => b.title === '助手乙').click();
+    });
+    observer.observe(chatMessages, { childList: true });
+  })()`);
+  await switchTo('助手丙');
+  await wait(`window.interruptedBatch && ${chat}.includes('ONLY_FIRST') && ${ready}`);
+  assert(await js(`interruptedBatch < 1024 && !chatMessages.inert && !chatMessages.textContent.includes('回复 512')`));
   await switchTo('助手丙');
   await wait(`${chat}.includes('回复 512') && ${ready}`);
   const tail = await js(`(async () => {
@@ -278,8 +293,22 @@ async function exercise(root) {
       min: port.top, max: Math.min(port.bottom, document.querySelector('.chat-input-area').getBoundingClientRect().top) };
   })()`);
   assert.equal(tail.count, 1024);
+  assert.deepEqual(await js('Array.from(chatMessages.children, el => el.dataset.messageId)'),
+    turns.flatMap(({ runId }) => ['user-' + runId, 'assistant-' + runId]), 'every row must match its source for copy and retry');
   assert.ok(tail.top >= tail.min && tail.bottom <= tail.max + 1, `latest reply outside chat: ${JSON.stringify(tail)}`);
-  console.log('PASS JOIN latest reply visible in 512-turn history', tail);
+  assert.equal(await js(`(async () => {
+    let copied;
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+      async writeText(value) { copied = value; }
+    } });
+    try {
+      chatMessages.lastElementChild.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
+      if (msgActions.hidden || copyMsgBtn.hidden) return null;
+      copyMsgBtn.click();
+      return copied;
+    } finally { delete navigator.clipboard; }
+  })()`), '回复 512');
+  console.log('PASS JOIN interrupted batch, 512-turn history, correct tail copy', tail);
   await js(`(() => {
     const port = document.getElementById('chatMessages').parentElement;
     port.scrollTo({ top: 0, behavior: 'instant' });

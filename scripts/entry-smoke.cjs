@@ -50,7 +50,7 @@ async function launch() {
 async function exercise(win, profile, phase) {
   const wc = win.webContents;
   const js = source => wc.executeJavaScript(source);
-  const page = pathToFileURL(path.join(repo, 'desktop/vchat/main.html')).href;
+  const page = pathToFileURL(path.join(repo, 'main.html')).href;
   assert.equal(wc.getURL(), page);
   assert.deepEqual(await js('[typeof require, typeof process, typeof electronAPI]'), Array(3).fill('undefined'));
   assert.deepEqual(await js("fold.snapshot('local/one')"), { error: 'INVALID' });

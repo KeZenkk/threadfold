@@ -1,0 +1,11 @@
+/* One native sidebar panel is active at a time. */
+#sidebar .sidebar-tabs { display: flex; flex: none; }
+#sidebar .sidebar-tab-content[hidden] { display: none !important; }
+#sidebar .sidebar-tab-content.active { display: flex; flex-direction: column; flex: 1; }
+#sidebar:has(#topicList:not([hidden])) #tabContentAgents { max-height: none; }
+#sidebar .next-ui-account-dock { flex: none; margin-top: auto; }
+#sidebar :is(#createAgent, #createTopic) span + span { display: none; }
+#nextUiAccountName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#nextUiHomeTab { cursor: pointer; }
+#nextUiChatPresentationSwitcher[inert] { visibility: hidden; pointer-events: none; }
+#nextUiChatPresentationSwitcher.is-open { visibility: visible; pointer-events: auto; }

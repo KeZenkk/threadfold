@@ -35,7 +35,7 @@ async function openWindow(root, displayRoot, modelRoot = root, testDisplay) {
   const { registryBridge } = await import('../runtime/registry-ipc.mjs');
   const registry = await openRegistry(root);
   const topics = new Map();
-  const url = pathToFileURL(join(__dirname, 'vchat/main.html')).href;
+  const url = pathToFileURL(join(__dirname, '../main.html')).href;
 
   const displayFile = displayRoot && join(displayRoot, 'window-state.json');
   let saved;
@@ -80,13 +80,26 @@ async function openWindow(root, displayRoot, modelRoot = root, testDisplay) {
   wc.on('will-navigate', event => event.preventDefault());
   wc.session.setPermissionCheckHandler(() => false);
   wc.session.setPermissionRequestHandler((_, __, callback) => callback(false));
-  const base = new URL('.', url).href;
+  const base = new URL('desktop/vchat/', url).href;
+  // Keep the Fold preload. Only the upstream renderer and local presentation assets
+  // are dependencies of the chat page, never main.js or the old service preload.
+  const fork = new URL('.', url).href;
+  const scripts = ['modules/', 'fold/', 'vendor/'].map(dir => fork + dir);
+  const styles = ['styles/', 'vendor/', 'fold/', 'assets/font/vcp-ui/'].map(dir => fork + dir);
+  function chatAsset(target, kind) {
+    if (target.startsWith(base)) return ['script', 'stylesheet', 'font'].includes(kind);
+    if (kind === 'script') return target === fork + 'node_modules/css-tree/dist/csstree.esm.js' ||
+      scripts.some(dir => target.startsWith(dir));
+    if (kind === 'stylesheet') return target === fork + 'style.css' || styles.some(dir => target.startsWith(dir));
+    if (kind === 'font') return target.startsWith(fork + 'assets/') || target.startsWith(fork + 'vendor/');
+    return false;
+  }
   const images = new Set(['portrait.svg', 'wallpaper/mingyue-abyss-dark.png',
     'wallpaper/mingyue-shallows-light.png', 'wallpaper/moonfold.svg'].map(name => new URL('assets/' + name, base).href));
   wc.session.webRequest.onBeforeRequest(({ url: target, resourceType }, reply) => {
     const allowed = resourceType === 'mainFrame' ? target === url :
-      resourceType === 'image' ? (images.has(target) || target.startsWith('blob:file:///')) :
-      target.startsWith(base) && ['script', 'stylesheet', 'font'].includes(resourceType);
+      resourceType === 'image' ? (images.has(target) || target.startsWith(fork + 'assets/') || target.startsWith('blob:file:///')) :
+      chatAsset(target, resourceType);
     reply({ cancel: !allowed });
   });
   let stateWriteTail = Promise.resolve();

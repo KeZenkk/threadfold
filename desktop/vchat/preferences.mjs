@@ -1,6 +1,6 @@
 const get = id => document.getElementById(id);
 
-export function bindPreferences(signal, configure) {
+export function bindPreferences(signal, presentation, configure) {
   const on = (node, type, fn) => node.addEventListener(type, fn, { signal });
   const dialog = get('preferences');
   // showModal restores the invoking button or the focused editor on close.
@@ -137,7 +137,7 @@ export function bindPreferences(signal, configure) {
   });
 
   bind(get('messageMode'), mode => {
-    document.body.classList.toggle('chat-presentation-messenger', mode === 'messenger');
+    void presentation.applyPresentation(mode);
   });
   bind(get('textScale'), size => document.documentElement.style.setProperty('--body-size', `${size}px`));
   bind(get('sendKey'), key => {

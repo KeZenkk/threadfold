@@ -8,7 +8,7 @@ const { spawnSync } = require('node:child_process');
 const { parseArgs } = require('node:util');
 const repo = path.resolve(__dirname, '..');
 const checks = new Map([
-  ['probe', 'probe.cjs'], ['smoke', 'smoke.cjs'], ['model', 'model-smoke.cjs'],
+  ['fold', 'fold-render-smoke.cjs'], ['probe', 'probe.cjs'], ['smoke', 'smoke.cjs'], ['model', 'model-smoke.cjs'],
   ['render', 'render-check.cjs'], ['preview', 'preview-smoke.cjs'],
   ['vchat', 'vchat.cjs'], ['entry', 'entry-smoke.cjs'],
 ]);
@@ -32,7 +32,7 @@ try {
   fs.cpSync(path.join(repo, 'node_modules/electron/dist'), dist, { recursive: true });
   run(electron, ['--version']);
   const shots = [];
-  if (values.shots && selected.some(n => n === 'entry' || n === 'vchat')) {
+  if (values.shots && selected.some(n => n === 'entry' || n === 'vchat' || n === 'fold')) {
     const parent = path.join(repo, '.local-ui-check');
     fs.mkdirSync(parent, { recursive: true });
     shots.push('--shots', fs.mkdtempSync(path.join(parent, 'checks-')));
@@ -43,7 +43,7 @@ try {
     const script = path.join('scripts', checks.get(name));
     if (name === 'probe') run(electron, [script, '--user-data-dir=' + path.join(root, 'probe')]);
     else if (name === 'vchat') run(process.execPath, [script, '--check', ...shots]);
-    else run(process.execPath, [script, ...(name === 'entry' ? shots : [])]);
+    else run(process.execPath, [script, ...(name === 'entry' || name === 'fold' ? shots : [])]);
   }
   console.log('PASS', selected.join(', '));
 } finally {

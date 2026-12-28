@@ -669,7 +669,8 @@ async function exercise(root) {
   await idle();
   assert.equal(requests.length, 2);
   assert.equal(nativeTurns.length, 8);
-  assert(await run(`chatMessages.textContent.includes('长答'.repeat(7000)) && ${partial}`));
+  assert(await run("chatMessages.textContent.includes('长答'.repeat(7000))"), 'long answer lost on reload');
+  assert(await run(partial), 'failed partial lost on reload');
   assert(await run(`chatMessages.textContent.includes('离线回声 · 重载')`));
   await run(`createAgent.click(); entryName.value='123'; saveEntry.click()`);
   await wait(win, `currentChatAgentName.textContent === '123' && !directoryEditor.open`);

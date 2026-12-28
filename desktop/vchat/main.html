@@ -1,20 +1,29 @@
 <!DOCTYPE html><html lang="zh-CN" data-ui-mode="next" data-vcp-wallpaper-scope="global"><head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; font-src 'self'; img-src 'self' blob: data:; base-uri 'none'; form-action 'none'; frame-src 'none'">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>对话</title>
-  <link rel="stylesheet" href="render/vendor/katex.min.css">
+  <link rel="stylesheet" href="../../vendor/katex.min.css">
 
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="../../style.css">
   <link rel="stylesheet" href="styles/ui-system/turn-navigator.css">
   <link rel="stylesheet" href="workspace/preview.css">
   <link rel="stylesheet" href="bindings.css">
   <link rel="stylesheet" href="rail.css">
   <link rel="stylesheet" href="preferences.css">
   <link rel="stylesheet" href="glass-select.css">
-  <script defer="" src="render/vendor/marked.min.js"></script>
-  <script defer="" src="render/vendor/highlight.min.js"></script>
-  <script defer="" src="render/vendor/katex.min.js"></script>
+  <script defer src="../../vendor/marked.min.js"></script>
+  <script defer src="../../vendor/highlight.min.js"></script>
+  <script defer src="../../modules/renderer/hljsMarkdownLanguage.js"></script>
+  <script defer src="../../vendor/katex.min.js"></script>
+  <script defer src="../../vendor/auto-render.min.js"></script>
+  <script defer src="../../vendor/morphdom.min.js"></script>
+  <script defer src="../../vendor/anime.min.js"></script>
+  <script defer src="../../vendor/pele.global.js"></script>
+  <script defer src="../../vendor/three.min.js"></script>
+  <script defer src="../../vendor/pixi.min.js"></script>
+  <script defer src="../../vendor/pixi-unsafe-eval.min.js"></script>
+  <script defer src="../../vendor/purify.min.js"></script>
   <script type="module" src="shell.mjs"></script>
 </head>
 
