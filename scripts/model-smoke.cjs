@@ -230,7 +230,13 @@ async function exercise(root) {
   await checkPanel(child, false);
   await pickMenu(win, 'agentScene', 'Escape');
   await run(`nightMode.value='dark'; nightMode.dispatchEvent(new Event('change'))`);
-  win.setContentSize(500, 560);
+  async function narrow(height) {
+    win.setContentSize(500, height);
+    await wait(win, 'innerWidth < 550 && innerHeight < 600');
+    const width = await run('innerWidth');
+    if (width > 501) win.setContentSize(500 - (width - 500), height);
+  }
+  await narrow(560);
   await wait(win, `innerWidth <= 501 && !prefAppearance.hidden`);
   await run('modelTab.click()');
   await checkPanel(child, true);
@@ -245,7 +251,7 @@ async function exercise(root) {
       Math.abs(panel.bottom - preferences.getBoundingClientRect().bottom) <= 1 &&
       document.elementFromPoint(tab.x + tab.width / 2, tab.y + tab.height / 2) === modelTab;
   })()`), '窄窗模型页未独占横向菜单下方或入口不可点击');
-  win.setContentSize(500, 480);
+  await narrow(480);
   await wait(child, `innerWidth < 500 && innerHeight < 360`);
   await checkPanel(child, true);
   assert(await js(child, `(() => {

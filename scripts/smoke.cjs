@@ -15,7 +15,13 @@ const deadline = setTimeout(() => { console.error('directory smoke timeout'); ap
 
 async function exercise(root) {
   const display = runSmoke.testDisplay();
-  const open = () => openWindow(root, undefined, root, display);
+  const open = async () => {
+    const window = await openWindow(root, undefined, root, display);
+    // showInactive() must not steal OS focus from the user during IME checks.
+    window.webContents.debugger.attach();
+    await window.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
+    return window;
+  };
   let win = await open();
   const js = source => win.webContents.executeJavaScript(source);
   assert.equal(win.webContents.session.isSpellCheckerEnabled(), false);

@@ -39,7 +39,14 @@ function trackWindow(screen, win, state, bounds) {
   // Windows 分数 DPI 下构造器和 setBounds 取整不同。显示前校准一次，
   // 未移动/缩放过的还原矩形沿用输入值，避免每次重开又增大几个 DIP。
   win.setBounds(bounds);
-  const initial = win.getNormalBounds();
+  let initial = win.getNormalBounds();
+  // On fractional DPI, Windows can round both edges outwards. Correct the
+  // measured error once, before listeners or display; never chase resize events.
+  const dw = initial.width - bounds.width, dh = initial.height - bounds.height;
+  if (Math.abs(dw) > 1 || Math.abs(dh) > 1) {
+    win.setBounds({ ...bounds, width: Math.max(1, bounds.width - dw), height: Math.max(1, bounds.height - dh) });
+    initial = win.getNormalBounds();
+  }
   function remember() {
     if (win.isMinimized() || win.isFullScreen()) return;
     const maximized = win.isMaximized();

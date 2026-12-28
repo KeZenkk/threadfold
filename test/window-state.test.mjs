@@ -131,6 +131,21 @@ test('最大化边框延伸到邻屏，最小化期间拔屏后仍能还原到�
   assert.deepEqual(win.getBounds(), right.workArea);
 });
 
+test('双边取整在显示前只校准一次，保存和重开保持同一尺寸', () => {
+  const screen = screens(left);
+  const { state, bounds } = restoreWindow(screen);
+  const win = Object.assign(new EventEmitter(), {
+    writes: 0, isMinimized: () => false, isFullScreen: () => false, isMaximized: () => false,
+    getNormalBounds() { return this.normal; },
+    setBounds(b) { this.writes++; this.normal = { ...b, width: b.width + 2, height: b.height + 1 }; },
+  });
+  const remember = trackWindow(screen, win, state, bounds);
+  remember();
+  assert.equal(win.writes, 2);
+  assert.deepEqual(win.normal, bounds);
+  assert.deepEqual(restoreWindow(screen, state).bounds, bounds);
+});
+
 test('分数 DPI 读回外框的取整误差不会随重开累积', () => {
   const screen = screens();
   let previous = saved;
