@@ -210,12 +210,12 @@ export function modelBridge({ ipcMain, WebContentsView, dialog, shell }, win, ur
               const { response } = await dialog.showMessageBox(win, {
                 type: 'question', message: '允许每轮在线提问查询本机 VCP 日记？',
                 detail: target + '\n只读服务：http://127.0.0.1:' + port + '/v1/memory/search\n日记库：' + diary +
-                  '\n本轮提问会发送给 VCP，可能经其配置的嵌入或重排服务处理。最多将 3 条、共 8 KiB 的命中内容发给当前模型。本应用只在授权期间保留只读令牌。',
-                buttons: ['取消', '授权本话题'], defaultId: 0, cancelId: 0,
+                  '\n本轮提问会发送给 VCP，可能经其配置的嵌入或重排服务处理。最多将 3 条、共 8 KiB 的命中内容发给当前模型。若另允许主动检索，模型每轮可再向同一服务发送一次自拟查询（可能包含对话内容），额外返回最多 3 条、8 KiB 给模型。本应用只在授权期间保留只读令牌。',
+                buttons: ['取消', '仅自动召回', '自动召回并允许主动检索'], defaultId: 0, cancelId: 0,
               });
               if (!valid() || session.activeRunId) return denied;
-              if (response === 1) {
-                model.setSource(identity, 'memory', source);
+              if (response === 1 || response === 2) {
+                model.setSource(identity, 'memory', response === 2 ? { ...source, allowSearch: true } : source);
                 accepted = true;
               }
               return { sources: model.sources() };
