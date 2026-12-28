@@ -43,7 +43,7 @@ function showKey(address) {
   const local = temporary.has(address);
   key.required = !stored && !local;
   key.placeholder = local ? '本次会话已授权 · 留空复用' : stored ? '本机已保存 · 留空复用' : '输入密钥 · 默认仅本次会话通用';
-  forgetKey.hidden = !stored;
+  forgetKey.hidden = !stored && !local;
   removeProviderBtn.hidden = !address;
   rememberKey.checked = remember.disabled = false;
   byId('keyLabel').textContent = rememberKey.disabled ? '系统加密不可用，仅本次窗口通用' :
@@ -57,8 +57,16 @@ forgetKey.addEventListener('click', async () => {
   const address = provider.value || canonicalAddress(baseUrl.value);
   if (!address || !await run(() => api.forgetKey(address))) return;
   savedKeys.delete(address);
+  temporary.delete(address);
+  key.value = '';
   showKey(address);
-  status.textContent = '本机加密密钥已删除。';
+  const data = await run(() => api.init());
+  if (data && !data.active) {
+    byId('sources').hidden = true;
+    byId('state').textContent = data.defaultModel ? '全局默认：' + data.defaultModel.modelId : '离线';
+    byId('state').classList.toggle('active', !!data.defaultModel);
+  }
+  status.textContent = '已忘记此服务的密钥，并撤销所有话题对此服务的授权。';
 });
 const enteredKey = () => key.value || (key.required ? '' : null);
 const suggestTitle = byId('suggestTitle');

@@ -432,7 +432,7 @@ export function mountShell({ agents, topics }, directory) {
     const { modelId, online, usage } = state;
     updatePicker(state, catalog);
     modeButton.disabled = !window.foldModel || (!topic && !catalog.length && !defaultModel);
-    get('modelDetail').textContent = online ? modelId : '本地离线回声';
+    get('modelDetail').textContent = online ? modelId + ' · ' + state.provider : '本地离线回声';
     get('usageRow').hidden = !online;
     const hops = usage?.requests ? `\n请求 ${usage.requests} · 读取 ${usage.reads}` : '';
     get('usageText').textContent = usage ? `输入 ${usage.input ?? '—'} · 输出 ${usage.output ?? '—'} Token\n缓存读 ${usage.cacheRead ?? '—'} · 写 ${usage.cacheWrite ?? '—'}${hops}` : '暂无用量';
@@ -451,6 +451,7 @@ export function mountShell({ agents, topics }, directory) {
     refreshCatalog();
     const unsubscribe = window.foldModel.subscribe(({ global, scope, created, renamed, titleError, ...state }) => {
       if (global) {
+        latest = undefined;
         if (state.providers) catalog = state.providers;
         defaultModel = state.defaultModel ?? null;
         globalOffline = !!state.globalOffline;

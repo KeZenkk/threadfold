@@ -66,6 +66,32 @@ export function modelBridge({ ipcMain, WebContentsView, dialog, shell, bindZoom,
   const sessionKeys = new Map();
   let setup, storage, lookup, remembered, globalChoice;
   let resetEpoch = new AbortController();
+  const leases = new Map(), unavailable = new Set();
+  function lease(address) {
+    if (!leases.has(address)) leases.set(address, new AbortController());
+    return leases.get(address).signal;
+  }
+  function invalidate(address) {
+    leases.get(address)?.abort();
+    leases.delete(address);
+    sessionKeys.delete(address);
+    if (globalChoice?.provider === address) globalChoice = false;
+    revokeProviderEverywhere(address);
+  }
+  function invalidateAll() {
+    resetEpoch.abort();
+    resetEpoch = new AbortController();
+    for (const controller of leases.values()) controller.abort();
+    leases.clear();
+  }
+  async function forgetKey(address) {
+    unavailable.add(address);
+    invalidate(address);
+    try {
+      await keys.forget(address);
+      unavailable.delete(address);
+    } finally { await broadcastGlobal(); }
+  }
   function cancelLookup() {
     lookup?.abort();
     lookup = undefined;
@@ -84,14 +110,17 @@ export function modelBridge({ ipcMain, WebContentsView, dialog, shell, bindZoom,
     if (key !== null) return key;
     const normalized = normalizeBaseUrl(address);
     if (sessionKeys.has(normalized)) return sessionKeys.get(normalized);
+    if (unavailable.has(normalized)) throw new Error('KEY_UNAVAILABLE');
     return keys.load(normalized);
   }
   async function catalogSnapshot() {
+    const epoch = resetEpoch.signal;
     const providers = await publicProviders();
     const store = await settings();
     const saved = await store.load();
     const savedKeyList = await keys.list(providers);
-    const savedKeys = new Set(savedKeyList);
+    epoch.throwIfAborted();
+    const savedKeys = new Set(savedKeyList.filter(address => !unavailable.has(address)));
     const items = providers.map(item => {
       const map = modelConfigs(item, saved);
       const modelIds = [...map.keys()];
@@ -114,6 +143,7 @@ export function modelBridge({ ipcMain, WebContentsView, dialog, shell, bindZoom,
       savedKeys,
       defaultModel: globalChoice || null,
       globalOffline: globalChoice === false,
+      epoch,
     };
   }
   function sendMode(payload) {
@@ -139,8 +169,9 @@ export function modelBridge({ ipcMain, WebContentsView, dialog, shell, bindZoom,
     if (choice.reasoningEffort != null) nextConfig.reasoningEffort = choice.reasoningEffort;
     return nextConfig;
   }
-  async function activateEntryFromCatalog(entry, choice, snap) {
-    if (!entry || !choice) return false;
+  async function activateEntryFromCatalog(entry, choice, snap, caller = snap.epoch) {
+    if (!entry || !choice || caller.aborted || snap.epoch.aborted || entries.get(entry.scope) !== entry) return false;
+    const ticket = lease(choice.provider);
     if (entry.model.hasGrant(choice.provider)) {
       const ok = entry.model.select(choice);
       if (ok) entry.explicitOffline = false;
@@ -154,6 +185,7 @@ export function modelBridge({ ipcMain, WebContentsView, dialog, shell, bindZoom,
     const nextConfig = cleanVariantConfig(base, choice, service.modelIds);
     const secret = await resolveKey(choice.provider, null);
     const role = await filesFor(entry.agentId);
+    if (ticket.aborted || caller.aborted || snap.epoch.aborted || entries.get(entry.scope) !== entry) return false;
     const profile = createModelProfile(nextConfig, secret);
     entry.model.activate(profile, role, null, [], snap.saved);
     entry.explicitOffline = false;
@@ -231,21 +263,20 @@ export function modelBridge({ ipcMain, WebContentsView, dialog, shell, bindZoom,
           },
         };
       }
-      const canInherit = !entry.explicitOffline && globalChoice !== false &&
-        (Boolean(globalChoice) || sessionKeys.size > 0 || windowConfigs.size > 0);
-      const revoked = canInherit ? resetEpoch.signal : undefined;
+      // An offline send must stay offline even if settings change during history.begin.
+      const choice = !entry.explicitOffline && globalChoice;
+      if (!choice) return inner;
+      const revoked = AbortSignal.any([resetEpoch.signal, lease(choice.provider)]);
       return {
-        mode: canInherit ? 'inherit' : 'offline',
-        revoked,
+        mode: 'inherit', revoked,
         async execute(input) {
-          if (!entry.explicitOffline && !model.state().online && !revoked?.aborted) {
-            try {
-              const snap = await catalogSnapshot();
-              if (!revoked?.aborted && snap.defaultModel) {
-                await activateEntryFromCatalog(entry, snap.defaultModel, snap);
-              }
-            } catch { /* Locked or removed key degrades cleanly to offline responder. */ }
+          revoked.throwIfAborted();
+          const snap = await catalogSnapshot();
+          if (revoked.aborted || input.signal.aborted || entry.explicitOffline || model.state().online ||
+              !await activateEntryFromCatalog(entry, choice, snap, AbortSignal.any([revoked, input.signal]))) {
+            throw new Error('FORBIDDEN');
           }
+          revoked.throwIfAborted();
           const initial = entry.initial;
           delete entry.initial;
           if (initial && !model.state().online) initial.approved = false;
@@ -300,8 +331,7 @@ export function modelBridge({ ipcMain, WebContentsView, dialog, shell, bindZoom,
   }
   function reset() {
     detach();
-    resetEpoch.abort();
-    resetEpoch = new AbortController();
+    invalidateAll();
     windowConfigs.clear();
     sessionKeys.clear();
     remembered = undefined;
@@ -507,6 +537,7 @@ export function modelBridge({ ipcMain, WebContentsView, dialog, shell, bindZoom,
           if (rememberKey && (key !== null || sessionKeys.has(baseUrl))) await keys.save(baseUrl, secret);
         }
         if (setup !== child) return denied;
+        if (rememberKey) unavailable.delete(baseUrl);
         if (rememberKey) sessionKeys.delete(baseUrl);
         else if (key !== null) sessionKeys.set(baseUrl, secret);
         windowConfigs.delete(baseUrl);
@@ -676,30 +707,30 @@ export function modelBridge({ ipcMain, WebContentsView, dialog, shell, bindZoom,
           }
           case 'forgetKey': {
             const address = normalizeBaseUrl(request.baseUrl);
-            await keys.forget(address);
-            await broadcastGlobal();
+            await forgetKey(address);
             return { ok: true };
           }
           case 'removeProvider': {
             const address = normalizeBaseUrl(request.baseUrl);
-            await keys.forget(address);
-            sessionKeys.delete(address);
+            await forgetKey(address);
             windowConfigs.delete(address);
             await (await settings()).remove(address);
             remembered = undefined;
-            revokeProviderEverywhere(address);
-            if (globalChoice && globalChoice.provider === address) globalChoice = undefined;
+
             await broadcastGlobal();
             return { ok: true };
           }
           case 'clear':
-            for (const address of await keys.list(await publicProviders())) await keys.forget(address);
+            invalidateAll();
+            globalChoice = false;
+            sessionKeys.clear();
+            for (const scope of entries.keys()) revoke(scope);
+            for (const { baseUrl } of await publicProviders()) await keys.forget(baseUrl);
             await (await settings()).clear();
             sessionKeys.clear();
             windowConfigs.clear();
             remembered = undefined;
             globalChoice = null;
-            for (const scope of entries.keys()) revoke(scope);
             await broadcastGlobal();
             return { ok: true };
           case 'resetFiles':
@@ -731,7 +762,6 @@ export function modelBridge({ ipcMain, WebContentsView, dialog, shell, bindZoom,
           case 'close': wc.send('fold:close-preferences'); return { ok: true };
           case 'offline':
             if (row && entry) {
-              sessionKeys.delete(entry.model.config?.baseUrl);
               revoke(row.scope);
             } else {
               globalChoice = false;

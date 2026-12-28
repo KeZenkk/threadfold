@@ -760,7 +760,7 @@ async function exercise(root) {
   assert(!(await fs.readdir(root)).some(name => name.endsWith('.key')));
   child = await open();
   assert(await js(child, `!key.required && !key.value && key.placeholder.includes('本次会话') &&
-    !rememberKey.checked && forgetKey.hidden && !document.body.innerText.includes('demo-key')`),
+    !rememberKey.checked && !forgetKey.hidden && !document.body.innerText.includes('demo-key')`),
     '会话内临时授权应跨话题留空复用，不回显也不默认保存');
   assert(await js(child, `modelSetup.init().then(data => !JSON.stringify(data).includes('demo-key'))`));
   assert(await js(child, `modelSetup.discover('http://127.0.0.1:1/v1', null).then(data => !!data.error)`));
@@ -773,11 +773,10 @@ async function exercise(root) {
   await wait(win, '!preferences.open');
   assert.equal(referenceTurns.length, 3, '保存或重新授权不能发起对话');
   child = await open();
-  assert(await js(child, `!key.required && !key.value && forgetKey.hidden === ${!encrypted}`));
-  if (encrypted) {
-    await js(child, 'forgetKey.click()');
-    await wait(child, 'forgetKey.hidden');
-  }
+  assert(await js(child, `!key.required && !key.value && !forgetKey.hidden`));
+  await js(child, 'forgetKey.click()');
+  await wait(child, 'forgetKey.hidden && key.required && !setup.inert');
+  assert(await js(child, 'modelSetup.init().then(d => !d.active && !d.temporary.length && !d.savedKeys.length)'));
   await js(child, 'offline.click()');
   await wait(win, `!preferences.open && runMode.innerText === '离线回声'`);
   child = await open();

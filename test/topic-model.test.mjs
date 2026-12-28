@@ -162,8 +162,44 @@ async function authorizedPanel(t, profile) {
     remember: false, rememberKey: false, suggestTitle: false, retrieval: false, search: false,
   }), { ok: true });
   const setup = (request, sender = panel) => handlers.get('fold:setup')(event(sender), request);
-  return { wc, session, history, root, dialog, setup };
+  return { wc, session, history, root, dialog, setup, executorFor, row };
 }
+
+test('forget key cancels active and pending inheritance, keeping the public service', { timeout: 8000 }, async t => {
+  const seen = Promise.withResolvers();
+  const { requests, profile } = await loopback(t, res => { res.write(frame('partial', null)); seen.resolve(); });
+  const { setup, executorFor, row, session, history } = await authorizedPanel(t, profile);
+  const next = executorFor({ ...row, scope: 'sibling', id: randomUUID() });
+  const pending = next.bindRun();
+  assert.equal(pending.mode, 'inherit');
+  await session.send({ requestId: randomUUID(), revision: history.revision, user: 'first' });
+  await seen.promise;
+  const baseUrl = profile('one').config.baseUrl;
+  assert.deepEqual(await setup({ op: 'forgetKey', baseUrl }), { ok: true });
+  assert.equal(pending.revoked.aborted, true);
+  await assert.rejects(pending.execute(input('late')));
+  await t.waitFor(() => assert.equal(session.activeRunId, undefined));
+  assert.equal(history.read().turns[0].status, 'cancelled');
+  const data = await setup({ op: 'init' });
+  assert.deepEqual(data.temporary, []);
+  assert.equal(data.providers.find(p => p.baseUrl === baseUrl).ready, false);
+  assert.equal(data.active, false);
+  assert.equal(next.bindRun().mode, 'offline');
+  assert.equal(requests.length, 1);
+});
+
+test('offline decision at admission cannot turn into a later online request', async t => {
+  const { requests, profile } = await loopback(t, res => res.end(frame('unexpected', 'stop') + done));
+  const { setup, executorFor, row } = await authorizedPanel(t, profile);
+  await setup({ op: 'clear' });
+  const next = executorFor({ ...row, scope: 'sibling', id: randomUUID() });
+  const pending = next.bindRun();
+  assert.equal(pending.mode, 'offline');
+  assert.deepEqual(await setup({ op: 'apply', config: profile('one').config, key: 'fixture', system: '',
+    remember: false, rememberKey: false, suggestTitle: false, retrieval: false, search: false }), { ok: true });
+  assert.equal(await pending.execute(input('offline')), '离线回声 · offline');
+  assert.equal(requests.length, 0);
+});
 
 // Exercise the actual navigation handler and topic pool while begin is suspended.
 for (const full of [false, true]) {
