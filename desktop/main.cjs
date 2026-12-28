@@ -12,15 +12,17 @@ app.on('session-created', session => {
   session.setSpellCheckerEnabled(false);
 });
 
-const PREF_KEY_PATTERN = /^(?:threadfold\.preferences\.(?:nightMode|messageMode|textScale|sendKey|sidebarWidth|inspectorWidth|agentScene\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}))$/i;
+const PREF_KEY_PATTERN = /^threadfold\.(?:preferences\.(?:nightMode|messageMode|textScale|sendKey|sidebarWidth|inspectorWidth|agentScene\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})|harness\.[a-z0-9_.-]{1,64}|shortcuts\.[a-z]{2,32})$/i;
+const PREF_MAX_KEYS = 200;
+const PREF_MAX_LENGTH = 2048;
 
 function sanitizePreferences(raw) {
   const clean = {};
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return clean;
   let count = 0;
   for (const [key, value] of Object.entries(raw)) {
-    if (count >= 160) break;
-    if (PREF_KEY_PATTERN.test(key) && typeof value === 'string' && value.length <= 32) {
+    if (count >= PREF_MAX_KEYS) break;
+    if (PREF_KEY_PATTERN.test(key) && typeof value === 'string' && value.length <= PREF_MAX_LENGTH) {
       clean[key] = value;
       count++;
     }
@@ -61,18 +63,27 @@ async function openWindow(root, displayRoot, modelRoot = root, testDisplay) {
   win.setMenu(null);
   const remember = trackWindow(screen, win, state, bounds);
   const wc = win.webContents;
+  let recordingKeys = false;
+  function stepZoom(delta) {
+    wc.setZoomLevel(delta ? wc.getZoomLevel() + delta : 0);
+    state.manualZoom = wc.getZoomFactor();
+    void persistWindowState();
+  }
   function bindZoom(view) {
-    function step(delta) {
-      wc.setZoomLevel(delta ? wc.getZoomLevel() + delta : 0);
-      state.manualZoom = wc.getZoomFactor();
-    }
-    view.on('zoom-changed', (_, direction) => step(direction === 'in' ? 0.5 : -0.5));
+    view.on('zoom-changed', (_, direction) => stepZoom(direction === 'in' ? 0.5 : -0.5));
     view.on('before-input-event', (event, input) => {
       if (input.type !== 'keyDown' || !(input.control || input.meta) || input.alt || input.isComposing) return;
       const delta = ({ '+': 0.5, '=': 0.5, '-': -0.5, '0': 0 })[input.key];
       if (typeof delta !== 'number') return;
+      if (view === wc) {
+        if (recordingKeys) return;
+        const action = delta > 0 ? 'zoomIn' : delta < 0 ? 'zoomOut' : 'zoomReset';
+        const binding = uiPreferences['threadfold.shortcuts.' + action];
+        const defaultKey = delta > 0 ? 'Ctrl+=' : delta < 0 ? 'Ctrl+-' : 'Ctrl+0';
+        if (binding !== undefined && binding !== defaultKey) return;
+      }
       event.preventDefault();
-      step(delta);
+      stepZoom(delta);
     });
   }
   bindZoom(wc);
@@ -115,7 +126,8 @@ async function openWindow(root, displayRoot, modelRoot = root, testDisplay) {
     if (typeof key !== 'string' || !PREF_KEY_PATTERN.test(key)) return false;
     if (value === null) {
       delete uiPreferences[key];
-    } else if (typeof value === 'string' && value.length <= 32) {
+    } else if (typeof value === 'string' && value.length <= PREF_MAX_LENGTH) {
+      if (!Object.hasOwn(uiPreferences, key) && Object.keys(uiPreferences).length >= PREF_MAX_KEYS) return false;
       uiPreferences[key] = value;
     } else {
       return false;
@@ -136,6 +148,11 @@ async function openWindow(root, displayRoot, modelRoot = root, testDisplay) {
     if (op === 'minimize') win.minimize();
     if (op === 'maximize') win.isMaximized() ? win.unmaximize() : win.maximize();
     if (op === 'close') win.close();
+    if (op === 'zoom-in') stepZoom(0.5);
+    if (op === 'zoom-out') stepZoom(-0.5);
+    if (op === 'zoom-reset') stepZoom(0);
+    if (op === 'record-keys-on') recordingKeys = true;
+    if (op === 'record-keys-off') recordingKeys = false;
   }
   ipcMain.on('fold:window', control);
   win.once('closed', () => {

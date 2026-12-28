@@ -1,5 +1,62 @@
-// The host owns all active content. This element only measures its empty slot.
+// Active content stays in the guest. Only decoded pixels enter the measured slot.
 const visible = new Map();
+const snapshots = new Map();
+
+function fnv1aHash(source) {
+    let hash = 0x811c9dc5;
+    for (let i = 0; i < source.length; i++) hash = Math.imul(hash ^ source.charCodeAt(i), 0x01000193);
+    return hash >>> 0;
+}
+
+function remember(key, height, snap) {
+    const old = snapshots.get(key);
+    if (old) {
+        if (old.snap !== snap) old.snap?.bitmap.close();
+        snapshots.delete(key);
+    } else if (snapshots.size === 24) {
+        const oldest = snapshots.keys().next().value;
+        snapshots.get(oldest).snap?.bitmap.close();
+        snapshots.delete(oldest);
+    }
+    snapshots.set(key, { height, snap });
+}
+
+const decode = bytes => createImageBitmap(new Blob([bytes], { type: 'image/jpeg' }));
+const streams = new Map();
+let unsubscribeFrames;
+
+function startStream(bridge, id, paint) {
+    if (!streams.size) unsubscribeFrames = bridge.onHtmlFrame(async frame => {
+        let bitmap;
+        try {
+            const draw = streams.get(frame.id);
+            if (!draw) return;
+            bitmap = await decode(frame.bytes);
+            if (draw === streams.get(frame.id)) draw({ ...frame, bitmap });
+        } finally {
+            bitmap?.close();
+            bridge.ackHtmlFrame(frame.id, frame.sessionId);
+        }
+    });
+    streams.set(id, paint);
+    return bridge.streamHtml?.(id, true);
+}
+
+function stopStream(bridge, id) {
+    if (!streams.delete(id)) return;
+    void bridge.streamHtml?.(id, false);
+    if (!streams.size) unsubscribeFrames();
+}
+
+async function capture(bridge, id, active) {
+    const frame = await bridge.captureHtml(id);
+    if (!frame || !active()) return;
+    const { bytes, ...slice } = frame;
+    const bitmap = await decode(bytes);
+    if (active()) return { ...slice, bitmap };
+    bitmap.close();
+}
+
 const watchedAnimations = new WeakSet();
 const HIDDEN_RECT = Object.freeze([0, 0, 0, 0, 0, 0, 0, 0]);
 let unsubscribe;
@@ -21,7 +78,7 @@ function watchAnimations(node, schedule) {
 class InlineHtml extends HTMLElement {
     #hostStyle;
     #shadow;
-    #prewarm;
+
     #ensureHostStyle() {
         if (!this.#hostStyle) {
             const sheet = new CSSStyleSheet();
@@ -36,32 +93,25 @@ class InlineHtml extends HTMLElement {
     // Keep the measured height across scroll-out, but out of that comparison.
     setHeight(height) {
         this.#ensureHostStyle().setProperty('height', `${height}px`, 'important');
-        this.#prewarm?.();
     }
-    async #setBackdrop(snap, isActive) {
-        const bytes = snap?.bytes;
-        if (!bytes?.byteLength) return;
-        const img = new Image();
-        img.alt = '';
-        img.draggable = false;
-        img.src = URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' }));
-        try {
-            await img.decode();
-        } catch {
-            return;
-        } finally {
-            URL.revokeObjectURL(img.src);
-        }
-        if (!this.isConnected || !isActive()) return;
-        // Paint the decoded node itself; a CSS background may still be loading.
+    #setBackdrop(snap) {
+        // Paint synchronously without moving a decoded frame out of another slot.
         this.#ensureHostStyle();
-        Object.assign(img.style, {
-            position: 'absolute', pointerEvents: 'none',
+        let canvas = this.#shadow.firstChild;
+        if (!canvas) {
+            canvas = document.createElement('canvas');
+            this.#shadow.append(canvas);
+        }
+        if (canvas.width !== snap.bitmap.width || canvas.height !== snap.bitmap.height) {
+            canvas.width = snap.bitmap.width;
+            canvas.height = snap.bitmap.height;
+        }
+        canvas.getContext('2d').drawImage(snap.bitmap, 0, 0);
+        Object.assign(canvas.style, {
+            position: 'absolute', display: 'block', pointerEvents: 'none',
             left: snap.offsetX + 'px', top: snap.offsetY + 'px',
-            width: snap.full ? '100%' : snap.sliceW + 'px',
-            height: snap.full ? '100%' : snap.sliceH + 'px',
+            width: snap.sliceW + 'px', height: snap.sliceH + 'px',
         });
-        this.#shadow.replaceChildren(img);
     }
     #clearBackdrop() {
         this.#shadow?.replaceChildren();
@@ -69,24 +119,47 @@ class InlineHtml extends HTMLElement {
     connectedCallback() {
         const port = this.closest('.chat-messages-container');
         const bridge = window.foldPreview;
-        let frame, token, previous, scale, prewarmTimer;
+        const source = this.nextElementSibling.textContent;
+        const hash = fnv1aHash(source);
+        const keyFor = width => hash + ':' + Math.round(width / 8);
+        let frame, token, previous, scale, restored, live = false;
         let suspendSeq = 0, wasOverlayClipped = false;
-        this.#prewarm = () => {
-            clearTimeout(prewarmTimer);
-            if (!token || typeof bridge?.captureHtml !== 'function') return;
-            const id = token;
-            prewarmTimer = setTimeout(() => {
-                if (id !== token || !previous || previous === HIDDEN_RECT) return;
-                const seq = suspendSeq;
-                void bridge.captureHtml(id).then(snap => snap && this.#setBackdrop(snap, () => id === token && seq === suspendSeq));
-            }, 140);
+        const restore = width => {
+            restored = keyFor(width);
+            const cached = snapshots.get(restored);
+            if (!cached) return false;
+            remember(restored, cached.height, cached.snap);
+            this.setHeight(cached.height);
+            if (cached.snap) this.#setBackdrop(cached.snap);
+            return true;
+        };
+        if (snapshots.size) restore(this.getBoundingClientRect().width);
+
+        let timers = [];
+        const cancelWarmup = () => {
+            timers.forEach(clearTimeout);
+            timers = [];
+        };
+        const prewarm = () => {
+            cancelWarmup();
+            const id = token, [, , width, height] = previous;
+            const key = keyFor(width);
+            remember(key, height, snapshots.get(key)?.snap);
+            const active = () => id === token && !wasOverlayClipped && previous[2] === width && previous[3] === height;
+            timers = [80, 300].map(delay => setTimeout(async () => {
+                const snap = await capture(bridge, id, active);
+                if (snap) remember(key, height, snap);
+            }, delay));
         };
         const close = () => {
             ++suspendSeq;
             wasOverlayClipped = false;
-            clearTimeout(prewarmTimer);
+            cancelWarmup();
+            live = false;
+            restored = undefined;
             this.#clearBackdrop();
             if (!token) return;
+            stopStream(bridge, token);
             visible.delete(token);
             if (!visible.size) unsubscribe();
             void bridge.inlineHtml(token, null);
@@ -94,6 +167,7 @@ class InlineHtml extends HTMLElement {
         };
         const suspend = () => {
             if (!token || previous === HIDDEN_RECT) return;
+            cancelWarmup();
             previous = HIDDEN_RECT;
             const id = token;
             const seq = ++suspendSeq;
@@ -102,24 +176,32 @@ class InlineHtml extends HTMLElement {
                 return;
             }
             const pending = () => id === token && previous === HIDDEN_RECT && seq === suspendSeq;
-            bridge.captureHtml(id).then(async snap => {
-                if (!snap || !pending()) return;
-                await this.#setBackdrop(snap, pending);
+            capture(bridge, id, pending).then(async snap => {
+                if (!snap) return;
+                this.#setBackdrop(snap);
+                snap.bitmap.close();
                 // Decoding is not painting. Give the host a paint before removing
                 // the native surface, even when reduced motion skips transitions.
                 if (pending()) await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
-            }).finally(() => {
-                if (pending()) void bridge.inlineHtml(id, HIDDEN_RECT);
+            }).finally(async () => {
+                if (!pending()) return;
+                if (!document.hidden && !matchMedia('(prefers-reduced-motion: reduce)').matches &&
+                    window.foldHarness?.readHarness?.().sandboxCache !== 'cold') {
+                    await startStream(bridge, id, snap => this.#setBackdrop(snap));
+                }
+                if (pending()) await bridge.inlineHtml(id, HIDDEN_RECT);
+                else stopStream(bridge, id);
             });
         };
         const schedule = event => {
+            if (event?.type === 'visibilitychange' && document.hidden) stopStream(bridge, token);
             if (event && (event.type === 'animationend' || event.type === 'transitionend') &&
                 event.target?.closest?.('.composer-tool-light, .reply-wait, .floating-glass-pill')) return;
             frame ||= requestAnimationFrame(layout);
         };
         const layout = () => {
             frame = 0;
-            const { x, y, width, height, bottom } = this.getBoundingClientRect();
+            let { x, y, width, height, bottom } = this.getBoundingClientRect();
             const clip = port?.getBoundingClientRect();
             const baseTop = Math.max(0, clip?.top ?? 0);
             const baseEnd = Math.min(innerHeight, clip?.bottom ?? innerHeight);
@@ -129,6 +211,10 @@ class InlineHtml extends HTMLElement {
             let right = innerWidth;
             if (!width || !height || bottom <= top || y >= end || x >= right || x + width <= left || document.hidden) {
                 return close();
+            }
+            // A hidden slot may have had no width at connection. Don't repaint offscreen slots on scroll.
+            if (!token && restored !== keyFor(width) && restore(width)) {
+                ({ x, y, width, height, bottom } = this.getBoundingClientRect());
             }
             let modalOpen = false;
             for (const dialog of document.querySelectorAll('dialog')) {
@@ -176,35 +262,51 @@ class InlineHtml extends HTMLElement {
             const overlayClipped = top > baseTop || end < baseEnd || left > 0 || right < innerWidth;
             if (overlayClipped && !wasOverlayClipped && token && typeof bridge.captureHtml === 'function') {
                 const id = token;
-                void bridge.captureHtml(id).then(snap => snap && this.#setBackdrop(snap, () => id === token));
+                cancelWarmup();
+                void capture(bridge, id, () => id === token && wasOverlayClipped && previous !== HIDDEN_RECT).then(snap => {
+                    if (!snap) return;
+                    this.#setBackdrop(snap);
+                    snap.bitmap.close();
+                });
             }
+            const warm = wasOverlayClipped || previous?.[2] !== width || previous?.[3] !== height;
             wasOverlayClipped = overlayClipped;
 
             const rect = [x, y, width, height, top, end, left, right];
             if (previous && scale === devicePixelRatio && rect.length === previous.length && rect.every((n, i) => n === previous[i])) return;
+            if (previous === HIDDEN_RECT) stopStream(bridge, token);
             ++suspendSeq;
             scale = devicePixelRatio;
             previous = rect;
-            let source;
-            if (!token) {
+            const opening = !token;
+            if (opening) {
                 if (!visible.size) unsubscribe = bridge.onHtmlSize((id, height) => visible.get(id)?.setHeight(height));
                 token = crypto.randomUUID();
                 visible.set(token, this);
-                source = this.nextElementSibling.textContent;
             }
             const id = token;
-            bridge.inlineHtml(id, rect, source).then(ok => {
-                if (!ok && id === token) {
+            bridge.inlineHtml(id, rect, opening ? source : undefined).then(ok => {
+                if (id !== token) return;
+                if (!ok) {
                     this.parentNode.querySelector('.html-source').click();
                     this.parentNode.querySelector('.html-label').textContent = '无法加载隔离预览';
+                    return;
                 }
+                // Placement updates can resolve before the initial guest has loaded.
+                if (opening) live = true;
+                if (!live || previous === HIDDEN_RECT || wasOverlayClipped) return;
+                if (warm && bridge.captureHtml) prewarm();
+                if (this.#shadow?.firstChild) requestAnimationFrame(() => requestAnimationFrame(() => {
+                    if (id === token && previous !== HIDDEN_RECT && !wasOverlayClipped) this.#clearBackdrop();
+                }));
             });
         };
         const size = new ResizeObserver(schedule);
         size.observe(this);
         if (port) {
             size.observe(port);
-            size.observe(this.closest('.chat-messages'));
+            const list = this.closest('.chat-messages');
+            if (list) size.observe(list);
         }
         const visibility = new IntersectionObserver(schedule);
         visibility.observe(this);
@@ -228,7 +330,7 @@ class InlineHtml extends HTMLElement {
 }
 customElements.define('fold-html', InlineHtml);
 
-export function htmlBlock(document, pre) {
+export function htmlBlock(document, pre, highlightSource) {
     const block = document.createElement('div');
     block.className = 'html-block';
     const label = document.createElement('span');
@@ -239,6 +341,10 @@ export function htmlBlock(document, pre) {
     toggle.type = 'button';
     toggle.className = 'html-source';
     const show = source => {
+        if (source && highlightSource) {
+            highlightSource();
+            highlightSource = null;
+        }
         view.hidden = source;
         pre.hidden = !source;
         toggle.textContent = source ? '查看预览' : '查看源码';

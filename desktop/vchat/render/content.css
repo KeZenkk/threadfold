@@ -1,4 +1,5 @@
 /* Shared by the desktop shell and isolated render checks. See SOURCES.md. */
+.threadfold-message { contain: layout style; }
 .threadfold-message .md-content { overflow-wrap: anywhere; }
 
 /* 仅尚未排版的尾稿保留源码换行，已完成块与终稿用同一套排版。 */
@@ -32,7 +33,7 @@
 .threadfold-message :is(.svg-block > button, .html-block > button):hover {
     background: color-mix(in srgb, currentColor 8%, transparent);
 }
-.threadfold-message .md-content:has(.html-block, .visual-card) { width: 100%; }
+.threadfold-message .md-content:has(.html-block, .visual-card, .html-stream-stage) { width: 100%; }
 .threadfold-message .visual-card {
     contain: layout paint;
     isolation: isolate;
@@ -73,4 +74,156 @@
     /* 容纳分式的上下延伸和 KaTeX .vlist-t2 的 -2px 右边距，不改变正文间距。 */
     padding: 0.5em 2px;
     margin: -0.5em -2px;
+}
+
+/* Atom One 词类分组；混入当前正文色，跟随外层主题，不影响窗口其他代码块。 */
+.threadfold-message .hljs :is(.hljs-keyword, .hljs-doctag, .hljs-formula) {
+    color: color-mix(in srgb, #a626a4 68%, currentColor);
+}
+.threadfold-message .hljs :is(.hljs-string, .hljs-regexp, .hljs-addition) {
+    color: color-mix(in srgb, #378339 68%, currentColor);
+}
+.threadfold-message .hljs :is(.hljs-title, .hljs-built_in, .hljs-attr) {
+    color: color-mix(in srgb, #4078f2 68%, currentColor);
+}
+.threadfold-message .hljs :is(.hljs-number, .hljs-literal, .hljs-type) {
+    color: color-mix(in srgb, #bd6120 68%, currentColor);
+}
+.threadfold-message .hljs :is(.hljs-comment, .hljs-quote) {
+    color: var(--secondary-text, inherit);
+    font-style: italic;
+}
+
+.threadfold-message .md-content > .message-attachments {
+    margin: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    max-width: 100%;
+}
+.threadfold-message.user .message-attachments { justify-content: flex-end; }
+.threadfold-message .md-content > .message-attachments + * { margin-top: 6px; }
+.threadfold-message .message-image-thumb {
+    appearance: none;
+    border: 0;
+    padding: 0;
+    min-width: 0;
+    overflow: hidden;
+    background: color-mix(in srgb, currentColor 5%, transparent);
+    box-shadow: 0 4px 14px rgb(0 0 0 / 12%);
+    cursor: zoom-in;
+}
+.threadfold-message .message-image-thumb,
+.threadfold-message .md-content .message-image-thumb img {
+    display: block;
+    margin: 0;
+    max-width: min(260px, 100%);
+    max-height: 200px;
+    border-radius: 12px;
+    object-fit: cover;
+}
+.threadfold-message .message-image-thumb:not(:only-child),
+.threadfold-message .message-image-thumb:not(:only-child) img {
+    width: 118px;
+    height: 118px;
+}
+.threadfold-message .message-image-thumb:hover img { filter: brightness(1.09); }
+
+@property --wait-sec {
+    syntax: '<integer>';
+    initial-value: 0;
+    inherits: false;
+}
+.threadfold-message:has(.reply-wait) .message-state { display: none; }
+.threadfold-message .reply-wait {
+    contain: content;
+    display: inline-flex;
+    align-items: center;
+    gap: .55em;
+    color: var(--muted, currentColor);
+    vertical-align: middle;
+}
+.threadfold-message .reply-math-wave {
+    width: 42px;
+    height: 16px;
+    fill: none;
+    stroke: var(--action-fill, currentColor);
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-dasharray: 42 58;
+}
+.threadfold-message .reply-math-wave path + path {
+    stroke: currentColor;
+    opacity: .55;
+    stroke-dashoffset: -50;
+}
+.threadfold-message :is(.reply-wait-elapsed, .html-stream-count) {
+    font-variant-numeric: tabular-nums;
+    font-size: .85em;
+    opacity: .8;
+}
+.threadfold-message .reply-wait-elapsed::after {
+    counter-reset: sec var(--wait-sec);
+    content: counter(sec) 's';
+}
+
+.threadfold-message .html-stream-stage {
+    overflow: hidden;
+    border: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+    border-radius: 14px;
+    background: linear-gradient(115deg, color-mix(in srgb, var(--action-fill, #488af0) 10%, transparent), transparent);
+}
+.threadfold-message .html-stream-head {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .5em;
+    padding: .8em 1em;
+    font-size: .88em;
+    font-weight: 600;
+}
+.threadfold-message .html-stream-head::before {
+    content: '';
+    width: .55em;
+    height: .55em;
+    border-radius: 50%;
+    background: var(--action-fill, #488af0);
+}
+.threadfold-message .html-stream-feature {
+    padding: .1em .55em;
+    border-radius: 1em;
+    background: color-mix(in srgb, currentColor 9%, transparent);
+    font-size: .85em;
+}
+.threadfold-message .html-stream-count { margin-left: auto; }
+.threadfold-message .md-content .html-stream-stage > pre {
+    margin: 0;
+    padding: .8em 1em;
+    max-height: 210px;
+    box-sizing: border-box;
+    overflow: auto;
+    border-radius: 0;
+    background: rgb(0 0 0 / 5%);
+    font-size: .84em;
+    line-height: 1.55;
+}
+@media (prefers-reduced-motion: no-preference) {
+    .threadfold-message .message-image-thumb img { transition: transform .2s, filter .2s; }
+    .threadfold-message .message-image-thumb:hover img { transform: scale(1.045); }
+    .threadfold-message .reply-math-wave path { animation: reply-flow 1.6s linear infinite; }
+    .threadfold-message .reply-math-wave path + path { animation-delay: -.8s; }
+    .threadfold-message .reply-wait-elapsed { animation: reply-seconds 600s steps(600, end) forwards; }
+    .threadfold-message .html-stream-head::before { animation: sandbox-pulse 1.4s ease-in-out infinite; }
+}
+@keyframes reply-flow {
+    from { stroke-dashoffset: 0; }
+    to { stroke-dashoffset: -100; }
+}
+@keyframes reply-seconds {
+    from { --wait-sec: 0; }
+    to { --wait-sec: 600; }
+}
+@keyframes sandbox-pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: .5; transform: scale(1.28); }
 }

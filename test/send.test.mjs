@@ -24,7 +24,7 @@ function fixture(t, methods = {}) {
       sends.push(args);
       return methods.send(...args);
     },
-    stop: methods.stop, retry: methods.retry,
+    stop: methods.stop, retry: methods.retry, remove: methods.remove,
   };
   const sender = createSend(fold, state => states.push(state), rows => frames.push(rows));
   t.after(() => {
@@ -545,6 +545,113 @@ test('多模态图片草稿：纯图可发、发送携带 images 并在确认后
   assert.equal(s.rows[0].images.length, 1);
   assert.equal(s.rows[0].images[0].name, 'whale.png');
   assert.equal(s.rows[1].text, '看到小蓝鲸了');
+});
+
+test('删除整轮按当前修订重读，保留未发草稿；失败提示后允许重试', async t => {
+  const docs = [completed, { ...completed, revision: 5 }, { ...empty, revision: 6 }];
+  const remove = t.mock.fn((scope, id, revision) => revision === 2 ? { error: 'STALE' } : { ok: true, user: '问' });
+  const s = fixture(t, { snapshot: () => docs.shift(), remove });
+  await s.select('A');
+  s.edit('下一问');
+  assert.equal(await s.removeTurn('r'), false);
+  assert.match(s.state.status, /历史已更新/);
+  assert.equal(s.rows.length, 2);
+  assert.equal(await s.removeTurn('r'), true);
+  assert.deepEqual(remove.mock.calls.map(c => c.arguments), [['A', 'r', 2], ['A', 'r', 5]]);
+  assert.deepEqual(s.reads, [['A', -1], ['A', 2], ['A', 5]]);
+  assert.deepEqual(s.rows, []);
+  assert.equal(s.state.text, '下一问');
+  assert.equal(s.state.attention, false);
+  assert.deepEqual(s.sends, []);
+});
+
+test('撤回图文置于原稿前，合并最多八张冻结图片，清除旧请求及发送错误', async t => {
+  const image = { name: '原图.png', mimeType: 'image/png', data: 'YWJj' };
+  const draft = Array.from({ length: 8 }, (_, i) => ({ ...image, name: `${i}.png` }));
+  let doc = completed;
+  const s = fixture(t, {
+    snapshot: () => doc, send: () => ({ error: 'STORAGE' }),
+    remove() {
+      doc = { ...empty, revision: 3 };
+      return { ok: true, revision: 3, user: '  原文 ', images: [image] };
+    },
+  });
+  await s.select('A');
+  s.edit(' 未发\n');
+  s.setImages(draft);
+  await s.send();
+  assert.equal(s.state.phase, 'error');
+  assert.equal(await s.recallTurn('r'), true);
+  assert.deepEqual(s.rows, []);
+  assert.equal(s.state.text, '  原文 \n 未发\n');
+  assert.deepEqual(s.state.images, [image, ...draft.slice(0, 7)]);
+  assert.ok(Object.isFrozen(s.state.images) && s.state.images.every(Object.isFrozen));
+  assert.equal(s.state.attention, false);
+  assert.equal(s.state.canSend, true);
+  assert.equal(s.sends.length, 1);
+  await s.send();
+  assert.notEqual(s.sends[0][1], s.sends[1][1]);
+  assert.equal(s.sends[1][2], 3);
+});
+
+test('撤回迟到仅回填原页，纯图不插入空行，未确认只重读不改稿', async t => {
+  const late = Promise.withResolvers();
+  const image = { name: '原图.png', mimeType: 'image/png', data: 'YWJj' };
+  const s = fixture(t, {
+    snapshot: () => completed,
+    remove(scope) {
+      if (scope === 'A') return late.promise;
+      if (scope === 'B') return { ok: true, user: '', images: [image] };
+      throw Error('断开');
+    },
+  });
+  await s.select('A');
+  s.edit('  ');
+  const pending = s.recallTurn('r');
+  await s.select('B');
+  s.edit('B 稿');
+  const count = s.states.length;
+  late.resolve({ ok: true, user: ' 原文\n' });
+  assert.equal(await pending, true);
+  assert.equal(s.states.length, count);
+  assert.equal(s.reads.length, 2);
+  assert.equal(await s.recallTurn('r'), true);
+  assert.equal(s.state.text, 'B 稿');
+  assert.deepEqual(s.state.images, [image]);
+  await s.select('A');
+  assert.equal(s.state.text, ' 原文\n');
+  await s.select('C');
+  s.edit('C 稿');
+  assert.equal(await s.recallTurn('r'), false);
+  assert.match(s.state.status, /未能撤回/);
+  assert.equal(s.state.text, 'C 稿');
+  assert.deepEqual(s.reads.at(-1), ['C', 2]);
+});
+
+test('未选页、未登记、加载、活动、发送或销毁时不调用删除桥', async t => {
+  const remove = t.mock.fn();
+  const docs = [{ ...completed, live: live('回复') }, completed, completed];
+  const s = fixture(t, { snapshot: () => docs.shift(), remove, send: () => ({ runId: 'next' }) });
+  const blocked = async () => {
+    assert.equal(await s.removeTurn('r'), false);
+    assert.equal(await s.recallTurn('r'), false);
+    assert.equal(remove.mock.callCount(), 0);
+  };
+  await blocked();
+  s.compose({}, async () => 'local');
+  await blocked();
+  const opening = s.select('A');
+  const loading = s.removeTurn('r');
+  assert.equal(await loading, false);
+  await opening;
+  await blocked();
+  await s.notify('A');
+  s.edit('下一问');
+  const sending = s.send();
+  await blocked();
+  await sending;
+  s.dispose();
+  await blocked();
 });
 
 test('resend：失败或中断轮次可一键重发原文与图片；运行中则仅回填草稿不抢发', async t => {

@@ -240,6 +240,35 @@ export function createSend(fold, onState, onRows, { splitDraft = false } = {}) {
     if (draft === current && !live) publish();
   }
 
+  async function remove(runId, recall) {
+    if (!current || disposed || !current.scope || revision < 0 || live || current.sending) return false;
+    const draft = current;
+    const attempt = operation = {};
+    let res;
+    try { res = await fold.remove(draft.scope, runId, revision); }
+    catch { /* 未确认时只重读历史，不改草稿。 */ }
+    if (!res?.ok) {
+      if (operation === attempt) {
+        attempt.error = errors[res?.error] || (recall ? '未能撤回该条消息。' : '未能删除该条消息。');
+        publish();
+      }
+      await refresh(draft);
+      return false;
+    }
+    if (recall) {
+      if (!draft.text.trim()) draft.text = res.user ?? '';
+      else if (res.user) draft.text = res.user + '\n' + draft.text;
+      if (res.images?.length) {
+        draft.images = Object.freeze([...res.images.map(Object.freeze), ...draft.images].slice(0, 8));
+      }
+      draft.requestId = null;
+      draft.error = '';
+    }
+    await refresh(draft);
+    if (recall && current === draft) publish();
+    return true;
+  }
+
   async function operate(op, phase) {
     if (live?.phase !== phase) return;
     // 操作反馈只属于当前页、当前 run 这一阶段的最后一次操作，不写入草稿。
@@ -275,5 +304,7 @@ export function createSend(fold, onState, onRows, { splitDraft = false } = {}) {
     if (canSend()) await send();
   }
 
-  return { select, compose, edit, setImages, send, resend, forget: key => drafts.delete(key), stop: () => operate('stop', 'running'), retry: () => operate('retry', 'unsaved'), dispose };
+  return { select, compose, edit, setImages, send, resend, forget: key => drafts.delete(key),
+    removeTurn: runId => remove(runId, false), recallTurn: runId => remove(runId, true),
+    stop: () => operate('stop', 'running'), retry: () => operate('retry', 'unsaved'), dispose };
 }

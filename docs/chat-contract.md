@@ -12,6 +12,7 @@
 | `send(scope, requestId, revision, user)` | 新请求先落盘，再确认 `{runId, revision, status:'pending'}`；历史去重返回原 runId、当前修订和已有状态。 |
 | `stop(scope, runId)` | 匹配当前 `running` 才中止并返回 `true`，否则 `false`；不等于已保存。 |
 | `retry(scope, runId)` | 只重试当前 `unsaved` 的保存；成功 `true`，不匹配或再次失败 `false`。不重新请求模型。 |
+| `remove(scope, runId, revision)` | 空闲且修订匹配时原子移除已结算轮次并使修订 +1，返回 `{ok:true, revision, user, images?}` 并同步释放该轮会话回执。 |
 | `subscribe(fn)` | 同步返回退订函数。`fn({scope, type, runId, seq})` 收到可合并的 `fold:changed` 通知，不是正文流。 |
 
 - `requestId` 用 `crypto.randomUUID()`，`runId` 由 Session 分配；发送用所见非负安全整数修订。`user` 和最终回答均为非纯空白字符串，不按码元数截断。失败轮可在当前会话的快照上附 `failure` 白名单原因码；无对应码时显示通用提示。该字段不落盘、不进上下文。
@@ -20,7 +21,7 @@
 
 ## SEND 与数据流
 
-[createSend](../desktop/vchat/composer/send.mjs) 返回 `select(scope|null)`、`edit(text)`、`send()`、`stop()`、`retry()`、`dispose()`。先订阅再选页，按 scope 保留内存草稿；`select(null)` 清空展示，销毁时退订。界面用 `onState({scope,text,canSend,phase,status})` 控制输入和按钮，`status` 是提示文案，不是历史状态。
+[createSend](../desktop/vchat/composer/send.mjs) 返回 `select(scope|null)`、`edit(text)`、`send()`、`stop()`、`retry()`、`removeTurn(runId)`、`recallTurn(runId)`、`dispose()`。先订阅再选页，按 scope 保留内存草稿；`recallTurn` 在移除轮次后将原文与附图退回当前草稿；`select(null)` 清空展示，销毁时退订。界面用 `onState({scope,text,canSend,phase,status})` 控制输入和按钮，`status` 是提示文案，不是历史状态。
 
 1. [Session](../runtime/session.mjs) 先在 `history.begin` 前通过 `bindRun` 绑定执行世代并写入 `{requestId,runId,user,images?,status:'pending'}`，修订 +1，再调用 `execute`。`started/text/activity/unsaved/settled` 只标脏；按当前页串行拉快照，不逐条拼事件。
 2. `live` 是 `null` 或 `{runId,seq,phase,text,activity?}`，阶段为 `running/saving/unsaved`。`text` 是累计稿，同修订也要替换。`onRows(rows)` 给出整页只读行 `{scope,runId,role,text,images?,state,activity?,failure?}`，按 `(scope,runId,role)` 更新，不能追加旧稿。

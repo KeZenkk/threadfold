@@ -322,6 +322,9 @@ async function exercise(root) {
     const item = document.querySelector('#chatMessages > .message-item.user[data-state="interrupted"]');
     item.scrollIntoView({ block: 'center', behavior: 'instant' });
     item.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
+    if (!document.getElementById('msgActions').hidden) throw new Error('悬停空白整行不应提前弹出消息操作条');
+    const bubble = item.querySelector('.md-content:not([hidden]), .message-attachments');
+    bubble.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
   })()`);
   await wait(`!document.getElementById('msgActions').hidden && !document.getElementById('resendMsgBtn').hidden && !document.getElementById('copyMsgBtn').hidden`);
   await click('resendMsgBtn');

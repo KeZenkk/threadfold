@@ -4,6 +4,8 @@ import { fromMainFrame } from '../runtime/ipc.cjs';
 const channel = 'fold:html-preview';
 const inlineChannel = 'fold:html-inline';
 const captureChannel = 'fold:html-capture';
+const streamChannel = 'fold:html-stream';
+const ackChannel = 'fold:html-stream-ack';
 const scheme = 'fold-preview';
 const page = `${scheme}://local/index.html`;
 const title = 'HTML 预览 · 不受信任的内容';
@@ -119,7 +121,7 @@ async function openPreview({ BrowserWindow, View, WebContentsView }, parent, sou
       nodeIntegration: false, nodeIntegrationInSubFrames: false, nodeIntegrationInWorker: false,
       webviewTag: false, plugins: false, devTools: false, disableDialogs: true,
       spellcheck: false, navigateOnDragDrop: false, allowRunningInsecureContent: false,
-      experimentalFeatures: false, images: false,
+      experimentalFeatures: false, images: false, backgroundThrottling: false,
   };
   const clip = slot && new View();
   const child = slot ? new WebContentsView({ webPreferences }) : new BrowserWindow({
@@ -135,6 +137,7 @@ async function openPreview({ BrowserWindow, View, WebContentsView }, parent, sou
     stopped = true;
     source = null;
     if (slot) {
+      slot.setStream?.(false);
       if (!wc.isDestroyed()) wc.close();
     } else if (!child.isDestroyed()) child.destroy();
   }
@@ -177,7 +180,41 @@ async function openPreview({ BrowserWindow, View, WebContentsView }, parent, sou
       slot.stop = stop;
       clip.addChildView(child);
       clip.setVisible(false);
-      let lastSlice = null;
+      let lastSlice = null, lastFullBox = null;
+      let streaming = false, frameInFlight = false, frameSession, ackTimer;
+      const ack = sessionId => debug.sendCommand('Page.screencastFrameAck', { sessionId }).catch(() => {});
+      slot.ackFrame = sessionId => {
+        if (!frameInFlight || sessionId !== frameSession) return;
+        frameInFlight = false;
+        clearTimeout(ackTimer);
+        void ack(sessionId);
+      };
+      listen(debug, 'message', (_, method, params) => {
+        if (method !== 'Page.screencastFrame') return;
+        const { sessionId } = params;
+        if (!streaming || stopped || frameInFlight || !lastFullBox || parent.isDestroyed()) {
+          void ack(sessionId);
+          return;
+        }
+        frameInFlight = true;
+        frameSession = sessionId;
+        ackTimer = setTimeout(() => slot.ackFrame(sessionId), 250);
+        parent.webContents.send('fold:html-frame', {
+          id: slot.id, sessionId, bytes: Buffer.from(params.data, 'base64'), ...lastFullBox,
+        });
+      });
+      cleanup.push(() => clearTimeout(ackTimer));
+      slot.setStream = async enable => {
+        if (streaming === enable || (enable && stopped)) return;
+        streaming = enable;
+        if (enable) {
+          await debug.sendCommand('Page.startScreencast', { format: 'jpeg', quality: 80, everyNthFrame: 2 }).catch(() => {});
+        } else {
+          frameInFlight = false;
+          clearTimeout(ackTimer);
+          void debug.sendCommand('Page.stopScreencast').catch(() => {});
+        }
+      };
       slot.place = rect => {
         if (stopped) return;
         if (!rect) {
@@ -195,14 +232,19 @@ async function openPreview({ BrowserWindow, View, WebContentsView }, parent, sou
         }
         const visW = right - left, visH = end - start;
         clip.setBounds({ x: left, y: start, width: visW, height: visH });
-        child.setBounds({ x: x - left, y: y - start, width, height: Math.ceil(rect[3] * zoom * (1 - 2 ** -23)) });
+        const fullHeight = Math.ceil(rect[3] * zoom * (1 - 2 ** -23));
+        child.setBounds({ x: x - left, y: y - start, width, height: fullHeight });
         if (wc.getZoomFactor() !== zoom) wc.setZoomFactor(zoom);
+        void slot.setStream(false);
         clip.setVisible(true);
+        lastFullBox = {
+          offsetX: x / zoom - rect[0], offsetY: y / zoom - rect[1],
+          sliceW: width / zoom, sliceH: fullHeight / zoom,
+        };
         lastSlice = {
           capRect: { x: left - x, y: start - y, width: visW, height: visH },
-          full: left === x && right === x + width && start === y && end === y + height,
-          offsetX: (left - x) / zoom,
-          offsetY: (start - y) / zoom,
+          offsetX: left / zoom - rect[0],
+          offsetY: start / zoom - rect[1],
           sliceW: visW / zoom,
           sliceH: visH / zoom,
         };
@@ -221,7 +263,6 @@ async function openPreview({ BrowserWindow, View, WebContentsView }, parent, sou
           if (!bytes?.byteLength) return null;
           return {
             bytes,
-            full: snap.full,
             offsetX: snap.offsetX,
             offsetY: snap.offsetY,
             sliceW: snap.sliceW,
@@ -249,32 +290,37 @@ async function openPreview({ BrowserWindow, View, WebContentsView }, parent, sou
       } catch { /* The frame may have disappeared before delivery. */ }
       stop();
     });
-    // Commit an inert document first: Chromium does not service Page commands
-    // on a newly constructed target until its first renderer is live.
-    await wc.loadURL('about:blank');
-    if (stopped) return false;
-    // Block attempts in will-navigate. A cancelled link also emits
-    // did-start-navigation, so only an unexpected commit ends the preview.
-    let committed = false;
-    listen(wc, 'did-navigate', (_, target) => {
-      if (committed || target !== page) stop();
-      committed = true;
-    });
-    listen(session, 'will-download', prevent);
-    listen(session, 'preconnect', prevent);
-    session.setPermissionCheckHandler(deny);
-    session.setPermissionRequestHandler(rejectPermission);
-    session.setDevicePermissionHandler(deny);
-    session.setDisplayMediaRequestHandler(rejectCapture);
-    session.enableNetworkEmulation({ offline: true });
-    // Resource hints can bypass webRequest. Don't inherit system/PAC settings
-    // or resolve target hosts locally. SOCKS5, reserved port 0, no DIRECT
-    // fallback or implicit loopback bypass; check the fixed rule locally.
-    await session.setProxy({
-      mode: 'fixed_servers', proxyRules: 'socks5://127.0.0.1:0', proxyBypassRules: '<-loopback>',
-    });
-    if (stopped) return false;
-    const proxy = await session.resolveProxy('https://preview.invalid/');
+    async function primeRenderer() {
+      // Commit an inert document first: Chromium does not service Page commands
+      // on a newly constructed target until its first renderer is live.
+      await wc.loadURL('about:blank');
+      if (stopped) return;
+      // Block attempts in will-navigate. A cancelled link also emits
+      // did-start-navigation, so only an unexpected commit ends the preview.
+      let committed = false;
+      listen(wc, 'did-navigate', (_, target) => {
+        if (committed || target !== page) stop();
+        committed = true;
+      });
+      listen(session, 'will-download', prevent);
+      listen(session, 'preconnect', prevent);
+      session.setPermissionCheckHandler(deny);
+      session.setPermissionRequestHandler(rejectPermission);
+      session.setDevicePermissionHandler(deny);
+      session.setDisplayMediaRequestHandler(rejectCapture);
+      session.enableNetworkEmulation({ offline: true });
+    }
+    async function verifyProxy() {
+      // Resource hints can bypass webRequest. Don't inherit system/PAC settings
+      // or resolve target hosts locally. SOCKS5, reserved port 0, no DIRECT
+      // fallback or implicit loopback bypass; check the fixed rule locally.
+      await session.setProxy({
+        mode: 'fixed_servers', proxyRules: 'socks5://127.0.0.1:0', proxyBypassRules: '<-loopback>',
+      });
+      if (stopped) return;
+      return session.resolveProxy('https://preview.invalid/');
+    }
+    const [, proxy] = await Promise.all([primeRenderer(), verifyProxy()]);
     if (stopped || proxy !== 'SOCKS5 127.0.0.1:0') return false;
     session.webRequest.onBeforeRequest((request, reply) => {
       const allowed = source !== null && request.resourceType === 'mainFrame' &&
@@ -292,13 +338,15 @@ async function openPreview({ BrowserWindow, View, WebContentsView }, parent, sou
 
     // The file input chooser isn't an Electron permission request. Require
     // Chromium's native interception before handing it any untrusted bytes.
-    debug.attach();
+    debug.attach('1.3');
     listen(debug, 'detach', stop);
     await debug.sendCommand('Page.enable');
-    await debug.sendCommand('Page.setInterceptFileChooserDialog', { enabled: true, cancel: true });
-    await debug.sendCommand('Page.addScriptToEvaluateOnNewDocument', {
-      source: `(${restrictDocument.toString()})();`,
-    });
+    await Promise.all([
+      debug.sendCommand('Page.setInterceptFileChooserDialog', { enabled: true, cancel: true }),
+      debug.sendCommand('Page.addScriptToEvaluateOnNewDocument', {
+        source: `(${restrictDocument.toString()})();`,
+      }),
+    ]);
     if (stopped) return false;
     await wc.loadURL(page);
     if (stopped || source !== null || wc.getURL() !== page) return false;
@@ -335,6 +383,8 @@ export function bindHtmlPreview(host, win, url) {
     ipcMain.removeHandler(channel);
     ipcMain.removeHandler(inlineChannel);
     ipcMain.removeHandler(captureChannel);
+    ipcMain.removeHandler(streamChannel);
+    ipcMain.removeListener(ackChannel, onFrameAck);
     win.removeListener('close', reset);
     win.removeListener('closed', dispose);
     wc.removeListener('did-start-navigation', navigate);
@@ -344,6 +394,14 @@ export function bindHtmlPreview(host, win, url) {
   }
   const authorized = event => !disposed && !win.isDestroyed() && !wc.isDestroyed() &&
     fromMainFrame(event, wc, url) && wc.getURL() === url && !wc.isLoadingMainFrame();
+  function onFrameAck(event, id, sessionId) {
+    if (authorized(event)) slots.get(id)?.ackFrame?.(sessionId);
+  }
+  ipcMain.on(ackChannel, onFrameAck);
+  ipcMain.handle(streamChannel, async (event, id, enable) => {
+    if (!authorized(event) || typeof enable !== 'boolean') return;
+    await slots.get(id)?.setStream?.(enable);
+  });
   ipcMain.handle(captureChannel, async (event, id) => {
     if (!authorized(event) || typeof id !== 'string') return null;
     return await slots.get(id)?.capture?.() ?? null;

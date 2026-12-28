@@ -172,21 +172,25 @@ function highlight(document, text, language) {
     return fragment.textContent === text ? fragment : null;
 }
 
-function renderCode({ document }, node, block) {
-    const code = document.createElement('code');
-    const text = node.textContent;
-    const language = block && /^language-/i.test(node.className) && codeLanguage(node.className.slice('language-'.length));
-    const spans = language && highlight(document, text, language);
+function colorCode(code, language) {
+    const spans = highlight(code.ownerDocument, code.textContent, language);
     if (spans) {
         code.classList.add('hljs', 'language-' + language);
-        code.append(spans);
-    } else code.textContent = text;
+        code.replaceChildren(spans);
+    }
+}
+
+function renderCode({ document }, node, block) {
+    const code = document.createElement('code');
+    code.textContent = node.textContent;
+    const language = block && /^language-/i.test(node.className) && codeLanguage(node.className.slice('language-'.length));
+    if (language) colorCode(code, language);
     return code;
 }
 
 // NAS streamManager.patchOpenCode：活动行只追加字面量；行完成后只高亮一次。
 // 换行也是源码，不用占位符。关闭围栏时再由 Marked/hljs 恢复整块的跨行语法。
-export function openCode(document, info) {
+export function openCode(document, info, sandbox) {
     const pre = document.createElement('pre');
     pre.className = 'vcp-stream-code-block';
     const code = document.createElement('code');
@@ -220,7 +224,42 @@ export function openCode(document, info) {
         if (start < delta.length) line.firstChild.appendData(delta.slice(start));
         if (lines) code.append(lines);
     }
-    return { pre, append };
+    if (!sandbox) return { root: pre, append };
+
+    const root = document.createElement('div');
+    root.className = 'html-stream-stage';
+    const head = document.createElement('div');
+    head.className = 'html-stream-head';
+    const count = document.createElement('span');
+    count.className = 'html-stream-count';
+    head.append('HTML · 实时构建交互沙箱', count);
+    root.append(head, pre);
+    const features = new Map([
+        ['WebGL', /webgl/i], ['Canvas', /<canvas\b/i], ['CSS', /<style\b|\bstyle\s*=/i], ['交互脚本', /<script\b/i],
+    ]);
+    let frame, lineCount;
+    function updateStage(delta) {
+        // Include the unfinished token on the previous side of the chunk boundary.
+        const sample = line.firstChild.data.slice(-'<script'.length) + delta;
+        for (const [name, pattern] of features) {
+            if (!pattern.test(sample)) continue;
+            const badge = document.createElement('span');
+            badge.className = 'html-stream-feature';
+            badge.textContent = name;
+            count.before(badge);
+            features.delete(name);
+        }
+        append(delta);
+        if (lineCount !== code.childElementCount) {
+            lineCount = code.childElementCount;
+            count.textContent = `${lineCount} 行`;
+        }
+        frame ??= requestAnimationFrame(() => {
+            frame = null;
+            if (pre.isConnected) pre.scrollTop = pre.scrollHeight;
+        });
+    }
+    return { root, append: updateStage };
 }
 
 function previewBlock(document, pre) {
@@ -265,18 +304,50 @@ export function restoreControls(body, fragment) {
     }
 }
 
+// Only simple tag and class rules enter the inert template. Class names and
+// selectors never cross into chat; styleCard still checks each declaration.
+function draftStyles(template) {
+    const rules = new Map();
+    for (const style of template.querySelectorAll('style')) {
+        const css = style.textContent.replace(/\/\*[\s\S]*?\*\//g, '');
+        for (const rule of css.split('}').slice(0, -1)) {
+            const parts = rule.split('{');
+            if (parts.length !== 2) continue;
+            for (const name of parts[0].split(',')) {
+                const selector = name.trim();
+                if (!/^\.?[a-z_][\w-]*$/i.test(selector)) continue;
+                const key = selector.startsWith('.') ? selector : selector.toLowerCase();
+                if (!rules.has(key)) rules.set(key, []);
+                rules.get(key).push(parts[1]);
+            }
+        }
+    }
+    if (!rules.size) return;
+    for (const node of template.querySelectorAll('*')) {
+        if (!STATIC_TAGS.has(node.localName)) continue;
+        const styles = [rules.get(node.localName)];
+        for (const name of node.classList) styles.push(rules.get('.' + name));
+        if (styles.some(Boolean)) node.dataset.cardStyle = [...styles.flat(), node.dataset.cardStyle].join(';');
+    }
+}
+
+export const interactiveHtml = /<!doctype\b|<html\b|<body\b|<canvas\b/i;
+
 // Project the incomplete HTML into inert markup only. No fenced-code tokens,
 // HTML guests, source actions or live script contexts are available here.
 export function draftCard(document, html) {
+    if (interactiveHtml.test(html)) return null;
     const card = document.createElement('div');
     card.className = 'visual-card';
     try {
-        rebuild({ document, katex, assistant: true, card: true, draft: true }, parseTemplate(document, html), card);
+        const template = parseTemplate(document, html);
+        if (/<style\b/i.test(html)) draftStyles(template);
+        rebuild({ document, katex, assistant: true, card: true, draft: true }, template, card);
     } catch (error) {
         if (!(error instanceof RangeError)) throw error;
         return null;
     }
-    return card.textContent.trim() || card.querySelector('canvas') ? card : null;
+    return card.textContent.trim() || card.querySelector('canvas, [style]') ? card : null;
 }
 
 // 只新建允许的 HTML 标签，不搬运模板节点、事件或命名空间。链接只保留可见内容。
@@ -309,18 +380,21 @@ function rebuild(context, from, to) {
             rebuild(context, node, to);
         } else if (tag === 'pre') {
             const pre = document.createElement('pre');
+            const kind = context.fences?.get(node.dataset.preview);
+            if (kind === 'html' && document.defaultView.foldPreview?.inlineHtml) {
+                const code = document.createElement('code');
+                code.textContent = node.textContent;
+                pre.append(code);
+                to.append(htmlBlock(document, pre, () => colorCode(code, 'html')));
+                continue;
+            }
             const child = node.firstChild;
             if (child?.namespaceURI === HTML && child.localName === 'code' && !child.nextSibling) {
                 pre.append(renderCode(context, child, true));
             } else {
                 pre.textContent = node.textContent;
             }
-            const kind = context.fences?.get(node.dataset.preview);
-            if (kind === 'html' && document.defaultView.foldPreview?.inlineHtml) {
-                to.append(htmlBlock(document, pre));
-            } else {
-                to.append(kind === 'svg' ? previewBlock(document, pre) : pre);
-            }
+            to.append(kind === 'svg' ? previewBlock(document, pre) : pre);
         } else if (tag === 'code') {
             to.append(renderCode(context, node, false));
         } else if (tag === 'button' && context.card && !context.draft && to.lastElementChild?.localName === 'code' &&

@@ -32,7 +32,8 @@ function parse(raw) {
   const doc = JSON.parse(raw);
   const ids = new Set();
   const valid = doc?.version === 1 && Array.isArray(doc.turns) &&
-    doc.revision === doc.turns.length * 2 - Number(doc.turns.at(-1)?.status === 'pending') &&
+    Number.isSafeInteger(doc.revision) &&
+    doc.revision >= doc.turns.length * 2 - Number(doc.turns.at(-1)?.status === 'pending') &&
     doc.turns.every((t, i) => {
       if (!isId(t?.requestId) || !isId(t.runId) || ids.has(t.requestId) || ids.has(t.runId) ||
           t.requestId === t.runId || !validUserTurn(t)) return false;
@@ -67,6 +68,7 @@ export async function openHistory(dir, io = fs) {
   async function commit(turns) {
     if (writing) throw new Error('BUSY');
     const next = { version: 1, revision: doc.revision + 1, turns };
+    if (!Number.isSafeInteger(next.revision)) throw new Error('INVALID_HISTORY');
     const data = JSON.stringify(next);
     const tmp = path + '.' + randomUUID() + '.tmp';
     writing = true;
@@ -101,6 +103,18 @@ export async function openHistory(dir, io = fs) {
       const turn = { requestId, runId, user, status: 'pending' };
       if (images) turn.images = images.map(({ name, mimeType, data }) => ({ name, mimeType, data }));
       await commit([...doc.turns, turn]);
+    },
+    async remove(runId, revision) {
+      if (!isId(runId)) throw new Error('INVALID');
+      if (doc.revision !== revision) throw new Error('CONFLICT');
+      const index = doc.turns.findIndex(t => t.runId === runId);
+      const target = doc.turns[index];
+      if (!target || target.status === 'pending') throw new Error('CONFLICT');
+      const nextTurns = doc.turns.toSpliced(index, 1);
+      await commit(nextTurns);
+      return { revision: doc.revision, removed: {
+        user: target.user, ...(target.images ? { images: structuredClone(target.images) } : {}),
+      } };
     },
     async finish(runId, revision, status, assistant) {
       const last = doc.turns.at(-1);

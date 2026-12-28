@@ -408,6 +408,11 @@ function checkCards(view) {
     card.querySelector('canvas') && card.querySelector('.card-copy') && !card.querySelector('[onclick],svg,script'), '卡片终稿样式、复制或隔离错误');
   check(!show(view, user('completed', source))[0].querySelector('.visual-card,canvas,button,[style]'), '用户消息不能激活卡片');
   for (const kind of ['xml', '', 'image/svg+xml']) check(done('```' + kind + '\n' + chart + '\n```').querySelector('.svg-block canvas'), '缺失 SVG 别名 ' + kind);
+  const styledDraft = draft('```html\n<style>.grid-card{display:grid;grid-template-columns:1fr 1fr;background:#102030;color:#fff;padding:12px}</style><div class="grid-card"><b>甲</b><b>乙</b></div>');
+  check(styledDraft.querySelector('.visual-card div')?.style.display === 'grid', '流式 style 规则未实时投影至视觉卡片');
+  const stageBody = draft('```html\n<!doctype html><html><body><canvas id="gl"></canvas><script>const gl = 1;</script>');
+  check(stageBody.querySelector('.html-stream-stage') && !stageBody.querySelector('.visual-card,canvas,script,button.html-preview'),
+    '交互沙箱流式阶段未分流至实时构建舱或越权暴露节点');
 }
 
 async function checkSvg(view) {
@@ -715,7 +720,8 @@ window.runRenderChecks = async function () {
   const waiting = assistant('running', '');
   const [, bubble] = show(view, question, waiting);
   const hint = bubble.querySelector('.reply-wait[role="status"]');
-  check(hint?.textContent === '思考中' && hint.getBoundingClientRect().width > 0, '首字前缺少可见的等待提示');
+  check(hint?.textContent === '思考中' && hint.getBoundingClientRect().width > 0 &&
+    hint.querySelector('svg.reply-math-wave') && hint.querySelector('.reply-wait-elapsed'), '首字前缺少可见的等待提示与数学波形');
   await unchanged(view, question, waiting);
   show(view, question, { ...waiting, activity: '正在检索' });
   check(bubble.hidden && !hint.getClientRects().length && root.querySelector('.message-activity')?.textContent === '正在检索', '活动与等待提示重叠');

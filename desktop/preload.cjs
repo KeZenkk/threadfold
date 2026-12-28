@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld('fold', {
   snapshot: (scope, revision = -1) => invoke(scope, 'snapshot', { revision }),
   send: (scope, requestId, revision, user, images) =>
     invoke(scope, 'send', images?.length ? { requestId, revision, user, images } : { requestId, revision, user }),
+  remove: (scope, runId, revision) => invoke(scope, 'remove', { runId, revision }),
   stop: (scope, runId) => invoke(scope, 'stop', { runId }),
   retry: (scope, runId) => invoke(scope, 'retry', { runId }),
   subscribe(fn) {
@@ -18,6 +19,8 @@ contextBridge.exposeInMainWorld('windowControls', {
   minimize: () => ipcRenderer.send('fold:window', 'minimize'),
   maximize: () => ipcRenderer.send('fold:window', 'maximize'),
   close: () => ipcRenderer.send('fold:window', 'close'),
+  zoom: op => ipcRenderer.send('fold:window', op),
+  setRecordingKeys: active => ipcRenderer.send('fold:window', active ? 'record-keys-on' : 'record-keys-off'),
   onState(fn) {
     const listener = (_, state) => fn(state);
     ipcRenderer.on('fold:window-state', listener);
@@ -111,6 +114,13 @@ const preview = (op, data) => ipcRenderer.invoke('fold:preview', { v: 1, op, ...
 contextBridge.exposeInMainWorld('foldPreview', {
   inlineHtml: (id, rect, source) => ipcRenderer.invoke('fold:html-inline', id, rect, source),
   captureHtml: id => ipcRenderer.invoke('fold:html-capture', id),
+  streamHtml: (id, enable) => ipcRenderer.invoke('fold:html-stream', id, Boolean(enable)),
+  ackHtmlFrame: (id, sessionId) => ipcRenderer.send('fold:html-stream-ack', id, sessionId),
+  onHtmlFrame(callback) {
+    const notify = (_, payload) => callback(payload);
+    ipcRenderer.on('fold:html-frame', notify);
+    return () => ipcRenderer.removeListener('fold:html-frame', notify);
+  },
   onHtmlSize(callback) {
     const notify = (_, id, height) => callback(id, height);
     ipcRenderer.on('fold:html-size', notify);

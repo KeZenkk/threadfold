@@ -1,5 +1,5 @@
 import { createMessageSkeleton, disposeMessageMedia, sameRowImages, setMessageImages, setMessageState } from './bubble.mjs';
-import { draftCard, mathBoundary, openCode, openTable, renderContent, restoreControls } from './content.mjs';
+import { draftCard, interactiveHtml, mathBoundary, openCode, openTable, renderContent, restoreControls } from './content.mjs';
 import { svgDrawing } from './svg.mjs';
 
 /** @typedef {{scope:string, runId:string, role:'user'|'assistant', text:string, state:string, activity?:string, failure?:string}} Row */
@@ -159,7 +159,23 @@ function preview(entry, { text, state, role }) {
     const wait = doc.createElement('span');
     wait.className = 'reply-wait';
     wait.setAttribute('role', 'status');
-    wait.append('思考中', doc.createElement('i'));
+    const wave = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    wave.setAttribute('class', 'reply-math-wave');
+    wave.setAttribute('viewBox', '0 0 42 16');
+    wave.setAttribute('aria-hidden', 'true');
+    for (let i = 0; i < 2; i++) {
+      const path = doc.createElementNS(wave.namespaceURI, 'path');
+      path.setAttribute('d', 'M21 8C-5 -14 -5 30 21 8S47 30 21 8Z');
+      path.setAttribute('pathLength', '100');
+      wave.append(path);
+    }
+    const label = doc.createElement('span');
+    label.className = 'reply-wait-label';
+    label.textContent = '思考中';
+    const elapsed = doc.createElement('time');
+    elapsed.className = 'reply-wait-elapsed';
+    elapsed.setAttribute('aria-hidden', 'true');
+    wait.append(wave, label, elapsed);
     body.replaceChildren(wait);
     entry.stream = null;
     return;
@@ -178,7 +194,7 @@ function preview(entry, { text, state, role }) {
     else body.replaceChildren();
   } else if (end !== next.end || previous !== next.code) {
     (next.paragraph ?? next.tail).remove();
-    previous?.view?.pre.remove();
+    previous?.view?.root.remove();
     next.card?.view.remove();
     next.card = null;
     next.picture?.remove();
@@ -190,14 +206,21 @@ function preview(entry, { text, state, role }) {
   // Parse only the active visual island. Geometric checkpoints bound total
   // reparsing even when the provider emits one character per update.
   const start = html ? code.start : next.end;
-  if (state === 'running' && !svg && (html || (!code && /^\s*<(?:div|article|section|aside|main|figure)\s[^>]*\bstyle\s*=/i.test(text.slice(start, start + 512))))) {
+  const sandbox = !!html && state === 'running';
+  const visual = !code && !svg && state === 'running' &&
+    /^\s*<(?:style\b|(?:div|article|section|aside|main|figure)\s[^>]*\bstyle\s*=)/i.test(text.slice(start, start + 512));
+  // A late script or canvas invalidates a static draft even between checkpoints.
+  const interactive = (sandbox || visual) && (code?.interactive ||
+    interactiveHtml.test(text.slice(Math.max(start, from - '<!doctype'.length))));
+  if (sandbox && interactive) code.interactive = true;
+  if ((sandbox || visual) && !interactive) {
     if (next.card && text.length < next.card.next) return;
     const source = text.slice(start);
     if (source.includes('>')) {
       const view = draftCard(doc, source.replace(/\n(?:`{3,}|~{3,})\s*$/, ''));
       if (view) {
         (next.paragraph ?? next.tail).remove();
-        code?.view?.pre.remove();
+        code?.view?.root.remove();
         if (next.card) next.card.view.replaceWith(view);
         else body.append(view);
         next.card = { view, next: text.length + Math.ceil(source.length / 12) };
@@ -211,10 +234,15 @@ function preview(entry, { text, state, role }) {
     if (!code) next.tail.data = text.slice(next.end, from);
   }
   if (code) {
-    code.view ??= openCode(doc, code.info);
+    if (!code.view || code.sandbox !== sandbox) {
+      code.view?.root.remove();
+      code.sandbox = sandbox;
+      code.offset = code.start;
+      code.view = openCode(doc, code.info, sandbox);
+    }
     code.view.append(text.slice(code.offset));
     code.offset = text.length;
-    if (!code.view.pre.parentNode) body.append(code.view.pre);
+    if (!code.view.root.parentNode) body.append(code.view.root);
     return;
   }
   let picture = null;
@@ -242,6 +270,10 @@ function preview(entry, { text, state, role }) {
 // A fresh Blob URL is not a content change. Compare the original code and
 // presentation mode, not the generated URL, to keep the animation clock.
 function sameBlock(current, next) {
+  // Lazy highlighting only changes the presentation of the same source.
+  if (current.matches?.('.html-block') && next?.matches?.('.html-block')) {
+    return current.lastElementChild.textContent === next.lastElementChild.textContent;
+  }
   if (current.matches?.('.svg-block') && next?.matches?.('.svg-block') &&
       current.querySelector('img') && next.querySelector('img')) {
     return current.lastElementChild.isEqualNode(next.lastElementChild);
@@ -252,7 +284,8 @@ function sameBlock(current, next) {
 // References and loose lists may change earlier blocks. The full document is authoritative.
 function replaceContent(body, final, activeTable) {
   let node = body.firstChild;
-  if (node) restoreControls(body, final);
+  if (node?.classList?.contains('message-attachments')) node = node.nextSibling;
+  if (node && final.firstChild) restoreControls(body, final);
   // 修订时后续增量行必须写入新表，不能复用仍绑定旧游标的表。
   while (node && final.firstChild !== activeTable && sameBlock(node, final.firstChild)) {
     node = node.nextSibling;
@@ -272,10 +305,11 @@ function paint(entry, row) {
     setMessageImages(messageItem, row.images);
   }
   if (!previous || previous.text !== row.text || rich(previous) !== rich(row) ||
-      ((!row.text || entry.stream?.svg || entry.stream?.card) && previous.state !== row.state)) {
+      ((!row.text || entry.stream?.svg || entry.stream?.card || entry.stream?.code?.sandbox) && previous.state !== row.state)) {
     if (row.role === 'user' && !row.text && row.images?.length) {
-      entry.contentDiv.replaceChildren();
-      entry.contentDiv.hidden = true;
+      const body = entry.contentDiv;
+      body.hidden = false;
+      replaceContent(body, body.ownerDocument.createDocumentFragment());
       entry.stream = null;
     } else {
       if (row.role === 'user') entry.contentDiv.hidden = false;

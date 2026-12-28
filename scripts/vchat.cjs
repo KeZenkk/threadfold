@@ -587,7 +587,7 @@ async function checkPage(wc, reopened) {
       const panel = document.getElementById('preferences');
       document.getElementById(isOpen ? 'nextUiAccountSettingsBtn' : 'closePreferences').click();
       if (matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)').matches) return 'reduced';
-      const move = panel.getAnimations().find(a => a.transitionProperty === '--fold');
+      const move = panel.getAnimations().find(a => a.transitionProperty === 'translate');
       if (!move) return { missing: isOpen };
       move.pause();
       const x = t => {
@@ -596,7 +596,6 @@ async function checkPage(wc, reopened) {
       };
       const start = x(0);
       const middle = x(.18);
-      if (getComputedStyle(panel).clipPath === 'none') return { missing: 'neck' };
       const xs = [start, middle, x(.95)];
       if (isOpen) x(.35);
       else move.play();
@@ -609,7 +608,7 @@ async function checkPage(wc, reopened) {
     console.log('settings enter', enter);
     if (enter !== 'reduced') assert((enter[1] - enter[0]) / (enter[2] - enter[0]) < .3, '设置起步过快');
     await shot('settings-unfold');
-    await js(() => document.getElementById('preferences').getAnimations().find(a => a.transitionProperty === '--fold')?.play());
+    await js(() => document.getElementById('preferences').getAnimations().find(a => a.transitionProperty === 'translate')?.play());
     await settled('#preferences');
     assert(await js(() => {
       const r = document.getElementById('preferences').getBoundingClientRect();
@@ -626,7 +625,7 @@ async function checkPage(wc, reopened) {
         const rect = body.getBoundingClientRect();
         const menu = nav.getBoundingClientRect();
         return nav.querySelectorAll('[aria-current]').length === 1 &&
-          [...nav.children].every(button => {
+          [...nav.querySelectorAll('button[aria-controls]')].every(button => {
             const panel = document.getElementById(button.getAttribute('aria-controls'));
             return panel.hidden === (panel !== body) && !!panel.getClientRects().length === (panel === body);
           }) && rect.width > 0 && rect.height > 0 && Math.abs(menu.right - rect.left) <= 1 &&

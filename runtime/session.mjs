@@ -200,6 +200,23 @@ export function createSession(history, notify = () => {}, executor = respond, de
   function requestContinuation(runId) {
     return running(runId) && !!active.inbox?.request();
   }
+  async function remove(runId, revision) {
+    if (closing) return { error: 'CLOSED' };
+    if (!isId(runId) || !Number.isSafeInteger(revision) || revision < 0) return { error: 'INVALID' };
+    if (active) return { error: active.phase === 'unsaved' ? 'UNSAVED' : 'BUSY' };
+    if (revision !== history.revision) return { error: 'STALE' };
+    let res;
+    try { res = await history.remove(runId, revision); }
+    catch (error) {
+      if (error.code === 'ENOSPC') return { error: 'FULL' };
+      return { error: error.message === 'CONFLICT' ? 'STALE' : 'STORAGE' };
+    }
+    ink?.drop(runId);
+    failures.delete(runId);
+    try { notify({ type: 'removed', runId, seq: 0 }); } catch {}
+    return { ok: true, revision: res.revision, user: res.removed.user,
+      ...(res.removed.images ? { images: res.removed.images } : {}) };
+  }
   function stop(runId) {
     if (active?.runId !== runId || active?.phase !== 'running') return false;
     active.controller.abort('stop');
@@ -221,5 +238,5 @@ export function createSession(history, notify = () => {}, executor = respond, de
   }
   function resume() { closing = false; }
   // Unlike the public snapshot, this includes the pending disk write before ACK.
-  return { snapshot, send, steer, requestContinuation, stop, retry, close, resume, get activeRunId() { return active?.runId; } };
+  return { snapshot, send, steer, requestContinuation, remove, stop, retry, close, resume, get activeRunId() { return active?.runId; } };
 }

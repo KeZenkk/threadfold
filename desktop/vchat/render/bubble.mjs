@@ -84,7 +84,7 @@ export function setMessageImages(messageItem, images) {
         gallery = doc.createElement('div');
         gallery.className = 'message-attachments';
         const body = messageItem.querySelector('.md-content');
-        body.before(gallery);
+        body.prepend(gallery);
     } else {
         for (const url of gallery._blobUrls ?? []) URL.revokeObjectURL(url);
         gallery.replaceChildren();
@@ -132,7 +132,7 @@ export function setMessageState(messageItem, row, previous) {
             }
             if (previous?.activity !== row.activity) status.textContent = row.activity;
         } else status.remove();
-        const hidden = !!row.activity && !row.text;
+        const hidden = !!row.activity && !row.text && !row.images?.length;
         if (body.hidden !== hidden) body.hidden = hidden;
     }
     if (previous?.state === row.state && previous.failure === row.failure) return;

@@ -214,10 +214,98 @@ test('failed begin does not dispatch; failed finish freezes, retry persists with
   assert.equal((await s.send(input())).error, 'UNSAVED');
   lateDraft('', 'replace');
   assert.equal(s.snapshot().live.text, 'saved');
+  assert.deepEqual(await s.remove(ack.runId, 1), { error: 'UNSAVED' });
   fail = false;
   assert.ok(await s.retry(ack.runId));
   assert.equal(calls, 1);
   assert.equal(s.snapshot().revision, 2);
+});
+
+test('remove returns only the original prompt, drops the receipt and persists monotonic revisions', async t => {
+  const s = await fixture(t, () => 'answer');
+  const images = [{ name: '图.png', mimeType: 'image/png', data: 'YWJj' }];
+  const req = { ...input(), user: '', images };
+  const first = await s.send(req);
+  await s.idle();
+  const second = await s.send(input(2));
+  await s.idle();
+  const kept = s.snapshot().turns[1];
+  const count = s.events.length;
+  assert.deepEqual(await s.remove(first.runId, 4), { ok: true, revision: 5, user: '', images });
+  assert.deepEqual(s.events.slice(count), [{ type: 'removed', runId: first.runId, seq: 0 }]);
+  assert.deepEqual(s.snapshot(4).turns, [kept]);
+  assert.deepEqual(s.snapshot(5), { revision: 5, live: null });
+  assert.equal(s.history.receipt(req.requestId, '', images), undefined);
+  assert.deepEqual((await openHistory(s.dir)).read(), { version: 1, revision: 5, turns: [kept] });
+  assert.deepEqual(await s.remove(first.runId, 5), { error: 'STALE' });
+  assert.deepEqual(await s.remove(second.runId, 4), { error: 'STALE' });
+  assert.equal(s.events.length, count + 1);
+  assert.deepEqual(await s.remove(second.runId, 5), { ok: true, revision: 6, user: '你好' });
+  const reopened = await openHistory(s.dir);
+  assert.deepEqual(reopened.read(), { version: 1, revision: 6, turns: [] });
+  await reopened.begin(input(6), randomUUID());
+  const recovered = (await openHistory(s.dir)).read();
+  assert.equal(recovered.revision, 8);
+  assert.equal(recovered.turns[0].status, 'interrupted');
+});
+
+test('remove rejects invalid, pending, busy and closed requests without mutating history', async t => {
+  const s = await fixture(t, () => new Promise(() => {}));
+  const { runId } = await s.send(input());
+  for (const revision of [-1, 1.5, '1', Number.MAX_SAFE_INTEGER + 1]) {
+    assert.deepEqual(await s.remove(runId, revision), { error: 'INVALID' });
+  }
+  assert.deepEqual(await s.remove('bad', 1), { error: 'INVALID' });
+  assert.deepEqual(await s.remove(runId, 0), { error: 'BUSY' });
+  await assert.rejects(s.history.remove('bad', 1), /INVALID/);
+  await assert.rejects(s.history.remove(runId, 1), /CONFLICT/);
+  assert.equal(s.history.revision, 1);
+  await s.close();
+  assert.deepEqual(await s.remove(runId, 2), { error: 'CLOSED' });
+  await assert.rejects(s.history.remove(runId, 1), /CONFLICT/);
+  assert.equal(s.snapshot().turns[0].status, 'cancelled');
+});
+
+test('failed remove preserves disk, failure hint and revision; notification failure cannot undo a commit', async t => {
+  let fault;
+  const s = await fixture(t, () => { throw Error('HTTP_429'); }, { ...fs, async rename(...args) {
+    if (fault) throw Object.assign(Error('private'), { code: fault });
+    return fs.rename(...args);
+  } });
+  const { runId } = await s.send(input());
+  await s.idle();
+  const before = await fs.readFile(s.file, 'utf8');
+  const count = s.events.length;
+  for (const [code, error] of [['ENOSPC', 'FULL'], ['EACCES', 'STORAGE']]) {
+    fault = code;
+    assert.deepEqual(await s.remove(runId, 2), { error });
+    assert.equal(s.events.length, count);
+    assert.equal(s.snapshot().turns[0].failure, 'HTTP_429');
+    assert.equal(s.history.revision, 2);
+    assert.equal(await fs.readFile(s.file, 'utf8'), before);
+    assert.deepEqual(await fs.readdir(s.dir), ['history.json']);
+  }
+  fault = null;
+  await s.close();
+  const next = createSession(s.history, () => { throw Error('disposed'); });
+  assert.deepEqual(await next.remove(runId, 2), { ok: true, revision: 3, user: '你好' });
+  assert.deepEqual((await openHistory(s.dir)).read().turns, []);
+});
+
+test('history rejects undersized or unsafe revisions and never writes an overflow', async t => {
+  const s = await fixture(t, () => 'answer');
+  const { runId } = await s.send(input());
+  await s.idle();
+  const doc = s.history.read();
+  for (const revision of [1, 2.5, '2', Number.MAX_SAFE_INTEGER + 1]) {
+    await fs.writeFile(s.file, JSON.stringify({ ...doc, revision }));
+    await assert.rejects(openHistory(s.dir), /INVALID_HISTORY/);
+  }
+  const raw = JSON.stringify({ ...doc, revision: Number.MAX_SAFE_INTEGER });
+  await fs.writeFile(s.file, raw);
+  const history = await openHistory(s.dir);
+  await assert.rejects(history.remove(runId, history.revision), /INVALID_HISTORY/);
+  assert.equal(await fs.readFile(s.file, 'utf8'), raw);
 });
 
 test('orphan is interrupted; edited or removed history cannot be silently overwritten', async t => {

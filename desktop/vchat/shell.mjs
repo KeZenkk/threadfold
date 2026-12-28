@@ -4,6 +4,8 @@ import { mountEditor } from './sidebar/editor.mjs';
 import { mountPreview } from './workspace/preview.mjs';
 import { bindNavigation, bindTurns } from './navigation.mjs';
 import { bindPreferences } from './preferences.mjs';
+import { matchShortcut, isRecordingShortcut } from './shortcuts.mjs';
+import { subscribeHarness } from './harness-schema.mjs';
 import { bindAgentArt } from './agent-art.mjs';
 import { bindModelPicker } from './model-picker.mjs';
 import { mountMotion } from './motion.mjs';
@@ -53,15 +55,23 @@ export function mountShell({ agents, topics }, directory) {
   const codeCopyBtn = get('codeCopyBtn');
   const msgActions = get('msgActions');
   const copyMsgBtn = get('copyMsgBtn');
+  const recallMsgBtn = get('recallMsgBtn');
+  const deleteMsgBtn = get('deleteMsgBtn');
   const resendMsgBtn = get('resendMsgBtn');
   const messages = mountMessages(log, port);
   let currentRows = [];
   let currentDraft = null;
-  const rowAt = i => i < currentRows.length ? currentRows[i] : (i === currentRows.length ? currentDraft : undefined);
+  const historyRow = item => currentRows[Array.prototype.indexOf.call(log.children, item)];
+  const canEditTurn = row => !!row?.runId && !['running', 'sending', 'saving'].includes(status.dataset.phase);
   let activePre = null;
   let activeMsgItem = null;
   let codeCopyTimer = 0;
   let msgCopyTimer = 0;
+  let hoverItem = null;
+  let hoverPre = null;
+  let intentTimer = 0;
+  let leaveTimer = 0;
+  let overlayFrame = 0;
 
   async function writeClipboard(text, fallbackNode) {
     try {
@@ -79,12 +89,23 @@ export function mountShell({ agents, topics }, directory) {
     }
   }
 
-  function hideFloatingActions() {
-    activePre = null;
+  function hideMessageActions() {
+    clearTimeout(leaveTimer);
+    leaveTimer = 0;
     activeMsgItem = null;
-    if (codeCopyBtn) codeCopyBtn.hidden = true;
-    if (msgActions) msgActions.hidden = true;
+    msgActions.hidden = true;
   }
+
+  function hideFloatingActions() {
+    clearTimeout(intentTimer);
+    intentTimer = 0;
+    cancelAnimationFrame(overlayFrame);
+    overlayFrame = 0;
+    hoverItem = hoverPre = activePre = null;
+    codeCopyBtn.hidden = true;
+    hideMessageActions();
+  }
+  signal.addEventListener('abort', hideFloatingActions, { once: true });
 
   function syncJumpBottom() {
     if (!jumpBottom) return;
@@ -120,6 +141,7 @@ export function mountShell({ agents, topics }, directory) {
     }
     if (status.dataset.phase !== phase) {
       if (phase !== 'idle') motion.clearGlint();
+      hideFloatingActions();
       status.dataset.phase = phase;
       if (phase !== 'idle') picker.hidePopover();
       stop.hidden = phase !== 'running';
@@ -164,11 +186,16 @@ export function mountShell({ agents, topics }, directory) {
     syncJumpBottom();
   }, { splitDraft: true });
 
-  if (jumpBottom) {
-    port.addEventListener('scroll', () => {
-      syncJumpBottom();
+  port.addEventListener('scroll', () => {
+    syncJumpBottom();
+    if (msgActions.hidden && codeCopyBtn.hidden) return;
+    if (!hoverItem?.querySelector('.md-content:not([hidden]):hover, .message-attachments:hover')) {
       hideFloatingActions();
-    }, { signal, passive: true });
+      return;
+    }
+    queueOverlays();
+  }, { signal, passive: true });
+  if (jumpBottom) {
     const jumpResize = new ResizeObserver(() => {
       if (!jumpBottom.hidden) syncJumpBottom();
     });
@@ -180,88 +207,109 @@ export function mountShell({ agents, topics }, directory) {
     }, { signal });
   }
 
-  function positionOverlays(target) {
-    if (!mainPanel || !target || !(target instanceof Element)) return;
-    if (codeCopyBtn?.contains(target) || msgActions?.contains(target)) return;
-    const panelRect = mainPanel.getBoundingClientRect();
-    const portRect = port.getBoundingClientRect();
+  function queueOverlays() {
+    if (!overlayFrame) overlayFrame = requestAnimationFrame(positionOverlays);
+  }
 
-    const pre = target.closest('#chatMessages pre:not([hidden])');
-    if (codeCopyBtn) {
-      if (pre) {
-        const preRect = pre.getBoundingClientRect();
-        if (preRect.bottom > portRect.top + 28 && preRect.top < portRect.bottom - 24 && preRect.width > 60) {
-          if (activePre !== pre) {
-            activePre = pre;
-            clearTimeout(codeCopyTimer);
-            codeCopyBtn.textContent = '复制代码';
-          }
-          codeCopyBtn.style.top = (Math.max(portRect.top + 6, preRect.top + 8) - panelRect.top) + 'px';
-          codeCopyBtn.style.left = (Math.min(portRect.right - 10, preRect.right - 8) - panelRect.left) + 'px';
-          codeCopyBtn.hidden = false;
-        } else {
-          codeCopyBtn.hidden = true;
-        }
-      } else {
+  function trackOverlays({ target }) {
+    if (codeCopyBtn.contains(target)) return;
+    const hit = target.closest('#chatMessages .md-content:not([hidden]), #chatMessages .message-attachments, #msgActions');
+    const item = hit === msgActions ? activeMsgItem : hit?.closest('.message-item') ?? null;
+    const pre = item && hit !== msgActions ? target.closest('pre:not([hidden])') : null;
+    if (pre !== hoverPre) {
+      hoverPre = pre;
+      if (pre) queueOverlays();
+      else {
         activePre = null;
         codeCopyBtn.hidden = true;
       }
     }
+    if (item === hoverItem) return;
+    hoverItem = item;
+    clearTimeout(intentTimer);
+    intentTimer = 0;
+    if (item === activeMsgItem) {
+      clearTimeout(leaveTimer);
+      leaveTimer = 0;
+      return;
+    }
+    // Keep the previous item actionable across the gap, without extending the grace on every move.
+    if (activeMsgItem && !leaveTimer) leaveTimer = setTimeout(hideMessageActions, 120);
+    if (item) intentTimer = setTimeout(() => {
+      intentTimer = 0;
+      queueOverlays();
+    }, 75);
+  }
 
-    const item = target.closest('#chatMessages > .message-item');
-    if (msgActions && copyMsgBtn && resendMsgBtn) {
-      if (!item) {
-        activeMsgItem = null;
-        msgActions.hidden = true;
-        return;
+  function positionOverlays() {
+    overlayFrame = 0;
+    const item = intentTimer ? null : hoverItem;
+    const pre = hoverPre;
+    if (!item && !pre) return;
+    const panelRect = mainPanel.getBoundingClientRect();
+    const portRect = port.getBoundingClientRect();
+    const preRect = pre?.getBoundingClientRect();
+    const anchorRect = item?.querySelector('.md-content:not([hidden]), .message-attachments')?.getBoundingClientRect();
+
+    if (preRect) {
+      if (preRect.bottom > portRect.top + 28 && preRect.top < portRect.bottom - 24 && preRect.width > 60) {
+        if (activePre !== pre) {
+          activePre = pre;
+          clearTimeout(codeCopyTimer);
+          codeCopyBtn.textContent = '复制代码';
+        }
+        codeCopyBtn.style.top = (Math.max(portRect.top + 6, preRect.top + 8) - panelRect.top) + 'px';
+        codeCopyBtn.style.left = (Math.min(portRect.right - 10, preRect.right - 8) - panelRect.left) + 'px';
+        codeCopyBtn.hidden = false;
+      } else {
+        codeCopyBtn.hidden = true;
       }
-      const index = Array.prototype.indexOf.call(log.children, item);
-      const row = rowAt(index);
-      if (!row || row.state === 'running' || row.state === 'starting' || (!row.text && !row.images?.length)) {
-        activeMsgItem = null;
-        msgActions.hidden = true;
-        return;
-      }
-      const anchor = item.querySelector('.md-content:not([hidden])') ?? item.querySelector('.message-attachments') ?? item;
-      const anchorRect = anchor.getBoundingClientRect();
-      if (anchorRect.bottom <= portRect.top + 16 || anchorRect.top >= portRect.bottom - 12) {
-        msgActions.hidden = true;
-        return;
-      }
-      if (activeMsgItem !== item) {
-        activeMsgItem = item;
-        clearTimeout(msgCopyTimer);
-        copyMsgBtn.textContent = '复制';
-      }
+    }
+    if (!item) return;
+    const row = historyRow(item);
+    if (!row || ['pending', 'running', 'starting', 'saving'].includes(row.state) || !anchorRect ||
+        anchorRect.bottom <= portRect.top + 16 || anchorRect.top >= portRect.bottom - 12) {
+      return hideMessageActions();
+    }
+    if (activeMsgItem !== item) {
+      clearTimeout(leaveTimer);
+      leaveTimer = 0;
+      activeMsgItem = item;
+      clearTimeout(msgCopyTimer);
+      copyMsgBtn.textContent = '复制';
       copyMsgBtn.hidden = !row.text;
+      recallMsgBtn.hidden = deleteMsgBtn.hidden = !canEditTurn(row);
       const userRow = row.role === 'user' ? row : currentRows.find(r => r.runId === row.runId && r.role === 'user');
       const retryable = Boolean(userRow && (
         row.state === 'failed' || row.state === 'interrupted' || row.state === 'cancelled' ||
         userRow.state === 'failed' || userRow.state === 'interrupted' || userRow.state === 'cancelled'
       ));
       resendMsgBtn.hidden = !retryable;
-      if (copyMsgBtn.hidden && resendMsgBtn.hidden) {
-        msgActions.hidden = true;
-        return;
-      }
-      const top = anchorRect.bottom + 30 <= portRect.bottom
-        ? anchorRect.bottom + 4 - panelRect.top
-        : Math.max(portRect.top + 4, anchorRect.top - 30) - panelRect.top;
-      msgActions.dataset.align = row.role === 'user' ? 'end' : 'start';
-      msgActions.style.top = top + 'px';
-      msgActions.style.left = (row.role === 'user'
-        ? Math.min(portRect.right - 8, anchorRect.right) - panelRect.left
-        : Math.max(portRect.left + 8, anchorRect.left) - panelRect.left) + 'px';
-      msgActions.hidden = false;
+      if (copyMsgBtn.hidden && resendMsgBtn.hidden && recallMsgBtn.hidden) return hideMessageActions();
     }
+    let align = row.role === 'user' ? 'end' : 'start';
+    let left = align === 'end' ? anchorRect.right - 2 : anchorRect.left + 2;
+    let top = anchorRect.bottom + 4;
+    if (anchorRect.bottom + 30 > portRect.bottom) {
+      if (row.role !== 'user' && anchorRect.right + 148 <= portRect.right - 8) {
+        left = anchorRect.right + 6;
+        top = Math.min(portRect.bottom - 30, Math.max(portRect.top + 4, anchorRect.bottom - 26));
+      } else {
+        align = 'end';
+        left = Math.min(portRect.right - 10, anchorRect.right - 6);
+        top = Math.max(portRect.top + 6, anchorRect.top + 6);
+      }
+    }
+    msgActions.dataset.align = align;
+    msgActions.style.top = (top - panelRect.top) + 'px';
+    msgActions.style.left = (left - panelRect.left) + 'px';
+    msgActions.hidden = false;
   }
 
-  log.addEventListener('pointerover', event => positionOverlays(event.target), { signal });
-  log.addEventListener('focusin', event => positionOverlays(event.target), { signal });
-  mainPanel?.addEventListener('pointerleave', hideFloatingActions, { signal });
-  port.addEventListener('pointermove', event => {
-    if (event.target === port || event.target === log) hideFloatingActions();
-  }, { signal });
+  mainPanel.addEventListener('pointerover', trackOverlays, { signal });
+  mainPanel.addEventListener('pointermove', trackOverlays, { signal });
+  mainPanel.addEventListener('pointerleave', trackOverlays, { signal });
+  log.addEventListener('focusin', trackOverlays, { signal });
 
   codeCopyBtn?.addEventListener('click', async () => {
     if (!activePre?.isConnected) return;
@@ -274,8 +322,7 @@ export function mountShell({ agents, topics }, directory) {
 
   copyMsgBtn?.addEventListener('click', async () => {
     if (!activeMsgItem?.isConnected) return;
-    const index = Array.prototype.indexOf.call(log.children, activeMsgItem);
-    const row = rowAt(index);
+    const row = historyRow(activeMsgItem);
     if (!row?.text) return;
     const ok = await writeClipboard(row.text, activeMsgItem.querySelector('.md-content'));
     clearTimeout(msgCopyTimer);
@@ -283,10 +330,22 @@ export function mountShell({ agents, topics }, directory) {
     msgCopyTimer = setTimeout(() => { copyMsgBtn.textContent = '复制'; }, 1400);
   }, { signal });
 
+  async function editTurn(event) {
+    const row = historyRow(activeMsgItem);
+    if (!canEditTurn(row)) return;
+    try {
+      if (event.currentTarget === recallMsgBtn) await sender.recallTurn?.(row.runId);
+      else await sender.removeTurn?.(row.runId);
+    } finally {
+      hideFloatingActions();
+    }
+  }
+  recallMsgBtn.addEventListener('click', editTurn, { signal });
+  deleteMsgBtn.addEventListener('click', editTurn, { signal });
+
   resendMsgBtn?.addEventListener('click', () => {
     if (!activeMsgItem?.isConnected) return;
-    const index = Array.prototype.indexOf.call(log.children, activeMsgItem);
-    const row = rowAt(index);
+    const row = historyRow(activeMsgItem);
     if (!row) return;
     const userRow = row.role === 'user' ? row : currentRows.find(r => r.runId === row.runId && r.role === 'user');
     if (!userRow) return;
@@ -383,11 +442,47 @@ export function mountShell({ agents, topics }, directory) {
     expand(sidebar.hidden);
     if (!sidebar.hidden) get('railQuery').focus();
   }, { signal });
+  const modeButton = get('runMode');
   document.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && !event.isComposing && event.keyCode !== 229 && !event.defaultPrevented &&
-        compact.matches && !sidebar.hidden && !document.querySelector('dialog:modal')) {
-      expand(false);
-      toggle.focus();
+    if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || isRecordingShortcut()) return;
+    if (matchShortcut(event, 'zoomIn')) {
+      event.preventDefault();
+      return window.windowControls?.zoom?.('zoom-in');
+    }
+    if (matchShortcut(event, 'zoomOut')) {
+      event.preventDefault();
+      return window.windowControls?.zoom?.('zoom-out');
+    }
+    if (matchShortcut(event, 'zoomReset')) {
+      event.preventDefault();
+      return window.windowControls?.zoom?.('zoom-reset');
+    }
+    if (document.querySelector('dialog[open]')) return;
+    if (event.key === 'Escape') {
+      if (compact.matches && !sidebar.hidden) {
+        expand(false);
+        toggle.focus();
+      } else if (status.dataset.phase === 'running') {
+        event.preventDefault();
+        stop.click();
+      }
+    } else if (matchShortcut(event, 'newTopic')) {
+      event.preventDefault();
+      const quick = get('quickNewTopicBtn');
+      const button = quick && !quick.disabled ? quick : get('createTopic');
+      if (!button.disabled) button.click();
+    } else if (matchShortcut(event, 'toggleSidebar')) {
+      event.preventDefault();
+      toggle.click();
+    } else if (matchShortcut(event, 'toggleInspector')) {
+      event.preventDefault();
+      get('toggleInspector')?.click();
+    } else if (matchShortcut(event, 'openModelPicker')) {
+      event.preventDefault();
+      modeButton?.click();
+    } else if (matchShortcut(event, 'focusInput')) {
+      event.preventDefault();
+      if (!input.disabled) input.focus();
     }
   }, { signal });
   get('nextUiMainPanel').addEventListener('pointerdown', event => {
@@ -399,9 +494,20 @@ export function mountShell({ agents, topics }, directory) {
   const firstAction = get('firstStepAction');
   firstAction.addEventListener('click', () => get('createAgent').click(), { signal });
   const modes = new Map();
-  const modeButton = get('runMode');
-  const { selectAgent, removeAgent, clearAgent, openModel } = bindPreferences(signal, preset =>
+  const prefs = bindPreferences(signal, preset =>
     window.foldModel.configure(topic?.scope ?? (agent ? { agentId: agent.id } : null), preset));
+  const { selectAgent, removeAgent, clearAgent } = prefs;
+  const harnessButton = get('openHarnessBtn');
+  const openHarness = () => prefs.openSection('prefCapabilities');
+  harnessButton.addEventListener('click', openHarness, { signal });
+  get('inspectHarness').addEventListener('click', openHarness, { signal });
+  const unsubscribeHarness = subscribeHarness(({ executionMode, safeFold, foldThreshold, endpoints }) => {
+    harnessButton.classList.toggle('is-configured', executionMode !== 'chat' || safeFold === 'auto' || endpoints.length > 0);
+    get('harnessExecution').textContent = get('executionMode').selectedOptions[0].label;
+    get('harnessFold').textContent = safeFold === 'auto' ? `自动 · ${foldThreshold}%` : '关闭';
+    get('harnessEndpoints').textContent = `${endpoints.filter(item => item.enabled).length} 启用 / ${endpoints.length} 注册`;
+  });
+  signal.addEventListener('abort', unsubscribeHarness, { once: true });
   let catalog = [];
   let defaultModel = null;
   let globalOffline = false;
@@ -411,7 +517,7 @@ export function mountShell({ agents, topics }, directory) {
     if (result.error && (topic?.scope ?? null) === chosenScope) {
       previewNote.textContent = result.error;
     }
-  }, openModel);
+  }, preset => prefs.openSection('modelPanel', preset));
   function effectiveModelState() {
     const scoped = topic?.scope ? modes.get(topic.scope) : undefined;
     if (scoped && (scoped.online || scoped.explicitOffline)) return scoped;

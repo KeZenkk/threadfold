@@ -1,0 +1,207 @@
+/* Keep the popover's anchor and bottom-right transform origin in bindings.css. */
+#modelPicker {
+  --ready: light-dark(#08764e, #77ebbc);
+  --pending: light-dark(#925105, #ffca76);
+  --star: light-dark(#a56000, #ffd06c);
+  --accent-glow: color-mix(in srgb, var(--action-fill) 20%, transparent);
+  width: min(25rem, 100% - var(--s2));
+  max-height: min(34rem, 100% - 2 * var(--s2));
+  border-radius: var(--s6);
+  backdrop-filter: blur(28px) saturate(155%);
+  box-shadow: var(--glass-rim), var(--lift), 0 16px 56px rgb(10 29 59 / 14%);
+}
+
+#modelPicker .picker-top-bar,
+#modelList .provider-group-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+  padding: var(--s1) var(--s2);
+}
+#modelPickerTitle {
+  padding: 0;
+  font-size: var(--s4);
+  letter-spacing: .02em;
+}
+#modelPicker .picker-mode-badge,
+#modelList .provider-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px var(--s2);
+  border-radius: var(--pill);
+  font: 550 var(--small)/1.4 var(--ui-font);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+#modelPicker .picker-mode-badge[data-online="true"],
+#modelList .provider-status { color: var(--ready); }
+#modelList [data-pending] .provider-status { color: var(--pending); }
+#modelPicker .picker-mode-badge[data-online="true"]::before {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+#modelSearch {
+  height: var(--action);
+  padding-inline: var(--s4);
+  border-radius: var(--pill);
+  background: var(--next-material-sheen), var(--glass);
+  box-shadow: inset 0 1px 3px var(--edge), 0 1px 0 var(--rim);
+  caret-color: var(--action-fill);
+}
+#modelSearch:focus {
+  outline: 2px solid transparent;
+  border-color: var(--action-fill);
+  box-shadow: 0 0 0 3px var(--accent-glow), var(--glass-rim);
+}
+#modelPicker #modelEmpty, #modelPicker #modelHint {
+  padding-block: var(--s4);
+  text-align: center;
+}
+
+#modelList {
+  min-height: calc(var(--action) * 2 + var(--s2));
+  overscroll-behavior: contain;
+}
+#modelList section[data-provider] {
+  padding: var(--s1);
+  background: var(--glass);
+  border: 1px solid var(--edge);
+  border-radius: var(--s4);
+  box-shadow: inset 0 1px 0 var(--rim);
+}
+#modelList section:not([hidden]) ~ section { margin-top: var(--s2); }
+#modelList .provider-group-header {
+  margin-bottom: var(--s1);
+  color: var(--muted);
+  font-size: var(--small);
+  font-weight: 600;
+}
+#modelList .provider-group-header > :first-child {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#modelList .provider-status { flex: none; }
+
+#modelPicker #modelList .model-option {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  gap: var(--s2);
+  min-height: var(--action);
+  padding-inline: var(--s3) var(--s6);
+}
+#modelList .model-option::before {
+  content: attr(data-family);
+  padding: 3px 6px;
+  border-radius: var(--s2);
+  font: 650 11px/1.3 var(--ui-font);
+  color: color-mix(in srgb, var(--action-fill) 70%, var(--ink));
+  background: color-mix(in srgb, var(--action-fill) 10%, var(--glass));
+  box-shadow: inset 0 0 0 1px var(--accent-glow);
+}
+#modelPicker #modelList .model-option[aria-pressed="true"] {
+  background: var(--next-material-sheen), linear-gradient(110deg, var(--accent-glow), var(--glass));
+  box-shadow: inset 3px 0 var(--action-fill), var(--glass-rim), 0 2px 8px var(--accent-glow);
+  backdrop-filter: blur(var(--s3));
+}
+#modelPicker .model-star {
+  align-self: center;
+  border-radius: 50%;
+  font-size: 18px;
+  line-height: 1;
+}
+#modelPicker .model-star[aria-pressed="true"],
+#modelPicker .model-star:enabled:hover {
+  color: var(--star);
+  text-shadow: 0 0 9px color-mix(in srgb, currentColor 40%, transparent);
+}
+#modelPicker .model-star:enabled:hover { background: color-mix(in srgb, currentColor 12%, transparent); }
+
+#modelPicker .picker-dock {
+  display: grid;
+  gap: var(--s2);
+  padding-top: var(--s2);
+  border-top: 1px solid var(--edge);
+}
+#reasoningEffort {
+  position: relative;
+  grid-template-rows: auto;
+  box-shadow: inset 0 1px 2px var(--edge);
+  border-radius: var(--pill);
+}
+/* The first grid track holds the label. Slide by a segment plus its gap. */
+#reasoningEffort::after {
+  content: '';
+  position: absolute;
+  grid-area: 1 / 2 / 2 / 3;
+  inset: 0;
+  translate: calc(var(--effort-index) * (100% + var(--s1))) 0;
+  border-radius: inherit;
+  background: var(--next-material-sheen), var(--panel);
+  box-shadow: var(--glass-rim), 0 2px 6px var(--edge);
+  pointer-events: none;
+}
+#modelPicker #reasoningEffort button {
+  z-index: 1;
+  border-radius: inherit;
+}
+#modelPicker #reasoningEffort button[aria-pressed="true"] {
+  background: transparent;
+  box-shadow: none;
+}
+#modelPicker .picker-actions {
+  display: grid;
+  grid-template-columns: 2fr 3fr;
+  gap: var(--s2);
+}
+#modelPicker .picker-actions button:is(#offlineChoice, #manageModels) {
+  min-height: var(--action);
+  padding-inline: var(--s2);
+  border-radius: var(--pill);
+  text-align: center;
+  font-weight: 600;
+}
+#modelPicker #offlineChoice {
+  background: var(--glass);
+  box-shadow: inset 0 0 0 1px var(--edge);
+}
+#modelPicker #offlineChoice:is(:hover, [aria-pressed="true"]) {
+  background: var(--selection);
+  color: var(--action-fill);
+  box-shadow: inset 0 0 0 1px var(--accent-glow);
+}
+#modelPicker .picker-actions #offlineChoice[aria-pressed="true"] { padding-inline-end: var(--s6); }
+#modelPicker #manageModels {
+  color: var(--action-ink);
+  background: linear-gradient(rgb(255 255 255 / 10%), transparent), var(--action-fill);
+  box-shadow: var(--glass-rim), 0 3px 10px var(--accent-glow);
+}
+#modelPicker #manageModels:hover { background: var(--action-fill); }
+#modelPicker #manageModels:focus-visible { outline-color: var(--action-ink); }
+
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  #modelPicker .picker-mode-badge[data-online="true"]::before {
+    animation: picker-pulse 2.4s ease-in-out infinite;
+  }
+  @keyframes picker-pulse {
+    50% { box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 16%, transparent); }
+  }
+  #modelSearch { transition: box-shadow var(--ui-ease), border-color var(--ui-ease); }
+  #reasoningEffort::after { transition: translate var(--glide); }
+}
+@media (prefers-reduced-transparency: reduce) {
+  #modelPicker, #modelPicker #modelList .model-option[aria-pressed="true"] { backdrop-filter: none; }
+}
+@media (forced-colors: active) {
+  #modelPicker button[aria-pressed="true"], #modelPicker #manageModels { outline: 1px solid Highlight; }
+  #modelPicker button:focus-visible { outline: 2px solid Highlight; }
+}

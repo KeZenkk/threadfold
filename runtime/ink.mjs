@@ -11,10 +11,17 @@ export function createInk(policy, revoked) {
     saved.clear();
     pending?.receipts.clear();
     pending = undefined;
+    used = 0;
     revoked.removeEventListener('abort', clear);
   }
+  function drop(runId) {
+    const records = saved.get(runId);
+    if (!records) return;
+    for (const item of records.values()) used -= item.bytes;
+    saved.delete(runId);
+  }
   if (!revoked.aborted) revoked.addEventListener('abort', clear, { once: true });
-  return { policy, revoked, clear, begin(runId, signal) {
+  return { policy, revoked, clear, drop, begin(runId, signal) {
     const draft = { runId, bytes: 0, receipts: new Map() };
     pending = draft;
     return {

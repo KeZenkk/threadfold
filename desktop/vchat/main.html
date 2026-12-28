@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="rail.css">
   <link rel="stylesheet" href="preferences.css">
   <link rel="stylesheet" href="glass-select.css">
+  <link rel="stylesheet" href="model-picker.css">
   <script defer="" src="render/vendor/marked.min.js"></script>
   <script defer="" src="render/vendor/highlight.min.js"></script>
   <script defer="" src="render/vendor/katex.min.js"></script>
@@ -82,7 +83,7 @@
                 </div>
                 <div class="sidebar-list-scroll"><ul class="topic-list" id="topicList"></ul></div>
             </div>
-            <button type="button" id="nextUiAccountSettingsBtn" title="设置 (Ctrl+,)" aria-haspopup="dialog"><span class="vcp-ui-icon" aria-hidden="true">settings</span>设置</button>
+            <button type="button" id="nextUiAccountSettingsBtn" title="设置" aria-haspopup="dialog"><span class="vcp-ui-icon" aria-hidden="true">settings</span>设置</button>
         </aside>
         <div class="resizer" id="resizerLeft"></div>
         <section id="nextUiMainPanel" class="next-ui-main-panel" aria-label="对话">
@@ -120,6 +121,8 @@
             <button id="codeCopyBtn" class="floating-glass-pill code-copy-pill" type="button" aria-label="复制代码" hidden>复制代码</button>
             <div id="msgActions" class="floating-msg-actions" role="toolbar" aria-label="消息操作" hidden>
               <button id="copyMsgBtn" class="floating-glass-pill" type="button" title="复制消息原文">复制</button>
+              <button id="recallMsgBtn" class="floating-glass-pill" type="button" title="撤回此轮消息并退回输入框重新编辑" hidden>撤回</button>
+              <button id="deleteMsgBtn" class="floating-glass-pill" type="button" title="删除此轮对话记录" hidden>删除</button>
               <button id="resendMsgBtn" class="floating-glass-pill is-accent" type="button" title="重新发送此轮消息" hidden>重试</button>
             </div>
             <footer class="chat-input-area vcp-ui-scope" aria-label="消息输入区">
@@ -151,6 +154,11 @@
                         </button>
 
                         <span id="previewTools" hidden=""><button id="clearPreview" title="清除预览并撤权" aria-label="清除预览并撤权"><span class="vcp-ui-icon" aria-hidden="true">clear_all</span></button></span>
+                        <button id="openHarnessBtn" type="button" title="内核能力与接口设置" aria-label="内核能力与接口设置" aria-haspopup="dialog">
+                            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+                                <rect x="5" y="5" width="14" height="14" rx="4"/><rect x="9" y="9" width="6" height="6" rx="2"/><path d="M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3M19 9h3m-3 6h3"/>
+                            </svg>
+                        </button>
                         <span id="status" role="status" data-phase="loading">正在读页…</span>
                         <button type="button" id="runMode" popovertarget="modelPicker" disabled><span>离线回声</span></button>
                         <button id="retry" hidden="">重试保存</button>
@@ -179,6 +187,17 @@
             <div><dt>运行方式</dt><dd><i aria-hidden="true"></i><span id="modelDetail">本地离线回声</span></dd></div>
             <div id="usageRow" hidden><dt>上次请求</dt><dd id="usageText"></dd></div>
           </dl>
+          <div id="inspectorSession">
+            <section class="inspector-harness-card" aria-labelledby="harnessTitle">
+              <h3 id="harnessTitle">内核态势</h3>
+              <dl>
+                <div><dt>执行模式</dt><dd id="harnessExecution"></dd></div>
+                <div><dt>上下文折叠</dt><dd id="harnessFold"></dd></div>
+                <div><dt>外部接口</dt><dd id="harnessEndpoints"></dd></div>
+              </dl>
+              <button id="inspectHarness" type="button" aria-haspopup="dialog">配置内核与接口</button>
+            </section>
+          </div>
           <h3>本地预览</h3>
           <div class="local-actions">
             <button id="inspectFolder"><span class="vcp-ui-icon" aria-hidden="true">folder_open</span>打开工作区</button>
@@ -214,34 +233,103 @@
     <header><h2 id="preferencesTitle">设置</h2><button id="closePreferences" aria-label="关闭设置" title="关闭设置"><svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" stroke-linecap="round" stroke-width="2" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
     <div class="pref-columns">
       <nav class="pref-nav" aria-label="设置分类">
-        <button type="button" aria-controls="prefGeneral" aria-current="page">通用</button>
-        <button type="button" aria-controls="prefAppearance">外观</button>
-        <button type="button" id="artTab" aria-controls="prefArt">助手图像</button>
-        <button type="button" id="modelTab" aria-controls="modelPanel">模型服务</button>
-        <button type="button" aria-controls="prefKeys">快捷键</button>
+        <div class="pref-nav-group" role="presentation">基础体验</div>
+        <button type="button" aria-controls="prefGeneral" aria-current="page" aria-label="通用">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg>通用
+        </button>
+        <button type="button" aria-controls="prefAppearance"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3v18a9 9 0 0 0 0-18" fill="currentColor"/></svg>外观</button>
+        <button type="button" id="artTab" aria-controls="prefArt"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="4"/><circle cx="9" cy="10" r="2"/><path d="m4 18 5-4 3 2 5-6 4 5"/></svg>助手图像</button>
+        <button type="button" id="modelTab" aria-controls="modelPanel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 7 9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5m-9 5v10"/></svg>模型服务</button>
+        <div class="pref-nav-group" role="presentation">智能体内核</div>
+        <button type="button" aria-controls="prefCapabilities" aria-label="能力与接口">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3v5m6-5v5M5 8h14v3a7 7 0 0 1-14 0zm7 10v4"/></svg>能力与接口
+        </button>
+        <button type="button" aria-controls="prefContext"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m2 7 10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"/></svg>上下文与记忆</button>
+        <button type="button" aria-controls="prefAutonomy"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="3"/><circle cx="5" cy="19" r="3"/><circle cx="19" cy="19" r="3"/><path d="M12 8v4M5 16v-4h14v4"/></svg>自治与编排</button>
+        <button type="button" aria-controls="prefKeys"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M6 9h.1M10 9h.1M14 9h.1M18 9h.1M6 12h.1M10 12h.1M14 12h.1M18 12h.1M8 15h8"/></svg>快捷键</button>
       </nav>
       <div class="pref-body" id="prefGeneral">
-        <section><h3>通用</h3>
-          <label>发送消息<select id="sendKey"><option value="enter">Enter</option><option value="modifier">Ctrl / ⌘ + Enter</option></select></label>
+        <section class="pref-card"><h3>输入与撤回</h3>
+          <label><span>发送消息<small>选择提交当前草稿的按键组合。</small></span><select id="sendKey"><option value="enter">Enter</option><option value="modifier">Ctrl / ⌘ + Enter</option></select></label>
+          <div class="pref-row"><span>消息撤回<small>撤回一轮后，原文与附图会回到输入框。</small></span><strong>自动恢复</strong></div>
+        </section>
+        <section class="pref-card"><h3>流式与交互响应</h3>
+          <label><span>离线沙箱切页<small>缓存上一帧画面，切回时先显示快照。</small></span><select id="sandboxCache"></select></label>
+          <label><span>补充指令<small>选择回复过程中接收新指令的时机。</small></span><select id="steerMode"></select></label>
         </section>
       </div>
       <div class="pref-body" id="prefAppearance" hidden>
-        <section><h3>外观</h3>
-          <label>明暗模式<select id="nightMode"><option value="light">浅色</option><option value="dark">深色</option><option value="system">跟随系统</option></select></label>
-          <label>助手主题<select id="agentScene" disabled>
+        <section class="pref-card"><h3>主题与场景</h3>
+          <label><span>明暗模式<small>适用于整个窗口。</small></span><select id="nightMode"><option value="light">浅色</option><option value="dark">深色</option><option value="system">跟随系统</option></select></label>
+          <label><span>助手主题<small>为当前助手单独设置背景。</small></span><select id="agentScene" disabled>
             <option value="auto">自动</option><option value="theme">深海溟月</option>
             <option value="282">月岭 · 星紫</option><option value="182">月岭 · 青岚</option><option value="28">月岭 · 暖霞</option>
           </select></label>
-          <label>消息布局<select id="messageMode"><option value="default">默认</option><option value="messenger">对话</option></select></label>
-          <label>正文字号<select id="textScale"><option>14</option><option selected>15</option><option>16</option><option>18</option></select></label>
+        </section>
+        <section class="pref-card"><h3>气泡与字号</h3>
+          <label><span>消息布局<small>切换对话气泡的排列方式。</small></span><select id="messageMode"><option value="default">默认</option><option value="messenger">对话</option></select></label>
+          <label><span>正文字号<small>调整聊天记录中的文字大小。</small></span><select id="textScale"><option>14</option><option selected>15</option><option>16</option><option>18</option></select></label>
         </section>
       </div>
       <div class="pref-body" id="prefArt" hidden>
-        <section id="agentArt" hidden></section>
+        <section class="pref-card" id="agentArt" hidden></section>
       </div>
       <div id="modelPanel" role="region" aria-label="当前话题模型" hidden></div>
+      <div class="pref-body" id="prefCapabilities" hidden>
+        <section class="pref-card"><h3>动态能力装载与写边界</h3>
+          <label><span>能力装载<small>按需模式只加载本轮需要的工具。</small></span><select id="abilityLoading"></select></label>
+          <label><span>写入边界<small>控制工具修改工作区文件的权限。</small></span><select id="writeBoundary"></select></label>
+        </section>
+        <section class="pref-card"><h3>外部工具协议接口（MCP / HTTP）</h3>
+          <form id="endpointForm" autocomplete="off">
+            <input id="endpointName" aria-label="接口名称" placeholder="接口名称" required>
+            <select id="endpointTransport" aria-label="接口协议"></select>
+            <input id="endpointTarget" aria-label="端点地址或命令" placeholder="端点地址或命令" spellcheck="false" required>
+            <select id="endpointPermission" aria-label="调用权限"></select>
+            <button id="addEndpoint" type="submit">＋ 添加接口</button>
+          </form>
+          <p id="endpointStatus" role="status"></p>
+          <ul id="endpointList" aria-label="已注册接口"></ul>
+        </section>
+      </div>
+      <div class="pref-body" id="prefContext" hidden>
+        <section class="pref-card"><h3>安全点上下文折叠</h3>
+          <label><span>只读工具批次<small>工具完成后合并只读结果，腾出上下文空间。</small></span><select id="safeFold"></select></label>
+          <label><span>触发水位<small>窗口占用达到此比例时触发。</small></span><select id="foldThreshold"></select></label>
+        </section>
+        <section class="pref-card"><h3>跨轮回执内存交接</h3>
+          <label><span>授权回执<small>仅在同一会话内交接，重启后不保留。</small></span><select id="inkHandoff"></select></label>
+          <label><span>回执预算<small>每次交接可用的内存空间。</small></span><select id="inkBudgetKb"></select></label>
+        </section>
+      </div>
+      <div class="pref-body" id="prefAutonomy" hidden>
+        <section class="pref-card"><h3>自主执行与对账熔断</h3>
+          <label><span>执行模式<small>选择单轮回复、受控续跑或自主完成目标。</small></span><select id="executionMode"></select></label>
+          <label><span>续跑上限<small>单次任务允许继续执行的跳数。</small></span><select id="maxContinuations"></select></label>
+          <label><span>完成前对账<small>校验工具退出码与执行证据。</small></span><select id="evidenceGate"></select></label>
+        </section>
+        <section class="pref-card"><h3>多智能体并行拓扑</h3>
+          <label><span>编排方式<small>分配主控、专员与并行任务。</small></span><select id="topology"></select></label>
+          <label><span>写锁粒度<small>避免多个智能体同时改写同一目标。</small></span><select id="lockGranularity"></select></label>
+          <label><span>四槽契约黑板<small>同步契约、决策、风险与基线。</small></span><select id="blackboard"></select></label>
+        </section>
+      </div>
       <div class="pref-body" id="prefKeys" hidden>
-        <section><h3>快捷键</h3><p>Ctrl + , 打开设置　·　Shift + Enter 换行</p><p>Ctrl + 滚轮或 ± 缩放界面　·　Ctrl + 0 重置</p></section>
+        <section class="pref-card">
+          <header class="shortcut-heading">
+            <h3>全局快捷键<span>（点击键帽即可录制修改）</span></h3>
+            <button type="button" id="resetAllShortcuts">恢复默认</button>
+          </header>
+          <p id="shortcutStatus" role="status"></p>
+          <ul id="shortcutList"></ul>
+        </section>
+        <section class="pref-card">
+          <header class="shortcut-heading">
+            <h3>输入与发送联动</h3>
+            <button type="button" id="toggleSendKey">切换发送键</button>
+          </header>
+          <div class="shortcut-send">发送消息<span id="sendShortcut"></span>消息换行<span id="newlineShortcut"></span></div>
+        </section>
       </div>
     </div>
 </dialog>

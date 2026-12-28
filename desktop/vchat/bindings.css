@@ -607,6 +607,45 @@ body:not(.chat-presentation-messenger) #chatMessages .assistant .md-content {
 #messageInput { font: var(--body-size)/1.5 var(--ui-font); color: var(--ink); }
 #messageInput::placeholder { color: var(--muted); opacity: 1; }
 #nextUiMainPanel .chat-input-actions { gap: var(--s1); align-items: center; }
+#nextUiMainPanel #openHarnessBtn {
+  width: var(--control);
+  height: var(--control);
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid transparent;
+  cursor: pointer;
+}
+#nextUiMainPanel #openHarnessBtn:is(:hover, .is-configured) {
+  color: var(--action-fill);
+  background: var(--next-material-sheen), var(--selection);
+  border-color: var(--rim);
+  box-shadow: var(--glass-rim), 0 0 12px color-mix(in srgb, var(--action-fill) 12%, transparent);
+}
+.inspector-harness-card {
+  margin-top: var(--s4);
+  padding: var(--s3);
+  border: 1px solid var(--rim);
+  border-radius: var(--corner);
+  background: var(--next-material-sheen), var(--glass);
+  box-shadow: var(--glass-rim);
+  font: var(--small)/1.6 var(--ui-font);
+}
+#inspectorHome .inspector-harness-card h3 { margin: 0; }
+.inspector-harness-card dl { margin: var(--s2) 0; }
+.inspector-harness-card dl div { display: flex; justify-content: space-between; gap: var(--s2); }
+.inspector-harness-card dt { flex: none; color: var(--muted); }
+.inspector-harness-card dd { margin: 0; text-align: right; }
+#inspectorHome #inspectHarness {
+  width: 100%;
+  min-height: var(--control);
+  border: 1px solid var(--rim);
+  border-radius: var(--corner);
+  color: var(--action-fill);
+  background: var(--selection);
+  font: 500 var(--small)/1.5 var(--ui-font);
+  cursor: pointer;
+}
+#inspectorHome #inspectHarness:hover { box-shadow: var(--glass-rim); background: var(--frost); }
 #nextUiMainPanel .notice { margin-top: var(--s2); }
 #nextUiMainPanel #status { flex: 1; text-align: right; margin-right: var(--s2); }
 /* Authorize in a separate window; keep idle announcements accessible. */
@@ -800,6 +839,26 @@ body:has(#offlineChoice[aria-pressed="true"]) #runMode::before { background: var
   text-align: start;
   margin-left: var(--s2);
 }
+#status:is([data-phase="sending"], [data-phase="running"]):not(.attention)::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-inline-end: var(--s2);
+  vertical-align: .08em;
+  background: var(--action-fill);
+  border-radius: 50%;
+}
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  #status:is([data-phase="sending"], [data-phase="running"]):not(.attention)::before {
+    animation: reply-pulse 1.6s ease-in-out infinite;
+    box-shadow: 0 0 7px var(--action-fill);
+  }
+  @keyframes reply-pulse {
+    0%, 100% { opacity: .48; transform: scale(.78); }
+    50% { opacity: 1; transform: scale(1.1); }
+  }
+}
 #chatMessages .assistant[data-state="running"] .message-state { display: none; }
 @media (forced-colors: none) {
   #nextUiMainPanel .chat-input-card:has(> .chat-input-actions > #status:is([data-phase="sending"], [data-phase="running"]):not(.attention)) {
@@ -900,7 +959,34 @@ body :is(button,select,input,[tabindex]):focus-visible {
   z-index: 9;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  padding: 2px 3px;
+  gap: 1px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--rim) 68%, transparent);
+  background: color-mix(in srgb, var(--panel) 66%, transparent);
+  backdrop-filter: blur(14px) saturate(140%);
+  box-shadow: var(--glass-rim), 0 4px 14px rgb(9 30 61 / 8%);
+}
+.floating-msg-actions > .floating-glass-pill {
+  height: 23px;
+  min-height: 23px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.floating-msg-actions > .floating-glass-pill:hover {
+  background: var(--selection);
+  color: var(--ink);
+}
+#deleteMsgBtn:hover {
+  color: light-dark(#ac3531, #ffaba3);
+  background: color-mix(in srgb, #ff796d 18%, transparent);
 }
 .floating-msg-actions[data-align="end"] {
   transform: translateX(-100%);
@@ -911,11 +997,16 @@ body.sidebar-overlay:has(#sidebar:not([hidden])) :is(.jump-bottom-pill, .code-co
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  .floating-msg-actions { transition: opacity var(--ui-ease), translate var(--ui-ease); }
+  @starting-style {
+    .floating-msg-actions { opacity: 0; translate: 0 2px; }
+  }
   body button:not(:disabled) { transition: scale var(--ui-ease), background-color var(--ui-ease); }
   body button:enabled:active { scale: .97; }
 }
 @media (prefers-reduced-transparency: reduce) {
   html body { --frost: var(--panel); }
+  .floating-msg-actions,
   #nextUiMainPanel .chat-header,
   #nextUiMainPanel .chat-input-card, #nextUiMainPanel .chat-input-card:focus-within {
     background: var(--panel);
