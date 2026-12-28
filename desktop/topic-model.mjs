@@ -1,9 +1,10 @@
+import { lightMemo } from './lightmemo.mjs';
 import { modelConfigs } from './model-catalog.mjs';
 import { isDeepStrictEqual } from 'node:util';
 import { validateReasoningEffort } from '../runtime/model-profile.mjs';
 import { createResponder, respond } from '../runtime/agent.mjs';
 
-export function createTopicModel(publish) {
+export function createTopicModel(publish, optionalPacks = []) {
   const grants = new Map();
   let active = null;
   const configs = () => Array.from(grants.values(), grant => grant.profile.config);
@@ -40,6 +41,18 @@ export function createTopicModel(publish) {
       },
     } : prompt;
     const readers = note ? [...grant.readers, note.reader] : grant.readers;
+    const packs = readers.map(reader => ({ id: reader === note?.reader ? 'note' : reader.name,
+      version: '1', loaded: true, manual: reader.description, readers: [reader] }));
+    if (memory?.allowSearch === true) packs.push(lightMemo(memory, controller.signal, () => grant.current));
+    packs.push(...optionalPacks);
+    const abilities = packs.map(pack => ({ ...pack, readers: pack.readers.map(reader => ({
+      ...reader, async read(args, signal) {
+        const row = grant.current;
+        const text = await reader.read(args, signal);
+        if (row && grant.current === row && !signal.aborted) row.reads++;
+        return text;
+      },
+    })) }));
     const run = createResponder(profile, source, ({ runId, usage }) => {
       const row = grant.current;
       if (active !== grant || controller.signal.aborted || row?.id !== runId) return;
@@ -49,15 +62,7 @@ export function createTopicModel(publish) {
         row.total[key] = a == null || b == null || !Number.isSafeInteger(a + b) ? null : a + b;
       }
       row.requests++;
-    }, readers.map(reader => ({ id: reader === note?.reader ? 'note' : reader.name,
-      version: '1', loaded: true, manual: reader.description,
-      readers: [{ ...reader, async read(args, signal) {
-        const row = grant.current;
-        const text = await reader.read(args, signal);
-        if (grant.current === row && !signal.aborted) row.reads++;
-        return text;
-      } }],
-    })));
+    }, abilities);
     grant.controller?.abort();
     if (grant.memory !== memory) grant.memory?.revoke?.();
     if (profile !== grant.profile) grant.usage = null;
@@ -76,7 +81,9 @@ export function createTopicModel(publish) {
   }
 
   function sources() {
-    return { tools: active?.note?.name ?? null, memory: active?.memory?.recall.status() ?? null };
+    const memory = active?.memory?.recall.status() ?? null;
+    return { tools: active?.note?.name ?? null,
+      memory: active?.memory?.allowSearch ? { ...memory, allowSearch: true } : memory };
   }
 
   function setSource(signal, kind, value) {
@@ -175,7 +182,7 @@ export function createTopicModel(publish) {
       });
     } finally {
       if (active === grant && grant.current === row && row.total && !signal.aborted) {
-        const latest = grant.note || grant.readers.length ? { ...row.total, requests: row.requests, reads: row.reads } :
+        const latest = grant.note || grant.readers.length || grant.memory?.allowSearch || optionalPacks.length ? { ...row.total, requests: row.requests, reads: row.reads } :
           Object.values(row.total).some(n => n !== null) ? row.total : null;
         if (!isDeepStrictEqual(grant.usage, latest)) {
           grant.usage = latest;

@@ -111,7 +111,7 @@ function showSources({ tools, memory }) {
   const hits = memory?.lines;
   const lines = hits == null ? '尚未检索' : hits.length ? `第 ${hits.join('、')} 行` : '未命中';
   byId('sourceInfo').textContent = [tools && `工具可读取全文：${tools}`,
-    diary ? 'VCP · 127.0.0.1:' + memory.port + ' · ' + memory.name + '（' +
+    diary ? (memory.allowSearch ? '自动召回和主动检索' : '仅自动召回') + ' · VCP · 127.0.0.1:' + memory.port + ' · ' + memory.name + '（' +
       (memory.unavailable ? '本轮已跳过' : memory.hits == null ? '尚未检索' : '命中 ' + memory.hits + ' 条') + '）'
       : memory && '每轮最多三行：' + memory.name + '（' + lines + '）'].filter(Boolean).join('；');
   byId('noteAccess').onclick = () => updateSource(() => api.note(!tools));
