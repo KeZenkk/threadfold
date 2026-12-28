@@ -1,3 +1,4 @@
+import { urlFetch } from './url-fetch.mjs';
 import { agentFiles } from '../runtime/prompt/agent.mjs';
 import { fileURLToPath } from 'node:url';
 import { createTopicModel } from './topic-model.mjs';
@@ -37,9 +38,25 @@ export function modelBridge({ ipcMain, WebContentsView, dialog, shell }, win, ur
   const filesFor = id => agentFiles(root, id, () => registry.listAgents().find(row => row.id === id).name);
   const settings = () => storage ??= openProfileStore(root);
   function executorFor({ scope, agentId, id }) {
+    const page = process.env.THREADFOLD_URL_FETCH === '1' ? urlFetch({
+      async approve(href) {
+        const identity = model.identity;
+        const valid = () => identity && !identity.aborted && identity === model.identity && model.state().online &&
+          !wc.isDestroyed() && wc.getURL() === url && entries.get(scope)?.model === model;
+        if (!valid()) return false;
+        const topic = (await registry.select(agentId, id))?.name;
+        if (!topic || !valid()) return false;
+        const answer = await dialog.showMessageBox(win, {
+          type: 'question', buttons: ['取消', '仅允许这一次'], defaultId: 0, cancelId: 0,
+          message: '访问以下网址并将正文发给当前模型？',
+          detail: `${href}\n\n话题：${topic}\n模型：${model.config.modelId}。请勿批准包含隐私或令牌的链接。`,
+        });
+        return answer.response === 1 && valid();
+      },
+    }) : null;
     const model = createTopicModel(state => {
       if (!wc.isDestroyed() && wc.getURL() === url) wc.send('fold:mode', { scope, ...state });
-    });
+    }, page);
     entries.set(scope, { agentId, id, model });
     return { bindRun: model.bindRun };
   }
