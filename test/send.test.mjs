@@ -7,7 +7,7 @@ const turn = { runId: 'r', user: '问', status: 'pending' };
 const live = (text, phase = 'running') => ({ runId: 'r', text, phase });
 const completed = { revision: 2, turns: [{ ...turn, status: 'completed', assistant: '甲乙' }], live: null };
 
-function fixture(t, methods = {}) {
+function fixture(t, methods = {}, options) {
   const states = [], frames = [], reads = [], sends = [];
   let notify, subscriptions = 0, releases = 0;
   const fold = {
@@ -24,9 +24,9 @@ function fixture(t, methods = {}) {
       sends.push(args);
       return methods.send(...args);
     },
-    stop: methods.stop, retry: methods.retry, remove: methods.remove,
+    stop: methods.stop, retry: methods.retry, remove: methods.remove, steer: methods.steer,
   };
-  const sender = createSend(fold, state => states.push(state), rows => frames.push(rows));
+  const sender = createSend(fold, state => states.push(state), rows => frames.push(rows), options);
   t.after(() => {
     sender.dispose();
     assert.equal(subscriptions, 1);
@@ -38,6 +38,71 @@ function fixture(t, methods = {}) {
     get rows() { return frames.at(-1); },
   };
 }
+
+test('运行中仅纯文本可追加，确认后清空输入并显示非错误提示', async t => {
+  const steer = t.mock.fn(() => ({ accepted: true }));
+  const s = fixture(t, {
+    snapshot: () => ({ revision: 1, turns: [turn], live: live('甲') }), steer,
+  }, { allowSteer: () => true });
+  await s.select('A');
+  assert.equal(s.state.canSteer, false);
+  const text = '  补充说明\n';
+  s.edit(text);
+  s.setImages([{ name: '图.png', mimeType: 'image/png', data: 'YWJj' }]);
+  assert.equal(s.state.canSteer, false);
+  assert.equal(await s.steer(), false);
+  assert.equal(steer.mock.callCount(), 0);
+  s.setImages([]);
+  assert.equal(s.state.canSteer, true);
+  assert.equal(s.state.canSend, false);
+  assert.equal(await s.steer(), true);
+  const [scope, runId, inputId, sent] = steer.mock.calls[0].arguments;
+  assert.ok(inputId);
+  assert.deepEqual([scope, runId, sent], ['A', 'r', text]);
+  assert.equal(s.state.text, '');
+  assert.equal(s.state.canSteer, false);
+  assert.equal(s.state.status, '已追加补充指令');
+  assert.equal(s.state.attention, false);
+});
+
+test('追加被拒保留原文，回车重试复用输入 ID，改稿后换 ID', async t => {
+  const steer = t.mock.fn(() => ({ error: 'FORBIDDEN' }));
+  const s = fixture(t, {
+    snapshot: () => ({ revision: 1, turns: [turn], live: live('甲') }), steer,
+  }, { allowSteer: () => true });
+  await s.select('A');
+  const text = '  请保留\n原文  ';
+  s.edit(text);
+  assert.equal(await s.steer(), false);
+  assert.equal(s.state.text, text);
+  assert.equal(s.state.status, '当前轮次无法追加，已保留草稿。');
+  assert.equal(s.state.attention, true);
+  assert.equal(await s.send(), false);
+  assert.deepEqual(steer.mock.calls[1].arguments, steer.mock.calls[0].arguments);
+  s.edit('改稿');
+  steer.mock.mockImplementation(() => ({ accepted: true }));
+  assert.equal(await s.send(), true);
+  assert.notEqual(steer.mock.calls[2].arguments[2], steer.mock.calls[0].arguments[2]);
+  assert.equal(s.state.text, '');
+  assert.equal(s.state.attention, false);
+  assert.equal(s.sends.length, 0);
+});
+
+test('默认或显式关闭追加时，运行中回车不调用桥且保留忙时草稿', async t => {
+  for (const options of [undefined, { allowSteer: () => false }]) {
+    const steer = t.mock.fn();
+    const s = fixture(t, {
+      snapshot: () => ({ revision: 1, turns: [turn], live: live('甲') }), steer,
+    }, options);
+    await s.select('A');
+    s.edit('忙时草稿');
+    assert.equal(s.state.canSteer, false);
+    await s.send();
+    assert.equal(steer.mock.callCount(), 0);
+    assert.equal(s.sends.length, 0);
+    assert.equal(s.state.text, '忙时草稿');
+  }
+});
 
 test('同修订只替换活动稿，合并通知，终稿不重复，输入不推消息行', async t => {
   const slow = Promise.withResolvers();
@@ -355,7 +420,7 @@ for (const [op, phase] of [['stop', 'running'], ['retry', 'unsaved']]) {
     s.edit('改稿');
     assert.equal(s.state.status, '操作未确认。');
     await s.notify('A');
-    assert.deepEqual(s.state, { scope: 'A', text: '改稿', phase: 'idle', status: '就绪', canSend: true, attention: false });
+    assert.deepEqual(s.state, { scope: 'A', text: '改稿', phase: 'idle', status: '就绪', canSend: true, canSteer: false, attention: false });
   });
 }
 

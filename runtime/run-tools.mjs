@@ -39,7 +39,7 @@ function bindReaders(readers, profile) {
           const text = await Promise.race([cancelled.promise, Promise.resolve().then(() => {
             signal.throwIfAborted();
             profile.authorize(`${profile.config.baseUrl}/chat/completions`);
-            return read(args, signal);
+            return read(args, signal, _id);
           })]);
           signal.throwIfAborted();
           if (text instanceof ReaderStop) return { content: [], details: text };

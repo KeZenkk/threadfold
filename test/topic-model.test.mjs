@@ -125,7 +125,7 @@ test('one session switches from offline to a fresh authorized history and back',
     { modelId: 'two', online: true, usage: null }, offline]);
 });
 
-async function authorizedPanel(t, profile) {
+async function authorizedPanel(t, profile, dependencies = {}, modelRoot) {
   // Windows runners may expose TEMP via an alias; the profile store requires a canonical root.
   const root = await mkdtemp(join(await realpath(tmpdir()), 'fold-refresh-'));
   t.after(() => rm(root, { recursive: true, force: true, maxRetries: 5 }));
@@ -149,7 +149,8 @@ async function authorizedPanel(t, profile) {
   class WebContentsView { webContents = panel; setBackgroundColor() {} setVisible() {} }
   const dialog = { showMessageBox: async () => ({ response: 1 }) };
   const safeStorage = { isEncryptionAvailable: () => false };
-  const executorFor = modelBridge({ ipcMain, WebContentsView, dialog, bindZoom() {}, safeStorage }, win, url, root, registry, topics);
+  const executorFor = modelBridge({ ipcMain, WebContentsView, dialog, bindZoom() {}, safeStorage, ...dependencies },
+    win, url, root, registry, topics, modelRoot);
   const history = await openHistory(join(root, 'topic'));
   const pool = topicSessions(root, registry, topics, () => {}, async () => history, executorFor);
   t.after(() => pool.close());
@@ -162,8 +163,51 @@ async function authorizedPanel(t, profile) {
     remember: false, rememberKey: false, suggestTitle: false, retrieval: false, search: false,
   }), { ok: true });
   const setup = (request, sender = panel) => handlers.get('fold:setup')(event(sender), request);
-  return { wc, session, history, root, dialog, setup, executorFor, row };
+  const webTools = (request, sender = wc) => handlers.get('fold:web-tools')(event(sender), request);
+  return { wc, session, history, root, dialog, setup, executorFor, row, win, handlers, webTools };
 }
+
+test('desktop policy admits steering and defers a preference change until the answer completes', { timeout: 8000 }, async t => {
+  const first = Promise.withResolvers();
+  const { requests, profile } = await loopback(t, (res, i) => {
+    if (i === 1) first.resolve(res);
+    else res.end(frame('final', 'stop') + done);
+  });
+  const prefs = { 'threadfold.harness.executionMode': 'guided', 'threadfold.harness.maxContinuations': '1',
+    'threadfold.harness.inkHandoff': 'session' };
+  let changed;
+  const { executorFor, row, session, win, handlers } = await authorizedPanel(t, profile, {
+    getPreferences: () => prefs,
+    onPreferenceChange(fn) { changed = fn; return () => { changed = undefined; }; },
+  });
+  const { bindRun } = executorFor(row);
+  const before = bindRun();
+  assert.equal(before.continuations, 1);
+  assert.equal(before.ink.capacity, 16 * 1024);
+  const { runId } = await session.send({ requestId: randomUUID(), revision: 0, user: 'first' });
+  const response = await first.promise;
+  const ack = session.steer({ runId, inputId: randomUUID(), user: 'correction' });
+  assert.equal(ack.accepted, true);
+  prefs['threadfold.harness.executionMode'] = 'chat';
+  changed();
+  prefs['threadfold.harness.inkHandoff'] = 'off';
+  changed();
+  assert.equal(bindRun().ink, before.ink);
+  assert.equal(before.revoked.aborted, false);
+  response.end(frame('draft', 'stop') + done);
+  assert.deepEqual(await ack.delivery, { delivered: true });
+  await t.waitFor(() => assert.equal(session.activeRunId, undefined));
+  assert.equal(requests[1].messages.at(-1).content, 'correction');
+  assert.equal(session.snapshot().turns[0].assistant, 'final');
+  assert.deepEqual(Object.keys(bindRun()).sort(), ['execute', 'mode', 'revoked']);
+  prefs['threadfold.harness.executionMode'] = 'autonomous';
+  prefs['threadfold.harness.maxContinuations'] = '12';
+  changed();
+  assert.equal(bindRun().continuations, 12);
+  win.emit('closed');
+  assert.equal(changed, undefined);
+  assert.equal(handlers.has('fold:web-tools'), false);
+});
 
 test('forget key cancels active and pending inheritance, keeping the public service', { timeout: 8000 }, async t => {
   const seen = Promise.withResolvers();
@@ -199,6 +243,55 @@ test('offline decision at admission cannot turn into a later online request', as
     remember: false, rememberKey: false, suggestTitle: false, retrieval: false, search: false }), { ok: true });
   assert.equal(await pending.execute(input('offline')), '离线回声 · offline');
   assert.equal(requests.length, 0);
+});
+
+test('trusted web tools keep secrets in the main process and rebuild approved packs when keys change', async t => {
+  const { requests, profile } = await loopback(t, res => res.end(frame('answer', 'stop') + done));
+  for (const name of ['THREADFOLD_BRAVE_SEARCH_KEY', 'THREADFOLD_URL_FETCH']) {
+    const original = process.env[name];
+    delete process.env[name];
+    t.after(() => { if (original === undefined) delete process.env[name]; else process.env[name] = original; });
+  }
+  let stored;
+  const safeStorage = { isEncryptionAvailable: () => true, getSelectedStorageBackend: () => 'test',
+    encryptString(value) { stored = value; return Buffer.from('opaque'); },
+    decryptString: t.mock.fn(bytes => { assert.equal(bytes.toString(), 'opaque'); return stored; }) };
+  const options = { safeStorage, getPreferences: () => ({
+    'threadfold.harness.urlFetch': 'ask', 'threadfold.harness.abilityLoading': 'eager',
+  }) };
+  const { webTools, setup, executorFor, row, root, win } = await authorizedPanel(t, profile, options);
+  const status = { op: 'status' }, clear = { op: 'clearBraveKey' };
+  const empty = { braveConfigured: false, source: 'none', encryptionAvailable: true };
+  assert.deepEqual(await webTools(status, { mainFrame: {} }), { error: '请求未获授权。' });
+  assert.deepEqual(await webTools(status), empty);
+  const set = { op: 'setBraveKey', key: ' synthetic-search-key ', persist: true };
+  assert.deepEqual(await webTools(set), { error: '请求未获授权。' });
+  for (const key of [null, 'short', 'line\nbreak', 'embedded space', 'abc\x00defgh', 'a'.repeat(257)]) {
+    assert.deepEqual(await setup({ ...set, key }), { error: '请输入有效的单行搜索密钥（不含空格）。' });
+  }
+  assert.equal(requests.length, 0);
+  const encrypted = { braveConfigured: true, source: 'encrypted', encryptionAvailable: true };
+  assert.deepEqual(await setup(set), { ok: true, ...encrypted });
+  assert.deepEqual(JSON.parse(stored), { baseUrl: 'https://api.search.brave.com/v1', key: set.key.trim() });
+  await executorFor(row).bindRun().execute(input('tools'));
+  assert.deepEqual(requests[0].tools.map(x => x.function.name).sort(), ['vability', 'web_fetch', 'web_search']);
+  assert.doesNotMatch(JSON.stringify(requests), /synthetic-search-key/);
+  win.emit('closed');
+  const next = await authorizedPanel(t, profile, options, root);
+  assert.deepEqual(await next.webTools(status), encrypted);
+  assert.deepEqual(await next.setup({ op: 'braveStatus' }), encrypted);
+  assert.equal(safeStorage.decryptString.mock.callCount(), 1);
+  assert.deepEqual(await next.webTools(clear), empty);
+  await next.executorFor(next.row).bindRun().execute(input('after clear'));
+  assert.deepEqual(requests[1].tools.map(x => x.function.name).sort(), ['vability', 'web_fetch']);
+  assert.deepEqual(await next.setup({ ...set, persist: false }), { ok: true, ...encrypted, source: 'session' });
+  assert.deepEqual(await next.setup(set), { ok: true, ...encrypted });
+  assert.deepEqual(await next.setup({ op: 'clear' }), { ok: true });
+  assert.deepEqual(await next.webTools(status), empty);
+  const reopened = await authorizedPanel(t, profile, options, root);
+  assert.deepEqual(await reopened.webTools(status), empty);
+  process.env.THREADFOLD_BRAVE_SEARCH_KEY = 'env-fixture';
+  assert.deepEqual(await reopened.webTools(status), { ...encrypted, source: 'env' });
 });
 
 test('desktop packs coexist; forgetting the provider cancels pending web approval', { timeout: 8000 }, async t => {
@@ -402,6 +495,67 @@ import { localMemory } from '../desktop/local-memory.mjs';
 
 const note = { name: 'sample.md', reader: { name: 'read_note', description: 'Read a note',
   parameters: { type: 'object', properties: {}, additionalProperties: false }, read: () => 'TOOL_ONLY' } };
+
+function noteCalls(...ids) {
+  const tool_calls = ids.map((id, index) => ({ index, id, type: 'function', function: { name: 'read_note', arguments: '{}' } }));
+  return 'data: ' + JSON.stringify({ choices: [{ index: 0, delta: { tool_calls }, finish_reason: 'tool_calls' }], usage }) + '\n\n' + done;
+}
+
+test('one ink policy per generation hands receipts to the next turn but not to the next generation', async t => {
+  const { requests, profile } = await loopback(t, (res, i) => res.end(i === 1 ? noteCalls('ink-1') : frame('answer', 'stop') + done));
+  const topic = createTopicModel(() => {}, [], () => ({ inkHandoff: 'session', inkBudgetKb: '8' }));
+  topic.activate(profile('one'), undefined, undefined, [note.reader]);
+  const { ink } = topic.bindRun();
+  assert.equal(ink.capacity, 8192);
+  assert(Object.isFrozen(ink));
+  const root = await mkdtemp(join(tmpdir(), 'fold-topic-ink-'));
+  t.after(() => rm(root, { recursive: true, force: true, maxRetries: 5 }));
+  const history = await openHistory(join(root, 'topic'));
+  const session = createSession(history, undefined, topic, 4000);
+  t.after(() => session.close());
+  async function ask(user) {
+    await session.send({ requestId: randomUUID(), revision: history.revision, user });
+    await t.waitFor(() => assert.equal(session.activeRunId, undefined));
+    assert.equal(history.read().turns.at(-1).status, 'completed');
+  }
+  await ask('first');
+  assert.equal(topic.bindRun().ink, ink);
+  await ask('second');
+  assert.match(requests[2].messages.at(-2).content, /TOOL_ONLY/);
+  assert.doesNotMatch(JSON.stringify(history.read()), /TOOL_ONLY/);
+  topic.reconfigure();
+  assert.notEqual(topic.bindRun().ink, ink);
+  await ask('third');
+  assert.doesNotMatch(JSON.stringify(requests[3]), /TOOL_ONLY/);
+});
+
+test('eager factory folds ordered call IDs by UTF-8 bytes and switches back to on-demand', async t => {
+  const { requests, profile } = await loopback(t, (res, i) => {
+    if (i === 1 || i === 4) res.end(noteCalls('one', 'two'));
+    else if (i === 2 || i === 5) res.end(noteCalls('last'));
+    else res.end(frame('final', 'stop', usage) + done);
+  });
+  const pack = { id: 'notes', version: '1', manual: 'Notes', loaded: false,
+    readers: [{ ...note.reader, read: () => '墨'.repeat(100) }] };
+  const policy = { abilityLoading: 'eager', safeFold: 'auto', foldThreshold: '50' };
+  const topic = createTopicModel(() => {}, p => { assert.equal(p, policy); return [pack]; }, () => policy);
+  topic.activate(profile('one'));
+  assert.equal(await topic.execute(input('fold')), 'final');
+  assert.deepEqual(requests[0].tools.map(x => x.function.name), ['read_note', 'vability']);
+  const rows = requests[2].messages;
+  assert.deepEqual(rows.filter(x => x.role === 'tool').map(x => x.tool_call_id), ['last']);
+  assert.equal(rows[2].content, '[已折叠只读工具批次 · read_note#one(300B), read_note#two(300B)]');
+  assert.equal(topic.state().usage.reads, 3);
+  policy.foldThreshold = '70';
+  topic.reconfigure();
+  assert.equal(await topic.execute(input('retain')), 'final');
+  assert.deepEqual(requests[5].messages.filter(x => x.role === 'tool').map(x => x.tool_call_id), ['one', 'two', 'last']);
+  policy.abilityLoading = 'on-demand';
+  topic.reconfigure();
+  assert.equal(await topic.execute(input('manual')), 'final');
+  assert.deepEqual(requests[6].tools.map(x => x.function.name), ['vability']);
+  assert.equal(pack.loaded, false);
+});
 
 test('one topic, two independent sources: continuation, ephemeral recall and whole-run usage', async t => {
   const call = { index: 0, id: 'note-1', type: 'function', function: { name: 'read_note', arguments: '{}' } };

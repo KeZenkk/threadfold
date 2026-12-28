@@ -2,6 +2,7 @@
 
 const fields = new Map([
   ['snapshot', ['revision']], ['send', ['requestId', 'revision', 'user']],
+  ['steer', ['runId', 'inputId', 'user']],
   ['remove', ['runId', 'revision']], ['stop', ['runId']], ['retry', ['runId']],
 ]);
 
@@ -33,6 +34,10 @@ function bridge(ipc, contents, url, topics) {
         return session.snapshot(revision);
       }
       case 'send': return session.send(input);
+      case 'steer': {
+        const ack = session.steer({ runId, inputId: input.inputId, user: input.user });
+        return ack?.accepted ? { accepted: true } : ack;
+      }
       case 'remove': return session.remove(runId, revision);
       case 'stop': case 'retry':
         return typeof runId === 'string' && runId.length === 36 && await session[input.op](runId);

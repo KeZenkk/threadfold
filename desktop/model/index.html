@@ -11,6 +11,7 @@
 </head>
 <body>
   <form id="vcp" hidden autocomplete="off"></form>
+  <form id="braveForm" hidden autocomplete="off"></form>
   <form id="setup" autocomplete="off" spellcheck="false">
     <main>
       <header>
@@ -139,6 +140,18 @@
           <label class="check"><input id="suggestTitle" type="checkbox">让模型拟题（额外发送一次首问，可能计费）</label>
         </div>
       </fieldset>
+      <details id="webSearchVault">
+        <summary>可选联网搜索密钥（Brave Search） <small id="braveVaultState"></small></summary>
+        <small>配置后模型可在对话中按需申请联网检索，每次发送查询词前都会弹窗确认。</small>
+        <div class="connection">
+          <label>搜索密钥<input form="braveForm" type="password" id="braveKey" autocomplete="off" required placeholder="输入 Brave Search 密钥" dir="ltr"></label>
+          <button form="braveForm" type="submit" id="saveBraveKey">保存搜索密钥</button>
+        </div>
+        <div class="row">
+          <label class="check"><input form="braveForm" type="checkbox" id="bravePersist" checked>本机加密记住搜索密钥</label>
+          <button type="button" class="link" id="forgetBraveKey" hidden>清除已保存的搜索密钥</button>
+        </div>
+      </details>
     </main>
     <footer>
       <p id="error" role="alert"></p>

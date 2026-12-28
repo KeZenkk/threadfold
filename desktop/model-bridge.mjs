@@ -18,6 +18,7 @@ import { createLocalContext } from '../runtime/local-retrieval.mjs';
 const page = new URL('./model/index.html', import.meta.url).href;
 const preload = fileURLToPath(new URL('./model/preload.cjs', import.meta.url));
 const denied = { error: '请求未获授权。' };
+const BRAVE_SLOT = 'https://api.search.brave.com/v1';
 
 // Only fixed copy and a numeric HTTP status may cross the setup boundary.
 function discoveryMessage(error) {
@@ -58,12 +59,77 @@ function selectedFiles(previous, paths) {
 
 const isTextOrNonEmpty = s => typeof s === 'string' && /\S/.test(s);
 
-export function modelBridge({ ipcMain, WebContentsView, dialog, shell, bindZoom, safeStorage }, win, url, root, registry, topics, modelRoot = root) {
+export function modelBridge({ ipcMain, WebContentsView, dialog, shell, bindZoom, safeStorage,
+  getPreferences, onPreferenceChange }, win, url, root, registry, topics, modelRoot = root) {
   // A separate credential store must never redirect role reads outside the topic data root.
   const filesFor = id => agentFiles(root, id, () => registry.listAgents().find(row => row.id === id).name);
   const keys = modelKeys(modelRoot, safeStorage);
   const wc = win.webContents;
   const entries = new Map();
+  let sessionBraveKey = null, bravePersisted = false, braveLoadPromise = null;
+  function readPolicy() {
+    if (!getPreferences && !sessionBraveKey) return null;
+    const prefs = getPreferences?.() ?? {};
+    return {
+      executionMode: prefs['threadfold.harness.executionMode'] ?? 'chat',
+      maxContinuations: prefs['threadfold.harness.maxContinuations'] ?? '3',
+      steerMode: prefs['threadfold.harness.steerMode'] ?? 'coalesce',
+      safeFold: prefs['threadfold.harness.safeFold'] ?? 'off',
+      foldThreshold: prefs['threadfold.harness.foldThreshold'] ?? '70',
+      inkHandoff: prefs['threadfold.harness.inkHandoff'] ?? 'off',
+      inkBudgetKb: prefs['threadfold.harness.inkBudgetKb'] ?? '16',
+      abilityLoading: prefs['threadfold.harness.abilityLoading'] ?? 'on-demand',
+      urlFetch: prefs['threadfold.harness.urlFetch'] ?? 'off',
+    };
+  }
+  function reconfigureAll() {
+    for (const { model } of entries.values()) model.reconfigure();
+  }
+  const unsubscribe = onPreferenceChange?.(reconfigureAll);
+  function ensureBraveLoaded() {
+    return braveLoadPromise ??= keys.load(BRAVE_SLOT).then(key => {
+      sessionBraveKey = key;
+      bravePersisted = true;
+      reconfigureAll();
+    }).catch(() => {});
+  }
+  if (keys.available()) void ensureBraveLoaded();
+  function webToolsStatus() {
+    const env = process.env.THREADFOLD_BRAVE_SEARCH_KEY;
+    return { braveConfigured: Boolean(sessionBraveKey || env),
+      source: sessionBraveKey ? (bravePersisted ? 'encrypted' : 'session') : (env ? 'env' : 'none'),
+      encryptionAvailable: Boolean(keys.available()) };
+  }
+  // Serialize edits with the initial disk read so a late load cannot undo a clear.
+  function updateBraveKey(key, persist) {
+    const update = ensureBraveLoaded().then(async () => {
+      if (persist && keys.available()) {
+        await keys.save(BRAVE_SLOT, key);
+        bravePersisted = true;
+      } else {
+        if (key === null) sessionBraveKey = null;
+        bravePersisted = false;
+        await keys.forget(BRAVE_SLOT).catch(() => {});
+      }
+      sessionBraveKey = key;
+      reconfigureAll();
+      if (!wc.isDestroyed() && wc.getURL() === url) wc.send('fold:web-tools-updated', webToolsStatus());
+    });
+    braveLoadPromise = update.catch(() => {});
+    return update;
+  }
+  ipcMain.handle('fold:web-tools', async (event, req) => {
+    if (!trusted(event, wc, url)) return denied;
+    switch (req?.op) {
+      case 'status':
+        await ensureBraveLoaded();
+        return webToolsStatus();
+      case 'clearBraveKey':
+        await updateBraveKey(null, false);
+        return webToolsStatus();
+      default: return denied;
+    }
+  });
   const windowConfigs = new Map();
   const sessionKeys = new Map();
   let setup, storage, lookup, remembered, globalChoice;
@@ -242,21 +308,24 @@ export function modelBridge({ ipcMain, WebContentsView, dialog, shell, bindZoom,
       });
       return response === 1 && valid();
     };
-    const optionalPacks = [];
-    const search = webSearch({ key: process.env.THREADFOLD_BRAVE_SEARCH_KEY,
-      approve: approve('将以下搜索词发送给 Brave Search？可能计费。') });
-    if (search) optionalPacks.push({ id: 'web-search', version: '1', loaded: false,
-      manual: search.description, readers: [search] });
-    if (process.env.THREADFOLD_URL_FETCH === '1') {
-      const page = urlFetch({ approve: approve('访问以下网址并将正文发给当前模型？') });
-      optionalPacks.push({ id: 'url-fetch', version: '1', loaded: false,
-        manual: page.description, readers: [page] });
+    function optionalPacks(policy) {
+      const packs = [];
+      const search = webSearch({ key: sessionBraveKey || process.env.THREADFOLD_BRAVE_SEARCH_KEY,
+        approve: approve('将以下搜索词发送给 Brave Search？可能计费。') });
+      if (search) packs.push({ id: 'web-search', version: '1', loaded: false,
+        manual: search.description, readers: [search] });
+      if (process.env.THREADFOLD_URL_FETCH === '1' || policy?.urlFetch === 'ask') {
+        const page = urlFetch({ approve: approve('访问以下网址并将正文发给当前模型？') });
+        packs.push({ id: 'url-fetch', version: '1', loaded: false,
+          manual: page.description, readers: [page] });
+      }
+      return packs;
     }
     const model = createTopicModel(state => {
       const providers = model.providers();
       sendMode({ scope, ...state, providers, provider: model.config?.baseUrl,
         reasoningEffort: model.config?.reasoningEffort, explicitOffline: !!entry?.explicitOffline });
-    }, optionalPacks);
+    }, optionalPacks, readPolicy);
     const entry = { scope, agentId, id, model, explicitOffline: false };
     entries.set(scope, entry);
     async function nameTopic(input, initial) {
@@ -278,8 +347,7 @@ export function modelBridge({ ipcMain, WebContentsView, dialog, shell, bindZoom,
         const initial = entry.initial;
         delete entry.initial;
         return {
-          mode: 'online',
-          revoked: inner.revoked,
+          ...inner,
           async execute(input) {
             const answer = await inner.execute(input);
             if (initial && input.history.turns.length === 1) {
@@ -377,6 +445,8 @@ export function modelBridge({ ipcMain, WebContentsView, dialog, shell, bindZoom,
   win.once('closed', () => {
     reset();
     entries.clear();
+    unsubscribe?.();
+    ipcMain.removeHandler('fold:web-tools');
     ipcMain.removeHandler('fold:configure');
     ipcMain.removeHandler('fold:catalog');
     ipcMain.removeListener('fold:panel', layout);
@@ -592,7 +662,7 @@ export function modelBridge({ ipcMain, WebContentsView, dialog, shell, bindZoom,
       const listing = request.op === 'discover';
       const reference = request.op === 'references';
       const keyCount = Object.keys(request).length;
-      const validCount = listing ? keyCount === 3
+      const validCount = (listing || request.op === 'setBraveKey') ? keyCount === 3
         : request.op === 'allowVcp' ? keyCount === 4
         : request.op === 'apply' ? (keyCount === 9 || keyCount === 10)
         : (reference || request.op === 'forgetKey' || request.op === 'removeProvider') ? keyCount === 2
@@ -751,6 +821,7 @@ export function modelBridge({ ipcMain, WebContentsView, dialog, shell, bindZoom,
             globalChoice = false;
             sessionKeys.clear();
             for (const scope of entries.keys()) revoke(scope);
+            await updateBraveKey(null, false);
             for (const { baseUrl } of await publicProviders()) await keys.forget(baseUrl);
             await (await settings()).clear();
             sessionKeys.clear();
@@ -785,6 +856,22 @@ export function modelBridge({ ipcMain, WebContentsView, dialog, shell, bindZoom,
             return { aliases: next.aliases, selected: [...selected] };
           }
           case 'cancelDiscovery': return { ok: true };
+          case 'braveStatus':
+            await ensureBraveLoaded();
+            return webToolsStatus();
+          case 'setBraveKey': {
+            if (typeof request.persist !== 'boolean') return denied;
+            const k = typeof request.key === 'string' ? request.key.trim() : '';
+            if (k.length < 8 || k.length > 256 || /\s|[\p{Cc}]/u.test(k)) {
+              return { error: '请输入有效的单行搜索密钥（不含空格）。' };
+            }
+            try { await updateBraveKey(k, request.persist); }
+            catch { return { error: '无法保存搜索密钥。' }; }
+            return { ok: true, ...webToolsStatus() };
+          }
+          case 'clearBraveKey':
+            await updateBraveKey(null, false);
+            return webToolsStatus();
           case 'close': wc.send('fold:close-preferences'); return { ok: true };
           case 'offline':
             if (row && entry) {

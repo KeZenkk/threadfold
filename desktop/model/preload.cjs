@@ -34,4 +34,7 @@ contextBridge.exposeInMainWorld('modelSetup', {
       : { op: 'apply', config, models, key, system, remember, rememberKey, suggestTitle, retrieval, search }),
   offline: () => invoke({ op: 'offline' }),
   clear: () => invoke({ op: 'clear' }),
+  braveStatus: () => invoke({ op: 'braveStatus' }),
+  setBraveKey: (key, persist = true) => invoke({ op: 'setBraveKey', key, persist: Boolean(persist) }),
+  clearBraveKey: () => invoke({ op: 'clearBraveKey' }),
 });

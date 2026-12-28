@@ -32,6 +32,65 @@ test('only registered main frame, exact protocol and fixed scope can read or sen
   assert.equal((await call(req)).error, 'FORBIDDEN');
 });
 
+async function loadPreload(invoke, rel = '../desktop/preload.cjs') {
+  const window = {};
+  const listeners = new Map();
+  const ipcRenderer = {
+    invoke,
+    on(ch, fn) { listeners.set(ch, fn); },
+    removeListener(ch, fn) { if (listeners.get(ch) === fn) listeners.delete(ch); },
+  };
+  const contextBridge = { exposeInMainWorld(key, api) { window[key] = api; } };
+  const source = await readFile(new URL(rel, import.meta.url), 'utf8');
+  runInNewContext(source, { require: () => ({ contextBridge, ipcRenderer }) });
+  return { ...window, listeners };
+}
+
+test('steer round trip clones only the accepted flag or the session error', async t => {
+  const { call, session, scope } = setup();
+  const data = { runId: '01234567-89ab-cdef-0123-456789abcdef', inputId: '12345678-90ab-cdef-0123-456789abcdef', user: '补充' };
+  const req = { v: 1, scope, op: 'steer', ...data };
+  session.steer = t.mock.fn(() => ({ accepted: true, delivery: Promise.resolve({ delivered: true }) }));
+  assert.deepEqual(await call(req, { senderFrame: null }), { error: 'FORBIDDEN' });
+  assert.deepEqual(await call({ ...req, images: [] }), { error: 'INVALID' });
+  assert.equal(session.steer.mock.callCount(), 0);
+  const { fold } = await loadPreload(async (channel, input) => {
+    assert.equal(channel, 'fold:command');
+    assert.deepEqual(structuredClone(input), req);
+    return structuredClone(await call(structuredClone(input)));
+  });
+  const steer = () => fold.steer(scope, data.runId, data.inputId, data.user);
+  assert.deepEqual(await steer(), { accepted: true });
+  assert.deepEqual(session.steer.mock.calls[0].arguments, [data]);
+  session.steer = () => ({ error: 'STALE' });
+  assert.deepEqual(await steer(), { error: 'STALE' });
+});
+
+test('web tools preload keeps secret setter out of chat and routes key writes through setup preload', async () => {
+  const { foldWebTools, listeners } = await loadPreload((channel, req) => {
+    assert.equal(channel, 'fold:web-tools');
+    return structuredClone(req);
+  });
+  assert.equal('setBraveKey' in foldWebTools, false);
+  assert.deepEqual(foldWebTools.status(), { op: 'status' });
+  assert.deepEqual(foldWebTools.clearBraveKey(), { op: 'clearBraveKey' });
+  let updated;
+  const off = foldWebTools.onUpdated(state => { updated = state; });
+  listeners.get('fold:web-tools-updated')?.(null, { braveConfigured: true });
+  assert.deepEqual(updated, { braveConfigured: true });
+  off();
+  assert.equal(listeners.has('fold:web-tools-updated'), false);
+
+  const { modelSetup } = await loadPreload((channel, req) => {
+    assert.equal(channel, 'fold:setup');
+    return structuredClone(req);
+  }, '../desktop/model/preload.cjs');
+  assert.deepEqual(await modelSetup.braveStatus(), { op: 'braveStatus' });
+  assert.deepEqual(await modelSetup.setBraveKey('synthetic'), { op: 'setBraveKey', key: 'synthetic', persist: true });
+  assert.deepEqual(await modelSetup.setBraveKey('synthetic', 0), { op: 'setBraveKey', key: 'synthetic', persist: false });
+  assert.deepEqual(await modelSetup.clearBraveKey(), { op: 'clearBraveKey' });
+});
+
 test('preload remove forwards only scope, runId and revision through the registered main frame', async t => {
   const { call, session, scope } = setup();
   const runId = '01234567-89ab-cdef-0123-456789abcdef';
@@ -44,15 +103,11 @@ test('preload remove forwards only scope, runId and revision through the registe
     assert.deepEqual(await call(input), { error: 'INVALID' });
   }
   assert.equal(session.remove.mock.callCount(), 0);
-  const window = {};
-  const contextBridge = { exposeInMainWorld(key, api) { window[key] = api; } };
-  const ipcRenderer = { invoke(channel, input) {
+  const window = await loadPreload((channel, input) => {
     assert.equal(channel, 'fold:command');
     assert.deepEqual(structuredClone(input), req);
     return call(input);
-  } };
-  const source = await readFile(new URL('../desktop/preload.cjs', import.meta.url), 'utf8');
-  runInNewContext(source, { require: () => ({ contextBridge, ipcRenderer }) });
+  });
   assert.deepEqual(await window.fold.remove(scope, runId, 4), result);
   assert.deepEqual(session.remove.mock.calls.map(c => c.arguments), [[runId, 4]]);
 });

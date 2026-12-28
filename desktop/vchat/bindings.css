@@ -875,7 +875,7 @@ body:has(#offlineChoice[aria-pressed="true"]) #runMode::before { background: var
 #nextUiMainPanel .chat-input-actions:has(#status:is(.attention, [data-phase="error"], [data-phase="unsaved"])) {
   flex-wrap: wrap;
 }
-#nextUiMainPanel .chat-input-actions button:not(#retry, #runMode) {
+#nextUiMainPanel .chat-input-actions button:not(#retry, #runMode, #steerMessageBtn) {
   border-radius: var(--pill);
   display: inline-grid;
   place-items: center;
@@ -892,6 +892,26 @@ body:has(#offlineChoice[aria-pressed="true"]) #runMode::before { background: var
 }
 #nextUiMainPanel #sendMessageBtn:disabled { color: var(--muted); opacity: 1; }
 #nextUiMainPanel #sendMessageBtn:disabled::before { background: var(--selection); }
+#nextUiMainPanel #steerMessageBtn {
+  flex: none;
+  border-radius: var(--pill);
+  width: auto;
+  padding-inline: var(--s3);
+  border: 1px solid color-mix(in srgb, #39bde7 48%, var(--rim));
+  background: var(--next-material-sheen), color-mix(in srgb, #31bce9 14%, var(--glass));
+  box-shadow: var(--glass-rim), 0 2px 10px rgb(16 148 214 / 12%);
+  color: light-dark(#075c91, #a6eaff);
+  font: 600 var(--small)/1 var(--ui-font);
+  cursor: pointer;
+}
+#nextUiMainPanel #steerMessageBtn:hover {
+  border-color: #39bde7;
+  box-shadow: var(--glass-rim), 0 0 14px rgb(40 186 238 / 28%);
+}
+@media (prefers-reduced-motion: no-preference) {
+  #nextUiMainPanel #steerMessageBtn { transition: scale var(--spring), box-shadow var(--ui-ease), border-color var(--ui-ease); }
+  #nextUiMainPanel #steerMessageBtn:active { scale: .94; transition-duration: 90ms; }
+}
 #nextUiMainPanel #stop { background: light-dark(#be3341,#ff9ba7); }
 body :is(button,select,input,[tabindex]):focus-visible {
   outline: 2px solid var(--action-fill);

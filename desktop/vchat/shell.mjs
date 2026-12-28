@@ -5,7 +5,7 @@ import { mountPreview } from './workspace/preview.mjs';
 import { bindNavigation, bindTurns } from './navigation.mjs';
 import { bindPreferences } from './preferences.mjs';
 import { matchShortcut, isRecordingShortcut } from './shortcuts.mjs';
-import { subscribeHarness } from './harness-schema.mjs';
+import { readHarness, subscribeHarness } from './harness-schema.mjs';
 import { bindAgentArt } from './agent-art.mjs';
 import { bindModelPicker } from './model-picker.mjs';
 import { mountMotion } from './motion.mjs';
@@ -44,6 +44,7 @@ export function mountShell({ agents, topics }, directory) {
   get('previewTools').hidden = !preview;
   const input = get('messageInput');
   const submit = get('sendMessageBtn');
+  const steerBtn = get('steerMessageBtn');
   const stop = get('stop');
   const retry = get('retry');
   const status = get('status');
@@ -131,10 +132,11 @@ export function mountShell({ agents, topics }, directory) {
   };
   input.addEventListener('input', resizeInput, { signal });
 
-  function show({ text, images: draftImages = [], canSend, phase, status: label, attention }) {
+  function show({ text, images: draftImages = [], canSend, canSteer, phase, status: label, attention }) {
     if (input.value !== text) { input.value = text; resizeInput(); }
     void tray.set(draftImages).then(() => preview?.syncButtons?.());
     if (submit.disabled === canSend) submit.disabled = !canSend;
+    steerBtn.hidden = !canSteer;
     if (status.textContent !== label) {
       status.textContent = label;
       status.classList.toggle('attention', attention);
@@ -174,6 +176,8 @@ export function mountShell({ agents, topics }, directory) {
       pending.clear();
     };
   };
+  let activeAgent, activeTopic, agent, topic;
+  const modes = new Map();
   const updateTurns = bindTurns(signal);
   sender = createSend(fold, show, (rows, draft) => {
     const prevScope = currentRows[0]?.scope ?? currentDraft?.scope;
@@ -184,7 +188,13 @@ export function mountShell({ agents, topics }, directory) {
     messages.update(rows, draft);
     updateTurns(rows, draft);
     syncJumpBottom();
-  }, { splitDraft: true });
+  }, {
+    splitDraft: true,
+    allowSteer: () => {
+      const h = readHarness();
+      return h.executionMode !== 'chat' && h.steerMode === 'coalesce' && Boolean(modes.get(topic?.scope)?.online);
+    },
+  });
 
   port.addEventListener('scroll', () => {
     syncJumpBottom();
@@ -428,6 +438,7 @@ export function mountShell({ agents, topics }, directory) {
     }
   }, { signal });
   submit.addEventListener('click', sender.send, { signal });
+  steerBtn.addEventListener('click', () => sender.steer(), { signal });
   stop.addEventListener('click', sender.stop, { signal });
   retry.addEventListener('click', sender.retry, { signal });
   function expand(open) {
@@ -489,11 +500,9 @@ export function mountShell({ agents, topics }, directory) {
     if (compact.matches && !sidebar.hidden && !toggle.contains(event.target)) expand(false);
   }, { signal });
 
-  let activeAgent, activeTopic, agent, topic;
   const firstStep = get('firstStep');
   const firstAction = get('firstStepAction');
   firstAction.addEventListener('click', () => get('createAgent').click(), { signal });
-  const modes = new Map();
   const prefs = bindPreferences(signal, preset =>
     window.foldModel.configure(topic?.scope ?? (agent ? { agentId: agent.id } : null), preset));
   const { selectAgent, removeAgent, clearAgent } = prefs;
@@ -501,11 +510,25 @@ export function mountShell({ agents, topics }, directory) {
   const openHarness = () => prefs.openSection('prefCapabilities');
   harnessButton.addEventListener('click', openHarness, { signal });
   get('inspectHarness').addEventListener('click', openHarness, { signal });
-  const unsubscribeHarness = subscribeHarness(({ executionMode, safeFold, foldThreshold, endpoints }) => {
-    harnessButton.classList.toggle('is-configured', executionMode !== 'chat' || safeFold === 'auto' || endpoints.length > 0);
+  let webSearchReady = false;
+  function showHarness({ executionMode, safeFold, foldThreshold, inkHandoff, urlFetch, endpoints }) {
+    const builtinCount = Number(urlFetch === 'ask') + Number(webSearchReady);
+    const activeExt = endpoints.filter(item => item.enabled).length;
+    harnessButton.classList.toggle('is-configured', executionMode !== 'chat' || safeFold === 'auto' ||
+      inkHandoff === 'session' || builtinCount > 0 || endpoints.length > 0);
     get('harnessExecution').textContent = get('executionMode').selectedOptions[0].label;
     get('harnessFold').textContent = safeFold === 'auto' ? `自动 · ${foldThreshold}%` : '关闭';
-    get('harnessEndpoints').textContent = `${endpoints.filter(item => item.enabled).length} 启用 / ${endpoints.length} 注册`;
+    get('harnessEndpoints').textContent = `${builtinCount + activeExt} 启用`;
+  }
+  // The settings binding publishes the initial status as well as subsequent key changes.
+  window.addEventListener('fold:webtools-changed', ({ detail }) => {
+    if (webSearchReady === detail.braveConfigured) return;
+    webSearchReady = detail.braveConfigured;
+    showHarness(readHarness());
+  }, { signal });
+  const unsubscribeHarness = subscribeHarness(state => {
+    showHarness(state);
+    if (status.dataset.phase === 'running') sender.select(topic.scope);
   });
   signal.addEventListener('abort', unsubscribeHarness, { once: true });
   let catalog = [];

@@ -1,10 +1,11 @@
 import { lightMemo } from './lightmemo.mjs';
 import { modelConfigs } from './model-catalog.mjs';
+import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { validateReasoningEffort } from '../runtime/model-profile.mjs';
 import { createResponder, respond } from '../runtime/agent.mjs';
 
-export function createTopicModel(publish, optionalPacks = []) {
+export function createTopicModel(publish, optionalPacks = [], readPolicy = () => null) {
   const grants = new Map();
   let active = null;
   const configs = () => Array.from(grants.values(), grant => grant.profile.config);
@@ -44,12 +45,45 @@ export function createTopicModel(publish, optionalPacks = []) {
     const packs = readers.map(reader => ({ id: reader === note?.reader ? 'note' : reader.name,
       version: '1', loaded: true, manual: reader.description, readers: [reader] }));
     if (memory?.allowSearch === true) packs.push(lightMemo(memory, controller.signal, () => grant.current));
-    packs.push(...optionalPacks);
+    const policy = readPolicy?.() ?? null;
+    const rawOptional = (typeof optionalPacks === 'function' ? optionalPacks(policy) : optionalPacks) ?? [];
+    packs.push(...(policy?.abilityLoading === 'eager' ? rawOptional.map(pack => ({ ...pack, loaded: true })) : rawOptional));
+    const continuations = policy && (policy.executionMode === 'guided' || policy.executionMode === 'autonomous')
+      ? ({ __proto__: null, '1': 1, '3': 3, '6': 6, '12': 12 }[policy.maxContinuations] ?? 3) : 0;
+    const kb = ({ __proto__: null, '8': 8, '16': 16, '32': 32 })[policy?.inkBudgetKb] ?? 16;
+    const ink = policy?.inkHandoff === 'session' ? Object.freeze({
+      capacity: kb * 1024, adjacentUser: true, mark_history: () => true, resend: () => true,
+    }) : undefined;
+    const callRecords = new Map();
+    const foldVersion = randomUUID();
+    const fold = policy?.safeFold === 'auto' ? {
+      thresholdBytes: Math.max(512, Math.floor(profile.config.contextWindow *
+        (({ __proto__: null, '50': 0.12, '70': 0.2, '85': 0.32 })[policy.foldThreshold] ?? 0.2))),
+      resolve({ runId, callIds }) {
+        const records = callRecords.get(runId);
+        if (!records) return null;
+        const picked = [];
+        let cursor = 0;
+        for (const id of callIds) {
+          while (cursor < records.length && records[cursor].callId !== id) cursor++;
+          if (cursor === records.length) return null;
+          picked.push(records[cursor++]);
+        }
+        return { version: foldVersion, settled: false,
+          summary: '[已折叠只读工具批次 · ' + picked.map(x => `${x.tool}#${x.callId}(${x.bytes}B)`).join(', ') + ']' };
+      },
+    } : undefined;
     const abilities = packs.map(pack => ({ ...pack, readers: pack.readers.map(reader => ({
-      ...reader, async read(args, signal) {
+      ...reader, async read(args, signal, callId) {
         const row = grant.current;
-        const text = await reader.read(args, signal);
-        if (row && grant.current === row && !signal.aborted) row.reads++;
+        const text = await reader.read(args, signal, callId);
+        if (row && grant.current === row && !signal.aborted) {
+          row.reads++;
+          if (typeof callId === 'string' && typeof text === 'string') {
+            if (!callRecords.has(row.id)) callRecords.set(row.id, []);
+            callRecords.get(row.id).push({ callId, tool: reader.name, bytes: Buffer.byteLength(text) });
+          }
+        }
         return text;
       },
     })) }));
@@ -62,11 +96,22 @@ export function createTopicModel(publish, optionalPacks = []) {
         row.total[key] = a == null || b == null || !Number.isSafeInteger(a + b) ? null : a + b;
       }
       row.requests++;
-    }, abilities);
-    grant.controller?.abort();
+    }, abilities, fold);
+    const previous = grant.controller;
+    // Session.drive still listens for revocation until the completed answer is consumed.
+    if (grant.needsReconfigure && !grant.current) setImmediate(() => previous.abort());
+    else previous?.abort();
     if (grant.memory !== memory) grant.memory?.revoke?.();
     if (profile !== grant.profile) grant.usage = null;
-    Object.assign(grant, { profile, run, controller, note, memory });
+    Object.assign(grant, { profile, run, controller, note, memory, ink, continuations, callRecords,
+      hasOptional: rawOptional.length > 0, needsReconfigure: false });
+  }
+
+  function reconfigure() {
+    for (const grant of grants.values()) {
+      if (grant.current) grant.needsReconfigure = true;
+      else configure(grant, grant.profile);
+    }
   }
 
   function activate(profile, prompt, resources, readers = [], saved) {
@@ -164,11 +209,16 @@ export function createTopicModel(publish, optionalPacks = []) {
     if (!grant?.online) return { mode: 'offline', execute: respond };
     // Source changes mutate the grant in place. Pin this generation before begin.
     const { run, controller: { signal: revoked } } = grant;
-    return { mode: 'online', revoked, execute: input => online(input, grant, run, revoked) };
+    const bound = { mode: 'online', revoked, execute: input => online(input, grant, run, revoked) };
+    if (grant.continuations > 0) bound.continuations = grant.continuations;
+    if (grant.ink) bound.ink = grant.ink;
+    return bound;
   }
 
   async function online(input, grant, run, revoked) {
     revoked.throwIfAborted();
+    if (run !== grant.run) throw new Error('FORBIDDEN');
+    const { callRecords } = grant;
 
     // Offline turns can sit between two online turns. Never replay them on resume.
     grant.runs.add(input.runId);
@@ -182,11 +232,18 @@ export function createTopicModel(publish, optionalPacks = []) {
       });
     } finally {
       if (active === grant && grant.current === row && row.total && !signal.aborted) {
-        const latest = grant.note || grant.readers.length || grant.memory?.allowSearch || optionalPacks.length ? { ...row.total, requests: row.requests, reads: row.reads } :
+        const latest = grant.note || grant.readers.length || grant.memory?.allowSearch || grant.hasOptional ? { ...row.total, requests: row.requests, reads: row.reads } :
           Object.values(row.total).some(n => n !== null) ? row.total : null;
         if (!isDeepStrictEqual(grant.usage, latest)) {
           grant.usage = latest;
           notify();
+        }
+      }
+      callRecords.delete(row.id);
+      if (grant.current === row) {
+        grant.current = undefined;
+        if (grant.needsReconfigure && !grant.controller.signal.aborted && grants.get(grant.profile.config.baseUrl) === grant) {
+          configure(grant, grant.profile);
         }
       }
     }
@@ -211,7 +268,7 @@ export function createTopicModel(publish, optionalPacks = []) {
   }
 
   return { bindRun, execute: input => bindRun().execute(input), suggestTitle, activate, select, revoke, revokeProvider,
-    state, configs, providers, sources, setSource, forget,
+    state, configs, providers, sources, setSource, forget, reconfigure,
     hasGrant: address => grants.has(address),
     get identity() { return active?.controller.signal; }, get config() { return active?.profile.config; } };
 }

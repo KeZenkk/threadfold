@@ -101,6 +101,54 @@ function bindHarness(signal, on) {
   });
 }
 
+function bindWebTools(signal, on) {
+  const tools = window.foldWebTools;
+  const openVault = get('openWebSearchVault');
+  const clear = get('clearWebSearchKey');
+  const badge = get('webSearchBadge');
+  const status = get('webSearchStatus');
+  on(openVault, 'click', () => {
+    const tab = get('modelTab');
+    if (tab && !tab.disabled) tab.click();
+  });
+  if (!tools) {
+    openVault.disabled = true;
+    status.textContent = '当前窗口不支持配置搜索密钥。';
+    return;
+  }
+  const labels = { encrypted: '已加密就绪', session: '本窗口就绪', env: '环境变量就绪', none: '未配置' };
+  function applyStatus(res, message = '') {
+    if (!res || signal.aborted) return;
+    if (res.error) {
+      status.classList.add('is-error');
+      status.textContent = res.error;
+      return;
+    }
+    badge.textContent = labels[res.source] ?? '未配置';
+    badge.classList.toggle('is-ready', Boolean(res.braveConfigured));
+    clear.hidden = res.source !== 'encrypted' && res.source !== 'session';
+    status.classList.remove('is-error');
+    status.textContent = message;
+    window.dispatchEvent(new CustomEvent('fold:webtools-changed', { detail: res }));
+  }
+  async function update(request, message = '') {
+    let res;
+    try { res = await request(); }
+    catch {
+      status.classList.add('is-error');
+      status.textContent = '无法更新搜索密钥状态。';
+      return;
+    }
+    applyStatus(res, message);
+  }
+  const unsubscribe = tools.onUpdated?.(res => applyStatus(res));
+  if (unsubscribe) signal.addEventListener('abort', unsubscribe, { once: true });
+  const refresh = () => update(() => tools.status());
+  on(clear, 'click', () => update(() => tools.clearBraveKey(), '已清除本机保存的搜索密钥。'));
+  refresh();
+  return refresh;
+}
+
 function renderKeys(node, combo) {
   node.replaceChildren(...formatShortcutParts(combo).map(part => {
     const cap = document.createElement('kbd');
@@ -204,6 +252,7 @@ export function bindPreferences(signal, configure) {
   const dialog = get('preferences');
   groupArtControls();
   bindHarness(signal, on);
+  const refreshWebTools = bindWebTools(signal, on);
   // showModal restores the invoking button or the focused editor on close.
   const trigger = get('nextUiAccountSettingsBtn');
   bindShortcuts(signal, on, dialog, trigger);
@@ -223,6 +272,7 @@ export function bindPreferences(signal, configure) {
       else item.removeAttribute('aria-current');
     }
     button.focus();
+    if (button.getAttribute('aria-controls') === 'prefCapabilities') refreshWebTools?.();
     // Preload hides the native view with its slot; only closing detaches it.
     if (button !== modelTab || modelRequest) return;
     const panel = get('modelPanel');

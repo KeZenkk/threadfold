@@ -41,7 +41,7 @@ function showsDraft(last, run) {
   return (run?.phase === 'running' || run?.text || run?.activity) && (run.runId !== last?.runId || last.state === 'pending');
 }
 
-export function createSend(fold, onState, onRows, { splitDraft = false } = {}) {
+export function createSend(fold, onState, onRows, { splitDraft = false, allowSteer = () => false } = {}) {
   const drafts = new Map();
   let current, revision, history, live, operation, readError;
   let generation = 0;
@@ -52,6 +52,11 @@ export function createSend(fold, onState, onRows, { splitDraft = false } = {}) {
       (!!current.text.trim() || !!current.images?.length);
   }
 
+  function canSteer() {
+    return Boolean(current?.scope && live?.phase === 'running' && !readError && !current.sending &&
+      current.text.trim() && !current.images?.length && typeof fold.steer === 'function' && allowSteer());
+  }
+
   function publish() {
     const { scope, text, images = [], sending, error } = current;
     let phase = sending ? 'sending' : 'idle';
@@ -60,7 +65,10 @@ export function createSend(fold, onState, onRows, { splitDraft = false } = {}) {
     if (readError) phase = 'error';
     if (live) phase = live.phase;
     const issue = readError || operation?.error || (phase === 'error' && error);
-    const payload = { scope, text, canSend: canSend(), phase, status: issue || labels[phase], attention: !!issue };
+    const payload = {
+      scope, text, canSend: canSend(), canSteer: canSteer(), phase,
+      status: issue || operation?.notice || labels[phase], attention: !!issue,
+    };
     if (images.length) payload.images = images;
     onState(payload);
   }
@@ -146,7 +154,7 @@ export function createSend(fold, onState, onRows, { splitDraft = false } = {}) {
       generation++;
       current = history = live = operation = null;
       onRows([]);
-      onState({ scope, text: '', canSend: false, phase: 'empty', status: '请先新建话题', attention: false });
+      onState({ scope, text: '', canSend: false, canSteer: false, phase: 'empty', status: '请先新建话题', attention: false });
       return;
     }
     if (current?.scope === scope) return refresh(current);
@@ -171,6 +179,7 @@ export function createSend(fold, onState, onRows, { splitDraft = false } = {}) {
     if (!current || current.text === text) return;
     current.text = text;
     current.requestId = null;
+    current.inputId = null;
     current.error = '';
     publish();
   }
@@ -187,7 +196,31 @@ export function createSend(fold, onState, onRows, { splitDraft = false } = {}) {
     publish();
   }
 
+  async function steer() {
+    if (!canSteer()) return false;
+    const draft = current;
+    const text = draft.text;
+    const targetRunId = live.runId;
+    draft.inputId ??= crypto.randomUUID();
+    const attempt = operation = {};
+    let ack;
+    try { ack = await fold.steer(draft.scope, targetRunId, draft.inputId, text); }
+    catch { /* 未确认时保留原文和输入 ID。 */ }
+    if (ack?.accepted) {
+      draft.text = '';
+      draft.inputId = null;
+      draft.error = '';
+      if (operation === attempt) attempt.notice = '已追加补充指令';
+      if (draft === current) publish();
+      return true;
+    }
+    if (operation === attempt) attempt.error = errors[ack?.error] || '当前轮次无法追加，已保留草稿。';
+    if (draft === current) publish();
+    return false;
+  }
+
   async function send() {
+    if (live?.phase === 'running' && canSteer()) return steer();
     if (!current || !canSend()) return;
     const draft = current;
     const requestId = draft.requestId ??= crypto.randomUUID();
@@ -304,7 +337,7 @@ export function createSend(fold, onState, onRows, { splitDraft = false } = {}) {
     if (canSend()) await send();
   }
 
-  return { select, compose, edit, setImages, send, resend, forget: key => drafts.delete(key),
+  return { select, compose, edit, setImages, send, steer, resend, forget: key => drafts.delete(key),
     removeTurn: runId => remove(runId, false), recallTurn: runId => remove(runId, true),
     stop: () => operate('stop', 'running'), retry: () => operate('retry', 'unsaved'), dispose };
 }

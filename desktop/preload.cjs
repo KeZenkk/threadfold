@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld('fold', {
   snapshot: (scope, revision = -1) => invoke(scope, 'snapshot', { revision }),
   send: (scope, requestId, revision, user, images) =>
     invoke(scope, 'send', images?.length ? { requestId, revision, user, images } : { requestId, revision, user }),
+  steer: (scope, runId, inputId, user) => invoke(scope, 'steer', { runId, inputId, user }),
   remove: (scope, runId, revision) => invoke(scope, 'remove', { runId, revision }),
   stop: (scope, runId) => invoke(scope, 'stop', { runId }),
   retry: (scope, runId) => invoke(scope, 'retry', { runId }),
@@ -12,6 +13,16 @@ contextBridge.exposeInMainWorld('fold', {
     const listener = (_, event) => fn(event);
     ipcRenderer.on('fold:changed', listener);
     return () => ipcRenderer.removeListener('fold:changed', listener);
+  },
+});
+
+contextBridge.exposeInMainWorld('foldWebTools', {
+  status: () => ipcRenderer.invoke('fold:web-tools', { op: 'status' }),
+  clearBraveKey: () => ipcRenderer.invoke('fold:web-tools', { op: 'clearBraveKey' }),
+  onUpdated(fn) {
+    const listener = (_, state) => fn(state);
+    ipcRenderer.on('fold:web-tools-updated', listener);
+    return () => ipcRenderer.removeListener('fold:web-tools-updated', listener);
   },
 });
 

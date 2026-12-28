@@ -10,22 +10,24 @@
 | --- | --- |
 | `snapshot(scope, revision = -1)` | 首读或修订不同：`{version:1, revision, turns, live}`；同修订：`{revision, live}`，保留旧 turns。 |
 | `send(scope, requestId, revision, user)` | 新请求先落盘，再确认 `{runId, revision, status:'pending'}`；历史去重返回原 runId、当前修订和已有状态。 |
+| `steer(scope, runId, inputId, user)` | `{ v: 1, scope, op: 'steer', runId, inputId, user }` → `{ accepted: true }` 或 `{ error }`。仅向匹配的运行中轮次追加纯文本；接纳不代表模型已处理，不新建轮次。 |
 | `stop(scope, runId)` | 匹配当前 `running` 才中止并返回 `true`，否则 `false`；不等于已保存。 |
 | `retry(scope, runId)` | 只重试当前 `unsaved` 的保存；成功 `true`，不匹配或再次失败 `false`。不重新请求模型。 |
-| `remove(scope, runId, revision)` | 空闲且修订匹配时原子移除已结算轮次并使修订 +1，返回 `{ok:true, revision, user, images?}` 并同步释放该轮会话回执。 |
+| `remove(scope, runId, revision)` | `{ v: 1, scope, op: 'remove', runId, revision }` → `{ ok: true, revision, user, images? }` 或 `{ error }`。空闲且修订匹配时原子移除已结算轮次，修订 +1，释放该轮会话回执并通知 `removed`。删除与撤回共用此操作。 |
 | `subscribe(fn)` | 同步返回退订函数。`fn({scope, type, runId, seq})` 收到可合并的 `fold:changed` 通知，不是正文流。 |
 
 - `requestId` 用 `crypto.randomUUID()`，`runId` 由 Session 分配；发送用所见非负安全整数修订。`user` 和最终回答均为非纯空白字符串，不按码元数截断。失败轮可在当前会话的快照上附 `failure` 白名单原因码；无对应码时显示通用提示。该字段不落盘、不进上下文。
 - 拒绝为 `{error}`：`FORBIDDEN` 来源不符，`INVALID` 未打开话题、协议或参数无效，`CONFLICT` 同 ID 异文，`STALE` 需刷新，`BUSY` / `UNSAVED` 需等本轮结束或保存，`CLOSED` 正关闭，`FULL` / `STORAGE` 无法开始写入。每话题仅一个活动任务，不排队。
-- 只有收到 `runId` 才清掉对应版本草稿。收到 `{error}`、调用抛错或丢确认时保留草稿；人工原文重发沿用 requestId，改稿换 ID。同 ID 同文先去重，不再执行模型。读取失败禁止发送，重新选页刷新。
+- 追加使用独立的 `inputId`（`crypto.randomUUID()`）。同一运行中轮次同 ID 同文只接纳一次，异文返回 `CONFLICT`；轮次不匹配返回 `STALE`，未开放追加或续跑额度用尽返回 `FORBIDDEN`。仅在 `accepted: true` 后清掉追加草稿，未确认时原文重试沿用输入 ID。
+- 普通发送只有收到 `runId` 才清掉对应版本草稿。收到 `{error}`、调用抛错或丢确认时保留草稿；人工原文重发沿用 requestId，改稿换 ID。同 ID 同文先去重，不再执行模型。读取失败禁止发送，重新选页刷新。
 
 ## SEND 与数据流
 
-[createSend](../desktop/vchat/composer/send.mjs) 返回 `select(scope|null)`、`edit(text)`、`send()`、`stop()`、`retry()`、`removeTurn(runId)`、`recallTurn(runId)`、`dispose()`。先订阅再选页，按 scope 保留内存草稿；`recallTurn` 在移除轮次后将原文与附图退回当前草稿；`select(null)` 清空展示，销毁时退订。界面用 `onState({scope,text,canSend,phase,status})` 控制输入和按钮，`status` 是提示文案，不是历史状态。
+[createSend](../desktop/vchat/composer/send.mjs) 返回 `select(scope|null)`、`edit(text)`、`send()`、`steer()`、`stop()`、`retry()`、`removeTurn(runId)`、`recallTurn(runId)`、`dispose()`。先订阅再选页，按 scope 保留内存草稿；`recallTurn` 在移除轮次后将原文与附图退回当前草稿；`select(null)` 清空展示，销毁时退订。界面用 `onState({scope,text,canSend,canSteer,phase,status})` 控制输入和按钮，`status` 是提示文案，不是历史状态。
 
 1. [Session](../runtime/session.mjs) 先在 `history.begin` 前通过 `bindRun` 绑定执行世代并写入 `{requestId,runId,user,images?,status:'pending'}`，修订 +1，再调用 `execute`。`started/text/activity/unsaved/settled` 只标脏；按当前页串行拉快照，不逐条拼事件。
 2. `live` 是 `null` 或 `{runId,seq,phase,text,activity?}`，阶段为 `running/saving/unsaved`。`text` 是累计稿，同修订也要替换。`onRows(rows)` 给出整页只读行 `{scope,runId,role,text,images?,state,activity?,failure?}`，按 `(scope,runId,role)` 更新，不能追加旧稿。
-   主窗传 `createSend(fold, onState, onRows, { splitDraft: true })`。`onRows(history, draft?)` 在同页同修订复用冻结的历史数组，累计稿单独更新。缺少 draft 时移除旧稿，终稿以历史为准。默认保留单参数回调。
+   主窗传 `createSend(fold, onState, onRows, { splitDraft: true, allowSteer })`。当前话题在线、非单轮对话且设为工具间隙合流时允许追加；发送器结合运行状态与纯文本草稿决定 `canSteer`。`onRows(history, draft?)` 在同页同修订复用冻结的历史数组，累计稿单独更新。缺少 draft 时移除旧稿，终稿以历史为准。默认保留单参数回调。
 3. `history.finish` 成功再 +1。只有 `completed` 有 `assistant`。若 turns 已结算而同 runId 的 live 仍在 `saving`，只显示历史，不追加残稿。首字前用同键空稿显示等待或活动，不写入正文。失败时可用 `partial` 保留可见片段并标为未完成，不进下一轮请求；主动停止和中断不保留草稿。重开遗留 pending 记 `interrupted`，不重发。保存失败留在 `unsaved`，可复制或重试。
 
 ## H2：共享服务目录与话题授权

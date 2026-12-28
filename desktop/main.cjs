@@ -117,6 +117,7 @@ async function openWindow(root, displayRoot, modelRoot = root, testDisplay) {
     });
     return stateWriteTail;
   }
+  const prefListeners = new Set();
   function onPrefsSync(event) {
     event.returnValue = (!win.isDestroyed() && fromMainFrame(event, wc, url)) ? { ...uiPreferences } : {};
   }
@@ -131,6 +132,9 @@ async function openWindow(root, displayRoot, modelRoot = root, testDisplay) {
       uiPreferences[key] = value;
     } else {
       return false;
+    }
+    if (key.startsWith('threadfold.harness.')) {
+      for (const fn of prefListeners) fn(key, value);
     }
     await persistWindowState();
     return true;
@@ -172,7 +176,10 @@ async function openWindow(root, displayRoot, modelRoot = root, testDisplay) {
     row => executorFor(row),
     scopes => executorFor?.dropScopes?.(scopes)
   );
-  const executorFor = modelBridge({ ipcMain, WebContentsView, dialog, shell, bindZoom, safeStorage }, win, url, root, pool.directory, topics, modelRoot);
+  const executorFor = modelBridge({ ipcMain, WebContentsView, dialog, shell, bindZoom, safeStorage,
+    getPreferences: () => uiPreferences,
+    onPreferenceChange: fn => { prefListeners.add(fn); return () => prefListeners.delete(fn); },
+  }, win, url, root, pool.directory, topics, modelRoot);
   let draining = false;
   bindAgentArt({ ipcMain, dialog, nativeImage }, win, url, root, registry);
   win.on('closed', link.dispose);

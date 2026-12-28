@@ -576,4 +576,37 @@ byId('apply').addEventListener('click', () => {
 
 byId('offline').addEventListener('click', () => finish(() => api.offline()));
 byId('retry').addEventListener('click', init);
+
+const braveForm = byId('braveForm');
+const braveKeyInput = byId('braveKey');
+const bravePersist = byId('bravePersist');
+const forgetBraveKey = byId('forgetBraveKey');
+const braveVaultState = byId('braveVaultState');
+const braveLabels = { encrypted: '· 已加密保存', session: '· 本窗口已就绪', env: '· 环境变量已就绪', none: '' };
+function showBraveState(res) {
+  if (!res || res.error) return;
+  braveVaultState.textContent = braveLabels[res.source] ?? '';
+  bravePersist.disabled = !res.encryptionAvailable;
+  if (bravePersist.disabled) bravePersist.checked = false;
+  forgetBraveKey.hidden = res.source !== 'encrypted' && res.source !== 'session';
+}
+braveForm?.addEventListener('submit', async event => {
+  event.preventDefault();
+  const secret = braveKeyInput.value;
+  braveKeyInput.value = '';
+  const res = await run(() => api.setBraveKey(secret, bravePersist.checked));
+  if (res?.ok) {
+    showBraveState(res);
+    status.textContent = '已保存联网搜索密钥。';
+  }
+});
+forgetBraveKey?.addEventListener('click', async () => {
+  const res = await run(() => api.clearBraveKey());
+  if (res) {
+    showBraveState(res);
+    status.textContent = '已清除本机联网搜索密钥。';
+  }
+});
+void api.braveStatus?.().then(showBraveState);
+
 init();

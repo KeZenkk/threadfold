@@ -162,6 +162,7 @@
                         <span id="status" role="status" data-phase="loading">正在读页…</span>
                         <button type="button" id="runMode" popovertarget="modelPicker" disabled><span>离线回声</span></button>
                         <button id="retry" hidden="">重试保存</button>
+                        <button id="steerMessageBtn" type="button" title="向当前回复追加补充指令" aria-label="追加补充指令" hidden>追加</button>
                         <button id="stop" class="chat-send-button interrupt-mode" type="button" title="停止回复" aria-label="停止回复" hidden="">
                 <svg class="lucide lucide-square" viewBox="0 0 24 24" aria-hidden="true">
                   <rect width="18" height="18" x="3" y="3" rx="2"></rect>
@@ -193,7 +194,7 @@
               <dl>
                 <div><dt>执行模式</dt><dd id="harnessExecution"></dd></div>
                 <div><dt>上下文折叠</dt><dd id="harnessFold"></dd></div>
-                <div><dt>外部接口</dt><dd id="harnessEndpoints"></dd></div>
+                <div><dt>工具与接口</dt><dd id="harnessEndpoints"></dd></div>
               </dl>
               <button id="inspectHarness" type="button" aria-haspopup="dialog">配置内核与接口</button>
             </section>
@@ -276,6 +277,18 @@
       </div>
       <div id="modelPanel" role="region" aria-label="当前话题模型" hidden></div>
       <div class="pref-body" id="prefCapabilities" hidden>
+        <section class="pref-card"><h3>内置联网工具（逐次确认）</h3>
+          <label><span>网页正文抓取<small>按需读取公共 HTTPS 页面正文，每次在域名解析前弹窗确认。</small></span><select id="urlFetch"></select></label>
+          <div class="pref-row web-search-row">
+            <span>联网搜索（Brave）<small>按需检索公开网页摘要，密钥经系统加密保存且每次查询前确认。</small></span>
+            <span id="webSearchBadge" class="web-tool-badge">未配置</span>
+          </div>
+          <div class="web-key-controls">
+            <button type="button" id="openWebSearchVault">前往安全凭据页配置密钥…</button>
+            <button type="button" id="clearWebSearchKey" hidden>清除密钥</button>
+          </div>
+          <p id="webSearchStatus" role="status"></p>
+        </section>
         <section class="pref-card"><h3>动态能力装载与写边界</h3>
           <label><span>能力装载<small>按需模式只加载本轮需要的工具。</small></span><select id="abilityLoading"></select></label>
           <label><span>写入边界<small>控制工具修改工作区文件的权限。</small></span><select id="writeBoundary"></select></label>

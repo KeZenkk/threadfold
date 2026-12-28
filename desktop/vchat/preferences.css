@@ -224,7 +224,7 @@
 }
 #preferences :is(select, input) { backdrop-filter: none; }
 dialog#preferences select::picker(select) { backdrop-filter: none; }
-#endpointForm input, #preferences select {
+#webSearchKey, #endpointForm input, #preferences select {
   min-width: 0;
   min-height: var(--control);
   padding-inline: var(--s3) var(--s2);
@@ -243,14 +243,44 @@ dialog#preferences select::picker(select) { backdrop-filter: none; }
 }
 #preferences p { margin: 0; overflow-wrap: anywhere; }
 
+.pref-card .web-search-row { grid-template-columns: minmax(0, 1fr) auto; }
+.web-tool-badge {
+  justify-self: start;
+  padding: var(--s1) var(--s3);
+  border-radius: var(--pill);
+  font: 600 var(--small)/1.5 var(--ui-font);
+  color: var(--muted);
+  background: var(--glass);
+}
+.web-tool-badge.is-ready {
+  color: light-dark(#08654a, #81efc2);
+  background: color-mix(in srgb, #17bd88 15%, var(--glass));
+  box-shadow: inset 0 0 0 1px rgb(23 189 136 / 26%);
+}
+.web-key-controls, .web-key-controls .web-key-persist {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+.web-key-controls { flex-wrap: wrap; margin-bottom: var(--s2); }
+#webSearchKey { flex: 1 1 13em; }
+.web-key-controls .web-key-persist {
+  padding: 0;
+  font-size: var(--small);
+  cursor: pointer;
+}
+#webSearchPersist { margin: 0; accent-color: var(--action-fill); }
+.web-key-controls :disabled, .web-key-persist:has(:disabled) { opacity: .6; cursor: default; }
+#webSearchStatus { color: var(--muted); font-size: var(--small); }
+
 #endpointForm {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 42%);
   gap: var(--s2);
   margin-block: var(--s3);
 }
-#endpointForm input { cursor: text; user-select: text; }
-#endpointForm button, #endpointList button {
+#webSearchKey, #endpointForm input { cursor: text; user-select: text; }
+.web-key-controls button, #endpointForm button, #endpointList button {
   min-height: var(--control);
   padding-inline: var(--s3);
   border: none;
@@ -258,13 +288,12 @@ dialog#preferences select::picker(select) { backdrop-filter: none; }
   font: inherit;
   cursor: pointer;
 }
-#addEndpoint {
-  grid-column: 1 / -1;
-  justify-self: end;
+#addEndpoint { grid-column: 1 / -1; justify-self: end; }
+#saveWebSearchKey, #addEndpoint {
   background: var(--action-fill);
   color: var(--action-ink);
 }
-#addEndpoint:hover { filter: brightness(1.1); }
+#saveWebSearchKey:hover:enabled, #addEndpoint:hover { filter: brightness(1.1); }
 #endpointList { list-style: none; margin: 0; padding: 0; }
 #endpointList li {
   display: flex;
@@ -273,9 +302,11 @@ dialog#preferences select::picker(select) { backdrop-filter: none; }
   padding-block: var(--s3);
 }
 #endpointList span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-#endpointList button { background: var(--glass); color: var(--ink); }
+#clearWebSearchKey, #endpointList button { background: var(--glass); color: var(--ink); }
 #endpointList .endpoint-empty { color: var(--muted); font-size: var(--small); }
-#preferences #endpointStatus, #endpointList button:hover { color: light-dark(#ae3441, #ffaca5); }
+#webSearchStatus.is-error, #clearWebSearchKey:hover, #preferences #endpointStatus, #endpointList button:hover {
+  color: light-dark(#ae3441, #ffaca5);
+}
 #endpointList input {
   appearance: none;
   width: 34px;
