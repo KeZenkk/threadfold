@@ -164,6 +164,7 @@ export function bindModelPicker(signal, select, configure) {
   return function update(state, catalog) {
     const wasOpen = picker.matches(':popover-open');
     const savedQuery = wasOpen ? search.value : '';
+    const restoreSearch = wasOpen && document.activeElement === search;
     current = state;
     const { online, modelId, provider, providers: authorized = [], reasoningEffort } = state;
     const providers = [];
@@ -171,11 +172,10 @@ export function bindModelPicker(signal, select, configure) {
     for (const item of catalog) {
       const ids = item.modelIds ?? [item.modelId];
       const local = authorized.find(service => service.provider === item.baseUrl);
-      const mergedIds = local ? [...new Set([...local.modelIds, ...ids])] : ids;
       seen.add(item.baseUrl);
       providers.push({
         provider: item.baseUrl,
-        modelIds: mergedIds,
+        modelIds: ids,
         efforts: item.efforts ?? local?.efforts,
         reasoningEffort: item.reasoningEffort,
         pending: !item.ready && !local,
@@ -241,5 +241,6 @@ export function bindModelPicker(signal, select, configure) {
     list.append(empty);
     picker.replaceChildren(title, search, list, offline, manage, strength, hint);
     if (savedQuery) filter();
+    if (restoreSearch) search.focus({ preventScroll: true });
   };
 }

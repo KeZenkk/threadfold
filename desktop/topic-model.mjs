@@ -114,7 +114,7 @@ export function createTopicModel(publish, optionalPacks = []) {
     notify();
   }
 
-  function select(choice) {
+  function select(choice, catalog) {
     if (!active) return false;
     if (typeof choice === 'boolean') {
       active.online = choice;
@@ -124,12 +124,14 @@ export function createTopicModel(publish, optionalPacks = []) {
       const grant = grants.get(provider);
       if (!grant) return false;
       const { config } = grant.profile;
-      if (!grant.models.has(modelId)) return false;
-      if (modelId !== config.modelId || reasoningEffort !== (config.reasoningEffort ?? null)) {
-        const next = { ...grant.models.get(modelId) };
+      const variants = catalog ?? grant.models;
+      if (variants.get(modelId)?.baseUrl !== provider) return false;
+      if (catalog || modelId !== config.modelId || reasoningEffort !== (config.reasoningEffort ?? null)) {
+        const next = { ...variants.get(modelId) };
         if (reasoningEffort === null) delete next.reasoningEffort;
         else next.reasoningEffort = validateReasoningEffort(reasoningEffort);
         configure(grant, Object.freeze({ ...grant.profile, config: Object.freeze(next) }));
+        grant.models = variants;
         grant.models.set(modelId, grant.profile.config);
       }
       active = grant;

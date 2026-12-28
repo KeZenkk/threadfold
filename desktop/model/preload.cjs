@@ -21,17 +21,17 @@ contextBridge.exposeInMainWorld('modelSetup', {
   folder: () => invoke({ op: 'folder' }),
   note: allow => invoke({ op: allow ? 'allowNote' : 'denyNote' }),
   recall: allow => invoke({ op: allow ? 'allowRecall' : 'denyRecall' }),
-  vcp: (port, diary, token) => invoke({ op: 'allowVcp', port, diary, token }),
+  vcp: (port, diary, token, allowSearch) => invoke({ op: 'allowVcp', port, diary, token, allowSearch }),
   forget: () => invoke({ op: 'forget' }),
   forgetKey: baseUrl => invoke({ op: 'forgetKey', baseUrl }),
   removeProvider: baseUrl => invoke({ op: 'removeProvider', baseUrl }),
   files: () => invoke({ op: 'files' }),
   references: baseUrl => invoke({ op: 'references', baseUrl }),
   resetFiles: () => invoke({ op: 'resetFiles' }),
-  apply: ({ config, models, key, system, remember, rememberKey, suggestTitle, retrieval = false, search = false }) =>
+  apply: ({ config, models, key, system, suggestTitle, retrieval = false, search = false }) =>
     invoke(models === undefined
-      ? { op: 'apply', config, key, system, remember, rememberKey, suggestTitle, retrieval, search }
-      : { op: 'apply', config, models, key, system, remember, rememberKey, suggestTitle, retrieval, search }),
+      ? { op: 'apply', config, key, system, suggestTitle, retrieval, search }
+      : { op: 'apply', config, models, key, system, suggestTitle, retrieval, search }),
   offline: () => invoke({ op: 'offline' }),
   clear: () => invoke({ op: 'clear' }),
 });

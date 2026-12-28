@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { hasImages, isId, isText, sameImages } from './history.mjs';
+import { hasImages, isId, isReplyText, isText, sameImages } from './history.mjs';
 import { respond } from './agent.mjs';
 import { createInk } from './ink.mjs';
 
 // Never forward raw exceptions, response bodies or provider diagnostics.
 const publicFailures = new Set(['OUTPUT_LIMIT', 'CONTEXT_LIMIT', 'INVALID_STREAM',
-  'GATEWAY_ERROR', 'FORBIDDEN', 'INCOMPLETE', 'PROMPT_TIMEOUT', 'PROMPT_UNAVAILABLE',
-  'HTTP_401', 'HTTP_403', 'HTTP_404', 'HTTP_429']);
+  'GATEWAY_ERROR', 'FORBIDDEN', 'INCOMPLETE', 'EMPTY_REPLY', 'PROMPT_TIMEOUT', 'PROMPT_UNAVAILABLE',
+  'INVALID_AGENT', 'INVALID_PROMPT', 'PROMPT_LIMIT', 'PROMPT_CYCLE',
+  'HTTP_400', 'HTTP_401', 'HTTP_403', 'HTTP_404', 'HTTP_408', 'HTTP_413', 'HTTP_422', 'HTTP_429']);
 
 // Private to one bound Run. Acceptance is not an acknowledgement from the server.
 function createInbox(remaining) {
@@ -60,6 +61,9 @@ export function createSession(history, notify = () => {}, executor = respond, de
   const meterScope = Object.freeze({});
   // Only overlay the cloned UI snapshot; never modify persisted turns.
   const failures = new Map();
+  // Ephemeral display only. Bound both the per-frame IPC payload and the topic cache.
+  const traces = new Map();
+  const traceLimit = 65536;
   let active;
   let closing = false;
   function publish(run, type) {
@@ -72,10 +76,13 @@ export function createSession(history, notify = () => {}, executor = respond, de
       runId: run.runId, seq: run.seq, phase: run.phase, text: run.text,
     } : null;
     if (live && run.activity) live.activity = run.activity;
+    if (live && run.reasoning) live.reasoning = run.reasoning;
     if (known !== undefined && known === history.revision) return { revision: known, live };
     const doc = history.read();
     for (const turn of doc.turns) {
       delete turn.failure;
+      delete turn.reasoning;
+      if (traces.has(turn.runId)) turn.reasoning = traces.get(turn.runId);
       if (turn.status === 'failed' && failures.has(turn.runId)) turn.failure = failures.get(turn.runId);
     }
     return { ...doc, live };
@@ -84,6 +91,10 @@ export function createSession(history, notify = () => {}, executor = respond, de
     run.phase = 'saving';
     try {
       await history.finish(run.runId, run.revision, run.status, run.text);
+      if (run.reasoning && run.text && run.status !== 'cancelled') {
+        traces.set(run.runId, run.reasoning);
+        if (traces.size > 12) traces.delete(traces.keys().next().value);
+      }
       run.ink?.settle(run.status === 'completed');
       active = undefined;
       publish(run, 'settled');
@@ -111,10 +122,19 @@ export function createSession(history, notify = () => {}, executor = respond, de
       if (run.activity) activity('');
     };
     signal.addEventListener('abort', interrupt, { once: true });
+    function reasoning(chunk, newStep) {
+      if (!running(run.runId) || !chunk || typeof chunk !== 'string') return;
+      const prior = run.reasoning ?? '';
+      if (prior.length > traceLimit) return;
+      const next = prior + (prior && newStep ? '\n\n' : '') + chunk;
+      run.reasoning = next.length > traceLimit
+        ? next.slice(0, traceLimit).toWellFormed() + '\n…（思考内容过长，已截断）' : next;
+      publish(run, 'text');
+    }
     function delta(chunk, mode) {
       if (!running(run.runId)) return;
       if (typeof chunk !== 'string') return run.controller.abort('invalid');
-      if (run.activity && chunk) run.activity = '';
+      if (run.activity && isReplyText(chunk)) run.activity = '';
       if (mode === 'replace') {
         if (run.text === chunk) return;
         run.text = chunk;
@@ -123,12 +143,12 @@ export function createSession(history, notify = () => {}, executor = respond, de
     }
     try {
       signal.throwIfAborted();
-      const input = { history: history.read(), runId: run.runId, signal, delta, activity, meterScope };
+      const input = { history: history.read(), runId: run.runId, signal, delta, activity, reasoning, meterScope };
       if (run.inbox) input.inbox = run.inbox;
       if (ink) input.ink = run.ink = ink.begin(run.runId, signal);
       const answer = await Promise.race([aborted.promise, execute(input)]);
       signal.throwIfAborted();
-      if (!isText(answer)) throw new Error('INVALID_REPLY');
+      if (!isReplyText(answer)) throw new Error('EMPTY_REPLY');
       run.text = answer;
       run.status = 'completed';
     } catch (error) {
@@ -136,10 +156,11 @@ export function createSession(history, notify = () => {}, executor = respond, de
       if (signal.reason === 'timeout') failures.set(run.runId, 'TIMEOUT');
       else if (!signal.aborted && error instanceof Error) {
         const code = error.message;
-        if (publicFailures.has(code)) failures.set(run.runId, code);
-        else if (typeof code === 'string' && /^HTTP_5\d\d$/.test(code)) failures.set(run.runId, 'HTTP_5XX');
+        if (publicFailures.has(code) || (typeof code === 'string' && /^HTTP_5\d\d$/.test(code))) {
+          failures.set(run.runId, code);
+        }
       }
-      if (run.status === 'cancelled') run.text = '';
+      if (run.status === 'cancelled' || !isReplyText(run.text)) run.text = '';
     } finally {
       run.inbox?.close();
       if (run.activity) activity('');

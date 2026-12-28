@@ -40,12 +40,12 @@ test('optional data yields to whole completed turns, never to failed rows or tem
   assert.equal(full.prompt.content, 'question');
   assert.ok(wire(full).includes(optional));
   assert.deepEqual(full.cuts, []);
-  const tight = render(512, { optional });
+  const tight = render(250, { optional });
   assert.deepEqual(tight.messages.map(row => row.role), ['system', 'user', 'assistant', 'user', 'assistant']);
-  assert.equal(wire(tight), wire(render(512, {})));
+  assert.equal(wire(tight), wire(render(250, {})));
   assert.match(wire(tight), /^question[\s\S]*must/);
   assert.deepEqual(tight.cuts.map(c => c.source), ['optional']);
-  const short = render(256, { optional: 'x' });
+  const short = render(200, { optional: 'x' });
   assert.deepEqual(short.messages.map(row => row.content), ['role', 'recent', [{ type: 'text', text: '乙' }]]);
   assert.deepEqual(short.cuts.map(c => c.source), ['optional', 'history']);
   for (const cut of [...short.cuts, ...tight.cuts]) {
@@ -53,8 +53,24 @@ test('optional data yields to whole completed turns, never to failed rows or tem
     assert.ok(cut.bytes > 0);
     assert.equal(cut.reason, 'CONTEXT_LIMIT');
   }
-  assert.throws(() => render(256, { tail: optional }), /CONTEXT_LIMIT/);
+  assert.ok(wire(render(100, { tail: optional })).includes(optional));
   assert.deepEqual(history, original);
+});
+
+test('ink uses estimated text and image cost, not transport bytes; it cannot displace the question', () => {
+  const row = { role: 'user', content: '墨'.repeat(500) };
+  const ink = { rows: () => [{ row, bytes: Buffer.byteLength(JSON.stringify(row)) + 1 }] };
+  const turns = [{ runId: 'old', status: 'completed', user: 'a', assistant: 'b' },
+    { runId: 'now', status: 'pending', user: 'question', images: [{ mimeType: 'image/png', data: 'A'.repeat(8192) }] }];
+  const messages = [{ role: 'system', content: 'role' }, { role: 'user', content: 'a' },
+    { role: 'assistant', content: 'b' }, { role: 'user', content: [{ type: 'text', text: 'question' },
+      { type: 'image_url', image_url: { url: 'data:image/png;base64,' + turns[1].images[0].data } }] }];
+  for (const limit of [2000, 2600]) {
+    const view = project({ turns }, 'now', { contextWindow: limit }, { system: 'role' }, [], ink);
+    const sent = JSON.parse(view.attachInk(JSON.stringify({ messages }), limit));
+    assert.deepEqual(sent.messages, limit === 2000 ? messages : messages.toSpliced(3, 0, row));
+    assert.deepEqual(view.cuts.map(c => c.source), limit === 2000 ? ['ink'] : []);
+  }
 });
 
 test('tool declarations, escaped data and one continuation share the input budget', () => {
@@ -63,10 +79,10 @@ test('tool declarations, escaped data and one continuation share the input budge
   const render = (optional, tools) => project(history, 'now', { contextWindow: 1024, modelId: 'demo' },
     { system: 'role', optional }, tools);
   assert.match(wire(render('value', [tool])), /value/);
-  assert.equal(wire(render('x'.repeat(500), [tool])), 'question');
-  assert.match(wire(render('x'.repeat(500), [])), /xxx/);
-  assert.equal(wire(render('"'.repeat(200), [tool])), 'question');
-  assert.throws(() => render('', [{ ...tool, description: '字'.repeat(400) }]), /CONTEXT_LIMIT/);
+  assert.equal(wire(render('x'.repeat(2100), [tool])), 'question');
+  assert.match(wire(render('x'.repeat(2100), [])), /xxx/);
+  assert.equal(wire(render('"'.repeat(1200), [tool])), 'question');
+  assert.equal(wire(render('', [{ ...tool, description: '字'.repeat(1400) }])), 'question');
 });
 
 const tray = text => `<---VCP记忆思维区Start--->${text}<---VCP记忆思维区End--->`;

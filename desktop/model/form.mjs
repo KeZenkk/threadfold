@@ -16,8 +16,6 @@ document.addEventListener('keydown', event => {
 });
 const system = byId('system');
 const key = byId('key');
-const remember = byId('remember');
-const rememberKey = byId('rememberKey');
 const forgetKey = byId('forgetKey');
 const removeProviderBtn = byId('removeProvider');
 let savedKeys, temporary;
@@ -42,17 +40,10 @@ function showKey(address) {
   const stored = savedKeys.has(address);
   const local = temporary.has(address);
   key.required = !stored && !local;
-  key.placeholder = local ? '本次会话已授权 · 留空复用' : stored ? '本机已保存 · 留空复用' : '输入密钥 · 默认仅本次会话通用';
+  key.placeholder = stored ? '已保存，留空沿用' : local ? '已连接，留空沿用' : '输入 API 密钥';
   forgetKey.hidden = !stored && !local;
   removeProviderBtn.hidden = !address;
-  rememberKey.checked = remember.disabled = false;
-  byId('keyLabel').textContent = rememberKey.disabled ? '系统加密不可用，仅本次窗口通用' :
-    stored ? (local ? '用当前会话密钥替换本机已存密钥' : '用新密钥替换本机已存密钥') : '本机加密记住密钥和配置（所有助手重启即用）';
 }
-rememberKey.addEventListener('change', () => {
-  remember.disabled = rememberKey.checked;
-  if (rememberKey.checked) remember.checked = true;
-});
 forgetKey.addEventListener('click', async () => {
   const address = provider.value || canonicalAddress(baseUrl.value);
   if (!address || !await run(() => api.forgetKey(address))) return;
@@ -66,7 +57,7 @@ forgetKey.addEventListener('click', async () => {
     byId('state').textContent = data.defaultModel ? '全局默认：' + data.defaultModel.modelId : '离线';
     byId('state').classList.toggle('active', !!data.defaultModel);
   }
-  status.textContent = '已忘记此服务的密钥，并撤销所有话题对此服务的授权。';
+  status.textContent = '已忘记密钥，所有话题已断开此服务。';
 });
 const enteredKey = () => key.value || (key.required ? '' : null);
 const suggestTitle = byId('suggestTitle');
@@ -100,9 +91,9 @@ async function run(action) {
 byId('folder').onclick = () => run(() => api.folder());
 
 function showSources({ tools, memory }) {
-  byId('noteAccess').textContent = tools ? '撤销全文工具' : '授权全文工具';
+  byId('noteAccess').textContent = tools ? '移除笔记' : '选择全文笔记';
   const diary = memory?.port != null;
-  byId('recallAccess').textContent = diary ? '撤销 VCP 日记' : memory ? '撤销关键词记忆' : '授权关键词记忆';
+  byId('recallAccess').textContent = diary ? '断开日记' : memory ? '移除记忆' : '选择关键词记忆';
   byId('diarySettings').hidden = !!memory;
   if (memory) {
     byId('vcp').reset();
@@ -110,7 +101,7 @@ function showSources({ tools, memory }) {
   }
   const hits = memory?.lines;
   const lines = hits == null ? '尚未检索' : hits.length ? `第 ${hits.join('、')} 行` : '未命中';
-  byId('sourceInfo').textContent = [tools && `工具可读取全文：${tools}`,
+  byId('sourceInfo').textContent = [tools && `全文笔记：${tools}`,
     diary ? (memory.allowSearch ? '自动召回和主动检索' : '仅自动召回') + ' · VCP · 127.0.0.1:' + memory.port + ' · ' + memory.name + '（' +
       (memory.unavailable ? '本轮已跳过' : memory.hits == null ? '尚未检索' : '命中 ' + memory.hits + ' 条') + '）'
       : memory && '每轮最多三行：' + memory.name + '（' + lines + '）'].filter(Boolean).join('；');
@@ -138,7 +129,7 @@ byId('vcp').onsubmit = event => {
   event.preventDefault();
   const secret = byId('diaryToken').value;
   byId('diaryToken').value = '';
-  updateSource(() => api.vcp(byId('diaryPort').valueAsNumber, byId('diaryName').value.trim(), secret));
+  updateSource(() => api.vcp(byId('diaryPort').valueAsNumber, byId('diaryName').value.trim(), secret, byId('activeRecall').checked));
 };
 byId('forget').onclick = async () => {
   const result = await run(() => api.forget());
@@ -161,7 +152,10 @@ rows.addEventListener('click', event => {
   const first = rows.querySelector('.model-id');
   first.id = 'modelId';
   first.required = true;
-  if (!rows.querySelector(':checked')) rows.querySelector('input[type=radio]').checked = true;
+  if (!rows.querySelector(':checked')) {
+    rows.querySelector('input[type=radio]').checked = true;
+    applyVariantToInputs(currentCheckedModelId(), { contextWindow: byId('contextWindow').valueAsNumber });
+  }
   next.querySelector('.model-id').focus();
 });
 
@@ -299,7 +293,7 @@ function captureActiveVariant() {
   const cw = byId('contextWindow').valueAsNumber;
   const temp = byId('temperature').value;
   const eff = effort.value;
-  const draft = { contextWindow: Number.isFinite(cw) && cw > 0 ? cw : 32768 };
+  const draft = { contextWindow: Number.isFinite(cw) && cw > 0 ? cw : 1_000_000 };
   if (temp !== '' && Number.isFinite(Number(temp))) draft.temperature = Number(temp);
   if (eff) draft.reasoningEffort = eff;
   variantDrafts.set(id, draft);
@@ -308,7 +302,7 @@ function captureActiveVariant() {
 function applyVariantToInputs(id, fallbackConfig) {
   activeVariantId = id;
   const item = variantDrafts.get(id) ?? fallbackConfig;
-  byId('contextWindow').value = item?.contextWindow ?? 32768;
+  byId('contextWindow').value = item?.contextWindow ?? 1_000_000;
   byId('temperature').value = item?.temperature ?? '';
   effort.value = item?.reasoningEffort ?? '';
 }
@@ -357,26 +351,27 @@ async function init() {
     state.textContent = '读取失败';
     return;
   }
-  const { config, active, agent, topic, providers, local, hasAgent = true, defaultModel } = data;
+  const { config, active, agent, topic, providers, hasAgent = true, defaultModel } = data;
   savedKeys = new Set(data.savedKeys);
   temporary = new Set(data.temporary);
-  rememberKey.disabled = !data.canSaveKey;
+  byId('saveHint').textContent = data.canSaveKey ? '保存后所有助手和话题都能用，重启有效。' : '系统加密不可用，重启后需重填密钥。';
   byId('agent').textContent = agent;
   byId('topic').textContent = data.first ? `${topic}（发送首条消息时创建）` : topic;
+  byId('materials').hidden = !hasAgent;
   byId('folder').hidden = !hasAgent;
   byId('topicExtras').hidden = !hasAgent;
   byId('titleOption').hidden = !data.first;
   byId('apply').textContent = '保存并启用';
-  const readyGlobal = Boolean(active || defaultModel);
-  state.textContent = active ? '本话题已启用' : defaultModel ? `全局默认：${defaultModel.modelId}` : '离线';
+  const readyGlobal = Boolean(active || (!data.explicitOffline && defaultModel));
+  state.textContent = active ? '已连接' : readyGlobal ? `全局默认：${defaultModel.modelId}` : '离线';
   state.classList.toggle('active', readyGlobal);
   byId('offline').hidden = !readyGlobal;
-  const canAuthorizeSources = Boolean((active || (!data.explicitOffline && defaultModel)) && hasAgent && !data.first);
-  if (canAuthorizeSources) {
+  const showTopicSources = Boolean((active || (!data.explicitOffline && defaultModel)) && hasAgent && !data.first);
+  if (showTopicSources) {
     const recipient = data.current ?? config;
     byId('sources').hidden = false;
-    byId('recipient').textContent = recipient ? `当前话题服务：${recipient.modelId} · ${recipient.baseUrl}` :
-      '以下文件快照权限仅针对当前话题，不会跨助手共享。';
+    byId('recipient').textContent = recipient ? `当前模型：${recipient.modelId} · ${recipient.baseUrl}` :
+      '资料仅用于当前话题。';
     showSources(data.sources);
   } else {
     byId('sources').hidden = true;
@@ -386,8 +381,7 @@ async function init() {
     services.clear();
     provider.length = 1; // Keep “新增服务”.
     for (const item of shared) services.set(item.baseUrl, item);
-    for (const item of local) services.set(item.baseUrl, item);
-    if (initial) services.set(initial.baseUrl, initial);
+    if (initial && !services.has(initial.baseUrl)) services.set(initial.baseUrl, initial);
     for (const address of services.keys()) provider.add(new Option(address, address));
   }
   listServices(providers, config);
@@ -408,7 +402,7 @@ async function init() {
     const id = event.target.closest('.model-row').querySelector('.model-id').value.trim();
     const savedItem = data.variants.find(row => row.baseUrl === provider.value && row.modelId === id);
     const svc = services.get(provider.value);
-    const fallback = svc?.modelId === id ? svc : { contextWindow: svc?.contextWindow ?? 32768 };
+    const fallback = svc?.modelId === id ? svc : { contextWindow: svc?.contextWindow ?? 1_000_000 };
     applyVariantToInputs(id, savedItem ?? fallback);
   });
   let selected = provider.value;
@@ -430,7 +424,7 @@ async function init() {
       baseUrl.focus();
     }
     key.value = '';
-    remember.checked = suggestTitle.checked = false;
+    suggestTitle.checked = false;
     const match = services.get(canonicalAddress(baseUrl.value));
     selected = provider.value = match?.baseUrl ?? '';
     if (match) showProvider(match, data.variants);
@@ -471,7 +465,6 @@ async function init() {
     if (!await run(() => api.clear())) return;
     listServices([]);
     selected = provider.value = '';
-    remember.checked = false;
     savedKeys.clear();
     temporary.clear();
     showProvider(null);
@@ -521,8 +514,9 @@ async function finish(action) {
   else if (result) error.textContent = '操作未完成，请重试。';
 }
 
-// Only activating the button grants access; Enter in a credential field must not.
+// Save only on button click, not Enter in a credential field.
 byId('apply').addEventListener('click', () => {
+  if (byId('parameters').querySelector(':invalid')) byId('parameters').open = true;
   if (!form.reportValidity() || !filesMatchAddress()) return;
   captureActiveVariant();
   const ids = new Set();
@@ -539,7 +533,7 @@ byId('apply').addEventListener('click', () => {
   const config = {
     baseUrl: address,
     modelId: chosenId,
-    contextWindow: byId('contextWindow').valueAsNumber,
+    contextWindow: byId('contextWindow').valueAsNumber || 1_000_000,
   };
   if (modelIds.length > 1) config.modelIds = modelIds;
   if (effort.value) config.reasoningEffort = effort.value;
@@ -566,8 +560,6 @@ byId('apply').addEventListener('click', () => {
     ...(models.length ? { models } : {}),
     key: secret,
     system: system.value,
-    remember: remember.checked,
-    rememberKey: rememberKey.checked,
     suggestTitle: suggestTitle.checked,
     retrieval: retrieval.checked,
     search: searchReferences.checked,

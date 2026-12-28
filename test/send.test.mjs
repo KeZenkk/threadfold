@@ -569,6 +569,15 @@ test('resend：失败或中断轮次可一键重发原文与图片；运行中�
     },
   });
   await s.select('A');
+  s.edit('下一问');
+  assert.equal(await s.resend('原问题', [sampleImg]), false);
+  assert.equal(s.state.text, '下一问');
+  assert.equal(s.sends.length, 0);
+  s.edit('');
+  s.setImages([sampleImg]);
+  assert.equal(await s.resend('原问题'), false);
+  assert.deepEqual(s.state.images, [sampleImg]);
+  s.setImages([]);
   await s.resend('帮我看图', [sampleImg]);
   assert.equal(s.sends.length, 1);
   assert.equal(s.sends[0][3], '帮我看图');

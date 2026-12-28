@@ -70,7 +70,7 @@ export function mountPreview(api, signal, sharedTray) {
     note.textContent = '';
     buttons();
     const at = epoch;
-    api.clear().then(ok => { if (ok !== true) throw Error(); }).catch(() => { if (!signal.aborted && at === epoch) note.textContent = '撤权未确认，请关闭窗口。'; });
+    api.clear().then(ok => { if (ok !== true) throw Error(); }).catch(() => { if (!signal.aborted && at === epoch) note.textContent = '未能清除预览，请关闭窗口。'; });
   }
   async function run(task, allowDraft = false) {
     if (busy || (!scope && !(allowDraft && canAttach)) || signal.aborted) return;
@@ -161,13 +161,15 @@ export function mountPreview(api, signal, sharedTray) {
   for (const id of ['clearPreview', 'closeSidePaneBtn']) get(id).addEventListener('click', clearAndClose, { signal });
   signal.addEventListener('abort', () => reset(true), { once: true });
   buttons();
-  const updateScope = (next, hasActiveAgent = Boolean(next)) => {
+  let draftOwner;
+  const updateScope = (next, hasActiveAgent = Boolean(next), owner) => {
     canAttach = hasActiveAgent;
-    if (scope === next) {
+    if (scope === next && (next || draftOwner === owner)) {
       buttons();
       return;
     }
     scope = next;
+    draftOwner = owner;
     reset(false);
   };
   updateScope.syncButtons = buttons;

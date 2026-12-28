@@ -31,10 +31,34 @@ test('stable agent directory, literal renamed identity and one fresh snapshot pe
   await assert.rejects(reopened.snapshot(new AbortController().signal));
 });
 
-test('agent file fails closed on traversal, invalid UTF-8, huge files, links and directory replacement', async t => {
+test('cancel between chunks or replace the open role: never accept a stale snapshot', async t => {
+  const { path, files } = await fixture(t);
+  const handle = await fs.open(path, 'r');
+  const proto = Object.getPrototypeOf(handle);
+  await handle.close();
+  const read = proto.read;
+  const ctrl = new AbortController();
+  let count = 0;
+  const body = 'x'.repeat(200000);
+  await fs.writeFile(path, body);
+  t.mock.method(proto, 'read', async function (...args) {
+    const result = await read.apply(this, args);
+    if (++count === 1) ctrl.abort();
+    else if (count === 2) {
+      await fs.rename(path, path + '.old');
+      await fs.writeFile(path, body);
+    }
+    return result;
+  });
+  await assert.rejects(files.snapshot(ctrl.signal), { name: 'AbortError' });
+  assert.equal(count, 1);
+  await assert.rejects(files.snapshot(new AbortController().signal), /INVALID_AGENT/);
+});
+
+test('agent file fails closed on traversal, invalid UTF-8, links and directory replacement', async t => {
   const { root, id, path, read, files } = await fixture(t);
   await assert.rejects(agentFiles(root, '../escape', () => 'bad'));
-  for (const body of ['', Buffer.from([255]), 'x'.repeat(131073), '{{missing}}']) {
+  for (const body of ['', Buffer.from([255]), Buffer.concat([Buffer.alloc(131072, 65), Buffer.from([0xe4])]), 'x<---VCP记忆思维区Start--->']) {
     await fs.writeFile(path, body);
     await assert.rejects(read());
   }
@@ -47,4 +71,18 @@ test('agent file fails closed on traversal, invalid UTF-8, huge files, links and
   await fs.symlink(target, dir, 'junction');
   await assert.rejects(read());
   await assert.rejects(agentFiles(root, id, () => 'bad'));
+});
+
+test('role Markdown preserves foreign placeholders without resolving files or losing tray boundaries', async t => {
+  const { path, read, rename } = await fixture(t);
+  const tray = text => `<---VCP记忆思维区Start--->${text}<---VCP记忆思维区End--->`;
+  const foreign = '{{missing}} {{插件::参数}} {{path/x}} {{__proto__}} {{未闭合';
+  rename('{{Date}}');
+  await fs.writeFile(path, tray('{{memo}}') + '角色 {{AgentName}} ' + foreign + tray('next {{source}}') + ' {{Time}}');
+  const result = await read();
+  assert.equal(result.tail, '{{memo}}\nnext {{source}}');
+  assert.ok(result.system.startsWith('角色 {{Date}} ' + foreign + ' '));
+  assert.doesNotMatch(result.system, /\{\{Time\}\}|memo|source/);
+  await fs.writeFile(path, '{{missing}}');
+  assert.equal((await read()).system, '{{missing}}');
 });

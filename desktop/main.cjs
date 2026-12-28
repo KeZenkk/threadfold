@@ -81,7 +81,7 @@ async function openWindow(root, displayRoot, modelRoot = root, testDisplay) {
   wc.session.setPermissionCheckHandler(() => false);
   wc.session.setPermissionRequestHandler((_, __, callback) => callback(false));
   const base = new URL('.', url).href;
-  const images = new Set(['portrait.svg', 'svg/acrylic-noise.svg', 'wallpaper/mingyue-abyss-dark.png',
+  const images = new Set(['portrait.svg', 'wallpaper/mingyue-abyss-dark.png',
     'wallpaper/mingyue-shallows-light.png', 'wallpaper/moonfold.svg'].map(name => new URL('assets/' + name, base).href));
   wc.session.webRequest.onBeforeRequest(({ url: target, resourceType }, reply) => {
     const allowed = resourceType === 'mainFrame' ? target === url :

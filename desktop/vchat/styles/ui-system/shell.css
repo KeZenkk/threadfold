@@ -226,26 +226,6 @@
         flex: 0 0 16px;
     }
 
-    /* Special wide capsule button for "CREATE TOPIC" */
-    html .vcp-ui-scope .chat-actions .header-button#currentAgentSettingsBtn {
-        width: auto;
-        min-width: auto;
-        padding: 0 8px;
-        flex-shrink: 0;
-    }
-
-    html .vcp-ui-scope .chat-actions .header-button#currentAgentSettingsBtn svg {
-        width: 40px;
-        height: 18px;
-        flex-shrink: 0;
-        display: block;
-        transform: none;
-    }
-
-    html .vcp-ui-scope .chat-actions .header-button#currentAgentSettingsBtn svg text {
-        transform: translateY(0.3px);
-    }
-
     html .vcp-ui-scope .chat-actions .header-button:hover {
         color: var(--vcp-ui-port-color-ffffff);
         background: var(--vcp-ui-port-color-rgba-255-255-255-0-05);

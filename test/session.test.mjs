@@ -307,3 +307,11 @@ test('history v1 reopens >2 MiB and appends a long 513th pair without losing dat
   assert.equal(doc.turns.at(-1).assistant, answer);
   assert.deepEqual(reopened.receipt(request.requestId, request.user), { runId, revision: 1026, status: 'completed' });
 });
+
+test('local role and template failures are distinct from model errors and never enter history', async t => {
+  const codes = ['INVALID_AGENT', 'INVALID_PROMPT', 'PROMPT_LIMIT', 'PROMPT_CYCLE', 'PROMPT_UNAVAILABLE'];
+  const s = await fixture(t, ({ history }) => { throw Error(codes[history.turns.length - 1]); });
+  for (let i = 0; i < codes.length; i++) { await s.send(input(i * 2)); await s.idle(); }
+  assert.deepEqual(s.snapshot().turns.map(turn => turn.failure), codes);
+  assert.doesNotMatch(await fs.readFile(s.file, 'utf8'), /failure|INVALID_AGENT|PROMPT/);
+});

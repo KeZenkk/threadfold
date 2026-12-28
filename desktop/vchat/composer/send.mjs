@@ -15,12 +15,13 @@ const errors = {
 
 import { sameRowImages } from '../render/bubble.mjs';
 
-function row(scope, runId, role, text, state, prior, activity, failure, images) {
+function row(scope, runId, role, text, state, prior, { activity, failure, images, reasoning } = {}) {
   // select() clears history on scope changes. Never assume a revision is append-only.
   if (prior && prior.runId === runId && prior.role === role && prior.state === state &&
-      prior.text === text && prior.failure === failure && sameRowImages(prior.images, images)) return prior;
+      prior.text === text && prior.reasoning === reasoning && prior.failure === failure && sameRowImages(prior.images, images)) return prior;
   const item = { scope, runId, role, text, state };
   if (activity) item.activity = activity;
+  if (reasoning) item.reasoning = reasoning;
   if (failure) item.failure = failure;
   if (images?.length) item.images = Object.freeze(images.map(img => Object.freeze({ ...img })));
   return Object.freeze(item);
@@ -28,10 +29,10 @@ function row(scope, runId, role, text, state, prior, activity, failure, images) 
 
 function project(scope, turns, prior) {
   const rows = [];
-  for (const { runId, user, images, status, assistant, partial, failure } of turns) {
-    rows.push(row(scope, runId, 'user', user, status, prior[rows.length], undefined, failure, images));
+  for (const { runId, user, images, status, assistant, partial, failure, reasoning } of turns) {
+    rows.push(row(scope, runId, 'user', user, status, prior[rows.length], { failure, images }));
     const text = status === 'completed' ? assistant : partial;
-    if (text) rows.push(row(scope, runId, 'assistant', text, status, prior[rows.length]));
+    if (text) rows.push(row(scope, runId, 'assistant', text, status, prior[rows.length], { reasoning }));
   }
   return Object.freeze(rows);
 }
@@ -75,10 +76,11 @@ export function createSend(fold, onState, onRows, { splitDraft = false } = {}) {
     readError = '';
     const stageChanged = previous?.runId !== live?.runId || previous?.phase !== live?.phase;
     if (stageChanged) operation = null;
-    if (changed || stageChanged || previous?.text !== live?.text || previous?.activity !== live?.activity) {
+    if (changed || stageChanged || previous?.text !== live?.text || previous?.activity !== live?.activity ||
+        previous?.reasoning !== live?.reasoning) {
       const last = history.at(-1);
       if (showsDraft(last, live)) {
-        const tail = row(scope, live.runId, 'assistant', live.text, live.phase, undefined, live.activity);
+        const tail = row(scope, live.runId, 'assistant', live.text, live.phase, undefined, live);
         if (splitDraft) onRows(history, tail);
         else onRows(Object.freeze(history.concat(tail)));
       } else if (changed || showsDraft(last, previous)) {
@@ -264,6 +266,8 @@ export function createSend(fold, onState, onRows, { splitDraft = false } = {}) {
 
   async function resend(text = '', nextImages) {
     if (!current || disposed) return;
+    // Never replace a newer draft or an unconfirmed send with an old request.
+    if (current.text || current.images?.length || current.sending) return false;
     const normalized = Array.isArray(nextImages)
       ? nextImages.slice(0, 8).map(({ name, mimeType, data }) => Object.freeze({ name, mimeType, data }))
       : [];
@@ -275,5 +279,5 @@ export function createSend(fold, onState, onRows, { splitDraft = false } = {}) {
     if (canSend()) await send();
   }
 
-  return { select, compose, edit, setImages, send, resend, forget: key => drafts.delete(key), stop: () => operate('stop', 'running'), retry: () => operate('retry', 'unsaved'), dispose };
+  return { get page() { return generation; }, select, compose, edit, setImages, send, resend, forget: key => drafts.delete(key), stop: () => operate('stop', 'running'), retry: () => operate('retry', 'unsaved'), dispose };
 }

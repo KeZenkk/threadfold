@@ -97,7 +97,7 @@ test('已打开图片和工作区时只发送原文；增量替换为唯一终�
   const { runId, delta } = input;
   const { requestId } = input.history.turns[0];
   assert.deepEqual(commands.filter(c => c.op === 'send'), [{ v: 1, scope, op: 'send', requestId, revision: 0, user }]);
-  assert.deepEqual(Object.keys(input).sort(), ['activity', 'delta', 'history', 'meterScope', 'runId', 'signal']);
+  assert.deepEqual(Object.keys(input).sort(), ['activity', 'delta', 'history', 'meterScope', 'reasoning', 'runId', 'signal']);
   assert.equal(typeof input.activity, 'function');
   assert(!Object.hasOwn(request, 'activity'));
   // H2 meters are keyed by identity, never by a topic ID, path or message.
@@ -112,6 +112,12 @@ test('已打开图片和工作区时只发送原文；增量替换为唯一终�
     assert.ok(!JSON.stringify(request).includes(token), '预览不得进入模型请求');
   }
   assert.equal(view.state.text, '');
+  assert(!Object.hasOwn(request, 'reasoning'));
+  input.reasoning('片段一', true);
+  await t.waitFor(() => assert.equal(view.rows.at(-1).reasoning, '片段一'));
+  input.reasoning('片段二');
+  await t.waitFor(() => assert.equal(view.rows.at(-1).reasoning, '片段一片段二'));
+  assert.equal(view.rows.at(-1).text, '');
   delta('临');
   delta('时');
   await t.waitFor(() => assert.equal(view.rows.at(-1).text, '临时'));
@@ -121,9 +127,10 @@ test('已打开图片和工作区时只发送原文；增量替换为唯一终�
   await phase('idle');
   assert.deepEqual(view.rows, [
     { scope, runId, role: 'user', text: user, state: 'completed' },
-    { scope, runId, role: 'assistant', text: '校正后的终稿', state: 'completed' },
+    { scope, runId, role: 'assistant', text: '校正后的终稿', state: 'completed', reasoning: '片段一片段二' },
   ]);
   assert.equal(history.read().turns[0].assistant, '校正后的终稿');
+  assert.doesNotMatch(JSON.stringify(history.read()), /片段一|reasoning/);
   assert.equal(view.state.text, '下一稿');
   assert.equal(view.state.canSend, true);
 });

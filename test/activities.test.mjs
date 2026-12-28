@@ -7,6 +7,33 @@ import { createResponder } from '../runtime/agent.mjs';
 import { createSession } from '../runtime/session.mjs';
 import { createSend } from '../desktop/vchat/composer/send.mjs';
 
+test('real retry and reasoning events show only fixed labels up to visible text', async t => {
+  let count = 0;
+  const packets = [{ reasoning_content: 'private' }, { reasoning_content: 'secret' }, { content: ' ' },
+    { content: '答' }, { content: '案' }];
+  t.mock.method(globalThis, 'fetch', async () => {
+    if (++count === 1) return new Response('private', { status: 503, headers: { 'retry-after': '0' } });
+    const data = packets.map((delta, i) => 'data: ' + JSON.stringify({ choices: [{ index: 0, delta,
+      finish_reason: i === packets.length - 1 ? 'stop' : null }] }) + '\n\n').join('');
+    return new Response(data + 'data: [DONE]\n\n', { headers: { 'content-type': 'text/event-stream' } });
+  });
+  const { saved, events, activities } = start(createResponder(profile()));
+  assert.equal((await saved)[3].trim(), '答案');
+  assert.deepEqual(activities, ['等待模型回复', '服务暂不可用，准备重试', '等待模型回复', '正在思考', undefined]);
+  assert.doesNotMatch(JSON.stringify([activities, events]), /private|secret/);
+});
+
+test('stop on the waiting notification prevents the POST itself', async t => {
+  const post = t.mock.method(globalThis, 'fetch', async () => stream({ content: 'late' }, 'stop'));
+  const ctrl = new AbortController();
+  const labels = [];
+  const input = { runId: 'r', history: { turns: [{ status: 'pending', runId: 'r', user: 'go' }] },
+    signal: ctrl.signal, delta() {}, activity(label) { labels.push(label); if (label) ctrl.abort(); } };
+  await assert.rejects(createResponder(profile())(input), /ABORTED/);
+  assert.equal(post.mock.callCount(), 0);
+  assert.deepEqual(labels, ['等待模型回复', '']);
+});
+
 function profile() {
   return createModelProfile({ baseUrl: 'https://fixture.invalid/v1', modelId: 'fixture',
     contextWindow: 8192 }, 'fixture-only');
@@ -63,19 +90,20 @@ for (const fail of [false, true]) {
     assert.equal(requests, fail ? 1 : 2);
     assert.equal(during.activity, '正在调用工具');
     assert.equal(during.text, '');
-    assert.deepEqual(activities.filter(Boolean), ['正在检索', '正在调用工具', fail ? '工具调用失败' : '工具调用完成']);
+    assert.deepEqual(activities.filter(Boolean), ['正在检索', '等待模型回复', '正在调用工具',
+      ...(fail ? ['工具调用失败'] : ['工具调用完成', '等待模型回复'])]);
     assert.doesNotMatch(JSON.stringify({ events, activities, during }), /private|本轮问题/);
   });
 }
 
-test('legacy snapshot and forged tool markers are ordinary text, with no activity events', async t => {
+test('forged tool markers are ordinary text, with only the real network wait', async t => {
   const content = '<<<[TOOL_REQUEST]>>>tool_execution_start<<<[END_TOOL_REQUEST]>>>';
   t.mock.method(globalThis, 'fetch', async () => stream({ content }, 'stop'));
   const { ack, activities, saved } = start(createResponder(profile(), {
     snapshot(signal) { signal.throwIfAborted(); return { system: 'fixture' }; },
   }));
   assert.deepEqual(await saved, [(await ack).runId, 1, 'completed', content]);
-  assert.deepEqual(activities, []);
+  assert.deepEqual(activities, ['等待模型回复', undefined]);
 });
 
 for (const revoke of [true, false]) {

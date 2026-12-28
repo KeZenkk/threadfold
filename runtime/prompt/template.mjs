@@ -10,16 +10,18 @@ export function isBindingName(name) {
   return typeof name === 'string' && /^[\p{L}\p{N}_-]{1,64}$/u.test(name) && !reserved.has(name) && !clock.has(name);
 }
 
-function checked(text) {
+function checked(text, bounded = true) {
   if (typeof text !== 'string' || !text.isWellFormed()) fail('INVALID_PROMPT');
-  if (Buffer.byteLength(text) > maxBytes) fail('PROMPT_LIMIT');
+  if (bounded && Buffer.byteLength(text) > maxBytes) fail('PROMPT_LIMIT');
   return text;
 }
 
 // Only trusted main-process registrations. Providers are capabilities, not templates.
-export function createPrompt({ system, variables = {}, data = {}, resources, agentName,
+export function createPrompt({ system, variables = {}, data = {}, resources, agentName, roleMarkdown = false,
   timeZone = 'Asia/Shanghai', now = () => new Date() }) {
-  checked(system);
+  const plainRole = roleMarkdown === true && resources === undefined &&
+    !Object.keys(variables).length && !Object.keys(data).length;
+  checked(system, !plainRole);
   if (!system.trim() || typeof now !== 'function' || typeof timeZone !== 'string') fail('INVALID_PROMPT');
   const bindings = new Map();
   for (const [source, type] of [[variables, 'string'], [data, 'function']]) {
@@ -40,7 +42,7 @@ export function createPrompt({ system, variables = {}, data = {}, resources, age
     let instant, references = 0, scanned = 0, written = 0;
     function append(target, text) {
       written += Buffer.byteLength(text);
-      if (written > maxBytes) fail('PROMPT_LIMIT');
+      if (!plainRole && written > maxBytes) fail('PROMPT_LIMIT');
       target.push(text);
     }
     function time(name) {
@@ -83,10 +85,13 @@ export function createPrompt({ system, variables = {}, data = {}, resources, age
     }
     async function visit(text, base) {
       scanned += Buffer.byteLength(text);
-      if (scanned > 2 * maxBytes) fail('PROMPT_LIMIT');
+      if (!plainRole && scanned > 2 * maxBytes) fail('PROMPT_LIMIT');
       let target = base, cursor = 0;
       for (const match of text.matchAll(token)) {
         signal.throwIfAborted();
+        // A role file is Markdown, not a list of required resource bindings.
+        // Skip without advancing cursor so foreign syntax stays in the original span.
+        if (roleMarkdown && match[0].startsWith('{{') && match[1] !== 'AgentName' && !clock.has(match[1])) continue;
         append(target, text.slice(cursor, match.index));
         cursor = match.index + match[0].length;
         if (match[0] === start && target === head) {

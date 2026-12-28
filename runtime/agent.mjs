@@ -2,7 +2,7 @@ import { runAgentLoop } from '@earendil-works/pi-agent-core';
 import { pendingTurn, project } from './context.mjs';
 import { offlineProvider } from './provider.mjs';
 import { chatProvider } from './chat-provider.mjs';
-import { isText } from './history.mjs';
+import { isReplyText } from './history.mjs';
 import { createRequestMeter } from './request-meter.mjs';
 import { bindAbilities, createToolRun, ReaderStop } from './run-tools.mjs';
 
@@ -44,7 +44,7 @@ export function createResponder(profile, prompt, onReport, abilities = [], fold)
       toolRun = catalog.size ? createToolRun(catalog, profile, input.runId, fold) : null;
       projection = project(input.history, input.runId, profile.config, snapshot, toolRun?.tools, input.ink);
       meter = measure?.(input.meterScope, input.runId, projection.cuts);
-      transport = provider.transport(signal, meter, toolRun, projection);
+      transport = provider.transport(signal, meter, toolRun, projection, activity);
       const text = await run({ ...input, signal, activity }, projection, { model: provider.model, stream: transport.stream }, toolRun, transport.turns);
       outcome = 'completed';
       return text;
@@ -57,7 +57,8 @@ export function createResponder(profile, prompt, onReport, abilities = [], fold)
         input.delta(error.message, 'replace');
         return error.message;
       }
-      throw new Error(projection.failure ?? transport.failure() ?? (error?.message === 'OUTPUT_LIMIT' ? 'OUTPUT_LIMIT' : 'INCOMPLETE'));
+      const reason = ['OUTPUT_LIMIT', 'EMPTY_REPLY'].includes(error?.message) ? error.message : 'INCOMPLETE';
+      throw new Error(projection.failure ?? transport.failure() ?? reason);
     } finally {
       signal.removeEventListener('abort', clear);
       clear();
@@ -67,13 +68,15 @@ export function createResponder(profile, prompt, onReport, abilities = [], fold)
   };
 }
 
-async function run({ signal, delta, activity, inbox, ink }, { messages, prompt, transformContext, cuts }, { model, stream }, toolRun, turns) {
+async function run({ signal, delta, activity, reasoning, inbox, ink }, { messages, prompt, transformContext, cuts }, { model, stream }, toolRun, turns) {
+  let visible = false, thinking = false;
   const result = await runAgentLoop([prompt], { messages, tools: toolRun?.tools ?? [] }, {
     model, transformContext: toolRun ? items => toolRun.project(transformContext ? transformContext(items) : items) : transformContext,
     convertToLlm: items => items, toolExecution: 'sequential',
     finishTurn: turns && (turn => turns.finish(turn, inbox)),
     getSteeringMessages: inbox && turns?.steering,
     prepareNextTurn: ({ context }) => {
+      visible = thinking = false;
       delta('', 'replace');
       return toolRun?.prepare(context);
     },
@@ -101,7 +104,20 @@ async function run({ signal, delta, activity, inbox, ink }, { messages, prompt, 
       }
     }
     const part = event.assistantMessageEvent;
-    if (event.type === 'message_update' && part?.type === 'text_delta' && !signal.aborted) delta(part.delta);
+    if (event.type !== 'message_update' || signal.aborted) return;
+    if (part?.type === 'thinking_delta' && typeof part.delta === 'string' && part.delta) {
+      // Only the provider's display text. Never forward signatures or tool metadata.
+      if (!visible && !thinking) activity?.('正在思考');
+      reasoning?.(part.delta, !thinking);
+      thinking = true;
+    }
+    if (part?.type === 'text_delta') {
+      if (!visible && isReplyText(part.delta)) {
+        visible = true;
+        activity?.('');
+      }
+      delta(part.delta);
+    }
   }, signal, stream);
   signal.throwIfAborted();
   const final = result.at(-1);
@@ -115,6 +131,6 @@ async function run({ signal, delta, activity, inbox, ink }, { messages, prompt, 
     if (part.type !== 'text' || typeof part.text !== 'string') throw new Error('INCOMPLETE');
     text += part.text;
   }
-  if (!isText(text)) throw new Error('INCOMPLETE');
+  if (!isReplyText(text)) throw new Error('EMPTY_REPLY');
   return text;
 }

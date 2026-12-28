@@ -1,24 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
-import { once } from 'node:events';
-import { createServer } from 'node:http';
 import { createTopicModel } from '../desktop/topic-model.mjs';
-import { createModelProfile } from '../runtime/model-profile.mjs';
 import { createPrompt } from '../runtime/prompt/template.mjs';
-
-const frame = (content, finish_reason) => 'data: ' + JSON.stringify({
-  choices: [{ index: 0, delta: { content }, finish_reason }],
-}) + '\n\n';
-const toolCall = (index, id, name, args) => ({
-  index, id, type: 'function', function: { name, arguments: JSON.stringify(args) },
-});
-const toolReply = (...tool_calls) => 'data: ' + JSON.stringify({
-  choices: [{ index: 0, delta: { tool_calls }, finish_reason: 'tool_calls' }],
-}) + '\n\n';
-const done = 'data: [DONE]\n\n';
-const toolNames = req => req.tools.map(tool => tool.function.name).sort();
-const lastToolReceipt = req => req.messages.filter(m => m.role === 'tool').at(-1);
+import { done, frame, input, lastToolReceipt, loopback, toolCall, toolNames, toolReply } from './fixtures/topic-loop.mjs';
 
 const note = {
   name: 'sample.md',
@@ -29,29 +13,6 @@ const note = {
     read: () => 'NOTE_ONLY',
   },
 };
-
-async function loopback(t, reply) {
-  const requests = [];
-  const server = createServer(async (req, res) => {
-    let body = '';
-    req.setEncoding('utf8');
-    for await (const chunk of req) body += chunk;
-    requests.push(JSON.parse(body));
-    res.writeHead(200, { 'content-type': 'text/event-stream' });
-    reply(res, requests.length);
-  });
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  t.after(() => { server.close(); server.closeAllConnections(); });
-  const baseUrl = `http://127.0.0.1:${server.address().port}/v1`;
-  const profile = modelId => createModelProfile({ baseUrl, modelId, contextWindow: 4096, maxTokens: 64 }, 'test-only');
-  return { requests, profile };
-}
-
-function input(user) {
-  const runId = randomUUID();
-  return { runId, delta: () => {}, signal: AbortSignal.timeout(4000), history: { turns: [{ runId, user, status: 'pending' }] } };
-}
 
 function syntheticMemory(extra = {}) {
   const calls = [];

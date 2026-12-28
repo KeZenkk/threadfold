@@ -39,7 +39,7 @@ function samePayloads(left, right) {
 
 export function images(root, onChange) {
   let cards = [];
-  let syncEpoch = 0;
+  let syncEpoch = 0, restoring;
   function list() {
     return cards.map(entry => entry.payload);
   }
@@ -86,6 +86,8 @@ export function images(root, onChange) {
     }
   }
   async function add({ name, dataUrl }, valid = () => true) {
+    if (restoring) await restoring.promise;
+    if (!valid()) return;
     if (cards.length >= MAX_IMAGES) throw new Error('LIMIT');
     const comma = dataUrl.indexOf(',');
     const header = comma > 0 ? dataUrl.slice(0, comma) : '';
@@ -104,6 +106,8 @@ export function images(root, onChange) {
     sync(true);
   }
   async function addFile(file, valid = () => true) {
+    if (restoring) await restoring.promise;
+    if (!valid()) return;
     if (cards.length >= MAX_IMAGES) throw new Error('LIMIT');
     if (!file || file.size === 0 || file.size > MAX_IMAGE_BYTES) throw new Error('SIZE');
     const name = (file.name && file.name.trim()) || `粘贴图片-${cards.length + 1}.png`;
@@ -125,13 +129,20 @@ export function images(root, onChange) {
     cards = [];
   }
   async function set(items = []) {
-    if (samePayloads(list(), items)) return;
+    if (restoring && samePayloads(restoring.items, items)) return restoring.promise;
+    if (!restoring && samePayloads(list(), items)) return;
+    // A switch to an empty draft must also cancel the previous decode.
     const token = ++syncEpoch;
+    restoring = undefined;
     disposeCards();
-    if (!items.length) {
-      sync(false);
-      return;
-    }
+    sync(false);
+    if (!items.length) return;
+    const promise = restore(items, token);
+    restoring = { items, promise };
+    try { await promise; }
+    finally { if (token === syncEpoch) restoring = undefined; }
+  }
+  async function restore(items, token) {
     const built = [];
     for (const item of items.slice(0, MAX_IMAGES)) {
       try {
@@ -155,6 +166,7 @@ export function images(root, onChange) {
     full: () => cards.length >= MAX_IMAGES,
     clear(silent = false) {
       syncEpoch++;
+      restoring = undefined;
       disposeCards();
       sync(!silent);
     },

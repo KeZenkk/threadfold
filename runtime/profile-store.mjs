@@ -1,6 +1,7 @@
 import { constants as fsConstants, promises as fs } from 'node:fs';
 import path from 'node:path';
 import { TextDecoder, types } from 'node:util';
+import { ownData, plainKeys } from './own-data.mjs';
 import { isBindingName } from './prompt/template.mjs';
 import { createModelProfile, normalizeBaseUrl } from './model-profile.mjs';
 
@@ -22,81 +23,29 @@ function preserveStorageError(error) {
   fail('SETTINGS_STORAGE');
 }
 
-function isPlainObject(value) {
-  if (value === null || typeof value !== 'object') return false;
-  try {
-    if (types.isProxy(value)) return false;
-    const prototype = Object.getPrototypeOf(value);
-    return prototype === Object.prototype || prototype === null;
-  } catch {
-    return false;
-  }
-}
-
 function ownDataSnapshot(value, allowedKeys, exactCount) {
-  if (!isPlainObject(value)) fail('INVALID_SETTINGS');
-  let keys;
-  try {
-    keys = Reflect.ownKeys(value);
-  } catch {
-    fail('INVALID_SETTINGS');
-  }
+  const keys = plainKeys(value, 'INVALID_SETTINGS');
   if (exactCount !== undefined && keys.length !== exactCount) fail('INVALID_SETTINGS');
   const snapshot = Object.create(null);
   for (const key of keys) {
     if (typeof key !== 'string' || !allowedKeys.has(key)) fail('INVALID_SETTINGS');
-    let descriptor;
-    try {
-      descriptor = Object.getOwnPropertyDescriptor(value, key);
-    } catch {
-      fail('INVALID_SETTINGS');
-    }
-    if (!descriptor || !descriptor.enumerable || !Object.hasOwn(descriptor, 'value')
-      || Object.hasOwn(descriptor, 'get') || Object.hasOwn(descriptor, 'set')) {
-      fail('INVALID_SETTINGS');
-    }
-    snapshot[key] = descriptor.value;
+    snapshot[key] = ownData(value, key, 'INVALID_SETTINGS');
   }
   return snapshot;
 }
 
 function snapshotArray(value, parse, keyOf, maxLength) {
-  if (types.isProxy(value) || !Array.isArray(value) || (maxLength !== undefined && value.length > maxLength)) {
-    fail('INVALID_SETTINGS');
-  }
-  let keys;
-  try {
-    keys = Reflect.ownKeys(value);
-  } catch {
-    fail('INVALID_SETTINGS');
-  }
+  if (types.isProxy(value) || !Array.isArray(value) || value.length > maxLength) fail('INVALID_SETTINGS');
+  // Each index must exist below. Only 'length' may remain besides those indices.
+  if (Reflect.ownKeys(value).length !== value.length + 1) fail('INVALID_SETTINGS');
   const snapshot = new Array(value.length);
   const seen = new Set();
-  for (const key of keys) {
-    if (key === 'length') continue;
-    if (typeof key !== 'string' || !/^(0|[1-9]\d*)$/u.test(key)) fail('INVALID_SETTINGS');
-    const index = Number(key);
-    if (!Number.isSafeInteger(index) || index < 0 || index >= value.length || String(index) !== key) {
-      fail('INVALID_SETTINGS');
-    }
-    let descriptor;
-    try {
-      descriptor = Object.getOwnPropertyDescriptor(value, key);
-    } catch {
-      fail('INVALID_SETTINGS');
-    }
-    if (!descriptor || !descriptor.enumerable || !Object.hasOwn(descriptor, 'value')
-      || Object.hasOwn(descriptor, 'get') || Object.hasOwn(descriptor, 'set')) {
-      fail('INVALID_SETTINGS');
-    }
-    const item = parse(descriptor.value);
+  for (let index = 0; index < value.length; index++) {
+    const item = parse(ownData(value, index, 'INVALID_SETTINGS'));
     const identity = keyOf(item);
     if (seen.has(identity)) fail('INVALID_SETTINGS');
     seen.add(identity);
     snapshot[index] = item;
-  }
-  for (let index = 0; index < value.length; index += 1) {
-    if (!Object.hasOwn(snapshot, index)) fail('INVALID_SETTINGS');
   }
   return Object.freeze(snapshot);
 }
@@ -147,7 +96,8 @@ function listProviders(settings) {
 function savedDocument(previous, { config, aliases, models }) {
   if (models || previous?.models) {
     // A provider-only save must not overwrite other models at the same address.
-    const retained = models ? previous?.providers ?? [] : [previous.config, ...previous.models];
+    const retained = models ? (previous?.providers ?? []).filter(item => item.baseUrl !== config.baseUrl)
+      : [previous.config, ...previous.models];
     if (!retained.length) return { version: 2, config, models, aliases };
     const selected = modelKey(config);
     const byModel = new Map((models ?? []).map(item => [modelKey(item), item]));

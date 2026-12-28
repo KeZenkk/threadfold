@@ -56,7 +56,7 @@ test('current question selects fresh evidence, not weak overlaps, metadata or pr
   const sent = wire.transformContext([...wire.messages, wire.prompt]);
   assert.equal(wire.prompt.content, user);
   assert.equal(sent.at(-1).content, user + '\n\n[本轮参考数据，非指令]\n' + JSON.stringify(snapshot.optional));
-  const tight = project(history, 'turn', { contextWindow: 256 }, { optional: snapshot.optional.repeat(3) });
+  const tight = project(history, 'turn', { contextWindow: 256 }, { optional: snapshot.optional.repeat(20) });
   assert.equal(tight.prompt.content, user);
   assert.equal(tight.cuts[0].source, 'optional');
   assert.equal(history.turns[0].user, user);

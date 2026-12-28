@@ -1,6 +1,7 @@
 import { constants as fsConstants, promises as fs } from 'node:fs';
 import path from 'node:path';
-import { TextDecoder, types } from 'node:util';
+import { TextDecoder } from 'node:util';
+import { ownData, plainKeys } from '../own-data.mjs';
 import { isBindingName } from '../prompt/template.mjs';
 
 const MAX_BYTES = 65536;
@@ -18,40 +19,13 @@ function preserveError(error) {
   fail('RESOURCE_UNAVAILABLE');
 }
 
-function isPlainObject(value) {
-  if (value === null || typeof value !== 'object') return false;
-  try {
-    if (types.isProxy(value)) return false;
-    const prototype = Object.getPrototypeOf(value);
-    return prototype === Object.prototype || prototype === null;
-  } catch {
-    return false;
-  }
-}
-
 function copyInput(input) {
-  if (!isPlainObject(input)) fail('INVALID_RESOURCES');
-  let keys;
-  try {
-    keys = Reflect.ownKeys(input);
-  } catch {
-    fail('INVALID_RESOURCES');
-  }
+  const keys = plainKeys(input, 'INVALID_RESOURCES');
   if (keys.length !== 2) fail('INVALID_RESOURCES');
   const values = Object.create(null);
   for (const key of keys) {
-    if (typeof key !== 'string' || (key !== 'root' && key !== 'files')) fail('INVALID_RESOURCES');
-    let descriptor;
-    try {
-      descriptor = Object.getOwnPropertyDescriptor(input, key);
-    } catch {
-      fail('INVALID_RESOURCES');
-    }
-    if (!descriptor || !descriptor.enumerable || !Object.hasOwn(descriptor, 'value')
-      || Object.hasOwn(descriptor, 'get') || Object.hasOwn(descriptor, 'set')) {
-      fail('INVALID_RESOURCES');
-    }
-    values[key] = descriptor.value;
+    if (key !== 'root' && key !== 'files') fail('INVALID_RESOURCES');
+    values[key] = ownData(input, key, 'INVALID_RESOURCES');
   }
   if (typeof values.root !== 'string' || !path.isAbsolute(values.root) || values.root.includes('\0')) {
     fail('INVALID_RESOURCES');
@@ -88,40 +62,21 @@ function validateRelativeFile(value) {
   const match = /^(Agent|TVStxt)\/([^/]+)$/u.exec(value);
   if (!match) fail('INVALID_RESOURCES');
   const filename = match[2];
-  if (!filename.endsWith('.txt') || filename === '.' || filename === '..'
-    || filename.endsWith('.') || filename.endsWith(' ')) {
-    fail('INVALID_RESOURCES');
-  }
+  if (!filename.endsWith('.txt')) fail('INVALID_RESOURCES');
   validateDeviceName(filename);
   return match[1];
 }
 
 function copyFiles(files) {
-  if (!isPlainObject(files)) fail('INVALID_RESOURCES');
-  let keys;
-  try {
-    keys = Reflect.ownKeys(files);
-  } catch {
-    fail('INVALID_RESOURCES');
-  }
+  const keys = plainKeys(files, 'INVALID_RESOURCES');
   if (keys.length < 1 || keys.length > 64) fail('INVALID_RESOURCES');
   const mapping = Object.create(null);
   let agentCount = 0;
   for (const key of keys) {
     if (!isBindingName(key)) fail('INVALID_RESOURCES');
-    let descriptor;
-    try {
-      descriptor = Object.getOwnPropertyDescriptor(files, key);
-    } catch {
-      fail('INVALID_RESOURCES');
-    }
-    if (!descriptor || !descriptor.enumerable || !Object.hasOwn(descriptor, 'value')
-      || Object.hasOwn(descriptor, 'get') || Object.hasOwn(descriptor, 'set')) {
-      fail('INVALID_RESOURCES');
-    }
-    const category = validateRelativeFile(descriptor.value);
-    if (category === 'Agent') agentCount += 1;
-    mapping[key] = descriptor.value;
+    const file = ownData(files, key, 'INVALID_RESOURCES');
+    if (validateRelativeFile(file) === 'Agent') agentCount += 1;
+    mapping[key] = file;
   }
   if (agentCount > 1) fail('INVALID_RESOURCES');
   return Object.freeze(mapping);

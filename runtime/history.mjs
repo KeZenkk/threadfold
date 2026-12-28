@@ -4,6 +4,9 @@ import { join } from 'node:path';
 
 export const isId = value => typeof value === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value);
 export const isText = value => typeof value === 'string' && /\S/.test(value);
+// Keep the v1 history reader compatible with old turns. New answers need
+// something beyond whitespace, controls and invisible formatting characters.
+export const isReplyText = value => typeof value === 'string' && /[^\s\p{Cc}\p{Default_Ignorable_Code_Point}]/u.test(value);
 const IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
 export const isImage = value => Boolean(
   value && typeof value === 'object' && !Array.isArray(value) &&

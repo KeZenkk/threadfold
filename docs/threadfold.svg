@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="324" viewBox="0 0 1200 324" role="img" aria-labelledby="title desc">
+  <title id="title">Threadfold · 折页</title>
+  <desc id="desc">一张向右渐渐展开的蓝色经折纸。金线穿过旧稿的折痕，在亮页上绕了个弯，停在笔尖。</desc>
+  <defs>
+    <linearGradient id="night" x2="1" y2=".25">
+      <stop stop-color="#0b1929"/><stop offset=".65" stop-color="#143448"/><stop offset="1" stop-color="#0a1c2a"/>
+    </linearGradient>
+    <linearGradient id="ridge">
+      <stop stop-color="#22526a"/><stop offset="1" stop-color="#6fb9c9"/>
+    </linearGradient>
+    <linearGradient id="valley">
+      <stop stop-color="#32657e"/><stop offset=".8" stop-color="#16384e"/><stop offset="1" stop-color="#102f43"/>
+    </linearGradient>
+    <linearGradient id="paper" x2="1" y2=".35">
+      <stop stop-color="#64aabc"/><stop offset=".28" stop-color="#a5dce2"/><stop offset="1" stop-color="#e8f5ee"/>
+    </linearGradient>
+    <linearGradient id="brass" x2=".3" y2="1">
+      <stop stop-color="#ffe3a4"/><stop offset=".55" stop-color="#df9c4e"/><stop offset="1" stop-color="#97602e"/>
+    </linearGradient>
+    <pattern id="grid" width="42" height="42" patternUnits="userSpaceOnUse">
+      <path d="M42 0H0V42" fill="none" stroke="#9ce5eb" stroke-opacity=".09"/>
+    </pattern>
+    <g id="script" fill="none" stroke="#dcffff" stroke-width="2" stroke-linecap="round" opacity=".38">
+      <path d="M0 0h40m-40 12h31m-31 12h37m-37 12h18M0 105h35m-35 12h25"/>
+    </g>
+  </defs>
+  <path fill="url(#night)" d="M0 0h1200v324H0z"/>
+  <path fill="url(#grid)" d="M0 0h1200v324H0z"/>
+  <path fill="#061521" opacity=".6" d="M76 266l66-42 66 42 84-48 84 48 105-54 105 54 157-66 338 42 44 44-347-40-173 64-112-48-105 37-90-40-84 36-70-36-67 27z"/>
+  <g stroke="#8bd4de" stroke-width="1.3" stroke-linejoin="round">
+    <path fill="url(#ridge)" d="M76 116l66-42v150l-66 42z"/>
+    <path fill="url(#valley)" d="M142 74l66 42v150l-66-42z"/>
+    <path fill="url(#ridge)" d="M208 116l84-48v150l-84 48z"/>
+    <path fill="url(#valley)" d="M292 68l84 48v150l-84-48z"/>
+    <path fill="url(#ridge)" d="M376 116l105-54v150l-105 54z"/>
+    <path fill="url(#valley)" d="M481 62l105 54v150l-105-54z"/>
+    <path fill="url(#ridge)" d="M586 116l157-66v150l-157 66z"/>
+    <path fill="url(#paper)" d="M743 50l338 42v150l-338-42z"/>
+  </g>
+  <use href="#script" transform="matrix(1 -.636 0 1 89 124)"/>
+  <use href="#script" transform="matrix(1.32 -.754 0 1 222 126)"/>
+  <use href="#script" transform="matrix(1.7 -.874 0 1 395 123)"/>
+  <use href="#script" transform="matrix(2.55 -1.072 0 1 612 121)"/>
+  <path d="M776 85l117 14m-117-1 83 10m-83 68 245 30" stroke="#39758a" stroke-opacity=".32" stroke-width="2.5" fill="none"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M-4 192C38 157 43 219 76 194L142 152 208 194 292 146 376 194 481 140 586 194 743 128" stroke="#ffc675" stroke-width="3.4"/>
+    <path d="M743 128C809 136 842 191 898 149C940 117 870 108 876 145C881 176 937 175 971 145" stroke="#94511f" stroke-width="3.4"/>
+  </g>
+  <g fill="#ffe5ad"><circle cx="142" cy="152" r="4"/><circle cx="292" cy="146" r="4"/><circle cx="481" cy="140" r="4"/><circle cx="743" cy="128" r="4"/></g>
+  <g transform="translate(971 145) rotate(-34)">
+    <path fill="#0b2637" opacity=".18" d="M0 0l48-9h92l-6 16-78 19z"/>
+    <path fill="url(#brass)" stroke="#834f27" d="M0 0Q24-4 40-17l21 6v22l-21 6Q24 4 0 0Z"/>
+    <path stroke="#523e32" stroke-width="1.7" d="M0 0h31"/><circle fill="#523e32" cx="31" r="3.8"/>
+    <path fill="#102c42" stroke="#427089" d="M53-14l33-3h95q20 0 21 17-1 17-21 17H86l-33-3z"/>
+    <path stroke="#6291a5" stroke-width="2" fill="none" d="M66-9l22-2h90"/>
+    <path fill="url(#brass)" d="M52-15h7v30h-7zM84-17h4v34h-4z"/>
+  </g>
+</svg>

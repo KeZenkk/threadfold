@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { approveNote } from '../desktop/note-tool.mjs';
+import { pickNote } from '../desktop/note-tool.mjs';
 
-test('note: reject ambiguous picks, invalid files and stale confirmation', async t => {
+test('note: reject ambiguous picks, invalid files and cancelled pick, no second prompt', async t => {
   const root = await mkdtemp(join(tmpdir(), 'fold-note-'));
   t.after(() => rm(root, {recursive:true, force:true}));
   const id = new AbortController().signal;
@@ -14,7 +14,7 @@ test('note: reject ambiguous picks, invalid files and stale confirmation', async
   await writeFile(other, 'example');
   let paths = [file];
   const dialog = {showOpenDialog:async()=>({filePaths:paths}), showMessageBox:()=>assert.fail('unexpected confirmation')};
-  const run = (signal = id) => approveNote(null, dialog, 'fixture', 'endpoint', signal, 'tools');
+  const run = (signal = id) => pickNote(null, dialog, signal, 'tools');
   for (const text of ['  ', 'x'.repeat(65537)]) {
     await writeFile(file, text);
     await assert.rejects(run(), /UNAVAILABLE/);
@@ -26,10 +26,11 @@ test('note: reject ambiguous picks, invalid files and stale confirmation', async
   paths = [file];
   await writeFile(file, 'x'.repeat(65536));
   const pending = new AbortController();
-  dialog.showMessageBox = async () => { pending.abort(); return {response:1}; };
+  const pick = dialog.showOpenDialog;
+  dialog.showOpenDialog = async () => { pending.abort(); return {filePaths: paths}; };
   assert.equal(await run(pending.signal), undefined);
   assert.ok(pending.signal.aborted);
-  dialog.showMessageBox = () => ({response:1});
+  dialog.showOpenDialog = pick;
   const { reader } = await run();
   await writeFile(file, 'changed');
   assert.equal(reader.read({}, id), 'x'.repeat(65536));

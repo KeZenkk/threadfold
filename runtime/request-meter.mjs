@@ -42,6 +42,7 @@ export function createRequestMeter(report) {
         if (foldedGroups !== undefined) request.fold = { foldedGroups, requestBytes: Buffer.byteLength(body) };
         requests.push(request);
       },
+      retry() { request.attempts = (request.attempts ?? 1) + 1; },
       event(chunk) {
         if (request && chunk?.usage != null) request.usage = readUsage(chunk.usage);
       },
@@ -52,6 +53,7 @@ export function createRequestMeter(report) {
         if (outcome === 'completed' && scope) previous.set(scope, requests[0].hashes);
         for (const [index, { hashes, common, usage, fold }] of requests.entries()) {
           const sample = { runId, outcome, hop: index + 1, messages: hashes.length, commonMessages: common, usage, ...fold };
+          if (requests[index].attempts) sample.attempts = requests[index].attempts;
           if (index === 0 && cuts.length) {
             sample.cuts = Object.freeze(cuts.map(({ source, bytes, reason }) => Object.freeze({ source, bytes, reason })));
           }

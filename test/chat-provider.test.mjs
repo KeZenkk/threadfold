@@ -15,6 +15,7 @@ import { projectAbility } from '../runtime/adapters/project.mjs';
 import { bindAbilities, createToolRun } from '../runtime/run-tools.mjs';
 import { createResponder } from '../runtime/agent.mjs';
 import { createPrompt } from '../runtime/prompt/template.mjs';
+import { agentFiles } from '../runtime/prompt/agent.mjs';
 import { createSession } from '../runtime/session.mjs';
 import { openHistory } from '../runtime/history.mjs';
 
@@ -62,6 +63,31 @@ async function drain(stream, reason) {
   return events;
 }
 
+test('two 503 responses with SSE bodies fail once and never pollute the next run', async t => {
+  const { profile, requests } = await fixture(t, (res, n) => {
+    res.writeHead(n <= 2 ? 503 : 200, { 'content-type': 'text/event-stream' });
+    res.end(frame(n <= 2 ? 'private-upstream' : 'ok', 'stop') + 'data: [DONE]\n\n');
+  });
+  const dir = await mkdtemp(join(tmpdir(), 'fold-503-'));
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5 }));
+  const history = await openHistory(join(dir, 'topic'));
+  const session = createSession(history, undefined, createResponder(profile));
+  t.after(() => session.close());
+  async function ask(user) {
+    assert.ok((await session.send({ requestId: randomUUID(), user, revision: history.revision })).runId);
+    await t.waitFor(() => assert.equal(session.snapshot().live, null), { interval: 5, timeout: 4000 });
+  }
+  await ask('first question');
+  assert.equal(requests.length, 2);
+  assert.equal(session.snapshot().turns[0].failure, 'HTTP_503');
+  assert.doesNotMatch(JSON.stringify(session.snapshot()), /private-upstream/);
+  await ask('second question');
+  assert.equal(requests.length, 3);
+  assert.equal(history.read().turns[1].assistant, 'ok');
+  assert.doesNotMatch(JSON.stringify(history.read()), /private-upstream|HTTP_503/);
+  assert.doesNotMatch(JSON.stringify(requests[2].body), /private-upstream|first question|HTTP_503/);
+});
+
 test('Pi sends a single bound POST; fragmented UTF-8 and SSE settle once', { timeout: 6000 }, async t => {
   const { start, requests } = await fixture(t, res => {
     res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8' });
@@ -82,7 +108,93 @@ test('Pi sends a single bound POST; fragmented UTF-8 and SSE settle once', { tim
     messages: [{ role: 'user', content: '你好' }], temperature: 0 });
 });
 
-for (const status of [307, 401, 429, 503]) {
+test('503 then success: one frozen input, one logical hop, two attempts and one usage', async t => {
+  const { profile, requests } = await fixture(t, (res, n) => {
+    if (n === 1) return res.writeHead(503, { 'retry-after': '0' }).end('private');
+    replyStream(res, frame('ok', 'stop') + 'data: {"choices":[],"usage":{"prompt_tokens":12}}\n\n');
+  });
+  const reports = [];
+  const snapshot = t.mock.fn(() => ({ system: 'role' }));
+  assert.equal(await createResponder(profile, { snapshot }, r => reports.push(r))(toolInput()), 'ok');
+  assert.equal(snapshot.mock.callCount(), 1);
+  assert.equal(requests.length, 2);
+  assert.deepEqual(requests[1].body, requests[0].body);
+  assert.deepEqual(reports.map(r => [r.hop, r.attempts, r.usage.input]), [[1, 2, 12]]);
+});
+
+test('503 respects retry policy and preserves final HTTP status', async t => {
+  const { profile, requests } = await fixture(t, (res, i) => {
+    res.writeHead(i === 5 ? 502 : 503, [null, { 'retry-after': '60' }, { 'retry-after': 'oops' },
+      { 'x-should-retry': 'false' }, { 'retry-after': new Date(0).toUTCString() }, {}][i]).end();
+  });
+  for (const code of [503, 503, 503, 502]) await assert.rejects(createResponder(profile)(toolInput()), { message: 'HTTP_' + code });
+  assert.equal(requests.length, 5);
+});
+
+for (const revoke of [false, true]) {
+  test('interrupt 503 backoff: ' + (revoke ? 'revoke' : 'stop'), { timeout: 2500 }, async t => {
+    const { profile, requests } = await fixture(t, res => res.writeHead(503, { 'retry-after': '9' }).end());
+    const ctrl = new AbortController();
+    const pending = createResponder(profile)(toolInput(ctrl.signal));
+    await t.waitFor(() => assert.equal(requests.length, 1));
+    await new Promise(resolve => setTimeout(resolve, 80));
+    if (revoke) profile.revoke(); else ctrl.abort();
+    await assert.rejects(pending, { message: revoke ? 'FORBIDDEN' : 'ABORTED' });
+    assert.equal(requests.length, 1);
+  });
+}
+
+test('never retry a 503 following a tool execution or an uncertain EOF', async t => {
+  const { profile, requests } = await fixture(t, (res, i) => {
+    if (i === 1) return replyStream(res, packet({ tool_calls: [call('a')] }, 'tool_calls'));
+    if (i === 2) return res.writeHead(503).end();
+    res.writeHead(200, { 'content-type': 'text/event-stream' }).end(frame('partial'));
+  });
+  const read = t.mock.fn(() => 'result');
+  await assert.rejects(createResponder(profile, undefined, undefined, [reader(read)])(toolInput()), /HTTP_503/);
+  assert.equal(read.mock.callCount(), 1);
+  await assert.rejects(createResponder(profile)(toolInput()), /INCOMPLETE/);
+  assert.equal(requests.length, 3);
+});
+
+test('stop before headers closes the socket and an ambiguous disconnect never retries', { timeout: 4000 }, async t => {
+  const closed = Promise.withResolvers();
+  const { profile, requests } = await fixture(t, (res, i) => {
+    if (i === 1) res.once('close', closed.resolve);
+    else res.destroy();
+  });
+  const ctrl = new AbortController();
+  const run = createResponder(profile);
+  const answer = run(toolInput(ctrl.signal));
+  await t.waitFor(() => assert.equal(requests.length, 1));
+  ctrl.abort();
+  await assert.rejects(answer, /ABORTED/);
+  await closed.promise;
+  await assert.rejects(run(toolInput()), /INCOMPLETE/);
+  assert.equal(requests.length, 2);
+});
+
+test('SDK header timer retires before real headers; only chat opts out of both Undici waits', async t => {
+  const { channel } = await import('node:diagnostics_channel');
+  const ch = channel('undici:request:create');
+  const samples = [];
+  const record = ({ request }) => samples.push([request.headersTimeout, request.bodyTimeout]);
+  ch.subscribe(record);
+  t.after(() => ch.unsubscribe(record));
+  const timer = globalThis.setTimeout;
+  let timers = 0;
+  t.mock.method(globalThis, 'setTimeout', (fn, ms, ...args) => timer(fn, ms === 600000 ? (++timers, 15) : ms, ...args));
+  const { profile } = await fixture(t, res => timer(() => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    res.write(frame('a'));
+    timer(() => res.end(frame('b', 'stop') + 'data: [DONE]\n\n'), 60);
+  }, 60));
+  assert.equal(await createResponder(profile)(toolInput()), 'ab');
+  assert.equal(timers, 1);
+  assert.deepEqual(samples, [[0, 0]]);
+});
+
+for (const status of [307, 401, 429, 500, 502, 504]) {
   test(`HTTP ${status}: no follow, retries or raw error disclosure`, { timeout: 6000 }, async t => {
     const { start, requests } = await fixture(t, res => {
       res.writeHead(status, { location: '/other', 'retry-after': '0' });
@@ -219,6 +331,17 @@ test('Session → Pi → HTTP: stable prefix, one user, failed partial only on d
     [['completed', '答1'], ['failed', undefined], ['completed', '答3']]);
 });
 
+test('desktop defaults: text and image input, 1M context and 128k catalog output without a wire ceiling', async t => {
+  const { requests, profile } = await fixture(t, res => replyStream(res, frame('ok', 'stop')));
+  const custom = createModelProfile({ ...profile.config, contextWindow: 1_000_000 }, 'test-only');
+  const { model } = chatProvider(custom);
+  assert.equal(model.contextWindow, 1_000_000);
+  assert.equal(model.maxTokens, 128_000);
+  assert.deepEqual(model.input, ['text', 'image']);
+  assert.equal(await createResponder(custom)(toolInput()), 'ok');
+  assert.equal(requests.length, 1);
+});
+
 test('legacy 512 does not reserve input space or cap the response', async t => {
   const { requests, profile } = await fixture(t, res => replyStream(res, frame('ok', 'stop')));
   const legacy = createModelProfile({ ...profile.config, contextWindow: 1024, maxTokens: 512 }, 'test-only');
@@ -242,14 +365,16 @@ test('lost or ambiguous leaf anchor blocks even a well-formed fallback POST', as
   assert.equal(requests.length, 0);
 });
 
-test('escaped input exceeds the plain serialized window before POST; optional data yields', async t => {
+test('escaped text and 334k Chinese characters reach HTTP unchanged; optional data yields', async t => {
   const { requests, profile } = await fixture(t, res => replyStream(res, frame('ok', 'stop')));
-  const small = createModelProfile({ ...profile.config, contextWindow: 1024 }, 'test-only');
-  const run = createResponder(small, { snapshot: () => ({ optional: '"'.repeat(220) }) });
-  await assert.rejects(run(toolInput(undefined, '"'.repeat(800))), /CONTEXT_LIMIT/);
-  assert.equal(requests.length, 0);
-  assert.equal(await run(toolInput()), 'ok');
-  assert.equal(requests[0].body.messages.at(-1).content, 'go');
+  for (const [contextWindow, text] of [[1024, '"'.repeat(4000)], [1_000_000, '海'.repeat(334000)]]) {
+    const model = createModelProfile({ ...profile.config, contextWindow }, 'test-only');
+    const run = createResponder(model, { snapshot: () => ({ optional: '雪'.repeat(2000) }) });
+    assert.equal(await run(toolInput(undefined, text)), 'ok');
+    const received = requests.at(-1).body.messages.at(-1).content;
+    if (contextWindow === 1024) assert.equal(received, text);
+    else assert.ok(received.startsWith(text + '\n') && received.includes('雪'));
+  }
 });
 
 test('concurrent identical input does not mix snapshots across runs', async t => {
@@ -275,7 +400,7 @@ test('budget keeps whole recent turns; invalid, aborted and revoked requests nev
   });
   const runId = randomUUID();
   const input = { runId, signal: AbortSignal.timeout(4000), delta() {}, history: { turns: [
-    { status: 'completed', user: 'old', assistant: '旧'.repeat(1800) },
+    { status: 'completed', user: 'old', assistant: '旧'.repeat(4800) },
     { status: 'completed', user: 'a', assistant: 'b' },
     { status: 'pending', user: 'c', runId },
   ] } };
@@ -288,7 +413,7 @@ test('budget keeps whole recent turns; invalid, aborted and revoked requests nev
   profile.revoke();
   await assert.rejects(respond(input), { message: 'FORBIDDEN' });
   input.history.turns.at(-1).user = '超'.repeat(1800);
-  await assert.rejects(respond(input), /CONTEXT_LIMIT/);
+  await assert.rejects(respond(input), /FORBIDDEN/);
   assert.equal(requests.length, 1);
 });
 
@@ -332,7 +457,7 @@ test('projection reports only the cost of discarded material on the first hop', 
   const { requests, profile } = await fixture(t, (res, i) => replyStream(res, i === 1
     ? packet({ tool_calls: [call('x')] }, 'tool_calls') : frame('answer', 'stop')));
   const reports = [];
-  const prompt = { snapshot: () => ({ optional: 'PRIVATE'.repeat(700) }) };
+  const prompt = { snapshot: () => ({ optional: 'PRIVATE'.repeat(3000) }) };
   const run = createResponder(profile, prompt, r => reports.push(r), [reader(() => 'ok')]);
   await run(toolInput());
   assert.equal(requests.length, 2);
@@ -344,22 +469,36 @@ test('projection reports only the cost of discarded material on the first hop', 
   assert.doesNotMatch(JSON.stringify([requests, reports]), /PRIVATE/);
 });
 
-test('wrong run never resolves a prompt; oversized tray and revoked resource never dispatch', async t => {
-  const { requests, profile } = await fixture(t, res => res.end());
+test('wrong run never resolves a prompt; mandatory tray is sent once before revocation', async t => {
+  const { requests, profile } = await fixture(t, res => replyStream(res, frame('ok', 'stop')));
   const lifetime = new AbortController();
   let reads = 0;
-  const resources = { signal: lifetime.signal, async read() { reads++; return 'x'.repeat(4000); } };
+  const resources = { signal: lifetime.signal, async read() { reads++; return '海'.repeat(5000); } };
   const run = createResponder(profile, createPrompt({ system: 'A' + tray('{{VarBig}}'), resources }));
   const runId = randomUUID();
   const input = { runId, signal: AbortSignal.timeout(4000), delta() {},
     history: { turns: [{ status: 'pending', runId, user: 'test' }] } };
   await assert.rejects(run({ ...input, runId: randomUUID() }), /INVALID_PREFIX/);
   assert.equal(reads, 0);
-  await assert.rejects(run(input), /CONTEXT_LIMIT/);
+  assert.equal(await run(input), 'ok');
+  assert.ok(requests[0].body.messages.at(-1).content.includes('海'.repeat(5000)));
   lifetime.abort();
   await assert.rejects(run(input), /FORBIDDEN/);
   assert.equal(reads, 1);
-  assert.equal(requests.length, 0);
+  assert.equal(requests.length, 1);
+});
+
+test('large ordinary role crosses UTF-8 chunk boundaries and reaches HTTP intact; recursive templates stay bounded', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'tf-role-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const role = await agentFiles(root, randomUUID(), () => 'test');
+  const text = '海'.repeat(70000) + '{{unbound}}';
+  await writeFile(join(await role.check(), 'system.md'), text + '{{AgentName}}' + tray('must'));
+  assert.throws(() => createPrompt({ system: text }), /PROMPT_LIMIT/);
+  const { requests, profile } = await fixture(t, res => replyStream(res, frame('ok', 'stop')));
+  assert.equal(await createResponder(profile, role)(toolInput()), 'ok');
+  assert.equal(requests[0].body.messages[0].content, text + 'test');
+  assert.match(requests[0].body.messages[1].content, /must/);
 });
 
 async function roleFiles(t) {
@@ -528,6 +667,8 @@ test('reasoning alongside text: only visible text streams, persists and replays'
     assert.equal(turn.status, i < 2 ? 'completed' : 'failed');
     if (i < 2) assert.equal(turn.assistant, 'OK');
     if (i === 1) assert.equal(chunks.join(''), 'OKOK');
+    if (i === 2) assert.equal(turn.failure, 'EMPTY_REPLY');
+    if (i === 3) assert.equal(turn.failure, 'OUTPUT_LIMIT');
   }
   assert.equal(requests.length, 4);
   assert.deepEqual(requests[1].body.messages[2], { role: 'assistant', content: 'OK' });
@@ -753,10 +894,10 @@ test('VAbility: revoking the profile aborts an in-flight reader synchronously', 
 
 test('VAbility: drop only optional recall when the new definition fills the window', async t => {
   const pack = { ...reader(() => 'unused'), loaded: false };
-  pack.readers[0].description = 'x'.repeat(1800);
+  pack.readers[0].description = '字'.repeat(2400);
   const { profile, requests } = await fixture(t, (res, i) => replyStream(res,
     i === 1 ? toolReply(ability('a', 'load', 'notes')) : frame('ok', 'stop')));
-  const snapshot = t.mock.fn(() => ({ tail: 'required', optional: 'recall' + 'y'.repeat(2200) }));
+  const snapshot = t.mock.fn(() => ({ tail: 'required', optional: 'recall' + '雪'.repeat(2000) }));
   const reports = [];
   const run = createResponder(profile, { snapshot }, r => reports.push(r), [pack]);
   assert.equal(await run(toolInput()), 'ok');
@@ -771,12 +912,13 @@ test('VAbility: drop only optional recall when the new definition fills the wind
   assert.doesNotMatch(JSON.stringify(reports), /recall|required/);
 });
 
-test('VAbility: unloaded definitions do not cost first-hop budget; oversized load never gets a second POST', async t => {
+test('VAbility: unloaded definitions do not cost first-hop budget; large loaded tools reach the next POST', async t => {
   const pack = { ...reader(() => 'unused'), loaded: false };
-  pack.readers[0].description = 'x'.repeat(4096);
-  const { profile, requests } = await fixture(t, res => replyStream(res, toolReply(ability('a', 'load', 'notes'))));
-  await assert.rejects(createResponder(profile, undefined, undefined, [pack])(toolInput()), /CONTEXT_LIMIT/);
-  assert.equal(requests.length, 1);
+  pack.readers[0].description = '字'.repeat(4096);
+  const { profile, requests } = await fixture(t, (res, i) => replyStream(res, i === 1 ? toolReply(ability('a', 'load', 'notes')) : frame('ok', 'stop')));
+  assert.equal(await createResponder(profile, undefined, undefined, [pack])(toolInput()), 'ok');
+  assert.equal(requests.length, 2);
+  assert.deepEqual(names(requests[1]), ['peek', 'vability']);
 });
 const call = (id, index = 0, args = '{ }') => ({ index, id, type: 'function', function: { name: 'peek', arguments: args } });
 function replyStream(res, data) {
@@ -957,7 +1099,7 @@ test('revocation after POST but before reader dispatch blocks the read and conti
   });
   let reads = 0;
   const execute = createResponder(profile, undefined, undefined, [reader(() => { reads++; return 'private-value'; })]);
-  await assert.rejects(execute(toolInput()), { message: 'INCOMPLETE' });
+  await assert.rejects(execute(toolInput()), { message: 'FORBIDDEN' });
   assert.equal(reads, 0);
   assert.equal(requests.length, 1);
 });
@@ -980,16 +1122,17 @@ test('no implicit tools; invalid, incomplete or duplicate calls never run; error
   assert.doesNotMatch(JSON.stringify(requests), /private-fault/);
 });
 
-test('reader cancellation, budget and authorization changes prevent the next POST', { timeout: 7000 }, async t => {
-  const { requests, profile } = await fixture(t, res => replyStream(res,
+test('reader cancellation and authorization changes prevent the next POST', { timeout: 7000 }, async t => {
+  const { requests, profile } = await fixture(t, (res, i, body) => replyStream(res, body.messages.length > 2 ? frame('ok', 'stop') :
     packet({ reasoning_content: 'private-state', tool_calls: [call('x')] }, 'tool_calls')));
   const ctrl = new AbortController();
   const run = read => createResponder(profile, undefined, undefined, [reader(read)]);
   await assert.rejects(run(() => { ctrl.abort(); return new Promise(() => {}); })(toolInput(ctrl.signal)), { message: 'ABORTED' });
-  await assert.rejects(run(() => 'x'.repeat(4096))(toolInput()), { message: 'CONTEXT_LIMIT' });
+  assert.equal(await run(() => 'x'.repeat(4096))(toolInput()), 'ok');
+  assert.ok(requests[2].body.messages.at(-1).content.includes('x'.repeat(4096)));
   await assert.rejects(run(() => { profile.revoke(); return 'private-value'; })(toolInput()), { message: 'FORBIDDEN' });
-  assert.equal(requests.length, 3);
-  assert.doesNotMatch(JSON.stringify(requests), /private-/);
+  assert.equal(requests.length, 4);
+  assert.doesNotMatch(JSON.stringify(requests.filter((_, i) => i !== 2)), /private-/);
 });
 
 
@@ -1170,17 +1313,24 @@ test('steering cancelled in flight is indeterminate, never silently retried', { 
   assert.deepEqual(await ack.delivery, { delivered: null, user: 'in-flight' });
 });
 
-for (const invalid of ['empty calls', 'oversized']) {
-  test(`steering never bypasses ${invalid}`, { timeout: 6000 }, async t => {
+for (const large of [false, true]) {
+  test(large ? 'long steering survives the wire' : 'steering never bypasses empty calls', { timeout: 6000 }, async t => {
     const first = Promise.withResolvers();
     const { session, runId, requests, idle } = await lifecycle(t, (res, i) => {
-      if (i === 1) first.resolve(res); else replyStream(res, frame('unexpected', 'stop'));
+      if (i === 1) first.resolve(res); else replyStream(res, frame('final', 'stop'));
     }, 1);
     const res = await first.promise;
-    const user = invalid === 'oversized' ? 'x'.repeat(5000) : 'correct';
+    const user = large ? '海'.repeat(5000) : 'correct';
     const ack = session.steer({ runId, inputId: randomUUID(), user });
-    replyStream(res, frame('candidate', invalid === 'oversized' ? 'stop' : 'tool_calls'));
+    replyStream(res, frame('candidate', large ? 'stop' : 'tool_calls'));
     await idle();
+    if (large) {
+      assert.equal(requests.length, 2);
+      assert.equal(requests[1].body.messages.at(-1).content, user);
+      assert.equal(session.snapshot().turns[0].status, 'completed');
+      assert.equal((await ack.delivery).delivered, true);
+      return;
+    }
     assert.equal(requests.length, 1);
     assert.equal(session.snapshot().turns[0].status, 'failed');
     assert.deepEqual(await ack.delivery, { delivered: false, user });
@@ -1341,7 +1491,7 @@ test('Vision image blocks serialize into OpenAI image_url data URIs across histo
 
 test('vision: a new capability can displace recall but never an image or the original question', async t => {
   const pack = { ...reader(() => 'unused'), loaded: false };
-  pack.readers[0].description = 'x'.repeat(930);
+  pack.readers[0].description = '字'.repeat(2400);
   const { profile, requests } = await fixture(t, (res, i) => replyStream(res,
     i === 1 ? toolReply(ability('a', 'load', 'notes')) : frame('ok', 'stop')));
   const snapshot = () => ({ tail: 'required', optional: 'recall' + 'y'.repeat(1100) });

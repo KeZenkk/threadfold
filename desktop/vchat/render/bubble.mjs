@@ -6,18 +6,29 @@
 const failureLabels = new Map(Object.entries({
     OUTPUT_LIMIT: '服务端输出已达上限，回复被截断',
     CONTEXT_LIMIT: '上下文不足，请缩短输入或调整模型参数',
+    HTTP_400: '请求参数不被接受，请检查模型、思考强度和附件',
+    HTTP_408: '服务端等待超时，请稍后重试',
+    HTTP_413: '请求过大，请减少附件或缩短输入',
+    HTTP_422: '模型不支持当前请求，请检查参数和附件',
     HTTP_401: '认证失败，请检查密钥',
     HTTP_403: '服务拒绝访问，请检查权限',
     HTTP_404: '未找到接口或模型，请检查配置',
     HTTP_429: '请求受限，请稍后重试或检查额度',
-    HTTP_5XX: '模型服务出错，请稍后重试',
+    HTTP_502: '网关收到无效响应',
+    HTTP_503: '模型服务暂时不可用',
+    HTTP_504: '网关等待上游超时',
     GATEWAY_ERROR: '中转服务未完成回复',
     INVALID_STREAM: '响应格式不符，请检查接口',
     INCOMPLETE: '回复不完整，请重试',
-    FORBIDDEN: '授权已失效，请重新授权',
+    FORBIDDEN: '连接已断开，请重新选择模型',
     TIMEOUT: '等待响应超时，请重试',
-    PROMPT_TIMEOUT: '读取角色资料超时',
-    PROMPT_UNAVAILABLE: '角色资料不可用，请检查配置',
+    EMPTY_REPLY: '模型结束了回复，但没有返回正文',
+    PROMPT_TIMEOUT: '未发送：读取角色资料超时',
+    PROMPT_UNAVAILABLE: '未发送：模板引用的资料不可用，请检查文件或变量名',
+    INVALID_AGENT: '未发送：无法读取角色目录中的 system.md，请检查文件和 UTF-8 编码',
+    INVALID_PROMPT: '未发送：请检查角色或模板是否为空、记忆区标记是否配对',
+    PROMPT_LIMIT: '未发送：角色或模板展开过长，或引用过多',
+    PROMPT_CYCLE: '未发送：模板存在循环引用',
 }));
 
 const stateLabels = {
@@ -29,6 +40,8 @@ const stateLabels = {
     saving: '保存中',
     unsaved: '未保存'
 };
+
+export const visibleText = /[^\s\p{Cc}\p{Default_Ignorable_Code_Point}]/u;
 
 export function createMessageSkeleton(document, row) {
     const messageItem = document.createElement('div');
@@ -118,27 +131,82 @@ export function disposeMessageMedia(messageItem) {
     }
 }
 
+// Only mount the provider's plain text on explicit disclosure. One node per
+// bubble survives activity changes, partial updates and the Markdown commit.
+function showReasoning(body, row) {
+    let panel = body.parentElement.querySelector(':scope > .reply-reasoning');
+    if (!row.reasoning || !visibleText.test(row.reasoning)) {
+        panel?.remove();
+        return false;
+    }
+    const active = row.activity === '正在思考';
+    if (!panel) {
+        const doc = body.ownerDocument;
+        panel = doc.createElement('details');
+        panel.className = 'reply-reasoning';
+        const summary = doc.createElement('summary');
+        const content = doc.createElement('div');
+        content.className = 'reasoning-text';
+        content.dir = 'auto';
+        content.tabIndex = 0;
+        panel.append(summary, content);
+        body.before(panel);
+        panel.addEventListener('toggle', () => syncReasoning(panel));
+    }
+    const summary = panel.firstElementChild;
+    const title = active ? '正在思考' : '思考过程';
+    if (summary.textContent !== title) summary.textContent = title;
+    summary.classList.toggle('message-activity', active);
+    panel.reasoning = row.reasoning;
+    if (panel.open) syncReasoning(panel);
+    return active;
+}
+
+function syncReasoning(panel) {
+    const box = panel.lastElementChild;
+    if (!panel.open) return box.replaceChildren();
+    const node = box.firstChild;
+    const value = panel.reasoning;
+    if (node?.data === value) return;
+    const follow = node && box.scrollHeight - box.clientHeight - box.scrollTop < 24;
+    if (node && value.startsWith(node.data)) node.appendData(value.slice(node.length));
+    else box.textContent = value;
+    if (follow) box.scrollTop = box.scrollHeight;
+}
+
 export function setMessageState(messageItem, row, previous) {
     // 活动独立于 Markdown 正文和聊天模式会隐藏的名字栏。
-    if (row.activity || previous?.activity) {
+    if (row.activity || previous?.activity || row.reasoning || previous?.reasoning) {
         const body = messageItem.querySelector('.md-content');
-        let status = previous?.activity && body.previousElementSibling;
-        if (row.activity) {
+        const summarized = showReasoning(body, row);
+        let status = body.parentElement.querySelector(':scope > .message-activity');
+        if (row.activity && !summarized) {
             if (!status) {
                 status = messageItem.ownerDocument.createElement('small');
                 status.className = 'message-activity';
                 status.setAttribute('role', 'status');
                 body.before(status);
             }
-            if (previous?.activity !== row.activity) status.textContent = row.activity;
-        } else status.remove();
-        const hidden = !!row.activity && !row.text;
+            if (status.textContent !== row.activity) status.textContent = row.activity;
+        } else status?.remove();
+        const hidden = !!row.activity && !visibleText.test(row.text);
         if (body.hidden !== hidden) body.hidden = hidden;
     }
     if (previous?.state === row.state && previous.failure === row.failure) return;
-    const hint = row.state === 'failed' ? failureLabels.get(row.failure) : undefined;
+    let hint = row.state === 'failed' ? failureLabels.get(row.failure) : undefined;
+    if (row.state === 'failed' && typeof row.failure === 'string' && /^HTTP_5\d\d$/.test(row.failure)) {
+        hint = (hint ?? '模型服务出错') + '（HTTP ' + row.failure.slice(5) + '），请稍后重试';
+    }
     messageItem.dataset.state = row.state;
     // pending 由活动回答显示进度；切到 completed 时清除旧说明，不改正文。
-    messageItem.querySelector('.message-state').textContent = row.role === 'assistant' && row.state === 'failed'
+    const label = messageItem.querySelector('.message-state');
+    if (row.state === 'failed') {
+        messageItem.querySelector('.md-content').after(label);
+        label.setAttribute('role', 'status');
+    } else if (previous?.state === 'failed') {
+        label.removeAttribute('role');
+        messageItem.querySelector('.name-time-block').append(label);
+    }
+    label.textContent = row.role === 'assistant' && row.state === 'failed'
         ? '回复未完成 · 已保留收到的内容' : hint ?? stateLabels[row.state] ?? '';
 }

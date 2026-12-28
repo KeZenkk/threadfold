@@ -19,12 +19,14 @@ const wait = (win, condition) => js(win, `(async () => {
 const requests = [], referenceTurns = [], nativeTurns = [], queries = [];
 const longQuestion = '长问'.repeat(6000), longReply = '长答'.repeat(7000);
 const defaultRole = name => `你是${name}。用用户使用的语言回答，明确区分事实和推测。\n`;
+const releaseThinking = Promise.withResolvers();
 const releaseFirstText = Promise.withResolvers();
 const first = Promise.withResolvers();
 const frame = (content, finish_reason, usage) => 'data: ' + JSON.stringify({
   choices: [{ index: 0, delta: { content }, finish_reason }], usage,
 }) + '\n\n';
 const listings = [];
+const emptyProbes = [];
 const breakStream = Promise.withResolvers();
 const burst = Array.from({ length: 480 }, (_, i) => `第${i}片潮汐观测记录${i % 8 === 7 ? '\n\n' : '，'}`);
 const stalled = Promise.withResolvers();
@@ -63,6 +65,17 @@ const server = createServer(async (req, res) => {
   const payload = JSON.parse(body);
   for (const field of ['max_tokens', 'max_completion_tokens', 'max_output_tokens']) {
     assert(!Object.hasOwn(payload, field), `unexpected output cap: ${field}`);
+  }
+  const probe = payload.messages.at(-1).content;
+  if (['只有推理', '不可见字符', '拒绝参数', '服务不可用'].includes(probe)) {
+    emptyProbes.push(payload);
+    if (probe === '拒绝参数' || probe === '服务不可用') {
+      return res.writeHead(probe === '拒绝参数' ? 400 : 503).end('PRIVATE_BODY');
+    }
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    const delta = { reasoning_content: 'PRIVATE_THINKING' };
+    res.write('data: ' + JSON.stringify({ choices: [{ index: 0, delta, finish_reason: null }] }) + '\n\n');
+    return res.end(frame(probe === '只有推理' ? '' : '\n\u200b\u2060', 'stop') + 'data: [DONE]\n\n');
   }
   res.writeHead(200, { 'content-type': 'text/event-stream' });
   if (payload.model === 'local-references') {
@@ -107,7 +120,12 @@ const server = createServer(async (req, res) => {
     res.end();
     return;
   }
-  if (requests.length === 1) await releaseFirstText.promise;
+  if (requests.length === 1) {
+    await releaseThinking.promise;
+    const delta = { reasoning_content: 'PRIVATE_REASON' };
+    res.write('data: ' + JSON.stringify({ choices: [{ index: 0, delta, finish_reason: null }] }) + '\n\n');
+    await releaseFirstText.promise;
+  }
   res.write(frame('第一段', null));
   if (requests.length === 1) await first.promise;
   res.end(frame('与终稿', 'stop', { prompt_tokens: 31, completion_tokens: 8, prompt_tokens_details: { cached_tokens: 0 } }) + 'data: [DONE]\n\n');
@@ -126,7 +144,7 @@ async function exercise(root) {
   await fs.writeFile(role, '角色甲 · {{Date}}');
   const baseUrl = `http://127.0.0.1:${server.address().port}/v1`;
   dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [role] });
-  dialog.showMessageBox = async () => assert.fail('模型授权不应再弹出原生确认');
+  dialog.showMessageBox = async () => assert.fail('设置操作不应再次确认');
   const win = await openWindow(root, undefined, root, runSmoke.testDisplay());
   const run = source => js(win, source);
   const idle = () => wait(win, `document.querySelector('#status').dataset.phase === 'idle'`);
@@ -165,7 +183,11 @@ async function exercise(root) {
     await wait(win, `preferences.open && !preferences.getAnimations().length`);
     const child = win.contentView.children.find(v => v.webContents === contents);
     assert(child && child.webContents.session !== win.webContents.session);
-    await wait(child, `document.querySelector('#apply')?.disabled === false && innerWidth > 0`);
+    await wait(child, `document.querySelector('#apply')?.disabled === false && innerWidth > 0`).catch(async error => {
+      console.error('Model panel', { width: child.getBounds().width, visible: child.getVisible(),
+        form: await js(child, `[document.readyState, innerWidth, document.getElementById('apply')?.disabled, document.getElementById('state')?.textContent]`) });
+      throw error;
+    });
     assert.equal(BrowserWindow.getAllWindows().length, 1);
     assert(await run(`preferences.matches(':modal') && !document.querySelector('input[type=password], #configureModel')`));
     assert(await js(child, `!window.fold && !window.foldModel && !key.value && !document.querySelector('dialog')`));
@@ -260,9 +282,10 @@ async function exercise(root) {
     return document.documentElement.scrollWidth <= innerWidth && r.bottom <= innerHeight && !apply.disabled &&
       document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === apply;
   })()`));
+  await js(child, `parameters.querySelector('summary').click()`);
   await pickMenu(child, 'reasoningEffort', 'Down');
   assert.equal(await js(child, `reasoningEffort.value`), 'low');
-  await js(child, `reasoningEffort.value=''`);
+  await js(child, `reasoningEffort.value=''; parameters.open=false`);
   console.log('PASS glass menus / Esc / ArrowDown / Enter / narrow model view');
   win.setContentSize(1100, 760);
   await run(appearance);
@@ -305,8 +328,10 @@ async function exercise(root) {
   for (const type of ['keyDown','char','keyUp']) child.webContents.sendInputEvent({type,keyCode:'Enter'});
   assert(await js(child, `key.value==='demo-key' && !setup.inert && baseUrl.value==='${baseUrl}'`));
   assert(await run('preferences.open && offlineChoice.ariaPressed === "true"'));
-  const encrypted = await js(child, `!rememberKey.disabled`);
-  await js(child, `if(!rememberKey.disabled) rememberKey.click(); else remember.checked=true; files.click()`);
+  const encrypted = await js(child, 'modelSetup.init().then(data => data.canSaveKey)');
+  assert(await js(child, `!document.querySelector('#rememberKey,#remember') && contextWindow.value === '1000000' &&
+    !parameters.open && !materials.open && !manage.open && modelId.getClientRects().length > 0`));
+  await js(child, 'materials.open=true; files.click()');
   await wait(child, `document.querySelector('#system').value.includes('{{示例}}')`);
   const submit = () => js(child, `key.value='demo-key'; document.querySelector('#apply').click(); key.value === ''`);
   assert(await js(child, `aliases.textContent.includes('示例')`));
@@ -325,13 +350,15 @@ async function exercise(root) {
   await wait(win, `!preferences.open && !preferences.getAnimations().length`);
   const options = `modelList.querySelectorAll('section[data-provider] button.model-option')`;
   const stars = `modelList.querySelectorAll('section[data-provider] button.model-star')`;
-  async function menu() {
+  async function menu(firstId = 'local-fixture', count = 2) {
+    // The topic notification can precede persistence of the global default.
+    await wait(win, '!runMode.disabled');
     await run('runMode.click()');
     await wait(win, `modelPicker.matches(':popover-open') && !modelPicker.getAnimations().length && document.activeElement === modelSearch`);
     assert(await run(`(() => {
       const menu = modelPicker.getBoundingClientRect(), anchor = runMode.getBoundingClientRect();
-      return !onlineChoice.hidden && onlineChoice.textContent === 'local-fixture' &&
-        onlineChoice.closest('section').dataset.provider === '${baseUrl}' && ${options}.length === 2 && ${stars}.length === 2 &&
+      return !onlineChoice.hidden && onlineChoice.textContent === ${JSON.stringify(firstId)} &&
+        onlineChoice.closest('section').dataset.provider === '${baseUrl}' && ${options}.length === ${count} && ${stars}.length === ${count} &&
         !modelList.textContent.includes('vendor/chat') && menu.bottom <= anchor.top && menu.left >= 0 && menu.top >= 0 &&
         Math.abs(menu.right - anchor.right) < 2 && !preferences.open && !modelPicker.querySelector('input:not([type=search])');
     })()`), '轻选菜单未对齐模型按钮或候选不符');
@@ -340,14 +367,19 @@ async function exercise(root) {
     await menu();
     assert(await run(`${button}.ariaPressed === 'false'`));
     await run(`${button}.click()`);
-    await wait(win, `!modelPicker.matches(':popover-open') && ${button}.ariaPressed === 'true'`);
+    await wait(win, `!runMode.disabled && !modelPicker.matches(':popover-open') && ${button}.ariaPressed === 'true'`);
   }
   await send('第一问');
-  await wait(win, `chatMessages.querySelector('.assistant .reply-wait')?.getClientRects().length`);
-  await run(`window.firstBubble = chatMessages.querySelector('.assistant .reply-wait').closest('.message-item')`);
+  await wait(win, `chatMessages.querySelector('.assistant .message-activity')?.getClientRects().length &&
+    chatMessages.querySelector('.assistant .message-activity').textContent === '等待模型回复'`);
+  await run(`window.firstBubble = chatMessages.querySelector('.assistant .message-activity').closest('.message-item')`);
+  releaseThinking.resolve();
+  await wait(win, `firstBubble.querySelector('.message-activity')?.textContent === '正在思考'`);
+  assert(await run(`firstBubble.isConnected && !firstBubble.textContent.includes('PRIVATE_REASON') &&
+    !firstBubble.querySelector('.reply-wait')?.getClientRects().length`));
   releaseFirstText.resolve();
   await wait(win, `chatMessages.textContent.includes('第一段') && document.querySelector('#status').dataset.phase === 'running'`);
-  assert(await run(`firstBubble.isConnected && firstBubble.textContent.includes('第一段') && !firstBubble.querySelector('.reply-wait')`));
+  assert(await run(`firstBubble.isConnected && firstBubble.textContent.includes('第一段') && !firstBubble.querySelector('.reply-wait, .message-activity')`));
   first.resolve();
   await idle();
   await wait(win, `usageText.textContent.includes('31') && usageText.textContent.includes('缓存读 0')`);
@@ -454,37 +486,35 @@ async function exercise(root) {
   assert.deepEqual(nativeTurns[0].messages.map(m => m.role), ['system', 'user']);
   assert.match(nativeTurns[0].messages[0].content, /^默认甲 · (?!.*\{\{).+/);
   assert.equal(nativeTurns[0].messages[1].content, '切换后');
-  await fs.writeFile(systemFile, '默认乙');
+  const importedRole = '默认乙 {{foreign}} {{plugin::key}}';
+  await fs.writeFile(systemFile, importedRole);
   await send('角色刷新');
   await idle();
   assert.equal(nativeTurns.length, 2);
-  assert.deepEqual(nativeTurns[1].messages.map(m => m.content), ['默认乙', '切换后', '第一段与终稿', '角色刷新']);
+  assert.deepEqual(nativeTurns[1].messages.map(m => m.content), [importedRole, '切换后', '第一段与终稿', '角色刷新']);
+  await fs.writeFile(systemFile, '默认乙');
 
   const note = join(root, 'note.md'), memo = join(root, 'memo.txt');
   await fs.writeFile(note, 'NOTE_SNAPSHOT');
   await fs.writeFile(memo, 'exclude OMIT_THIS\nwhale RECALL_MATCH');
-  dialog.showOpenDialog = async (_, options) => ({ canceled: false,
-    filePaths: [options.title.includes('关键词') ? memo : note] });
+  let cancelPick = true;
+  dialog.showOpenDialog = async (_, options) => cancelPick ? { canceled: true, filePaths: [] } :
+    { canceled: false, filePaths: [options.title.includes('关键词') ? memo : note] };
   const noModelDialog = dialog.showMessageBox;
-  let approved = false;
-  dialog.showMessageBox = async (_, opts) => {
-    assert(opts.detail.includes(baseUrl) && opts.detail.includes('second-model') && opts.detail.includes('星野 · 随想录'));
-    assert(opts.detail.includes(JSON.stringify(opts.message.includes('关键词') ? memo : note)));
-    return { response: Number(approved) };
-  };
   async function change(id, label) {
     await js(child, `document.getElementById('${id}').click()`);
     await wait(child, `!setup.inert && !document.getElementById('error').textContent && document.getElementById('${id}').textContent.includes('${label}')`);
   }
   child = await open();
   assert(await run('!window.foldModel.note && !window.foldModel.recall'));
-  await change('noteAccess', '授权');
+  await change('noteAccess', '选择');
   assert(await js(child, `!sourceInfo.textContent`));
-  approved = true;
-  await change('noteAccess', '撤销');
-  await change('recallAccess', '撤销');
+  cancelPick = false;
+  await change('noteAccess', '移除');
+  await change('recallAccess', '移除');
   dialog.showMessageBox = noModelDialog;
-  await dismiss();
+  await js(child, "document.querySelector('#apply').click()");
+  await wait(win, '!preferences.open');
   await fs.writeFile(note, 'MODIFIED_NO_SEND');
   await fs.writeFile(memo, 'whale MODIFIED_NO_SEND');
   await send('whale');
@@ -499,9 +529,9 @@ async function exercise(root) {
   assert.doesNotMatch(JSON.stringify(nativeTurns), /OMIT_THIS|MODIFIED_NO_SEND|LOCAL-ONLY/);
   child = await open();
   assert(await js(child, `sourceInfo.textContent.includes('第 2 行')`));
-  await change('noteAccess', '授权');
-  assert(await js(child, `recallAccess.textContent.includes('撤销') && !sourceInfo.textContent.includes('note.md')`));
-  await change('recallAccess', '授权');
+  await change('noteAccess', '选择');
+  assert(await js(child, `recallAccess.textContent.includes('移除') && !sourceInfo.textContent.includes('note.md')`));
+  await change('recallAccess', '选择');
   await dismiss();
   await send('whale again');
   await idle();
@@ -514,15 +544,12 @@ async function exercise(root) {
 
   child = await open();
   assert(await run('!window.foldModel.vcp && !window.foldModel.forget'));
-  dialog.showMessageBox = async (_, opts) => {
-    assert(opts.detail.includes(baseUrl) && opts.detail.includes('second-model') && opts.detail.includes('星野 · 随想录'));
-    return { response: 1 };
-  };
-  await js(child, "diarySettings.open=true; diaryPort.value='" + server.address().port +
+  await js(child, "materials.open=true; diarySettings.open=true; diaryPort.value='" + server.address().port +
     "'; diaryName.value='synthetic'; diaryToken.value='fixture-read'; diaryAccess.click()");
-  await wait(child, "!setup.inert && !document.getElementById('error').textContent && recallAccess.textContent.includes('撤销 VCP') && !diaryToken.value");
+  await wait(child, "!setup.inert && !document.getElementById('error').textContent && recallAccess.textContent.includes('断开日记') && !diaryToken.value");
   assert.equal(queries.length, 0);
-  await dismiss();
+  await js(child, "document.querySelector('#apply').click()");
+  await wait(win, '!preferences.open');
   await send('whale vcp');
   await idle();
   assert.equal(nativeTurns.length, 6);
@@ -532,6 +559,10 @@ async function exercise(root) {
   assert.doesNotMatch(JSON.stringify(nativeTurns), /fixture-read/);
   child = await open();
   assert(await js(child, "sourceInfo.textContent.includes('命中 1 条') && !diaryToken.value"));
+  dialog.showMessageBox = async (_, opts) => {
+    assert(opts.detail.includes(baseUrl) && opts.detail.includes('second-model') && opts.detail.includes('星野 · 随想录'));
+    return { response: 1 };
+  };
   await js(child, "document.getElementById('forget').click()");
   await wait(child, "!setup.inert && !diarySettings.hidden && !sourceInfo.textContent");
   dialog.showMessageBox = noModelDialog;
@@ -544,8 +575,36 @@ async function exercise(root) {
   assert(await js(child, `!system.value && !sourceInfo.textContent && contextWindow.value === '2097152'`));
   assert(await submit());
   await wait(win, `!preferences.open && runMode.innerText === 'second-model'`);
+  // Same session, one initial 503 retry only, no fabricated assistant or private fields.
+  const checkFailure = async (question, label) => {
+    await send(question);
+    if (question === '服务不可用') await wait(win, `chatMessages.querySelector('.message-activity')?.textContent === '服务暂不可用，准备重试'`);
+    await idle();
+    assert(await run(`(() => {
+      const row = chatMessages.lastElementChild;
+      const hint = row.querySelector('.message-state');
+      return row.matches('.user[data-state="failed"]') && hint?.getClientRects().length &&
+        hint.innerText.includes(${JSON.stringify(label)}) && !chatMessages.querySelector('.reply-wait') &&
+        !chatMessages.textContent.includes('PRIVATE_');
+    })()`), label);
+    const turn = JSON.parse(await fs.readFile(historyFile, 'utf8')).turns.at(-1);
+    assert.equal(turn.status, 'failed');
+    assert.equal(turn.user, question);
+    assert(!('partial' in turn || 'assistant' in turn || 'failure' in turn));
+  };
+  await fs.writeFile(systemFile, '');
+  await checkFailure('无效角色', '未发送');
+  assert.equal(nativeTurns.length, 6);
+  await fs.writeFile(systemFile, '默认乙');
+  await checkFailure('只有推理', '没有返回正文');
+  await checkFailure('不可见字符', '没有返回正文');
+  await checkFailure('拒绝参数', '请求参数');
+  await checkFailure('服务不可用', '暂时不可用');
+  assert.equal(emptyProbes.length, 5);
+  assert(emptyProbes.every(p => p.messages.length === 2));
+  console.log('PASS preflight / reasoning only / invisible response / 400 / 503 retry / failed turns excluded');
   await send('截断检查');
-  await wait(win, `chatMessages.querySelector('.message-item.user[data-state="failed"] .message-state')?.textContent.includes('服务端输出已达上限')`);
+  await wait(win, `[...chatMessages.querySelectorAll('.message-item.user[data-state="failed"] .message-state')].at(-1)?.textContent.includes('服务端输出已达上限')`);
   await idle();
   assert.equal(nativeTurns.length, 7);
   assert.deepEqual(nativeTurns[6].messages.map(m => m.content), ['默认乙', '截断检查']);
@@ -601,8 +660,10 @@ async function exercise(root) {
   assert.equal(nativeTurns.length, 8);
   console.log('PASS reload during begin → cancelled once, no POST or offline reply');
   if (encrypted) {
-    await wait(win, `runMode.innerText === 'local-fixture'`);
-    await choose('offlineChoice');
+    await wait(win, `runMode.innerText === 'second-model'`);
+    await menu('second-model', 1);
+    await run('offlineChoice.click()');
+    await wait(win, `!modelPicker.matches(':popover-open') && runMode.innerText === '离线回声'`);
   }
   await send('重载');
   await idle();
@@ -610,28 +671,40 @@ async function exercise(root) {
   assert.equal(nativeTurns.length, 8);
   assert(await run(`chatMessages.textContent.includes('长答'.repeat(7000)) && ${partial}`));
   assert(await run(`chatMessages.textContent.includes('离线回声 · 重载')`));
-  if (encrypted) await choose('onlineChoice');
   await run(`createAgent.click(); entryName.value='123'; saveEntry.click()`);
   await wait(win, `currentChatAgentName.textContent === '123' && !directoryEditor.open`);
   await run(`messageInput.value='本助手第一问'; messageInput.dispatchEvent(new Event('input'))`);
   assert(await run(`!topicList.childElementCount && !modelTab.disabled && !artTab.disabled && modelPanel.hidden`), '空助手缺少模型设置');
+  child = await open();
+  assert(await js(child, `modelRows.childElementCount===1 && modelId.value==='second-model' && contextWindow.value==='2097152' && !key.value`));
+  await js(child, `modelId.value='local-fixture'; addModel.click(); modelRows.lastElementChild.querySelector('.model-id').value='local-fast';
+    modelRows.lastElementChild.querySelector('input[type=radio]').click(); reasoningEffort.value='high';
+    modelRows.firstElementChild.querySelector('input[type=radio]').click()`);
+  assert(await submit());
+  await wait(win, `!preferences.open && !topicList.childElementCount && !preferences.getAnimations().length && runMode.innerText === 'local-fixture'`);
   await wait(win, `!runMode.disabled && onlineChoice.textContent === 'local-fixture'`);
-  if (encrypted) {
+  // Selecting the primary variant without a scope used to pass UI-only fields
+  // into createModelProfile. Exercise the effort picker before the first send.
+  assert(await run(`runMode.click(); document.querySelector('[data-effort="low"]').click(); sendMessageBtn.disabled && runMode.disabled`));
+  await wait(win, `!runMode.disabled && runMode.title.includes('思考强度：低')`);
+  await run(`runMode.click(); document.querySelector('[data-effort="default"]').click()`);
+  await wait(win, `!runMode.disabled && !sendMessageBtn.disabled && runMode.innerText === 'local-fixture'`);
+  {
     await wait(win, `runMode.innerText === 'local-fixture'`);
     await run(`runMode.click(); ${options}[1].click()`);
-    await wait(win, `!modelPicker.matches(':popover-open') && runMode.innerText === 'local-fast · 高'`);
+    await wait(win, `!runMode.disabled && !modelPicker.matches(':popover-open') && runMode.innerText === 'local-fast · 高'`);
     child = await open('runMode.click(); manageModels.click()');
-  } else {
-    child = await open(`runMode.click(); ${options}[1].click()`);
   }
-  assert(await js(child, `document.getElementById('agent').textContent === '123' && !offline.hidden === ${encrypted} && !key.value && !system.value &&
+  assert(await js(child, `document.getElementById('agent').textContent === '123' && !offline.hidden && !key.value && !system.value &&
     modelRows.querySelectorAll('input[type=radio]')[1].checked && modelRows.querySelectorAll('.model-id')[1].value === 'local-fast'`));
   await js(child, `modelRows.lastElementChild.querySelector('.remove-model').click()`);
+  assert(await js(child, `reasoningEffort.value === '' && modelRows.firstElementChild.querySelector('input[type=radio]').checked`),
+    '删除选中模型应恢复首个模型的参数');
   assert(await js(child, `!titleOption.hidden && !suggestTitle.checked && document.getElementById('topic').textContent.includes('新对话')`));
   await js(child, `key.value='demo-key'; document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))`);
-  await wait(win, `!preferences.open && !topicList.childElementCount && runMode.innerText === ${JSON.stringify(encrypted ? 'local-fast · 高' : '离线回声')}`);
+  await wait(win, `!preferences.open && !topicList.childElementCount && runMode.innerText === 'local-fast · 高'`);
   assert.equal(requests.length, 2);
-  child = await open(encrypted ? 'runMode.click(); manageModels.click()' : 'runMode.click(); onlineChoice.click()');
+  child = await open('runMode.click(); manageModels.click()');
   assert(await js(child, `!key.value && !suggestTitle.checked`));
   await js(child, `baseUrl.value='${baseUrl}'; modelId.value='fresh-model'; modelRows.querySelector('input[type=radio]').click()`);
   if (encrypted) {
@@ -756,12 +829,10 @@ async function exercise(root) {
   assert.doesNotMatch(JSON.stringify(referenceTurns.at(-1)), /RAG-A|FC-B|PRIVATE-C|call_moon/);
   console.log('PASS reference selection / current turn RAG / native search + follow-up / no replay');
 
-  // This grant used a temporary key; reopening the same topic must not require retyping it.
-  assert(!(await fs.readdir(root)).some(name => name.endsWith('.key')));
+  assert.equal((await fs.readdir(root)).some(name => name.endsWith('.key')), encrypted);
   child = await open();
-  assert(await js(child, `!key.required && !key.value && key.placeholder.includes('本次会话') &&
-    !rememberKey.checked && !forgetKey.hidden && !document.body.innerText.includes('demo-key')`),
-    '会话内临时授权应跨话题留空复用，不回显也不默认保存');
+  assert(await js(child, `!key.required && !key.value && key.placeholder.includes('留空沿用') &&
+    !forgetKey.hidden && !document.body.innerText.includes('demo-key')`));
   assert(await js(child, `modelSetup.init().then(data => !JSON.stringify(data).includes('demo-key'))`));
   assert(await js(child, `modelSetup.discover('http://127.0.0.1:1/v1', null).then(data => !!data.error)`));
   const beforeLookup = listings.length;
@@ -769,9 +840,9 @@ async function exercise(root) {
   await wait(child, '!catalog.hidden');
   assert.equal(listings.length, beforeLookup + 1);
   assert.equal(listings.at(-1)[1], 'Bearer demo-key');
-  await js(child, `discover.click(); if (!rememberKey.disabled) rememberKey.click(); document.querySelector('#apply').click()`);
+  await js(child, `discover.click(); document.querySelector('#apply').click()`);
   await wait(win, '!preferences.open');
-  assert.equal(referenceTurns.length, 3, '保存或重新授权不能发起对话');
+  assert.equal(referenceTurns.length, 3, '保存设置不能发起对话');
   child = await open();
   assert(await js(child, `!key.required && !key.value && !forgetKey.hidden`));
   await js(child, 'forgetKey.click()');
@@ -783,7 +854,7 @@ async function exercise(root) {
   assert(await js(child, `key.required && !key.value && forgetKey.hidden`));
   await js(child, `modelSetup.close()`);
   await wait(win, '!preferences.open');
-  console.log('PASS same topic temporary key / discovery / explicit encrypted save / revoke');
+  console.log('PASS automatic persistence / discovery / blank reuse / forget');
 }
 
 app.whenReady().then(async () => {

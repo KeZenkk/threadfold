@@ -709,14 +709,25 @@ window.runRenderChecks = async function () {
     Object.defineProperty(Node.prototype, 'childNodes', children);
   }
   show(view);
+  const blank = show(view, assistant('running', ' \n\u200b'))[0];
+  check(blank.querySelector('.reply-wait'), '不可见分片不能提前撤下等待提示');
+  for (const source of ['<!-- only -->', '<script>window.bad = 1</script>', '\u200b', '&nbsp;']) {
+    const [body] = show(view, assistant('completed', source));
+    check(body.innerText.includes('没有可显示的正文') && !body.querySelector('script'), '净化后为空时应保留可见提示');
+  }
+  show(view);
   const question = user('pending');
   const done = user('completed');
   const final = assistant('completed', '甲乙');
   const waiting = assistant('running', '');
   const [, bubble] = show(view, question, waiting);
   const hint = bubble.querySelector('.reply-wait[role="status"]');
-  check(hint?.textContent === '思考中' && hint.getBoundingClientRect().width > 0, '首字前缺少可见的等待提示');
+  check(hint?.textContent === '等待回复' && hint.getBoundingClientRect().width > 0, '首字前缺少可见的等待提示');
   await unchanged(view, question, waiting);
+  for (const activity of ['等待模型回复', '服务暂不可用，准备重试', '正在思考']) {
+    show(view, question, { ...waiting, activity, text: ' ' });
+    check(bubble.hidden && root.querySelector('.message-activity')?.textContent === activity, '等待与状态重复');
+  }
   show(view, question, { ...waiting, activity: '正在检索' });
   check(bubble.hidden && !hint.getClientRects().length && root.querySelector('.message-activity')?.textContent === '正在检索', '活动与等待提示重叠');
   check(show(view, question, waiting)[1] === bubble && !bubble.hidden && hint.isConnected, '检索结束后等待气泡丢失');
@@ -742,6 +753,18 @@ window.runRenderChecks = async function () {
   const label = node.closest('.message-item').querySelector('.message-state');
   check(label.textContent.includes('输出已达上限'), '未提示模型截断');
   check(show(view, { ...failed, failure: 'HTTP_429' })[0] === node && label.textContent.includes('请求受限'), '诊断未原位更新');
+  for (const [status, reason] of [[502, '网关'], [503, '不可用'], [504, '超时'], [529, '服务']]) {
+    show(view, { ...failed, failure: 'HTTP_' + status });
+    check(label.textContent.includes('HTTP ' + status) && label.textContent.includes(reason), '服务错误未显示状态码 ' + status);
+  }
+  show(view, { ...failed, failure: 'EMPTY_REPLY' });
+  check(label.textContent.includes('没有返回正文'), '空正文与未发送应区分');
+  for (const failure of ['INVALID_AGENT', 'INVALID_PROMPT', 'PROMPT_LIMIT', 'PROMPT_CYCLE', 'PROMPT_UNAVAILABLE']) {
+    const [long] = show(view, { ...failed, text: '长消息。'.repeat(250), failure });
+    const hint = long.closest('.message-item').querySelector('.message-state');
+    check(hint.textContent.includes('未发送') && hint.offsetHeight > 0 &&
+      hint.getBoundingClientRect().top >= long.getBoundingClientRect().bottom - 1, '未发送原因应出现在长消息下方');
+  }
   show(view, { ...failed, failure: 'private-secret' });
   check(label.textContent === '未能完成回复', '未知诊断不应显示');
   const other = user('completed', '另一话题', 'local/two');

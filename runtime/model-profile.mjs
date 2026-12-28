@@ -1,4 +1,5 @@
 import { types } from 'node:util';
+import { ownData, plainKeys } from './own-data.mjs';
 
 const REQUIRED_KEYS = ['baseUrl', 'modelId', 'contextWindow'];
 const ALLOWED_KEYS = new Set([...REQUIRED_KEYS, 'temperature', 'maxTokens', 'modelIds', 'reasoningEffort']);
@@ -14,20 +15,11 @@ function forbidden() {
   throw new Error('FORBIDDEN');
 }
 
-function readOwnData(input, key) {
-  const desc = Object.getOwnPropertyDescriptor(input, key);
-  if (!desc || !desc.enumerable || !Object.hasOwn(desc, 'value')) invalidProfile();
-  return desc.value;
-}
-
 function readPlainConfig(input) {
-  if (input === null || typeof input !== 'object' || types.isProxy(input)) invalidProfile();
-  const proto = Object.getPrototypeOf(input);
-  if (proto !== Object.prototype && proto !== null) invalidProfile();
   const values = Object.create(null);
-  for (const key of Reflect.ownKeys(input)) {
+  for (const key of plainKeys(input, 'INVALID_PROFILE')) {
     if (typeof key !== 'string' || !ALLOWED_KEYS.has(key)) invalidProfile();
-    values[key] = readOwnData(input, key);
+    values[key] = ownData(input, key, 'INVALID_PROFILE');
   }
   for (const key of REQUIRED_KEYS) {
     if (!Object.hasOwn(values, key)) invalidProfile();
@@ -93,7 +85,7 @@ function snapshotModelIds(value, modelId) {
   if (Reflect.ownKeys(value).length !== value.length + 1) invalidProfile();
   const ids = new Set();
   for (let i = 0; i < value.length; i++) {
-    const id = validateModelId(readOwnData(value, i));
+    const id = validateModelId(ownData(value, i, 'INVALID_PROFILE'));
     if (ids.has(id)) invalidProfile();
     ids.add(id);
   }

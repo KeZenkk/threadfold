@@ -110,7 +110,10 @@ export function mountShell({ agents, topics }, directory) {
   };
   input.addEventListener('input', resizeInput, { signal });
 
+  let switchingModel = false, draftReady = false;
   function show({ text, images: draftImages = [], canSend, phase, status: label, attention }) {
+    draftReady = canSend;
+    canSend = canSend && !switchingModel;
     if (input.value !== text) { input.value = text; resizeInput(); }
     void tray.set(draftImages).then(() => preview?.syncButtons?.());
     if (submit.disabled === canSend) submit.disabled = !canSend;
@@ -284,27 +287,34 @@ export function mountShell({ agents, topics }, directory) {
   }, { signal });
 
   resendMsgBtn?.addEventListener('click', () => {
-    if (!activeMsgItem?.isConnected) return;
+    if (switchingModel || !activeMsgItem?.isConnected) return;
     const index = Array.prototype.indexOf.call(log.children, activeMsgItem);
     const row = rowAt(index);
     if (!row) return;
     const userRow = row.role === 'user' ? row : currentRows.find(r => r.runId === row.runId && r.role === 'user');
     if (!userRow) return;
     hideFloatingActions();
-    void sender.resend(userRow.text, userRow.images);
+    const page = sender.page;
+    void sender.resend(userRow.text, userRow.images).then(result => {
+      if (result === false && sender.page === page) previewNote.textContent = '已保留当前草稿。请先处理草稿再重发。';
+    });
   }, { signal });
   const previewNote = get('previewStatus');
   async function attachImageFiles(fileList) {
     if (!agent || input.disabled) return;
+    const page = sender.page;
+    const valid = () => !signal.aborted && sender.page === page;
     previewNote.textContent = '';
     for (const file of fileList) {
+      if (!valid()) return;
       if (tray.full()) {
         previewNote.textContent = '单条消息最多添加 8 张图片。';
         break;
       }
       try {
-        await tray.addFile(file, () => !signal.aborted);
+        await tray.addFile(file, valid);
       } catch (err) {
+        if (!valid()) return;
         previewNote.textContent = err?.message === 'SIZE'
           ? '图片超过 4 MiB 上限，请压缩后再添加。'
           : '不支持该图片格式，请使用 PNG / JPEG / WebP / GIF。';
@@ -365,7 +375,7 @@ export function mountShell({ agents, topics }, directory) {
     if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229 &&
         (get('sendKey').value !== 'modifier' || event.ctrlKey || event.metaKey)) {
       event.preventDefault();
-      if (!event.repeat) sender.send();
+      if (!event.repeat && !switchingModel) sender.send();
     }
   }, { signal });
   submit.addEventListener('click', sender.send, { signal });
@@ -406,10 +416,22 @@ export function mountShell({ agents, topics }, directory) {
   let defaultModel = null;
   let globalOffline = false;
   const updatePicker = bindModelPicker(signal, async choice => {
+    if (switchingModel) return;
     const chosenScope = topic?.scope ?? null;
-    const result = await window.foldModel.select(chosenScope, choice);
-    if (result.error && (topic?.scope ?? null) === chosenScope) {
-      previewNote.textContent = result.error;
+    const owner = agent;
+    switchingModel = modeButton.disabled = submit.disabled = true;
+    previewNote.textContent = '';
+    try {
+      const result = await window.foldModel.select(chosenScope, choice);
+      if (result.error && owner === agent && (topic?.scope ?? null) === chosenScope) previewNote.textContent = result.error;
+    } catch {
+      if (owner === agent && (topic?.scope ?? null) === chosenScope) previewNote.textContent = '模型切换未确认，请核对当前模型。';
+    } finally {
+      switchingModel = false;
+      if (!signal.aborted) {
+        submit.disabled = !draftReady;
+        modeButton.disabled = !window.foldModel || (!topic && !catalog.length && !defaultModel);
+      }
     }
   }, openModel);
   function effectiveModelState() {
@@ -431,7 +453,7 @@ export function mountShell({ agents, topics }, directory) {
     const state = effectiveModelState();
     const { modelId, online, usage } = state;
     updatePicker(state, catalog);
-    modeButton.disabled = !window.foldModel || (!topic && !catalog.length && !defaultModel);
+    modeButton.disabled = switchingModel || !window.foldModel || (!topic && !catalog.length && !defaultModel);
     get('modelDetail').textContent = online ? modelId + ' · ' + state.provider : '本地离线回声';
     get('usageRow').hidden = !online;
     const hops = usage?.requests ? `\n请求 ${usage.requests} · 读取 ${usage.reads}` : '';
@@ -501,7 +523,7 @@ export function mountShell({ agents, topics }, directory) {
     if (delTopicBtn) delTopicBtn.disabled = false;
     input.disabled = false;
     selected.set(item.agentId, item.scope);
-    preview?.(item.scope, true);
+    preview?.(item.scope, true, agent);
   }
   function chooseTopic(button, item) {
     markTopic(button, item);
@@ -577,7 +599,7 @@ export function mountShell({ agents, topics }, directory) {
       if (delTopicBtn) delTopicBtn.disabled = true;
       input.disabled = false;
       get('topicName').textContent = '新对话';
-      preview?.(null, true);
+      preview?.(null, true, agent);
       sender.compose(agent, createFirst);
     }
     let matched = false;
@@ -642,7 +664,7 @@ export function mountShell({ agents, topics }, directory) {
     if (delTopicBtn) delTopicBtn.disabled = true;
     input.disabled = false;
     get('topicName').textContent = '新对话';
-    preview?.(null, true);
+    preview?.(null, true, agent);
     sender.compose(agent, createFirst);
   }
   function handleRemoved(result) {

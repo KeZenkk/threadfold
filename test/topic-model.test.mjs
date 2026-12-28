@@ -13,38 +13,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openHistory } from '../runtime/history.mjs';
 import { createSession } from '../runtime/session.mjs';
+import { done, frame, input, loopback } from './fixtures/topic-loop.mjs';
 
 const offline = { modelId: null, online: false, usage: null };
 const usage = { prompt_tokens: 23, completion_tokens: 2,
   prompt_tokens_details: { cached_tokens: 0, cache_creation_tokens: 5 } };
-const frame = (content, finish_reason, usage) => 'data: ' + JSON.stringify({
-  choices: [{ index: 0, delta: { content }, finish_reason }], usage,
-}) + '\n\n';
-const done = 'data: [DONE]\n\n';
-
-async function loopback(t, reply) {
-  const requests = [];
-  const server = createServer(async (req, res) => {
-    let body = '';
-    req.setEncoding('utf8');
-    for await (const chunk of req) body += chunk;
-    requests.push(JSON.parse(body));
-    res.writeHead(200, { 'content-type': 'text/event-stream' });
-    reply(res, requests.length);
-  });
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  t.after(() => { server.close(); server.closeAllConnections(); });
-  const baseUrl = `http://127.0.0.1:${server.address().port}/v1`;
-  const profile = modelId => createModelProfile({ baseUrl, modelId, contextWindow: 4096, maxTokens: 64 }, 'test-only');
-  return { requests, profile };
-}
-
-function input(user, delta = () => {}) {
-  const runId = randomUUID();
-  return { runId, delta, signal: AbortSignal.timeout(4000), history: { turns: [{ runId, user, status: 'pending' }] } };
-}
-
 test('same model ID at two services never crosses grants', async t => {
   const reply = res => res.end(frame('answer', 'stop') + done);
   const a = await loopback(t, reply);
@@ -159,11 +132,31 @@ async function authorizedPanel(t, profile) {
   assert.deepEqual(await handlers.get('fold:configure')(event(wc), row.scope), { ok: true });
   assert.deepEqual(await handlers.get('fold:setup')(event(panel), {
     op: 'apply', config: profile('one').config, key: 'fixture', system: '',
-    remember: false, rememberKey: false, suggestTitle: false, retrieval: false, search: false,
+    suggestTitle: false, retrieval: false, search: false,
   }), { ok: true });
   const setup = (request, sender = panel) => handlers.get('fold:setup')(event(sender), request);
-  return { wc, session, history, root, dialog, setup, executorFor, row };
+  return { wc, session, history, root, dialog, setup, executorFor, row, handlers, event, ipcMain };
 }
+
+test('adding a model updates existing topics and survives a fresh catalog load', async t => {
+  const { requests, profile } = await loopback(t, res => res.end(frame('ok', 'stop') + done));
+  const { setup, executorFor, row, handlers, event, wc, root, ipcMain } = await authorizedPanel(t, profile);
+  const sibling = executorFor({ ...row, scope: 'sibling', id: randomUUID() });
+  assert.equal(await sibling.bindRun().execute(input('before')), 'ok');
+  const config = { ...profile('two').config, modelIds: ['one', 'two'], contextWindow: 1000000 };
+  assert.deepEqual(await setup({ op: 'apply', config, models: [profile('one').config], key: null, system: '',
+    suggestTitle: false, retrieval: false, search: false }), { ok: true });
+  assert.equal(requests.length, 1);
+  ipcMain.emit('fold:panel', event(wc), null);
+  const choice = { provider: config.baseUrl, modelId: 'two', reasoningEffort: null };
+  assert.deepEqual(await handlers.get('fold:select-model')(event(wc), 'sibling', choice), { ok: true });
+  assert.equal(await sibling.bindRun().execute(input('after')), 'ok');
+  assert.deepEqual(requests.map(item => item.model), ['one', 'two']);
+  const { openProfileStore } = await import('../runtime/profile-store.mjs');
+  const disk = await openProfileStore(root);
+  assert.deepEqual((await disk.list())[0].modelIds, ['one', 'two']);
+  assert.equal((await disk.load()).config.modelId, 'two');
+});
 
 test('forget key cancels active and pending inheritance, keeping the public service', { timeout: 8000 }, async t => {
   const seen = Promise.withResolvers();
@@ -196,12 +189,12 @@ test('offline decision at admission cannot turn into a later online request', as
   const pending = next.bindRun();
   assert.equal(pending.mode, 'offline');
   assert.deepEqual(await setup({ op: 'apply', config: profile('one').config, key: 'fixture', system: '',
-    remember: false, rememberKey: false, suggestTitle: false, retrieval: false, search: false }), { ok: true });
+    suggestTitle: false, retrieval: false, search: false }), { ok: true });
   assert.equal(await pending.execute(input('offline')), '离线回声 · offline');
   assert.equal(requests.length, 0);
 });
 
-test('desktop packs coexist; forgetting the provider cancels pending web approval', { timeout: 8000 }, async t => {
+test('desktop packs coexist; forgetting the provider cancels an active web request without a confirmation dialog', { timeout: 8000 }, async t => {
   const { requests, profile } = await loopback(t, (res, i) => {
     const name = i === 3 ? 'web_search' : 'vability';
     const args = i === 3 ? { query: 'public fixture' } : { action: 'load', ref: i === 1 ? 'web-search' : 'url-fetch' };
@@ -210,8 +203,13 @@ test('desktop packs coexist; forgetting the provider cancels pending web approva
   });
   const realFetch = globalThis.fetch;
   let external = 0;
+  const started = Promise.withResolvers();
   t.mock.method(globalThis, 'fetch', (url, init) => {
-    if (new URL(url).hostname !== '127.0.0.1') { external++; throw new Error('network disabled'); }
+    if (new URL(url).hostname !== '127.0.0.1') {
+      external++;
+      started.resolve({ url: new URL(url), signal: init.signal });
+      return new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(init.signal.reason), { once: true }));
+    }
     return realFetch(url, init);
   });
   const env = { THREADFOLD_BRAVE_SEARCH_KEY: 'synthetic-brave', THREADFOLD_URL_FETCH: '1' };
@@ -227,22 +225,20 @@ test('desktop packs coexist; forgetting the provider cancels pending web approva
     }
   }
   const { session, history, dialog, setup } = context;
-  const shown = Promise.withResolvers(), response = Promise.withResolvers();
-  dialog.showMessageBox = async (_, options) => { shown.resolve(options); return response.promise; };
+  dialog.showMessageBox = () => assert.fail('enabled tools do not prompt');
   await session.send({ requestId: randomUUID(), revision: history.revision, user: 'test tools' });
-  const options = await shown.promise;
-  assert.equal(options.defaultId, 0);
-  assert.match(options.detail, /public fixture/);
+  const { url, signal } = await started.promise;
+  assert.equal(url.origin, 'https://api.search.brave.com');
+  assert.equal(url.searchParams.get('q'), 'public fixture');
   const { baseUrl } = profile('one').config;
-  assert(options.detail.includes(baseUrl));
   assert.deepEqual(requests[2].tools.map(x => x.function.name).sort(), ['vability', 'web_fetch', 'web_search']);
   assert.deepEqual(await setup({ op: 'forgetKey', baseUrl }), { ok: true });
-  response.resolve({ response: 1 });
+  assert.equal(signal.aborted, true);
   await t.waitFor(() => assert.equal(session.activeRunId, undefined));
   assert.equal(history.read().turns[0].status, 'cancelled');
   assert.equal(requests.length, 3);
-  assert.equal(external, 0);
-  assert.doesNotMatch(JSON.stringify({ options, requests }), /synthetic-brave/);
+  assert.equal(external, 1);
+  assert.doesNotMatch(JSON.stringify({ url, requests }), /synthetic-brave/);
 });
 
 // Exercise the actual navigation handler and topic pool while begin is suspended.
@@ -299,16 +295,16 @@ test('VCP approval, ten distinct queries, late recall and context isolation afte
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => { server.close(); server.closeAllConnections(); });
-  const request = { op: 'allowVcp', port: server.address().port, diary: 'fixture', token: 'read-fixture' };
+  const request = { op: 'allowVcp', port: server.address().port, diary: 'fixture', token: 'read-fixture', allowSearch: false };
   assert.ok((await setup(request, wc)).error);
   assert.ok((await setup({ ...request, url: 'elsewhere' })).error);
-  dialog.showMessageBox = async () => ({ response: 0 });
-  assert.equal((await setup(request)).sources.memory, null);
+  dialog.showMessageBox = () => assert.fail('no duplicate consent');
+  assert.ok((await setup({ ...request, allowSearch: 1 })).error);
+  const granted = await setup(request);
   dialog.showMessageBox = async (_, options) => {
     assert.doesNotMatch(JSON.stringify(options), /read-fixture/);
     return { response: 1 };
   };
-  const granted = await setup(request);
   assert.equal(granted.sources.memory.port, request.port);
   assert.doesNotMatch(JSON.stringify(granted), /read-fixture/);
   assert.equal(queries.length, 0);
@@ -515,10 +511,10 @@ test('a new source generation cannot take over a starting run or send late recal
   assert.deepEqual(history.read().turns.map(row => row.status), ['cancelled', 'cancelled']);
 });
 
-test('optional memory yields to tool space, mandatory data of the same size blocks dispatch', async t => {
+test('optional memory yields to tool space, mandatory data of the same size is sent', async t => {
   const { requests, profile } = await loopback(t, res => res.end(frame('ok', 'stop') + done));
   const topic = createTopicModel(() => {});
-  const data = 'x'.repeat(3500);
+  const data = '海'.repeat(4200);
   topic.activate(profile('one'));
   topic.setSource(topic.identity, 'tools', note);
   topic.setSource(topic.identity, 'memory', { recall: () => data });
@@ -527,9 +523,10 @@ test('optional memory yields to tool space, mandatory data of the same size bloc
   assert.equal(requests[0].messages.at(-1).content, 'original');
   topic.activate(profile('two'), { snapshot: () => ({ tail: data }) });
   topic.setSource(topic.identity, 'tools', note);
-  await assert.rejects(topic.execute(turn), /CONTEXT_LIMIT/);
+  assert.equal(await topic.execute(turn), 'ok');
+  assert.ok(requests[1].messages.at(-1).content.includes(data));
   assert.equal(turn.history.turns[0].user, 'original');
-  assert.equal(requests.length, 1);
+  assert.equal(requests.length, 2);
 });
 
 test('removing a reader interrupts an active stream without revoking the model or memory', async t => {

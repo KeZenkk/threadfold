@@ -1,8 +1,8 @@
-import { createMessageSkeleton, disposeMessageMedia, sameRowImages, setMessageImages, setMessageState } from './bubble.mjs';
+import { createMessageSkeleton, disposeMessageMedia, sameRowImages, setMessageImages, setMessageState, visibleText } from './bubble.mjs';
 import { draftCard, mathBoundary, openCode, openTable, renderContent, restoreControls } from './content.mjs';
 import { svgDrawing } from './svg.mjs';
 
-/** @typedef {{scope:string, runId:string, role:'user'|'assistant', text:string, state:string, activity?:string, failure?:string}} Row */
+/** @typedef {{scope:string, runId:string, role:'user'|'assistant', text:string, state:string, activity?:string, reasoning?:string, failure?:string}} Row */
 const key = row => JSON.stringify([row.scope, row.runId, row.role]);
 const sameKey = (a, b) => a.scope === b.scope && a.runId === b.runId && a.role === b.role;
 const rich = row => row.role === 'user' || row.state === 'completed';
@@ -151,15 +151,18 @@ function advance(stream, text, from, doc, role) {
   return blocks;
 }
 
+
+
 function preview(entry, { text, state, role }) {
   const { contentDiv: body, row, stream } = entry;
   const doc = body.ownerDocument;
   // Local presentation only. The first delta replaces the indicator, not the bubble.
-  if (!text && state === 'running') {
+  if (state === 'running' && !visibleText.test(text)) {
+    if (body.firstElementChild?.classList.contains('reply-wait')) return;
     const wait = doc.createElement('span');
     wait.className = 'reply-wait';
     wait.setAttribute('role', 'status');
-    wait.append('思考中', doc.createElement('i'));
+    wait.append('等待回复', doc.createElement('i'));
     body.replaceChildren(wait);
     entry.stream = null;
     return;
@@ -281,13 +284,23 @@ function paint(entry, row) {
       if (row.role === 'user') entry.contentDiv.hidden = false;
       if (rich(row)) {
         const body = entry.contentDiv;
-        replaceContent(body, renderContent(body.ownerDocument, row.text, row.role));
+        const final = renderContent(body.ownerDocument, row.text, row.role);
+        // A comment or a filtered HTML element can leave a successful turn blank.
+        // Keep filtered content inert and never reinsert its source as markup.
+        if (row.role === 'assistant' && !visibleText.test(final.textContent) &&
+            !final.querySelector('hr, canvas, img, .visual-card, .katex, .html-preview, .svg-block')) {
+          const hint = body.ownerDocument.createElement('small');
+          hint.className = 'message-activity';
+          hint.textContent = '回复中没有可显示的正文，可复制原文查看。';
+          final.replaceChildren(hint);
+        }
+        replaceContent(body, final);
         entry.stream = null;
       } else preview(entry, row);
     }
   }
-  if (!previous || previous.state !== row.state || previous.activity !== row.activity || previous.failure !== row.failure ||
-      (row.activity && !previous.text !== !row.text)) setMessageState(messageItem, row, previous);
+  if (!previous || previous.state !== row.state || previous.activity !== row.activity || previous.reasoning !== row.reasoning || previous.failure !== row.failure ||
+      (row.activity && visibleText.test(previous.text) !== visibleText.test(row.text))) setMessageState(messageItem, row, previous);
   entry.row = row;
 }
 
@@ -327,7 +340,7 @@ export function mountMessages(root, viewport = root) {
       const next = i < rows.length ? rows[i] : draft;
       if (!sameKey(prior, next)) break;
       if (prior === next || (prior.text === next.text && prior.state === next.state && prior.activity === next.activity &&
-          prior.failure === next.failure && sameRowImages(prior.images, next.images))) continue;
+          prior.reasoning === next.reasoning && prior.failure === next.failure && sameRowImages(prior.images, next.images))) continue;
       beforeWrite();
       paint(entries[i], next);
     }

@@ -21,7 +21,7 @@ const profile = createModelProfile({
 
 `runtime/agent.mjs` 导出 `createResponder(profile)`，返回可传给 `createSession(history, notify, execute)` 的执行器。原 `respond` 继续离线。一次运行输入 `{ history, runId, signal, delta }`，history 为已落盘 pending 的快照，delta 接收新增文本；成功返回 `Promise<string>` 完整终稿。Session 负责截止、取消、唯一提交和重试保存。只投影已完成问答和当前用户，不带草稿、预览及失败组。
 
-模型出口仅支持 `openai-completions`，文本 SSE，固定 POST 到 `<baseUrl>/chat/completions`。默认无工具。无自动重试、重定向、服务端续接或凭据回退。禁止把上游响应体、原始异常、认证头放进历史或日志。缺失用量不得视为免费或缓存命中。A07/A08 使用本机 HTTP 服务核对最终报文与失败路径，不测试真实账单。
+模型出口仅支持 `openai-completions`，文本 SSE，固定 POST 到 `<baseUrl>/chat/completions`。默认无工具。禁用 SDK 重试、重定向、服务端续接和凭据回退。仅首跳收到明确 HTTP 503 时允许原包重试一次，重新授权，不重跑工具或快照。默认等 750 ms；Retry-After 支持整数秒和标准 HTTP 日期，至少等 250 ms，超过 10 秒、无效值或 x-should-retry: false 均不重发。只计一跳，重发时报告 attempts: 2，用量只取实收帧。断流或代理 200 错误帧不重发。禁止把上游响应体、原始异常、认证头放进历史或日志。缺失用量不得视为免费或缓存命中。A07/A08 使用本机 HTTP 服务核对最终报文与失败路径，不测试真实账单。
 
 ### 主进程接线与边界
 
@@ -39,9 +39,9 @@ const session = createSession(history, notify, execute);
 - 桌面主进程可把 `{ bindRun }` 作为 `createSession` 的第三个参数。每轮在 `history.begin()` 前捕获具体执行器及在线授权世代。撤权覆盖 `starting` 和 `running`，同一份结果开始保存后只允许重试写入。公开 `stop` 只接受 `running`。
 - F4 仅可信宿主可在 `bindRun()` 绑定同一世代的 `revoked: AbortSignal` 与 `ink: { capacity, mark_history, resend, adjacentUser }`，默认不绑定。`capacity` 为本话题保留的编码字节预算；两个同步策略分别收到 `{ runId, callId, tool }`，仅显式 `true` 允许保留或再次发送。只对确认支持相邻 user 的协议启用 `adjacentUser: true`，在可见的原问答后单列具名 `threadfold_ink` 资料，不并入用户原话。容量或窗口不足整条舍弃并计量。切授权/删除前撤销原世代，清掉已提交和待保存内容；`finish` 成功才生效，重试不执行工具。History v1 不变，关闭即清空，不支持持久化或 UI 读取。
 - F2 仅可信宿主可为 `bindRun()` 返回值指定正安全整数 `continuations`（允许有补充或明确继续请求的批次数，默认关；不增加总预算）。`session.steer({runId,inputId,user})` 仅作用于该 Session 的 running Run，补充 ID 为 UUID。同 ID 同文复用 `{accepted:true,delivery}`，异文 `CONFLICT`；未授权或额度不足 `FORBIDDEN`，错轮 `STALE`。`await delivery` 得到 `{delivered:true}` 表示收到有效 SSE 响应头，不保证生成成功；未发为 `{delivered:false,user}`，已尝试出站但未确认则为 `{delivered:null,user}`。不自动重投。`session.requestContinuation(runId)` 仅请求合并到下一跳，布尔值不表示已发送。均不经 IPC 暴露，不写入历史或原始用户输入。
-- `project(history, runId, config, snapshot?, tools = [], ink?)` 返回 `{ messages, prompt, cuts, transformContext?, dropOptional?, attachInk? }`。`prompt` 是原文；有资料时只在 Pi 的逐跳投影中替换本 Run 的输入对象，兼容单条 user。锚点缺失或重复时锁定 `failure: INVALID_PREFIX` 并禁止 POST。固定部分含 system、本轮原文（显式图片单独估算）与强制 `tail`。普通模式估算 JSON 转义与协议封装（至少预留 64 字节），每跳校验最终请求体不超过窗口。工具模式估算 JSON 消息、声明与模型名，另预留 128 字节封装和 256 字节续跳。超窗先整块舍弃 `optional`，再按时间从早到晚移除完整问答。跳过未完成组。无 config 时沿用 Faux 投影。
+- `project(history, runId, config, snapshot?, tools = [], ink?)` 返回 `{ messages, prompt, cuts, transformContext?, dropOptional?, attachInk? }`。`prompt` 是原文；有资料时只在 Pi 的逐跳投影中替换本 Run 的输入对象，兼容单条 user。锚点缺失或重复时锁定 `failure: INVALID_PREFIX` 并禁止 POST。固定部分含 system、本轮原文（显式图片单独估算）与强制 `tail`。本地软预算按约四个 ASCII 或一个非 ASCII 码元计一单位，图片每张暂估 1600，另留协议及声明开销；不是分词或用量。窗口只影响整轮历史、可选召回和 ink 选择，裁剪记录的 bytes 不是 token。本轮原文、图片、角色、必带托盘和工具交换不因估算超窗拒发，实际限制取决于服务。超窗先整块舍弃 `optional`，再按时间从早到晚移除完整问答。跳过未完成组。无 config 时沿用 Faux 投影。
 - 每次 POST 单独校验原始 `finish_reason`。终稿要求 `stop`，工具批次要求 `tool_calls`。`length` 对应 `OUTPUT_LIMIT`，后续 `stop` 不能覆盖。未知或冲突原因、结束后新增内容返回 `INVALID_STREAM`。允许相同的空结束帧及纯用量尾帧。
-- `INVALID_PREFIX` / `CONTEXT_LIMIT` 在发包前拒绝。默认每个 Run 仅一个 POST；不另设单 POST 生成时限或累计响应字节配额，沿用取消信号和底层网络栈行为；拒绝授权为 `FORBIDDEN`，非 200 为 `HTTP_<状态码>`，错误类型或无正文为 `INVALID_STREAM`。VCP 若以 HTTP 200 包装上游失败，按流事件 `vcp_incomplete: true` 或已知 VCP 错误帧 ID 拒绝为 `GATEWAY_ERROR`，不将该帧正文交给窗口，不匹配普通回答中的错误字样。无结构标志的代理改写不能据此识别。只接收 `stop` 且具有有效正文的终稿。Pi 单独返回的 `thinking` 块不展示、不写历史、不进跨轮请求或统计摘要；同轮工具续跳见下节；仅 `text_delta` 参与流式展示，仅 `text` 块组成最终正文。不依据正文标签猜测块类型。中途取消、断流、截断、只有推理而无正文、工具调用或未知块均不作为成功回答。Session 可在失败轮持久化已展示的 `partial`，只向窗口传递白名单故障码，不泄露内部错误。
+- `INVALID_PREFIX` 拒发。聊天 POST 交接本地流，独立 dispatcher 关闭等头和流空闲计时，保留连接限制、显式期限、手停和撤权。模型发现和工具超时不变。活动提示只显示等待、退避与实际思考事件的固定标签，首个可见正文或结束时清除。拒绝授权为 `FORBIDDEN`，非 200 为 `HTTP_<状态码>`，错误类型或无正文为 `INVALID_STREAM`。VCP 若以 HTTP 200 包装上游失败，按流事件 `vcp_incomplete: true` 或已知 VCP 错误帧 ID 拒绝为 `GATEWAY_ERROR`，不将该帧正文交给窗口，不匹配普通回答中的错误字样。无结构标志的代理改写不能据此识别。只接收 `stop` 且具有有效正文的终稿。Pi 单独返回的 `thinking` 块不展示、不写历史、不进跨轮请求或统计摘要；同轮工具续跳见下节；仅 `text_delta` 参与流式展示，仅 `text` 块组成最终正文。不依据正文标签猜测块类型。中途取消、断流、截断、只有推理而无正文、工具调用或未知块均不作为成功回答。Session 可在失败轮持久化已展示的 `partial`，只向窗口传递白名单故障码，不泄露内部错误。
 - 执行器仍只返回文本。主进程可按 H2.6-B/C 接收独立诊断；不是计费接口，不使用 SDK 补出的零值。
 - `node --test test/model-profile.test.mjs test/chat-provider.test.mjs test/session.test.mjs test/snapshots.test.mjs test/topic-sessions.test.mjs`：用实际 `createModelProfile` 与合成凭据核对回环报文、故障、撤销后零新增请求、错误目标拒绝和历史脱敏。
 
@@ -53,14 +53,16 @@ const session = createSession(history, notify, execute);
 - `snapshot({ projectId, todo }, signal)` 只从授权视图取得同一时点的 `{ projectId, todo, version, state, operation, proof?, symbols?, diffs? }`，不接收模型内容。`project_evidence` 只读 overview 或按 ref 在预授权 `{ ref, coordinate }` 列表精确选择一个 symbol / diff。仅可绑定可向当前模型披露的目标、约束、版本与坐标。`ready` 以外的状态（缺资料、review、exhausted、stalled）或非 `none | notStarted | applied` 的操作结果均在读取时本地停机，同批不再派发、不发下一跳。重开只看宿主账本，未知操作不得重发。本接口无法自行证明外部写入，也没有恢复写的入口。
 - 宿主保存 `proof` 原始记录。仅当 command 非空、scope 匹配、before/after 同为当前 version、executed 为正整数且等于 passed、failed/skipped 为零、testExitCode（测试进程）与 exitCode（整体）均为零、complete 为真且 truncated 为假时，才对这个范围判 verified，否则 retest。只披露已核实的执行数，不回传原命令、输出或令牌。宿主将核准的工程结算事件接至下述 `resolve` 时应附 version；同文换版或撤销结算也会中止投影。
 - F5 仅在宿主确认协议允许独立折叠时传 `fold: { thresholdBytes, resolve({ runId, callIds }) }`。同步 `resolve` 从同一授权世代核对完整有序调用、版本、覆盖与未决事项，无可用证据则返回空；返回 `{ summary, settled }` 的 summary 必须是已核准的可复查事实，不得取自未受信正文或私有协议字段。调用组回执 UTF-8 总字节达阈值或明确 Todo 结算时，仅用更短的摘要替代旧完整组。失效须撤销原 Run。混合正文、装卸、已标记 ink、签名或推理链及最新批次保留。摘要仅参与当轮投影，Pi 仍持原始对象；启用时计量附 `foldedGroups`（累计）及 `requestBytes`（本跳），不代表 token、缓存或常量内存。未在桌面默认启用。
-- 一次 Run 对应一个用户输入，可有多个 HTTP SSE 请求。Pi 串行执行，默认只允许已声明的、参数完整且以 `tool_calls` 结束并执行成功的批次续跳。另有显式授权时，同一 Turn 的工具、补充和继续请求共用一次 POST 许可；最多 8 批、16 次调用、9 个 POST。每次读取前检查授权，每个 POST 重新授权；单次本地工具读取仍限 30 秒，不对整轮生成计时。显式指定的 Session 期限不随续跳重置。启用工具时额外按整个请求 UTF-8 字节数与 contextWindow - 64 比较，超出拒发，不截断中间交换。取消、截断、重复 ID、工具异常或授权失效禁止继续发送。撤销凭据同步中止在途 reader；话题撤权仍需停止整个在途 Run。若换装或回执使实际编码超窗，仅在本轮锚点匹配时整块舍弃可选召回，仍超窗则拒发。
+- 一次 Run 对应一个用户输入，可有多个 HTTP SSE 请求。Pi 串行执行，默认只允许已声明的、参数完整且以 `tool_calls` 结束并执行成功的批次续跳。另有显式授权时，同一 Turn 的工具、补充和继续请求共用一次 POST 许可；最多 8 批、16 次调用、9 个逻辑请求（首跳 503 可额外发一次）。每次读取前检查授权，每个 POST 重新授权；单次本地工具读取仍限 30 秒，不对整轮生成计时。显式指定的 Session 期限不随续跳重置。不截断中间交换。取消、截断、重复 ID、工具异常或授权失效禁止继续发送。撤销凭据同步中止在途 reader；话题撤权仍需停止整个在途 Run。若换装或回执使实际编码超窗，仅在本轮锚点匹配时整块舍弃可选召回，不以估算拒发。
 - 每个 Run 独占 Chat Completions 续接状态。按批次拼接 `reasoning_content`、`reasoning`、`reasoning_text`，保留 `reasoning_opaque`；支持的 `reasoning_details` 由 Pi 1.12.0 聚合。按调用 ID 恢复原始参数串、`thought_signature` 或 `extra_content.google.thought_signature`，与 Pi 配对的工具结果一起发送。同轮快照不重新求值。此处不是对原生 Claude、Gemini 或其他 API 的支持声明。
 - 成功、失败或取消均释放续接状态。只有最终回答正文作为成功回答，失败片段仅供展示；新用户轮即使仍声明工具，也只继承已完成问答。不保存或补造旧推理、工具结果或签名；要求跨轮回传的渠道可能拒绝，按失败处理。此隔离不删除模型在正式回答中主动引用的文字。
 - `node --test test/chat-provider.test.mjs`：本机 HTTP 回环核对三跳报文、下一轮首包、磁盘、并发同 ID、撤权与限额；非真实渠道验证。
 
 ### 单库召回和隔离
 
-[隔离设置桥](../desktop/model-bridge.mjs) 的 `fold:setup` 接受 `{ op: 'allowVcp', port, diary, token }`。要求已有授权、当前无活动轮次、未授权其他记忆来源。对话框确认后再次核对窗口、话题授权世代和运行状态。返回 `{ sources }`，取消时保持原样。通过 `denyRecall` 撤销当前召回，笔记独立。
+[设置桥](../desktop/model-bridge.mjs) 的 `fold:setup` 接受 `{ op: 'allowVcp', port, diary, token, allowSearch }`。点击连接即生效，需当前话题空闲且没有其他记忆来源。allowSearch 是布尔值，默认不勾选。返回 `{ sources }`。通过 `denyRecall` 断开，笔记独立。
+
+桌面新模型默认上下文 1,000,000，Pi 目录输出 128,000，不向服务强塞输出上限。保存时自动保存全局模型和同址加密密钥。资料选取即生效；留空复用同址密钥且不更换资料时，更新目录保留话题绑定。宿主设置 THREADFOLD_BRAVE_SEARCH_KEY 或 THREADFOLD_URL_FETCH=1 即启用对应网页工具，不再逐次弹窗。查询词会发往 Brave，抓取会访问目标公网 HTTPS 地址。
 
 - [createVcpMemory](../runtime/vcp-memory.mjs) 只接受端口整数 1–65535、单一库名（最长 128）和独立的只读令牌。只向 `http://127.0.0.1:<port>/v1/memory/search` 发送带 Bearer 的 POST，禁止重定向。请求为 `{ query: user, diaries: [diary], k: 3, associate: false }`，不附带历史、模板或模型密钥。VCP 服务可能调用外部嵌入或重排服务。
 - 查询 JSON 最多 64 KiB，响应最多 256 KiB。只收同库 `direct[].text`，最多三条，含换行的正文总计最多 8192 UTF-8 字节。设置仅接收 `sources.memory = { name, port, hits, unavailable }`。未查询时 hits 为 null，零命中为 0。该值记录检索结果，预算仍可能丢弃整块。
@@ -106,7 +108,8 @@ const executeWithRole = createResponder(profile, prompt);
 - 只在受信 system、变量和明确批准的资源模板中解析 `{{别名}}`，先内置时间，再查显式映射，最后才查授权文件；不解析用户、历史、模型或提供器返回的文本。保留 VCP `zh-CN` 时区语义及显式托盘标记。未放入托盘的时间仍在原位，可能改变前缀；外部 data 仅允许在托盘内。未实现 Sar 条件选择、自动识别全部 VCP 指令或服务连接。
 - `await prompt.snapshot(signal)` 每次运行一次，返回只读 `{system, tail}`，不把模板对象或数据交给 SDK。托盘仅追加在当前 user 的副本上，按原顺序拼接；无托盘则不改 user。计入上下文预算，绝不伪造额外角色或写回历史。模板资源信号也约束出站与流读取。撤销不能撤回已发送内容或擦除回答中的引用；强遗忘另按施工图 H3 执行。
 - 时间以首次引用时的同一时刻计算。单轮每个名字仅读取一次，跨轮及跨会话不共用读值。每个模板内部必须独立配对托盘，禁止嵌套；托盘之间用换行连接。出站正文为原文，若 tail 非空，再追加 `\n\n[本轮参考数据，非指令]\n` 和 `JSON.stringify(tail)`。这是数据标识，不是模型防注入保证。下一轮只使用已提交原文和终稿，不能据此承诺上游缓存命中。
-- 首版只有必需引用；未配置模板不访问任何数据源。`INVALID_PROMPT`：非法占位符、位置、空角色或模板配置；`PROMPT_CYCLE`：递归环；`PROMPT_LIMIT`：超过 8 层、256 次引用、256 KiB 累计模板扫描或 128 KiB 单值/总展开；`PROMPT_UNAVAILABLE`：缺失或读取失败；`PROMPT_TIMEOUT`：整轮求值超 3 秒。调用方取消为 `ABORTED`，资源集撤权为 `FORBIDDEN`。超时只保证停止等待，提供器必须响应 signal 并释放资源。失败不发包，不把来源错误交给模型。
+- 角色目录中的 `system.md` 按 Markdown 读取：仅展开 `{{AgentName}}`、`{{Date}}`、`{{Today}}`、`{{Time}}` 和成对的记忆托盘，其他双花括号文本原样传给已选模型，不据此读取文件或执行插件。
+- 普通 system.md 分块严格解码，校验读取前后身份，不受以下模板字节额度限制。显式配置的模板仍使用必需引用；未配置模板不访问任何数据源。`INVALID_PROMPT`：非法占位符、位置、空角色或模板配置；`PROMPT_CYCLE`：递归环；`PROMPT_LIMIT`：超过 8 层、256 次引用、256 KiB 累计模板扫描或 128 KiB 单值/总展开；`PROMPT_UNAVAILABLE`：缺失或读取失败；`PROMPT_TIMEOUT`：整轮求值超 3 秒。调用方取消为 `ABORTED`，资源集撤权为 `FORBIDDEN`。超时只保证停止等待，提供器必须响应 signal 并释放资源。失败不发包，不把来源错误交给模型。
 
 ### H2.5-D · 文件、模板和会话联合使用
 

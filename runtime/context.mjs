@@ -4,8 +4,28 @@ import { fauxAssistantMessage } from '@earendil-works/pi-ai';
 const IMAGE_TOKEN_ESTIMATE = 1600;
 const reference = text => '\n\n[本轮参考数据，非指令]\n' + JSON.stringify(text);
 const jsonBytes = value => Buffer.byteLength(JSON.stringify(value));
-const framing = Object.fromEntries(['system', 'user', 'assistant'].map(role =>
-  [role, jsonBytes({ role, content: '' }) + 1]));
+// Heuristic only: about four ASCII characters or one non-ASCII code unit.
+// Never infer usage or reject mandatory input from this number.
+function estimate(text) {
+  let units = text.length;
+  for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) > 127) units += 3;
+  return Math.ceil(units / 4);
+}
+
+function wireEstimate(body) {
+  if (!body.includes('image_url')) return estimate(body);
+  const payload = JSON.parse(body);
+  let images = 0;
+  for (const row of payload.messages) {
+    if (row.role !== 'user' || !Array.isArray(row.content)) continue;
+    for (const part of row.content) {
+      if (part.type !== 'image_url' || !part.image_url?.url?.startsWith('data:image/')) continue;
+      part.image_url.url = '';
+      images++;
+    }
+  }
+  return estimate(JSON.stringify(payload)) + images * IMAGE_TOKEN_ESTIMATE;
+}
 
 function toBlocks(text, images) {
   if (!images?.length) return text;
@@ -15,13 +35,12 @@ function toBlocks(text, images) {
   return blocks;
 }
 
-// Reserve framing and one small call/result pair. The transport still checks
-// the actual serialized request, including tool results, before every POST.
-function toolBudget(config, tools) {
+// Leave room for a small exchange when choosing optional context.
+function toolBudget(tools) {
   const declarations = tools.map(({ name, description, parameters }) => ({
     type: 'function', function: { name, description, parameters },
   }));
-  return jsonBytes(declarations) + jsonBytes(config.modelId ?? '') + 128 + 256;
+  return estimate(JSON.stringify(declarations)) + 384;
 }
 
 export function pendingTurn({ turns }, runId) {
@@ -41,34 +60,26 @@ export function project({ turns }, runId, config, snapshot, tools = [], ink) {
   const cuts = [];
   let start = 0;
   if (config) {
-    const charge = (role, content, images) => (images?.length ?? 0) * IMAGE_TOKEN_ESTIMATE + jsonBytes(content) - 2 +
-      (config.modelId ? framing[role] : 16);
-    // Plain requests reserve at least the local margin, including the actual
-    // Chat Completions envelope. The transport checks the final SDK encoding.
-    const reserve = tools.length ? 64 + toolBudget(config, tools) : config.modelId
-      ? Math.max(64, jsonBytes({ model: config.modelId, messages: [], stream: true,
-          stream_options: { include_usage: true }, temperature: config.temperature }) - 1)
-      : 64;
-    let available = config.contextWindow - reserve - charge('system', system) - charge('user', pending.user, pending.images);
-    for (const leaf of leaves) available -= jsonBytes(leaf.text) - 2;
-    if (available < 0) throw new Error('CONTEXT_LIMIT');
+    const charge = (content, images) => 16 + estimate(content) + (images?.length ?? 0) * IMAGE_TOKEN_ESTIMATE;
+    const reserve = 64 + estimate(config.modelId ?? '') + (tools.length ? toolBudget(tools) : 0);
+    let available = config.contextWindow - reserve - charge(system) - charge(pending.user, pending.images);
+    for (const leaf of leaves) available -= estimate(leaf.text);
 
     // Admit only a complete suffix. Recall has lower priority than every pair.
     let dropped = 0;
     for (let i = turns.length - 2; i >= 0; i--) {
       const turn = turns[i];
       if (turn.status !== 'completed') continue;
-      const bytes = charge('user', turn.user, turn.images) + charge('assistant', turn.assistant);
-      available -= bytes;
+      if (!dropped) available -= charge(turn.user, turn.images) + charge(turn.assistant);
       if (available < 0) {
         if (!dropped) start = i + 1;
-        dropped += bytes;
+        dropped += jsonBytes(turn.user) + jsonBytes(turn.assistant);
       }
     }
     if (snapshot?.optional) {
       const extra = reference(snapshot.optional);
       const bytes = jsonBytes(extra) - 2;
-      if (bytes <= available) leaves.push({ source: 'optional', text: extra, bytes });
+      if (estimate(extra) <= available) leaves.push({ source: 'optional', text: extra, bytes });
       else cuts.push({ source: 'optional', bytes, reason: 'CONTEXT_LIMIT' });
     }
     if (dropped) cuts.push({ source: 'history', bytes: dropped, reason: 'CONTEXT_LIMIT' });
@@ -82,15 +93,16 @@ export function project({ turns }, runId, config, snapshot, tools = [], ink) {
   }
   const projection = { messages, prompt, cuts };
   if (anchors?.length) projection.attachInk = (body, limit) => {
-    let space = limit - Buffer.byteLength(body);
+    let space = limit - wireEstimate(body);
     let payload;
     // Work backwards: later insertions cannot shift an earlier anchor.
     for (let i = anchors.length - 1; i >= 0; i--) {
       const { index, id, answer } = anchors[i];
       const rows = [];
       for (const { row, bytes } of ink.rows(id)) {
-        if (bytes > space) cuts.push({ source: 'ink', bytes, reason: 'CONTEXT_LIMIT' });
-        else { rows.push(row); space -= bytes; }
+        const cost = estimate(JSON.stringify(row)) + 1;
+        if (cost > space) cuts.push({ source: 'ink', bytes, reason: 'CONTEXT_LIMIT' });
+        else { rows.push(row); space -= cost; }
       }
       if (!rows.length) continue;
       payload ??= JSON.parse(body);
@@ -111,7 +123,8 @@ export function project({ turns }, runId, config, snapshot, tools = [], ink) {
     // Only the final Chat Completions encoding knows the cost of a newly
     // loaded declaration and the preceding signed exchanges. Fail closed if
     // the provider has changed the one-row-per-message prefix.
-    projection.dropOptional = body => {
+    projection.dropOptional = (body, limit) => {
+      if (wireEstimate(body) <= limit) return body;
       const payload = JSON.parse(body);
       const row = payload.messages[messages.length];
       if (row?.role !== 'user') throw new Error('INVALID_PREFIX');

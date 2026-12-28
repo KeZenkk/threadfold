@@ -389,6 +389,37 @@ app.whenReady().then(async () => {
     for (let n=0; n<100 && await order() !== 'a.png'; n++) await delay(30);
     assert.equal(await order(),'a.png');
     console.log('PASS local PNG decode, reorder and removal');
+    // Hold a pasted file across a topic switch, then delay the original draft's
+    // thumbnail restore across another switch to an empty page.
+    assert(await js(`(async () => {
+      const original = window.createImageBitmap;
+      const start = Promise.withResolvers(), release = Promise.withResolvers();
+      const frames = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      try {
+        window.createImageBitmap = async (...args) => { start.resolve(); await release.promise; return original(...args); };
+        const blob = await new Promise(resolve => attachmentPreviewArea.querySelector('canvas').toBlob(resolve));
+        const transfer = new DataTransfer();
+        transfer.items.add(new File([blob], 'late.png', { type: 'image/png' }));
+        messageInput.dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer }));
+        await start.promise;
+        createTopic.click();
+        release.resolve();
+        await frames();
+        if (attachmentPreviewArea.childElementCount || !sendMessageBtn.disabled) return false;
+        const restoring = Promise.withResolvers(), resume = Promise.withResolvers();
+        window.createImageBitmap = async (...args) => { restoring.resolve(); await resume.promise; return original(...args); };
+        topicList.querySelector('button').click();
+        await restoring.promise;
+        createTopic.click();
+        resume.resolve();
+        await frames();
+        return !attachmentPreviewArea.childElementCount && sendMessageBtn.disabled;
+      } finally { window.createImageBitmap = original; release.resolve(); }
+    })()`), '迟到的图片不能落到新话题');
+    await js(`topicList.querySelector('button').click()`);
+    for (let i=0;i<100 && await order() !== 'a.png';i++) await delay(25);
+    assert.equal(await order(), 'a.png');
+    console.log('PASS late paste and thumbnail restoration cannot cross topics');
     const second = await mkdtemp(join(root,'next-'));
     await writeFile(join(root,'first.md'),'<b>local</b>');
     await writeFile(join(second,'second.txt'),'second');
