@@ -201,6 +201,50 @@ test('offline decision at admission cannot turn into a later online request', as
   assert.equal(requests.length, 0);
 });
 
+test('desktop packs coexist; forgetting the provider cancels pending web approval', { timeout: 8000 }, async t => {
+  const { requests, profile } = await loopback(t, (res, i) => {
+    const name = i === 3 ? 'web_search' : 'vability';
+    const args = i === 3 ? { query: 'public fixture' } : { action: 'load', ref: i === 1 ? 'web-search' : 'url-fetch' };
+    const call = { index: 0, id: 'opt_' + i, type: 'function', function: { name, arguments: JSON.stringify(args) } };
+    res.end('data: ' + JSON.stringify({ choices: [{ index: 0, delta: { tool_calls: [call] }, finish_reason: 'tool_calls' }] }) + '\n\n' + done);
+  });
+  const realFetch = globalThis.fetch;
+  let external = 0;
+  t.mock.method(globalThis, 'fetch', (url, init) => {
+    if (new URL(url).hostname !== '127.0.0.1') { external++; throw new Error('network disabled'); }
+    return realFetch(url, init);
+  });
+  const env = { THREADFOLD_BRAVE_SEARCH_KEY: 'synthetic-brave', THREADFOLD_URL_FETCH: '1' };
+  const old = Object.keys(env).map(key => [key, process.env[key]]);
+  let context;
+  try {
+    Object.assign(process.env, env);
+    context = await authorizedPanel(t, profile);
+  } finally {
+    for (const [key, value] of old) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+  const { session, history, dialog, setup } = context;
+  const shown = Promise.withResolvers(), response = Promise.withResolvers();
+  dialog.showMessageBox = async (_, options) => { shown.resolve(options); return response.promise; };
+  await session.send({ requestId: randomUUID(), revision: history.revision, user: 'test tools' });
+  const options = await shown.promise;
+  assert.equal(options.defaultId, 0);
+  assert.match(options.detail, /public fixture/);
+  const { baseUrl } = profile('one').config;
+  assert(options.detail.includes(baseUrl));
+  assert.deepEqual(requests[2].tools.map(x => x.function.name).sort(), ['vability', 'web_fetch', 'web_search']);
+  assert.deepEqual(await setup({ op: 'forgetKey', baseUrl }), { ok: true });
+  response.resolve({ response: 1 });
+  await t.waitFor(() => assert.equal(session.activeRunId, undefined));
+  assert.equal(history.read().turns[0].status, 'cancelled');
+  assert.equal(requests.length, 3);
+  assert.equal(external, 0);
+  assert.doesNotMatch(JSON.stringify({ options, requests }), /synthetic-brave/);
+});
+
 // Exercise the actual navigation handler and topic pool while begin is suspended.
 for (const full of [false, true]) {
   test('main-frame refresh during begin: ' + (full ? 'disk full' : 'accepted'), { timeout: 8000 }, async t => {
