@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { topic } from './owner.mjs';
-import {cardArguments} from '../runtime/tool-cards.mjs';
+import {cardArguments,cardProgress} from '../runtime/tool-cards.mjs';
 
 function question(t, identity) {
   const { id, name, timestamp, attachments=[], delivery } = identity(t);
@@ -15,10 +15,11 @@ function nativeCall({ id, name, key, state, value, outcome, service }) {
 function answer(t, topic) {
   const content = t.assistant ?? t.partial ?? '';
   const segments = t.cards?.flatMap(c=>[
-    ...(c.service?.progress?[{content:c.service.progress}]:[]),{tool_calls:[nativeCall(c)]}]);
+    ...(cardProgress(c)?[{content:cardProgress(c)}]:[]),{tool_calls:[nativeCall(c)]}]);
   if (segments && content) segments.push({content});
   return content || segments ? {
-    ...(segments ? { assistantSegments:segments } : {}), id: t.runId, role: 'assistant', name: topic.ownerId, agentId: topic.ownerId,
+    ...(segments ? { assistantSegments:segments } : {}), id: t.runId, role: 'assistant', name: t.assistantStamp?.name ?? topic.ownerId, agentId: topic.ownerId,
+    ...(t.assistantStamp ? { timestamp:t.assistantStamp.at } : {}),
     topicId: topic.topicId, content, finishReason: t.status === 'completed' ? 'completed' : t.status === 'cancelled' ? 'cancelled' : 'failed',
     ...(t.assistantUpdatedAt ? { updatedAt:t.assistantUpdatedAt } : {}) } : null;
 }
@@ -88,16 +89,18 @@ export function createView(snapshot, identity, queues, questionAge, topic = defa
       }
       if (live) {
         if (live.runId !== t.runId) throw Error('INVALID_RUN');
+        if (t.assistantStamp) turn.foldStamp = { ...t.assistantStamp };
         if (frame.reset || t.runId !== c.last?.runId) { c.cardCount = 0; c.text=''; }
-        const head=live.cards?.[c.cardCount??0]?.service;
-        if (!(head ? (head.progress??'') : live.text).startsWith(c.text)) {
+        const head=live.cards?.[c.cardCount??0];
+        const prefix=head && (head.service || head.progress) ? (cardProgress(head)??'') : live.text;
+        if (!prefix.startsWith(c.text)) {
           frame.reset = true; c.text = ''; c.cardCount=0;
         }
         const append = [];
         if (live.cards) {
           for (const card of live.cards.slice(c.cardCount ?? 0)) {
-            if(card.service) {
-              const extra=card.service.progress?.slice(c.text.length);
+            if(card.service || card.progress) {
+              const extra=cardProgress(card)?.slice(c.text.length);
               if(extra) append.push({text:extra});
               c.text='';
             }

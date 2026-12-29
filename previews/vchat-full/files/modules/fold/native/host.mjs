@@ -11,7 +11,7 @@ export function mainFrameGuard(getWindow,url) {
 }
 export async function openNativeHost({ root, port, getWindow, url, composerDraftStore, continuity, sampleTools, binding, changed, settings, prefixPin, product }) {
   const topic=binding ? Object.freeze({...binding}) : legacyTopic;
-  const p = await openPilotPort(root, port, {continuity, sampleTools, binding, changed, settings, prefixPin, compact:!!product});
+  const p = await openPilotPort(root, port, {continuity, sampleTools, binding, changed, settings, prefixPin, compact:!!product, daily:product?.daily===true});
   const classify=p.classify;
   const trusted = mainFrameGuard(getWindow,url);
   const reserved = id => String(id).toLowerCase().replace(/[. ]+$/, '') === topic.topicId.toLowerCase();

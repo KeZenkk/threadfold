@@ -45,7 +45,7 @@ export function planEdit(turns, identity, expected, next, topic) {
       else delete t.assistantUpdatedAt;
     } else if (t.assistant || t.partial || t.cards) {
       delete t.cards;
-      delete t.assistant; delete t.partial; delete t.assistantUpdatedAt;
+      delete t.assistant; delete t.partial; delete t.assistantUpdatedAt; delete t.assistantStamp;
       t.status = 'unanswered';
     }
     result.push(t);

@@ -38,7 +38,7 @@ module.exports=function boot(interactive,daily=false){
     return d;
   };
   const revealed=new WeakSet();
-  let active=false,deadline;
+  let active=false,deadline,restoreWatch;
   function checkIn(ms){clearTimeout(deadline);deadline=setTimeout(()=>stop('timeout'),ms).unref();}
   const verify=win=>{
     const shown=revealed.has(win);
@@ -72,7 +72,7 @@ module.exports=function boot(interactive,daily=false){
   };
   globalShortcut.register=()=>false;
   app.focus=shell.openExternal=Notification.prototype.show=deny;
-  function beginQuit(){quitting=true;active=false;checkIn(30000);}
+  function beginQuit(){quitting=true;active=false;restoreWatch?.stop();checkIn(30000);}
   if(interactive){
     if(!daily)app.once('before-quit',beginQuit);
     app.on('session-created',s=>s.on('will-download',event=>event.preventDefault()));
@@ -139,6 +139,7 @@ module.exports=function boot(interactive,daily=false){
     createMain(options){
       check(!authorizedMain && windows===1 && closed===1);
       authorizedMain=desktop.createMain(BrowserWindow,options);
+      restoreWatch?.attach(authorizedMain.webContents);
       return authorizedMain;
     },
     interactive,daily:record,
@@ -150,7 +151,12 @@ module.exports=function boot(interactive,daily=false){
       check(origin===fixed.origin && model===fixed.model && ['maxInput','maxOutput','maxRequests'].every(k=>p[k]===fixed[k]));
       step('page');
     },
-    sealed(){check(windows===1 && BrowserWindow.getAllWindows().length===0);checkIn(35000);step('sealed');},
+    sealed(){
+      check(windows===1 && BrowserWindow.getAllWindows().length===0);
+      if(daily)restoreWatch=require('./restore-watch.cjs').watchRestore(pathToFileURL(path.join(project,'main.html')).href,checkIn);
+      else checkIn(35000);
+      step('sealed');
+    },
     async provision(dir,host,manager){
       check(dir===root);
       if(record)await profiles.restore(record,host,manager);
@@ -184,7 +190,7 @@ module.exports=function boot(interactive,daily=false){
     },
     renderer(event,win){
       check(event.senderFrame===win.webContents.mainFrame && event.senderFrame.url===pathToFileURL(path.join(project,'main.html')).href);
-      verify(win);rendered=win;step('renderer');done();
+      verify(win);restoreWatch?.stop();rendered=win;step('renderer');done();
     },
     drained(){
       // A vetoed daily close is not a shutdown. Never time out the retry UI.

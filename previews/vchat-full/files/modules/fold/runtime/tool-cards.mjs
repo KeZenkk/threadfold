@@ -29,6 +29,9 @@ const states = new Set(['ok','failed','cancelled']);
 const code = /^[a-zA-Z0-9_-]{1,64}$/;
 // Service receipts store only the approved display identity, never the raw result.
 const progressText=s=>typeof s==='string' && /^[\p{L}\p{N} ，。！？、：.,:!?()（）-]{1,240}$/u.test(s) && !!s.trim();
+// Display-only. Never put progress into t.assistant or the next prompt.
+export const cardProgress = c => c.service?.progress ?? c.progress;
+const labelFor = text => progressText(text) ? text : '正在处理本批工具';
 function validService(c) {
   const s=c.service;
   if(!s || typeof s!=='object' || Array.isArray(s) || typeof c.key!=='string' ||
@@ -45,7 +48,9 @@ export function validCards(cards) {
   return Array.isArray(cards) && cards.length > 0 && cards.length <= (cards[0]?.service?64:16) && cards.every(c => {
     if (isExperienceTool(c?.name)) {
       if (!states.has(c.state) || typeof c.id!=='string' || !code.test(c.id) || ids.has(c.id) ||
-          cards.length>16 || cards[0]?.service || Object.keys(c).length!==(c.state==='ok'?5:4) ||
+          cards.length>16 || cards[0]?.service ||
+          (Object.hasOwn(c,'progress') && !progressText(c.progress)) ||
+          Object.keys(c).length!==(c.state==='ok'?5:4)+Number(Object.hasOwn(c,'progress')) ||
           !validExperienceCard(c)) return false;
       ids.add(c.id);
       return true;
@@ -74,7 +79,9 @@ export function beginCard(run, call) {
   if(call.serviceLimit) {
     card.service={};
     if(name==='projectforge'||name==='demo_write') card.service.projectId=a.projectId;
-    if(run.text?.trim()) card.service.progress=progressText(run.text.trim())?run.text.trim():'正在处理本批工具';
+    if(run.text?.trim()) card.service.progress=labelFor(run.text.trim());
+  } else if(call.helium && isExperienceTool(name) && run.text?.trim()) {
+    card.progress=labelFor(run.text.trim());
   }
   if (!validCards([card]) || run.openCard || (run.cards?.length ?? 0) >= (call.serviceLimit??16)) throw Error('INVALID_TOOL_RUN');
   run.openCard = card;
@@ -102,7 +109,8 @@ export function endCard(run, id, state, receipt) {
     card.value=JSON.parse(receipt).result;
     if(!validExperienceCard({...card,state})) throw Error('INVALID_TOOL_RUN');
   }
-  if(card.service) run.text='';
+  // Consume the preamble once, even if the model issued several calls together.
+  if(card.service || card.progress) run.text='';
   (run.cards ??= []).push({ ...card, state });
   delete run.openCard;
   return true;

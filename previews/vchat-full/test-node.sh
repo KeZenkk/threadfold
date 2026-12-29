@@ -5,6 +5,11 @@ test -f modules/fold/verify-workspace.mjs
 node modules/fold/verify-workspace.mjs
 node --test --test-reporter=tap \
   modules/fold/test/*.test.mjs \
+  tests/fold-speaker-projection.test.mjs \
+  tests/main-chat-preview.test.mjs \
+  tests/chat-early-header-copy.test.mjs \
+  tests/copy-result-feedback.test.mjs \
+  tests/fold-product-minimal-runtime.test.mjs \
   tests/topic-submission.test.cjs \
   tests/chat-data-service-required.test.js \
   tests/chat-data-service-startup.test.js \

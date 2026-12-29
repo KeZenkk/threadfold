@@ -261,7 +261,7 @@ index e12d30b01b680ea812b0983d12beedafd1b79401..b8f12c5f2d389fd1eb208aa93857daa3
      input("\n按回车键退出...")
  
 diff --git a/main.js b/main.js
-index 1ace50beaf1cb2bff9c996ac901156f9af815b92..cac2ec4c5f970753785a397c28b4aa5886e01d12 100644
+index 1ace50beaf1cb2bff9c996ac901156f9af815b92..3e8f1d822aa3f9f859eefebc1a6f024f40627403 100644
 --- a/main.js
 +++ b/main.js
 @@ -1,5 +1,11 @@
@@ -276,7 +276,123 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..cac2ec4c5f970753785a397c28b4aa58
  // Bootstrap-only fatal evidence. The monitor does not consume the exception,
  // so Electron keeps its existing crash behavior while managed/packed launches
  // receive a machine-readable cause instead of a silent ready timeout.
-@@ -213,6 +219,9 @@ let embeddedAppTasks = null;
+@@ -52,9 +58,28 @@ const { app, BrowserWindow, webContents, ipcMain, nativeTheme, globalShortcut, s
+ bootProfile.install(ipcMain);
+ const { registerChartEmbedScheme, installChartEmbedProtocol } = require('./modules/services/chartEmbedProtocol');
+ registerChartEmbedScheme(protocol);
++const _initPath = require('path');
++const _initFs = require('fs');
++const _earlyIsolatedRoot = process.env.VCPCHAT_APP_DATA_DIR?.trim();
++const _earlyAppDataRoot = _earlyIsolatedRoot ? _initPath.resolve(_earlyIsolatedRoot) : _initPath.join(__dirname, 'AppData');
++const isFoldProductLaunch = Boolean(heliumTrialPolicy) || (() => {
++    try {
++        const cfgPath = _initPath.join(_earlyAppDataRoot, 'fold-runtime.json');
++        if (!_initFs.existsSync(cfgPath)) return false;
++        const parsed = JSON.parse(_initFs.readFileSync(cfgPath, 'utf8'));
++        return parsed?.enabled === true;
++    } catch {
++        return false;
++    }
++})();
+ // 文坊中原位打开的网页（scriptorium-page:// 协议），须在 app ready 之前登记。
+-const scriptoriumPages = require('./modules/scriptorium/webPages');
+-protocol.registerSchemesAsPrivileged([scriptoriumPages.PRIVILEGE]);
++const scriptoriumPages = isFoldProductLaunch ? null : require('./modules/scriptorium/webPages');
++if (scriptoriumPages) {
++    protocol.registerSchemesAsPrivileged([scriptoriumPages.PRIVILEGE]);
++}
++ipcMain.on('fold:is-minimal-runtime', (event) => {
++    event.returnValue = isFoldProductLaunch;
++});
+ 
+ // 不再对整个应用关闭 Chromium 的后台节流（background-timer-throttling / renderer-backgrounding /
+ // backgrounding-occluded-windows）和挂起监视器：那组开关让所有窗口、所有 <webview> 和 GPU 进程在后台
+@@ -68,17 +93,17 @@ const { spawn } = require('child_process'); // For executing local python
+ const { Worker } = require('worker_threads');
+ const bootstrapLaunchProtocol = require('./modules/bootstrap/launch-protocol');
+ const fileManager = require('./modules/fileManager'); // Import the new file manager
+-const groupChat = require('./Groupmodules/groupchat'); // Import the group chat module
++const groupChat = isFoldProductLaunch ? null : require('./Groupmodules/groupchat'); // Import the group chat module
+ const windowHandlers = require('./modules/ipc/windowHandlers'); // Import window IPC handlers
+ const settingsHandlers = require('./modules/ipc/settingsHandlers'); // Import settings IPC handlers
+ const fileDialogHandlers = require('./modules/ipc/fileDialogHandlers'); // Import file dialog handlers
+-const deepWikiHandlers = require('./modules/ipc/deepWikiHandlers'); // Ask Nova DeepWiki MCP handlers
++const deepWikiHandlers = isFoldProductLaunch ? null : require('./modules/ipc/deepWikiHandlers'); // Ask Nova DeepWiki MCP handlers
+ const { getAgentConfigById, ...agentHandlers } = require('./modules/ipc/agentHandlers'); // Import agent handlers
+ const regexHandlers = require('./modules/ipc/regexHandlers'); // Import regex handlers
+ const chatHandlers = require('./modules/ipc/chatHandlers'); // Import chat handlers
+ const { createDiagnosticsExporter } = require('./modules/diagnosticsSnapshot'); // 一次性诊断导出（进程指标 + 窗口状态 + 生命周期快照）
+-const groupChatHandlers = require('./modules/ipc/groupChatHandlers'); // Import group chat handlers
+-const sovitsHandlers = require('./modules/ipc/sovitsHandlers'); // Import SovitsTTS IPC handlers
++const groupChatHandlers = isFoldProductLaunch ? null : require('./modules/ipc/groupChatHandlers'); // Import group chat handlers
++const sovitsHandlers = isFoldProductLaunch ? null : require('./modules/ipc/sovitsHandlers'); // Import SovitsTTS IPC handlers
+ const promptHandlers = require('./modules/ipc/promptHandlers'); // Import prompt handlers
+ const notesHandlers = require('./modules/ipc/notesHandlers'); // Import notes handlers
+ const workspaceHandlers = require('./modules/ipc/workspaceHandlers'); // 工作区索引与实时引用
+@@ -91,31 +116,35 @@ const browserHandlers = require('./modules/ipc/browserHandlers'); // 侧栏浏
+ const { createDomainActivator, channelsForDomain } = require('./modules/ipc/domainActivator');
+ const { describeApis } = require('./preloads/core/registry');
+ const { configureSharedRecorder } = require('./modules/modelTrajectory');
+-const { configureAgentMood, getAgentMoodStore } = require('./modules/agentMood');
++const { configureAgentMood, getAgentMoodStore } = isFoldProductLaunch
++    ? { configureAgentMood: null, getAgentMoodStore: () => null }
++    : require('./modules/agentMood');
+ const domainActivator = createDomainActivator({ ipcMain });
+ // 主进程推送按窗口订阅：只发给订阅了某个主题的窗口（V工程窗口、主窗口的状态面板和侧栏）
+ const { createStateSubscriptions } = require('./modules/ipc/stateSubscriptions');
+ const stateSubscriptions = createStateSubscriptions();
+ const assistantHandlers = require('./modules/ipc/assistantHandlers'); // Import assistant handlers
+-const musicHandlers = require('./modules/ipc/musicHandlers'); // Import music handlers
+-const diceHandlers = require('./modules/ipc/diceHandlers'); // Import dice handlers
++const musicHandlers = isFoldProductLaunch ? null : require('./modules/ipc/musicHandlers'); // Import music handlers
++const diceHandlers = isFoldProductLaunch ? null : require('./modules/ipc/diceHandlers'); // Import dice handlers
+ const themeHandlers = require('./modules/ipc/themeHandlers'); // Import theme handlers
+ const emoticonHandlers = require('./modules/ipc/emoticonHandlers'); // Import emoticon handlers
+-const forumHandlers = require('./modules/ipc/forumHandlers'); // Import forum handlers
+-const memoHandlers = require('./modules/ipc/memoHandlers'); // Import memo handlers
++const forumHandlers = isFoldProductLaunch ? null : require('./modules/ipc/forumHandlers'); // Import forum handlers
++const memoHandlers = isFoldProductLaunch ? null : require('./modules/ipc/memoHandlers'); // Import memo handlers
+ const ragHandlers = require('./modules/ipc/ragHandlers'); // Import RAG handlers
+ const translatorHandlers = require('./modules/ipc/translatorHandlers'); // Import translator handlers
+-const voiceHandlers = require('./modules/ipc/voiceHandlers'); // Import voice chat handlers
+-const localSttHandlers = require('./modules/ipc/localSttHandlers'); // 本地 SenseVoice 语音识别
++const voiceHandlers = isFoldProductLaunch ? null : require('./modules/ipc/voiceHandlers'); // Import voice chat handlers
++const localSttHandlers = isFoldProductLaunch ? null : require('./modules/ipc/localSttHandlers'); // 本地 SenseVoice 语音识别
+ const { hostHooks } = require('./modules/hostHooks'); // 可选功能的挂钩点
+ const { createAppFeatures } = require('./modules/appFeatures'); // 应用功能模块（modules/*/feature.json）
+ // speechRecognizer is now lazy-loaded
+-const canvasHandlers = require('./modules/ipc/canvasHandlers'); // Import canvas handlers
+-const chartHandlers = require('./modules/ipc/chartHandlers'); // Agent 图表工作台与持久化服务
+-const desktopHandlers = require('./modules/ipc/desktopHandlers'); // Import VCPdesktop handlers
+-const desktopRemoteHandlers = require('./modules/ipc/desktopRemoteHandlers'); // Import desktop remote control handlers
++const canvasHandlers = isFoldProductLaunch ? null : require('./modules/ipc/canvasHandlers'); // Import canvas handlers
++const chartHandlers = isFoldProductLaunch ? null : require('./modules/ipc/chartHandlers'); // Agent 图表工作台与持久化服务
++const desktopHandlers = isFoldProductLaunch ? null : require('./modules/ipc/desktopHandlers'); // Import VCPdesktop handlers
++const desktopRemoteHandlers = isFoldProductLaunch ? null : require('./modules/ipc/desktopRemoteHandlers'); // Import desktop remote control handlers
+ const tavernHandlers = require('./modules/ipc/tavernHandlers'); // Import VCPChatTarven (advanced reply) handlers
+-const { ScriptoriumAgentControlService } = require('./modules/services/scriptoriumAgentControlService');
++const { ScriptoriumAgentControlService } = isFoldProductLaunch
++    ? { ScriptoriumAgentControlService: null }
++    : require('./modules/services/scriptoriumAgentControlService');
+ const { GlobalJevService } = require('./modules/services/globalJevService');
+ const { createComposerDraftStore } = require('./modules/services/composerDraftStore');
+ // docxHandlers 依赖链较重（mammoth/cheerio/marked/jszip 等），冷启动不加载。
+@@ -199,9 +228,11 @@ const docxHandlers = {
+ };
+ const loomManagerModule = require('./modules/loom/VCPLoomManager');
+ const { PRELOAD_ROLES, resolveProjectPreload } = require('./modules/services/preloadPaths');
+-const audioEngineEndpoint = require('./modules/services/audioEngineEndpoint');
+-const { launchAudioEngine, describeExit: describeAudioEngineExit } = require('./modules/services/audioEngineLauncher');
+-const audioEngineOrphan = require('./modules/services/audioEngineOrphan');
++const audioEngineEndpoint = isFoldProductLaunch ? null : require('./modules/services/audioEngineEndpoint');
++const { launchAudioEngine, describeExit: describeAudioEngineExit } = isFoldProductLaunch
++    ? { launchAudioEngine: null, describeExit: () => '' }
++    : require('./modules/services/audioEngineLauncher');
++const audioEngineOrphan = isFoldProductLaunch ? null : require('./modules/services/audioEngineOrphan');
+ const { createEmbeddedAppSessionManager } = require('./modules/services/embeddedAppSessionManager');
+ const { SenderTaskRegistry } = require('./modules/services/senderTaskRegistry');
+ const { ChatDataServiceFacade } = require('./modules/services/chatDataService');
+@@ -213,15 +244,22 @@ let embeddedAppTasks = null;
  // Data storage will be within the project's 'AppData' directory
  const PROJECT_ROOT = __dirname; // __dirname is the directory of main.js
  const isolatedAppDataRoot = process.env.VCPCHAT_APP_DATA_DIR?.trim();
@@ -286,8 +402,14 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..cac2ec4c5f970753785a397c28b4aa58
  if (isolatedAppDataRoot) app.setPath('userData', path.resolve(isolatedAppDataRoot));
  const APP_DATA_ROOT_IN_PROJECT = isolatedAppDataRoot
      ? path.resolve(isolatedAppDataRoot)
-@@ -221,7 +230,7 @@ const APP_DATA_ROOT_IN_PROJECT = isolatedAppDataRoot
- const appFeatures = createAppFeatures({ projectRoot: PROJECT_ROOT, appDataRoot: APP_DATA_ROOT_IN_PROJECT });
+     : path.join(PROJECT_ROOT, 'AppData');
+ // 应用功能模块：停用的不加载；它们声明的自定义协议必须在 app ready 之前登记
+-const appFeatures = createAppFeatures({ projectRoot: PROJECT_ROOT, appDataRoot: APP_DATA_ROOT_IN_PROJECT });
++const appFeatures = createAppFeatures({
++    projectRoot: PROJECT_ROOT,
++    appDataRoot: APP_DATA_ROOT_IN_PROJECT,
++    forceDisabled: isFoldProductLaunch ? ['DeskPet', 'WarpedFieldAtlas'] : [],
++});
  appFeatures.registerSchemes(protocol);
  appFeatures.installIpc(ipcMain);
 -const NATIVE_SPLASH_READY_FILE = app.isPackaged
@@ -295,7 +417,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..cac2ec4c5f970753785a397c28b4aa58
      ? path.join(APP_DATA_ROOT_IN_PROJECT, '.vcp_ready')
      : path.join(__dirname, '.vcp_ready');
  
-@@ -270,6 +279,9 @@ let topicArchiveStartup = Promise.resolve();
+@@ -270,6 +308,9 @@ let topicArchiveStartup = Promise.resolve();
  let historyMutationQueue = null;
  let topicSubmission = null;
  let chatCoreHost = null;
@@ -305,7 +427,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..cac2ec4c5f970753785a397c28b4aa58
  let topicConversationResolver = null;
  let pluginAgentOperationService = null;
  let chartService = null;
-@@ -451,6 +463,7 @@ function scheduleMainRendererRecovery(details = {}) {
+@@ -451,6 +492,7 @@ function scheduleMainRendererRecovery(details = {}) {
  }
  
  function startDistributedServerAfterRenderer() {
@@ -313,7 +435,61 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..cac2ec4c5f970753785a397c28b4aa58
      if (distributedServerStartPromise || distributedServer || isFinalizingQuit || app.isQuitting) {
          return distributedServerStartPromise;
      }
-@@ -843,7 +856,7 @@ function recordMainWindowResponsiveness(responsive, source) {
+@@ -476,11 +518,11 @@ function startDistributedServerAfterRenderer() {
+                 serverName: 'VCPChat-Desktop-Client-Distributed-Server',
+                 debugMode: true,
+                 rendererProcess: mainWindow.webContents,
+-                handleMusicControl: musicHandlers.handleMusicControl,
+-                handleDiceControl: diceHandlers.handleDiceControl,
+-                handleCanvasControl: desktopRemoteHandlers.handleCanvasControl,
+-                handleFlowlockControl: desktopRemoteHandlers.handleFlowlockControl,
+-                handleDesktopRemoteControl: desktopRemoteHandlers.handleDesktopRemoteControl,
++                handleMusicControl: musicHandlers?.handleMusicControl,
++                handleDiceControl: diceHandlers?.handleDiceControl,
++                handleCanvasControl: desktopRemoteHandlers?.handleCanvasControl,
++                handleFlowlockControl: desktopRemoteHandlers?.handleFlowlockControl,
++                handleDesktopRemoteControl: desktopRemoteHandlers?.handleDesktopRemoteControl,
+                 chatDataService,
+                 appDataRoot: APP_DATA_ROOT_IN_PROJECT,
+                 loomManager,
+@@ -537,7 +579,7 @@ const AUDIO_ENGINE_RESTART_LIMIT = 3;
+ let audioEngineRestarts = [];
+ let audioEngineRestartTimer = null;
+ function scheduleAudioEngineRestart() {
+-    const musicWindow = musicHandlers.getMusicWindow?.();
++    const musicWindow = musicHandlers?.getMusicWindow?.();
+     if (!musicWindow || musicWindow.isDestroyed() || app.isQuitting) return false;
+     const now = Date.now();
+     audioEngineRestarts = audioEngineRestarts.filter(at => now - at < AUDIO_ENGINE_RESTART_WINDOW_MS);
+@@ -554,6 +596,7 @@ function scheduleAudioEngineRestart() {
+ }
+ 
+ function startAudioEngine() {
++    if (isFoldProductLaunch || !audioEngineEndpoint) return Promise.resolve();
+     // --- Uniqueness Check ---
+     if (audioEngineProcess && !audioEngineProcess.killed && audioEngineEndpoint.getStatus().state === 'ready') {
+         console.log('[Main] Audio Engine process is already running.');
+@@ -732,8 +775,8 @@ async function performQuitCleanup() {
+         await appFeatures.disposeAll();
+ 
+         try {
+-            localSttHandlers.shutdown();
+-            await voiceHandlers.shutdownVoiceInputEngine();
++            localSttHandlers?.shutdown?.();
++            await voiceHandlers?.shutdownVoiceInputEngine?.();
+         } catch (error) {
+             console.warn('[Main] Failed to shut down native voice input engine:', error.message || error);
+         }
+@@ -773,7 +816,7 @@ async function performQuitCleanup() {
+         pluginAgentOperationService = null;
+         if (chartService) {
+             try {
+-                await chartHandlers.shutdown();
++                await chartHandlers?.shutdown?.();
+             } finally {
+                 chartService = null;
+             }
+@@ -843,7 +886,7 @@ function recordMainWindowResponsiveness(responsive, source) {
  }
  
  function createWindow({ deferLoad = false } = {}) {
@@ -322,7 +498,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..cac2ec4c5f970753785a397c28b4aa58
          width: 1370,
          height: 860,
          minWidth: 900,
-@@ -852,6 +865,7 @@ function createWindow({ deferLoad = false } = {}) {
+@@ -852,6 +895,7 @@ function createWindow({ deferLoad = false } = {}) {
          ...(process.platform === 'darwin' ? {} : { titleBarStyle: 'hidden' }),
          webPreferences: {
              preload: resolveProjectPreload(__dirname, PRELOAD_ROLES.CHAT),
@@ -330,7 +506,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..cac2ec4c5f970753785a397c28b4aa58
              sandbox: false, // preloads/* 需要 require 本地模块，沙箱内不可用，见 preloads/README.md
              contextIsolation: true,    // 恢复: 开启上下文隔离
              nodeIntegration: false,  // 恢复: 关闭Node.js集成在渲染进程
-@@ -863,7 +877,9 @@ function createWindow({ deferLoad = false } = {}) {
+@@ -863,7 +907,9 @@ function createWindow({ deferLoad = false } = {}) {
          icon: path.join(__dirname, 'assets', 'icon.png'), // Add an icon
          title: 'VCP AI 聊天客户端',
          show: false, // Don't show until ready
@@ -341,7 +517,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..cac2ec4c5f970753785a397c28b4aa58
      browserHandlers.attachToWindow(mainWindow);
  
      if (!deferLoad) {
-@@ -883,6 +899,14 @@ function createWindow({ deferLoad = false } = {}) {
+@@ -883,6 +929,14 @@ function createWindow({ deferLoad = false } = {}) {
      // 2. 当桌面窗口存在时，隐藏到托盘而非退出（偷天换日！）
      // 3. 其他情况正常退出
      mainWindow.on('close', (event) => {
@@ -356,7 +532,30 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..cac2ec4c5f970753785a397c28b4aa58
          if (app.isQuitting) {
              // 应用正在退出，允许关闭
              return;
-@@ -977,7 +1001,7 @@ function loadMainWindow() {
+@@ -896,7 +950,7 @@ function createWindow({ deferLoad = false } = {}) {
+         }
+ 
+         // Windows/Linux：如果桌面窗口存在，隐藏到托盘
+-        const dw = desktopHandlers.getDesktopWindow();
++        const dw = desktopHandlers?.getDesktopWindow?.();
+         if (dw && !dw.isDestroyed()) {
+             event.preventDefault();
+             mainWindow.hide();
+@@ -966,6 +1020,13 @@ function createWindow({ deferLoad = false } = {}) {
+ }
+ 
+ function loadMainWindow() {
++    if (isFoldProductLaunch) {
++        mainWindow.webContents.on('dom-ready', () => {
++            if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed()) {
++                mainWindow.webContents.executeJavaScript("document.documentElement.dataset.vcpFoldMinimal='true';").catch(() => {});
++            }
++        });
++    }
+     mainWindow.webContents.once('did-finish-load', () => {
+         launchMarks.mark('main-window-loaded');
+         const readyFile = NATIVE_SPLASH_READY_FILE;
+@@ -977,7 +1038,7 @@ function loadMainWindow() {
              }
          }, 3000);
  
@@ -365,16 +564,43 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..cac2ec4c5f970753785a397c28b4aa58
      });
  
      return mainWindow.loadFile('main.html');
-@@ -1232,7 +1256,7 @@ if (!gotTheLock) {
+@@ -1056,7 +1117,7 @@ function createTray() {
+         {
+             label: '打开 VCP 桌面',
+             click: () => {
+-                desktopHandlers.openDesktopWindow();
++                desktopHandlers?.openDesktopWindow?.();
+             }
+         },
+         ...hostHooks.collect('tray:menu-items'),
+@@ -1164,7 +1225,7 @@ if (!gotTheLock) {
+ 
+         // 如果第二实例带 --desktop-only 参数，打开/聚焦桌面窗口
+         if (wantsDesktop) {
+-            await desktopHandlers.openDesktopWindow();
++            await desktopHandlers?.openDesktopWindow?.();
+             // 同时确保主窗口也显示出来
+             if (mainWindow && !mainWindow.isDestroyed()) {
+                 if (!mainWindow.isVisible()) mainWindow.show();
+@@ -1232,7 +1293,7 @@ if (!gotTheLock) {
          // The native splash screen is started by the batch file, so no action is needed here.
  
          // Pre-warm the audio engine in the background. This doesn't block the main window.
 -        if (process.env.VCPCHAT_E2E_TEST !== '1') startAudioEngine().catch(err => {
-+        if (!heliumCheck && process.env.VCPCHAT_E2E_TEST !== '1') startAudioEngine().catch(err => {
++        if (!isFoldProductLaunch && !heliumCheck && process.env.VCPCHAT_E2E_TEST !== '1') startAudioEngine().catch(err => {
              console.error('[Main] Failed to pre-warm audio engine on startup:', err);
              // We don't need to show a dialog here, as it will be handled when the
              // music window is actually opened.
-@@ -1290,7 +1314,37 @@ if (!gotTheLock) {
+@@ -1247,7 +1308,7 @@ if (!gotTheLock) {
+         fs.ensureDirSync(CANVAS_CACHE_DIR); // Ensure the canvas cache directory exists
+         reportLauncherProgress('storage-ready', 0.27, '配置与数据目录已就绪');
+         fileManager.initializeFileManager(USER_DATA_DIR, AGENT_DIR); // Initialize FileManager
+-        groupChat.initializePaths({ APP_DATA_ROOT_IN_PROJECT, AGENT_DIR, USER_DATA_DIR, SETTINGS_FILE }); // Initialize GroupChat paths
++        groupChat?.initializePaths?.({ APP_DATA_ROOT_IN_PROJECT, AGENT_DIR, USER_DATA_DIR, SETTINGS_FILE }); // Initialize GroupChat paths
+ 
+         const AppSettingsManager = require('./modules/utils/appSettingsManager');
+         const AgentConfigManager = require('./modules/utils/agentConfigManager');
+@@ -1290,7 +1351,37 @@ if (!gotTheLock) {
          const coreHistoryWriter = createCoreHistoryWriter({
              command: (name, body) => chatCoreHost.command(name, body),
          });
@@ -412,7 +638,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..cac2ec4c5f970753785a397c28b4aa58
              userDataDir: USER_DATA_DIR,
              onActivity: activity => {
                  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('topic-activity-changed', activity);
-@@ -1315,6 +1369,7 @@ if (!gotTheLock) {
+@@ -1315,35 +1406,38 @@ if (!gotTheLock) {
              userDataDir: USER_DATA_DIR,
          });
          chatCoreHost = require('./modules/services/chatCoreHost').createChatCoreHost({
@@ -420,18 +646,65 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..cac2ec4c5f970753785a397c28b4aa58
              ipcMain, getService: () => chatDataService, getWindow: () => mainWindow, hooks: hostHooks,
              // 核心组装请求体要用的运行态，变化时整份推给它
              runtimeSources: {
-@@ -1331,8 +1386,8 @@ if (!gotTheLock) {
+                 userDataRoot: USER_DATA_DIR,
+                 agentsRoot: AGENT_DIR,
+-                song: () => musicHandlers.getMusicState().currentSongInfo,
++                song: () => (musicHandlers ? musicHandlers.getMusicState().currentSongInfo : null),
+                 systemAppend: () => hostHooks.collect('chat:system-append'),
+                 projectHome: topicId => require('./modules/chat/chatRequestBody').readTopicProjectHome({ topicId }),
+                 watchProjects: listener => require('./modules/chat/chatRequestBody').watchProjectForge(listener),
+             },
+             // 语音聊天与划词助手窗口：可以提交意图、订阅视图
+             getAuxWindows: () => [
+-                ...voiceHandlers.getOpenVoiceChatWindows(),
++                ...(voiceHandlers ? voiceHandlers.getOpenVoiceChatWindows() : []),
                  assistantHandlers.getAssistantWindows().assistantWindow,
              ],
          });
 -        musicHandlers.onSongChange(() => { void chatCoreHost.runtime.refresh(); });
 -        hostHooks.on('chat:runtime-changed', () => { void chatCoreHost.runtime.refresh(); });
-+        musicHandlers.onSongChange(() => { void chatCoreHost.runtime?.refresh(); });
++        musicHandlers?.onSongChange?.(() => { void chatCoreHost.runtime?.refresh(); });
 +        hostHooks.on('chat:runtime-changed', () => { void chatCoreHost.runtime?.refresh(); });
          // 群话题的 JEV 裁决在主进程答复核心，不经窗口；成员的请求体由核心自己组装。
-         const chatCoreGroup = require('./modules/services/chatCoreGroup').createChatCoreGroup({
-             core: chatCoreHost, loadAgent: getAgentConfigById, jevService: globalJevService,
-@@ -1381,9 +1436,20 @@ if (!gotTheLock) {
+-        const chatCoreGroup = require('./modules/services/chatCoreGroup').createChatCoreGroup({
+-            core: chatCoreHost, loadAgent: getAgentConfigById, jevService: globalJevService,
+-        });
++        const chatCoreGroup = isFoldProductLaunch
++            ? { hasActiveRound: () => false }
++            : require('./modules/services/chatCoreGroup').createChatCoreGroup({
++                core: chatCoreHost, loadAgent: getAgentConfigById, jevService: globalJevService,
++            });
+         // 回复结束之后的事（通知、自动命名、心流锁）与心流锁的心跳都在主进程，窗口在不在都照做。
+         const chatReplyFinish = require('./modules/services/chatReplyFinish').installChatReplyFinish({
+             ipcMain, core: chatCoreHost, getWindow: () => mainWindow, dataRoot: APP_DATA_ROOT_IN_PROJECT,
+             USER_DATA_DIR, AGENT_DIR, projectRoot: PROJECT_ROOT, agentConfigManager, historyMutationQueue,
+             settingsManager: appSettingsManager,
+         });
+-        desktopRemoteHandlers.useFlowlock(chatReplyFinish.flowlock, chatReplyFinish.finish.viewing);
++        desktopRemoteHandlers?.useFlowlock?.(chatReplyFinish.flowlock, chatReplyFinish.finish.viewing);
+         // 删辅助对话的子话题（单独删、随父话题删、随归档清除）之前，先让核心丢掉它的事务。
+         require('./modules/ipc/sideChatHandlers').useChatCore(() => chatCoreHost);
+         // 单聊与群聊的投递（窗口、来信、派工、桌宠）一律交给聊天核心。
+@@ -1351,11 +1445,13 @@ if (!gotTheLock) {
+         topicSubmission = createTopicSubmission({ getChatCore: () => chatCoreHost });
+         // 旧版本留在 TopicMessageQueue/pending.json 里的排队（单聊与群聊）交给聊天核心，接收成功的才从日志去掉；
+         // 核心按消息标识认，重复交不会多出一份。没交成的留在日志里，下次启动再交。
+-        void require('./modules/services/legacyQueueImport').importLegacyQueue({
+-            store: require('./modules/services/topicMessageAdmissionStore')
+-                .createTopicMessageAdmissionStore(path.join(APP_DATA_ROOT_IN_PROJECT, 'TopicMessageQueue', 'pending.json')),
+-            command: (name, body) => chatCoreHost.command(name, body),
+-        }).catch(error => console.warn('[Admission] 旧版排队未能交给聊天核心，暂留在日志中:', error?.message || error));
++        if (!isFoldProductLaunch) {
++            void require('./modules/services/legacyQueueImport').importLegacyQueue({
++                store: require('./modules/services/topicMessageAdmissionStore')
++                    .createTopicMessageAdmissionStore(path.join(APP_DATA_ROOT_IN_PROJECT, 'TopicMessageQueue', 'pending.json')),
++                command: (name, body) => chatCoreHost.command(name, body),
++            }).catch(error => console.warn('[Admission] 旧版排队未能交给聊天核心，暂留在日志中:', error?.message || error));
++        }
+         const { createTopicSponsorDelivery } = require('./modules/services/topicSponsorDelivery');
+         const topicDelivery = createTopicSponsorDelivery({
+             submission: topicSubmission,
+@@ -1381,9 +1477,20 @@ if (!gotTheLock) {
              settingsFile: SETTINGS_FILE,
              forumConfigFile: path.join(USER_DATA_DIR, 'forum.config.json')
          });
@@ -453,7 +726,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..cac2ec4c5f970753785a397c28b4aa58
          const archiveGroupDir = path.join(APP_DATA_ROOT_IN_PROJECT, 'AgentGroups');
          const archiveSingleInstance = !process.argv.includes('--allow-multiple-instances');
          // A verified child holds the root's native CDS lock; a disabled setting does not.
-@@ -1399,7 +1465,7 @@ if (!gotTheLock) {
+@@ -1399,7 +1506,7 @@ if (!gotTheLock) {
              },
          });
  
@@ -462,7 +735,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..cac2ec4c5f970753785a397c28b4aa58
          // 启动放在后台，数据库恢复不拖住窗口；停着、重启、起不来的现状经 chatCoreHost 告诉窗口。
          {
              const cdsSettings = await appSettingsManager.readSettings().catch(error => {
-@@ -1414,13 +1480,15 @@ if (!gotTheLock) {
+@@ -1414,13 +1521,15 @@ if (!gotTheLock) {
                  } catch (error) { console.error('[TopicArchive] Could not scan pending operations:', error); }
              };
              chatDataService = new ChatDataServiceFacade({
@@ -479,7 +752,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..cac2ec4c5f970753785a397c28b4aa58
              chatDataService.lifecycle.on('ready', () => {
                  topicArchiveStartup = topicArchiveStartup.then(recoverArchives);
              });
-@@ -1489,6 +1557,10 @@ if (!gotTheLock) {
+@@ -1489,6 +1598,10 @@ if (!gotTheLock) {
  
          // Function to fetch and cache models from the VCP server
          async function fetchAndCacheModels() {
@@ -490,7 +763,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..cac2ec4c5f970753785a397c28b4aa58
              const { vcpServerEndpoint } = require('./modules/utils/vcpServerRoutes');
              console.log('[Main] fetchAndCacheModels called');
              try {
-@@ -1523,7 +1595,7 @@ if (!gotTheLock) {
+@@ -1523,7 +1636,7 @@ if (!gotTheLock) {
  
          // Create the native window first, but load the renderer only after IPC registration.
          createWindow({ deferLoad: true });
@@ -499,7 +772,28 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..cac2ec4c5f970753785a397c28b4aa58
          reportLauncherProgress('window-created', 0.38, '主窗口骨架已创建');
          // --- Application Menu ---
          const isMac = process.platform === 'darwin';
-@@ -1792,6 +1864,7 @@ if (!gotTheLock) {
+@@ -1755,12 +1868,14 @@ if (!gotTheLock) {
+             dispose: mod => mod.disposeAll(),
+         });
+         // 助手的长期心情（Agents/<id>/mood.json）：聊天请求经 chatHandlers 喂进来，变化广播给所有窗口（侧栏立绘和其他显示助手形象的界面）
+-        configureAgentMood({
+-            agentDir: AGENT_DIR,
+-            broadcast: payload => BrowserWindow.getAllWindows().forEach((win) => {
+-                if (!win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send('agent-mood-changed', payload);
+-            }),
+-        });
++        if (configureAgentMood) {
++            configureAgentMood({
++                agentDir: AGENT_DIR,
++                broadcast: payload => BrowserWindow.getAllWindows().forEach((win) => {
++                    if (!win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send('agent-mood-changed', payload);
++                }),
++            });
++        }
+         domainActivator.register('modelTrajectory', {
+             allowSender: sidePaneGuard('modelTrajectory'),
+             channels: channelsForDomain(preloadApis, 'modelTrajectory'),
+@@ -1792,14 +1907,23 @@ if (!gotTheLock) {
              getMainWindow: () => mainWindow,
              settingsManager: appSettingsManager,
              projectRoot: PROJECT_ROOT,
@@ -507,7 +801,26 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..cac2ec4c5f970753785a397c28b4aa58
              hasActiveMainChatWork: () => Boolean(
                  chatCoreHost?.hasActiveWork?.()
                  || chatCoreGroup.hasActiveRound()
-@@ -1816,7 +1889,7 @@ if (!gotTheLock) {
+-                || require('./modules/ipc/gameHandlers').hasActiveGameWork?.()
++                || (!isFoldProductLaunch && require('./modules/ipc/gameHandlers').hasActiveGameWork?.())
+             ),
+         });
+-        forumHandlers.initialize({ USER_DATA_DIR }); // Initialize forum handlers
+-        memoHandlers.initialize({ USER_DATA_DIR }); // Initialize memo handlers
++        if (!isFoldProductLaunch) {
++            forumHandlers.initialize({ USER_DATA_DIR }); // Initialize forum handlers
++            memoHandlers.initialize({ USER_DATA_DIR }); // Initialize memo handlers
++        } else {
++            const stubHandle = (ch, fn) => { ipcMain.removeHandler(ch); ipcMain.handle(ch, fn); };
++            stubHandle('get-agent-groups', async () => []);
++            stubHandle('load-forum-config', async () => ({ success: true, config: {} }));
++            stubHandle('music-capsule-get-state', async () => ({ visible: false, playing: false, currentTrack: null }));
++            stubHandle('sovits-get-models', async () => ({ success: true, models: [] }));
++        }
+ 
+         // ⚠️ agentHandlers 必须在 assistantHandlers 之前初始化
+         // 因为 assistantHandlers 依赖 getAgentConfigById 函数，该函数需要 AGENT_DIR_CACHE 已被初始化
+@@ -1816,7 +1940,7 @@ if (!gotTheLock) {
              historyMutationQueue
          });
  
@@ -516,7 +829,163 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..cac2ec4c5f970753785a397c28b4aa58
          reportLauncherProgress('assistant-ready', 0.56, '小助手已经醒来');
          fileDialogHandlers.initialize(mainWindow, {
              USER_DATA_DIR,
-@@ -2045,6 +2118,7 @@ if (!gotTheLock) {
+@@ -1837,22 +1961,24 @@ if (!gotTheLock) {
+             settingsManager: appSettingsManager,
+             agentConfigManager,
+         });
+-        deepWikiHandlers.initialize({ mainWindow });
+-        if (!gameService) {
+-            const { GameService } = require('./modules/services/gameService');
+-            gameService = new GameService({ appDataRoot: APP_DATA_ROOT_IN_PROJECT });
+-            await gameService.initialize();
++        if (!isFoldProductLaunch) {
++            deepWikiHandlers.initialize({ mainWindow });
++            if (!gameService) {
++                const { GameService } = require('./modules/services/gameService');
++                gameService = new GameService({ appDataRoot: APP_DATA_ROOT_IN_PROJECT });
++                await gameService.initialize();
++            }
++            groupChatHandlers.initialize(mainWindow, {
++                AGENT_DIR,
++                USER_DATA_DIR,
++                getSelectionListenerStatus: assistantHandlers.getSelectionListenerStatus,
++                stopSelectionListener: assistantHandlers.stopSelectionListener,
++                startSelectionListener: assistantHandlers.startSelectionListener,
++                historyMutationQueue,
++                chatCore: chatCoreHost,
++                gameService
++            });
+         }
+-        groupChatHandlers.initialize(mainWindow, {
+-            AGENT_DIR,
+-            USER_DATA_DIR,
+-            getSelectionListenerStatus: assistantHandlers.getSelectionListenerStatus,
+-            stopSelectionListener: assistantHandlers.stopSelectionListener,
+-            startSelectionListener: assistantHandlers.startSelectionListener,
+-            historyMutationQueue,
+-            chatCore: chatCoreHost,
+-            gameService
+-        });
+         regexHandlers.initialize({ AGENT_DIR });
+         chatHandlers.initialize(mainWindow, {
+             AGENT_DIR,
+@@ -1868,13 +1994,15 @@ if (!gotTheLock) {
+             historyMutationQueue,
+             chatCore: chatCoreHost
+         });
+-        scholarAgent = require('./modules/ipc/scholarHandlers').initializeScholar({
+-            listAgents: () => agentHandlers.getAgentsInternal({ AGENT_DIR }),
+-            readAgent: id => agentConfigManager.readAgentConfig(id),
+-            appDataRoot: APP_DATA_ROOT_IN_PROJECT, getMainWindow: () => mainWindow, openChildWindows,
+-            readSettings: () => appSettingsManager.readSettings(),
+-            getMusicState: musicHandlers.getMusicState
+-        });
++        if (!isFoldProductLaunch) {
++            scholarAgent = require('./modules/ipc/scholarHandlers').initializeScholar({
++                listAgents: () => agentHandlers.getAgentsInternal({ AGENT_DIR }),
++                readAgent: id => agentConfigManager.readAgentConfig(id),
++                appDataRoot: APP_DATA_ROOT_IN_PROJECT, getMainWindow: () => mainWindow, openChildWindows,
++                readSettings: () => appSettingsManager.readSettings(),
++                getMusicState: musicHandlers.getMusicState
++            });
++        }
+         require('./modules/ipc/topicLibraryHandlers').initializeTopicLibrary({
+             getMainWindow: () => mainWindow, agentDir: AGENT_DIR, groupDir: path.join(APP_DATA_ROOT_IN_PROJECT, 'AgentGroups'),
+             userAvatarFile: USER_AVATAR_FILE, openChildWindows,
+@@ -1912,48 +2040,60 @@ if (!gotTheLock) {
+             }
+         });
+ 
+-        sovitsHandlers.initialize(mainWindow, appSettingsManager); // Initialize SovitsTTS handlers
+-        musicHandlers.initialize({ mainWindow, openChildWindows, APP_DATA_ROOT_IN_PROJECT, startAudioEngine, stopAudioEngine, settingsManager: appSettingsManager });
+-        diceHandlers.initialize({ projectRoot: PROJECT_ROOT });
++        if (!isFoldProductLaunch) {
++            sovitsHandlers.initialize(mainWindow, appSettingsManager); // Initialize SovitsTTS handlers
++            musicHandlers.initialize({ mainWindow, openChildWindows, APP_DATA_ROOT_IN_PROJECT, startAudioEngine, stopAudioEngine, settingsManager: appSettingsManager });
++            diceHandlers.initialize({ projectRoot: PROJECT_ROOT });
++        }
+         themeHandlers.initialize({ mainWindow, openChildWindows, projectRoot: PROJECT_ROOT, APP_DATA_ROOT_IN_PROJECT, settingsManager: appSettingsManager });
+         emoticonHandlers.initialize({ mainWindow, SETTINGS_FILE, APP_DATA_ROOT_IN_PROJECT, settingsManager: appSettingsManager });
+         emoticonHandlers.setupEmoticonHandlers();
+-        canvasHandlers.initialize({ mainWindow, openChildWindows, CANVAS_CACHE_DIR });
+         await installChartEmbedProtocol({ protocol, net: require('electron').net, projectRoot: PROJECT_ROOT });
+-        scriptoriumPages.installProtocol();
+-        chartService = await chartHandlers.initialize({
+-            projectRoot: PROJECT_ROOT,
+-            appDataRoot: APP_DATA_ROOT_IN_PROJECT,
+-            mainWindow,
+-            getMainWindow: () => mainWindow,
+-            openChildWindows,
+-            logger: console,
+-        });
+-        configureDocxHandlers({
+-            mainWindow,
+-            openChildWindows,
+-            projectRoot: PROJECT_ROOT,
+-            appDataRoot: APP_DATA_ROOT_IN_PROJECT
+-        });
+-        scriptoriumAgentControl = new ScriptoriumAgentControlService().initialize({
+-            appDataRoot: APP_DATA_ROOT_IN_PROJECT,
+-            documentHandlers: docxHandlers,
+-            logger: console,
+-        });
+-        desktopHandlers.initialize({
+-            mainWindow,
+-            openChildWindows,
+-            settingsManager: appSettingsManager,
+-            APP_DATA_ROOT_IN_PROJECT,
+-            appFeatures,
+-        });
++        if (!isFoldProductLaunch) {
++            canvasHandlers.initialize({ mainWindow, openChildWindows, CANVAS_CACHE_DIR });
++            scriptoriumPages.installProtocol();
++            chartService = await chartHandlers.initialize({
++                projectRoot: PROJECT_ROOT,
++                appDataRoot: APP_DATA_ROOT_IN_PROJECT,
++                mainWindow,
++                getMainWindow: () => mainWindow,
++                openChildWindows,
++                logger: console,
++            });
++            configureDocxHandlers({
++                mainWindow,
++                openChildWindows,
++                projectRoot: PROJECT_ROOT,
++                appDataRoot: APP_DATA_ROOT_IN_PROJECT
++            });
++            scriptoriumAgentControl = new ScriptoriumAgentControlService().initialize({
++                appDataRoot: APP_DATA_ROOT_IN_PROJECT,
++                documentHandlers: docxHandlers,
++                logger: console,
++            });
++            desktopHandlers.initialize({
++                mainWindow,
++                openChildWindows,
++                settingsManager: appSettingsManager,
++                APP_DATA_ROOT_IN_PROJECT,
++                appFeatures,
++            });
++        }
+         await embeddedAppSessions?.closeAll();
+         embeddedAppTasks?.dispose('main-window-reinitialized');
+         embeddedAppTasks = new SenderTaskRegistry({ label: 'embedded-app-tasks' });
+         embeddedAppSessions = createEmbeddedAppSessionManager({
+             mainWindow,
+             powerMonitor,
+-            launchStandalone: desktopHandlers.launchVchatApp,
++            launchStandalone: desktopHandlers
++                ? desktopHandlers.launchVchatApp
++                : async (action) => {
++                    if (action === 'open-loom-manager') {
++                        await loomManager?.openManagerWindow?.();
++                        return { success: true };
++                    }
++                    return { success: false, error: 'disabled-in-fold-minimal' };
++                },
+         });
+         [
+             'embedded-vchat-app:create',
+@@ -2045,6 +2185,7 @@ if (!gotTheLock) {
          ipcMain.on('lifecycle:renderer-ready', event => {
              if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) return;
              if (launchMarks.mark('renderer-ready')) stabilityLog.note('launch', launchMarks.summary());
@@ -524,7 +993,40 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..cac2ec4c5f970753785a397c28b4aa58
              // 兜底：即使启动耗时超过 20s 轮询死线或窗口处于后台不可见，收到就绪信号仍确保拉起分布式服务器
              setImmediate(() => {
                  void startDistributedServerAfterRenderer();
-@@ -2124,6 +2198,7 @@ if (!gotTheLock) {
+@@ -2087,16 +2228,16 @@ if (!gotTheLock) {
+             mainWindow,
+             openChildWindows
+         });
+-        desktopRemoteHandlers.initialize({ mainWindow });
++        desktopRemoteHandlers?.initialize?.({ mainWindow });
+         reportLauncherProgress('workspace-ready', 0.76, '工作空间与功能模块已连接');
+         promptHandlers.initialize({ AGENT_DIR, APP_DATA_ROOT_IN_PROJECT });
+         require('./modules/services/conversationContext').initialize({
+             load: owner => owner.type === 'agent'
+                 ? agentConfigManager.readAgentConfig(owner.id)
+-                : groupChat.getAgentGroupConfig(owner.id),
++                : (groupChat ? groupChat.getAgentGroupConfig(owner.id) : null),
+             update: (owner, mutate) => owner.type === 'agent'
+                 ? agentConfigManager.updateAgentConfig(owner.id, mutate)
+-                : groupChat.mutateGroupConfig(owner.id, mutate),
++                : (groupChat ? groupChat.mutateGroupConfig(owner.id, mutate) : null),
+             workspace: () => ({
+                 workspaces: workspaceHandlers.workspaceService.list(),
+                 activeWorkspaceId: workspaceHandlers.getActiveWorkspaceId(),
+@@ -2105,8 +2246,10 @@ if (!gotTheLock) {
+             rules: () => tavernHandlers.readStore(),
+         });
+         tavernHandlers.initialize({ APP_DATA_ROOT_IN_PROJECT });
+-        voiceHandlers.initialize({ mainWindow, openChildWindows, settingsManager: appSettingsManager, projectRoot: PROJECT_ROOT });
+-        localSttHandlers.initialize({ appDataRoot: APP_DATA_ROOT_IN_PROJECT });
++        if (!isFoldProductLaunch) {
++            voiceHandlers.initialize({ mainWindow, openChildWindows, settingsManager: appSettingsManager, projectRoot: PROJECT_ROOT });
++            localSttHandlers.initialize({ appDataRoot: APP_DATA_ROOT_IN_PROJECT });
++        }
+         // 应用功能模块拿到的宿主能力（modules/appFeatures.js 的 register(host)）
+         appFeatures.registerAll({
+             hooks: hostHooks,
+@@ -2124,6 +2267,7 @@ if (!gotTheLock) {
          });
  
          ipcMain.on('minimize-to-tray', () => {
@@ -532,7 +1034,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..cac2ec4c5f970753785a397c28b4aa58
              if (mainWindow) {
                  mainWindow.hide();
              }
-@@ -2146,11 +2221,11 @@ if (!gotTheLock) {
+@@ -2146,11 +2290,11 @@ if (!gotTheLock) {
              }
          });
  
@@ -546,7 +1048,16 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..cac2ec4c5f970753785a397c28b4aa58
              notesHandlers.createOrFocusNoteMiniWindow();
          });
          if (!noteMiniShortcutRegistered) {
-@@ -2233,6 +2308,9 @@ if (!gotTheLock) {
+@@ -2187,7 +2331,7 @@ if (!gotTheLock) {
+             console.log('[Main] --desktop-only flag detected. Auto-opening desktop window after full initialization.');
+             // 延迟打开，确保主窗口已完全就绪
+             setTimeout(async () => {
+-                await desktopHandlers.openDesktopWindow();
++                await desktopHandlers?.openDesktopWindow?.();
+                 console.log('[Main] Desktop window auto-opened.');
+             }, 1000);
+         }
+@@ -2233,6 +2377,9 @@ if (!gotTheLock) {
      });
  
      app.on('window-all-closed', () => {
@@ -556,7 +1067,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..cac2ec4c5f970753785a397c28b4aa58
          if (process.platform !== 'darwin') {
              app.quit();
          }
-@@ -2258,6 +2336,31 @@ if (!gotTheLock) {
+@@ -2258,6 +2405,31 @@ if (!gotTheLock) {
              return;
          }
  
@@ -588,11 +1099,144 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..cac2ec4c5f970753785a397c28b4aa58
          // 优化：立即隐藏所有窗口提供即时反馈，因为主进程清理（如音频引擎、分布式服务器）可能耗时数秒
          BrowserWindow.getAllWindows().forEach(w => {
              if (!w.isDestroyed()) w.hide();
+@@ -2294,9 +2466,11 @@ if (!gotTheLock) {
+         globalShortcut.unregisterAll();
+         console.log('[Main] All global shortcuts unregistered.');
+ 
+-        // 3. Stop the speech recognizer
+-        const speechRecognizer = require('./modules/speechRecognizer');
+-        speechRecognizer.shutdown(); // Use the new shutdown function to close the browser
++        // 3. Stop the speech recognizer if it was ever loaded
++        const speechRecognizerPath = require.resolve('./modules/speechRecognizer');
++        if (require.cache[speechRecognizerPath]) {
++            require(speechRecognizerPath).shutdown();
++        }
+ 
+         // 4. 关闭WebSocket连接
+         if (vcpLogWebSocket) {
+@@ -2309,7 +2483,7 @@ if (!gotTheLock) {
+         // 5. Distributed server cleanup is handled in before-quit.
+ 
+         // 6. Stop the dice server & synchronously clean temporary attachment edit sessions
+-        diceHandlers.stopDiceServer();
++        diceHandlers?.stopDiceServer?.();
+         fileDialogHandlers.disposeAttachmentEditSessionsSync?.();
+ 
+         // 7. Audio engine cleanup is handled in before-quit.
+diff --git a/modules/appFeatures.js b/modules/appFeatures.js
+index 8847688228fcfa9993f274c4c82ecdf14c4116dc..9b55cff5a7f490bd70ed90d961bae75cc3d054bd 100644
+--- a/modules/appFeatures.js
++++ b/modules/appFeatures.js
+@@ -107,15 +107,16 @@ function readFeatureManifests({ projectRoot, modulesDir = path.join(projectRoot,
+  * @param {string} options.appDataRoot 启停状态写在这里的 features.json
+  * @param {string} [options.modulesDir] 默认 <projectRoot>/modules
+  */
+-function createAppFeatures({ projectRoot, appDataRoot, modulesDir = path.join(projectRoot, 'modules'), logger = console, requireModule = require }) {
++function createAppFeatures({ projectRoot, appDataRoot, modulesDir = path.join(projectRoot, 'modules'), forceDisabled = [], logger = console, requireModule = require }) {
+     const stateFile = path.join(appDataRoot, STATE_FILE);
++    const forced = new Set(Array.isArray(forceDisabled) ? forceDisabled.map(String) : []);
+ 
+     function readDisabled() {
+         try {
+             const state = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+-            return new Set(Array.isArray(state?.disabled) ? state.disabled.map(String) : []);
++            return new Set([...forced, ...(Array.isArray(state?.disabled) ? state.disabled.map(String) : [])]);
+         } catch {
+-            return new Set();
++            return new Set(forced);
+         }
+     }
+ 
 diff --git a/modules/chatManager.js b/modules/chatManager.js
-index 54b76c8a8a4f6d6c79cc0aeac4700ea958520cb3..82b2e4525bd10b70da6b2fa9944d844e3043e58d 100755
+index 54b76c8a8a4f6d6c79cc0aeac4700ea958520cb3..6fd6f142893657cf2c1088ab359834c75a5894d4 100755
 --- a/modules/chatManager.js
 +++ b/modules/chatManager.js
-@@ -2174,11 +2174,17 @@ export const chatManager = (() => {
+@@ -3,7 +3,6 @@ import { equalHistoryJson } from './chat/historyJsonEquality.js';
+ import { createOutgoingUserMessage } from './chat/outgoingUserMessage.js';
+ import { publishConversationSelection } from './ui-system/sources/conversation-current.js';
+ import { effectiveContextHistory, isContextCheckpoint } from './chat/contextCompactionState.js';
+-import { createContextCompactionService } from './chat/contextCompactionService.js';
+ import { unconfirmedSubmits } from './renderer/unconfirmedSubmits.js';
+ import {
+     ensureAttachmentClientEditUid,
+@@ -38,6 +37,21 @@ export const chatManager = (() => {
+     let historyMutationAuthority;
+     let contextCompactionService;
+     let compactionFlowlock;
++    async function ensureContextCompactionService() {
++        if (contextCompactionService) return contextCompactionService;
++        const { createContextCompactionService } = await import('./chat/contextCompactionService.js');
++        contextCompactionService = createContextCompactionService({
++            historyMutationAuthority,
++            flowlock: {
++                suspendForContextCompaction: (...args) => compactionFlowlock?.suspendForContextCompaction?.(...args),
++                resumeAfterContextCompaction: lease => compactionFlowlock?.resumeAfterContextCompaction?.(lease),
++                endContextCompaction: lease => compactionFlowlock?.endContextCompaction?.(lease),
++            },
++            interruptRequest: requestId => interruptCapability?.interrupt?.(requestId),
++            onBusyChanged: () => notifySendStateChanged(),
++        });
++        return contextCompactionService;
++    }
+     // 发出去的草稿留一份（原样的文字和附件对象），按停止撤回时放回输入框。
+     // 只留最近几条：撤回只针对刚发出的、或还在排队没入场的消息。
+     const SENT_DRAFT_LIMIT = 20;
+@@ -145,7 +159,7 @@ export const chatManager = (() => {
+         if (selected?.id === agentId && selected.type === 'agent' && currentTopicIdRef.get() === topicId) {
+             uiHelper?.showToastNotification?.('上下文接近容量，自动压缩中', 'warning');
+         }
+-        return contextCompactionService.compact({
++        return (await ensureContextCompactionService()).compact({
+             scope, history, settings: globalSettingsRef.get(), throughMessageId,
+             onCommitted: () => syncHistoryFromFile(agentId, 'agent', topicId),
+         });
+@@ -207,7 +221,7 @@ export const chatManager = (() => {
+         const isCurrent = () => selectedRef.get()?.id === scope.itemId
+             && selectedRef.get()?.type === scope.itemType && topicRef.get() === scope.topicId;
+         if (!isCurrent()) throw new Error('当前话题已切换，请重新选择压缩楼层');
+-        const result = await contextCompactionService.compact({
++        const result = await (await ensureContextCompactionService()).compact({
+             scope,
+             history: historyRef.get(),
+             settings: globalSettingsRef.get(),
+@@ -428,17 +442,8 @@ export const chatManager = (() => {
+                 : () => {});
+ 
+         contextCompactionService?.dispose();
++        contextCompactionService = null;
+         compactionFlowlock = config.flowlockManager || null;
+-        contextCompactionService = createContextCompactionService({
+-            historyMutationAuthority,
+-            flowlock: {
+-                suspendForContextCompaction: (...args) => compactionFlowlock?.suspendForContextCompaction?.(...args),
+-                resumeAfterContextCompaction: lease => compactionFlowlock?.resumeAfterContextCompaction?.(lease),
+-                endContextCompaction: lease => compactionFlowlock?.endContextCompaction?.(lease),
+-            },
+-            interruptRequest: requestId => interruptCapability?.interrupt?.(requestId),
+-            onBusyChanged: () => notifySendStateChanged(),
+-        });
+ 
+         // Listen for Canvas events
+         if (electronAPI) {
+@@ -2135,7 +2140,8 @@ export const chatManager = (() => {
+         // 兼容渲染 Surface 的文本发送能力。AI 消息快捷按钮等调用方只提交
+         // 一段独立文本；将其规范化为请求对象，避免错误回退到主输入框草稿，
+         // 同时禁止把输入框中尚未发送的附件混入快捷消息。
+-        if (typeof request === 'string') {
++        const quickReply = typeof request === 'string';
++        if (quickReply) {
+             request = {
+                 content: request,
+                 attachments: [],
+@@ -2144,6 +2150,7 @@ export const chatManager = (() => {
+         }
+ 
+         const { messageInput } = elements;
++        const scrollGeneration = uiHelper.captureChatScrollFollow?.()?.generation;
+         const rawInputSnapshot = typeof request?.content === 'string' ? request.content : messageInput.value;
+         let content = rawInputSnapshot; // Use let as it might be modified
+         const attachedFiles = Array.isArray(request?.attachments) ? request.attachments : attachedFilesRef.get();
+@@ -2174,11 +2181,17 @@ export const chatManager = (() => {
              return;
          }
          if (!globalSettings.vcpServerUrl) {
@@ -615,6 +1259,39 @@ index 54b76c8a8a4f6d6c79cc0aeac4700ea958520cb3..82b2e4525bd10b70da6b2fa9944d844e
          }
          const refusal = sendGate?.();
          if (refusal) {
+@@ -2279,17 +2292,19 @@ export const chatManager = (() => {
+         const withdrawOptimisticSend = () => {
+             preview?.submitted(local, null);
+             if (!retractOptimisticSend(userMessage.id) && !local?.receipt) return false;
++            if (quickReply) return true; // Button text was never a composer draft.
+             if (local) preview.restore([userMessage], sendScope);
+             else restoreSentDrafts([userMessage], sendScope);
+             return true;
+         };
+-        if (!request && messageRenderer && typeof electronAPI.chatCoreCommand === 'function'
+-            && isSendContextCurrent() && messageInput.value === rawInputSnapshot && attachedFilesRef.get() === attachedFiles
++        const composerUnchanged = !request && messageInput.value === rawInputSnapshot && attachedFilesRef.get() === attachedFiles;
++        if ((quickReply || composerUnchanged) && messageRenderer && typeof electronAPI.chatCoreCommand === 'function'
++            && isSendContextCurrent()
+             && !historyBeforeSend.some(message => message.id === userMessage.id)) {
+             const busy = priorSend || preview?.busy() || historyBeforeSend.some(message => message.isThinking || optimisticSends.has(message.id))
+                 || streamProjection?.snapshotConversation?.(sendScope)?.length;
+-            if (busy && preview) local = preview.enqueue(sendScope, userMessage);
+-            if (!busy || local) {
++            if (busy && preview && !quickReply) local = preview.enqueue(sendScope, userMessage);
++            if (!quickReply && (!busy || local)) {
+                 sentOptimistically = true;
+                 rememberSentDraft(userMessage.id, { content: rawInputSnapshot, attachedFiles: [...attachedFiles] });
+                 attachedFilesRef.set([]);
+@@ -2299,7 +2314,7 @@ export const chatManager = (() => {
+             if (!busy) {
+                 optimisticSends.set(userMessage.id, sendScope);
+                 currentChatHistoryRef.set([...historyBeforeSend, userMessage]);
+-                Promise.resolve(messageRenderer.renderMessage(userMessage)).then(item => {
++                Promise.resolve(messageRenderer.renderMessage(userMessage, false, true, null, { scrollGeneration })).then(item => {
+                     // 渲染完成前已撤回或已切走话题
+                     if (!isSendContextCurrent() || !currentChatHistoryRef.get().some(message => message.id === userMessage.id)) item?.remove?.();
+                 }).catch(error => console.error('[ChatManager] Failed to render outgoing message:', error));
 diff --git a/modules/fileManager.js b/modules/fileManager.js
 index 98f764d63f28300c1d052fe60801862f84679d02..ab798985ed4789c7470c006ed76568a40dfaf996 100644
 --- a/modules/fileManager.js
@@ -646,10 +1323,35 @@ index 98f764d63f28300c1d052fe60801862f84679d02..ab798985ed4789c7470c006ed76568a4
      createLiveFileReference,
      readLiveReferenceText,
 diff --git a/modules/ipc/agentHandlers.js b/modules/ipc/agentHandlers.js
-index de66af788dd438fd2bf275b0b047f5de499e3a8f..d977b1d766abe4453322cfde4e313dc44d1dd950 100644
+index de66af788dd438fd2bf275b0b047f5de499e3a8f..c04fe0557d9be1ec96eae735de2bdf9397fd4118 100644
 --- a/modules/ipc/agentHandlers.js
 +++ b/modules/ipc/agentHandlers.js
-@@ -577,6 +577,8 @@ function initialize(context) {
+@@ -4,7 +4,14 @@ const fs = require('fs-extra');
+ const path = require('path');
+ const { pathToFileURL } = require('url');
+ const { clearTrajectoriesOfOwner } = require('../modelTrajectory');
+-const { getAgentMoodStore } = require('../agentMood');
++function getConfiguredMoodStore() {
++    try {
++        const resolved = require.resolve('../agentMood');
++        return require.cache[resolved] ? require(resolved).getAgentMoodStore() : null;
++    } catch {
++        return null;
++    }
++}
+ const { resolvePortraitDisplayPath, forgetPortraitDisplayImages } = require('../services/agentPortraitImages');
+ const { hostHooks } = require('../hostHooks');
+ const { getGroupchatCast } = require('../services/groupchatCast');
+@@ -378,7 +385,7 @@ function initialize(context) {
+     // 助手的长期心情（modules/agentMood.js）：侧栏立绘等助手形象在回复的情绪过去以后回到它；读不到时为 null
+     ipcMain.handle('get-agent-mood', async (event, agentId) => {
+         try {
+-            return (await getAgentMoodStore()?.get(agentId)) ?? null;
++            return (await getConfiguredMoodStore()?.get(agentId)) ?? null;
+         } catch (error) {
+             console.warn(`读取 Agent ${agentId} 心情失败:`, error.message);
+             return null;
+@@ -577,6 +584,8 @@ function initialize(context) {
  
      ipcMain.handle('create-agent', async (event, agentName, initialConfig = null) => {
          try {
@@ -658,7 +1360,7 @@ index de66af788dd438fd2bf275b0b047f5de499e3a8f..d977b1d766abe4453322cfde4e313dc4
              const now = Date.now();
              const rawSanitized = String(agentName || '').replace(/[^a-zA-Z0-9_-]/g, '_');
              const hasAlnum = /[a-zA-Z0-9]/.test(rawSanitized);
-@@ -610,6 +612,7 @@ function initialize(context) {
+@@ -610,6 +619,7 @@ function initialize(context) {
              }
  
              if (agentConfigManager) {
@@ -666,7 +1368,7 @@ index de66af788dd438fd2bf275b0b047f5de499e3a8f..d977b1d766abe4453322cfde4e313dc4
                  await agentConfigManager.writeAgentConfig(agentId, configToSave);
              } else {
                  console.error(`AgentConfigManager not available, cannot safely create config for agent ${agentId}`);
-@@ -622,11 +625,12 @@ function initialize(context) {
+@@ -622,11 +632,12 @@ function initialize(context) {
                  const topicHistoryDir = path.join(USER_DATA_DIR, agentId, 'topics', firstTopicId);
                  await fs.ensureDir(topicHistoryDir);
                  const historyFilePath = path.join(topicHistoryDir, 'history.json');
@@ -680,7 +1382,7 @@ index de66af788dd438fd2bf275b0b047f5de499e3a8f..d977b1d766abe4453322cfde4e313dc4
              invalidateCaches();
              return { success: true, agentId: agentId, agentName: agentName, config: configToSave, avatarUrl: null };
          } catch (error) {
-@@ -636,6 +640,7 @@ function initialize(context) {
+@@ -636,6 +647,7 @@ function initialize(context) {
      });
  
      ipcMain.handle('delete-agent', async (event, agentId) => {
@@ -688,6 +1390,15 @@ index de66af788dd438fd2bf275b0b047f5de499e3a8f..d977b1d766abe4453322cfde4e313dc4
          if (!agentConfigManager?.runAgentOperation) return { error: 'Agent对象队列不可用' };
          if (!context.historyMutationQueue?.runOwner) return { error: '历史删除屏障不可用' };
          return agentConfigManager.runAgentOperation(agentId, async () => {
+@@ -643,7 +655,7 @@ function initialize(context) {
+             const agentDir = path.join(AGENT_DIR, agentId);
+             const userDataAgentDir = path.join(USER_DATA_DIR, agentId);
+             // 先让心情不再写、等正在写的 mood.json 写完，否则删目录时可能撞上写入
+-            await getAgentMoodStore()?.forget(agentId);
++            await getConfiguredMoodStore()?.forget(agentId);
+             // 记着这个助手的功能（例如开着的窗口）先收尾
+             await hostHooks.emitAsync('agent:removed', agentId);
+             const portraitFiles = (await fs.readdir(agentDir).catch(() => []))
 diff --git a/modules/ipc/chatHandlers.js b/modules/ipc/chatHandlers.js
 index 695c9d8b1ac546bee164968ff61498863d2cd03b..75a9e5cb53dcfdf2e7f13c1bf765738132860cdd 100644
 --- a/modules/ipc/chatHandlers.js
@@ -851,9 +1562,18 @@ index 29c4134b65c47a08df20c5c55821162df2818b15..a4b41ca059c18ad19996c4ac27d32d08
          app.isQuitting = true;
          BrowserWindow.getAllWindows().forEach(w => {
 diff --git a/modules/messageRenderer.js b/modules/messageRenderer.js
-index 8ef98e99bce00bb3ddd0cf52559e2978541270fa..6ba480eb29ccff2c14f59cd6faed10a5731d0fab 100644
+index 8ef98e99bce00bb3ddd0cf52559e2978541270fa..f04d5909cd272377883f81afb22661ae0a7133bc 100644
 --- a/modules/messageRenderer.js
 +++ b/modules/messageRenderer.js
+@@ -10,7 +10,7 @@ import { stripToolBatches, collectToolBatchRanges } from './renderer/toolBatchRe
+ import { splitToolBatchDomains, transformToolBatchText, composeToolBatchHtml } from './renderer/toolBatchDomains.js';
+ import { isContextCheckpoint } from './chat/contextCompactionState.js';
+ import { createProjectForgeTopicSurface } from './renderer/projectForgeTopicSurface.js';
+-import { applyMessageFloor, computeFloorMap, projectFloorNumbers } from './renderer/floorProjection.js';
++import { applyMessageFloor, computeFloorMap, previewAssistantFloor, projectFloorNumbers } from './renderer/floorProjection.js';
+ import { createMessageSummaryViewer } from './renderer/messageSummaryViewer.js';
+ import { avatarColorCache, getDominantAvatarColor } from './renderer/colorUtils.js';
+ import { createImageHandler } from './renderer/imageHandler.js';
 @@ -144,7 +144,7 @@ function prepareAnimationIslands(source, messageItem, { terminal = false } = {})
      const used = new Set();
      let output = '';
@@ -863,8 +1583,30 @@ index 8ef98e99bce00bb3ddd0cf52559e2978541270fa..6ba480eb29ccff2c14f59cd6faed10a5
          const raw = source.slice(range.start, range.end);
          let record = terminal && [...records.values()].find(entry =>
              !used.has(entry.key) && entry.source === raw && entry.node?.isConnected
+@@ -4851,7 +4851,9 @@ async function renderMessage(message, isInitialLoad = false, appendToDom = true,
+     );
+     applyKnownMessageHeight(messageItem, message, renderRoot, renderContext.expectedShellWidth);
+     if (floorProjectionEnabled) {
+-        applyMessageFloor(messageItem, message.id, computeFloorMap(currentChatHistory));
++        const floors = computeFloorMap(currentChatHistory);
++        applyMessageFloor(messageItem, message.id, floors);
++        if (!isInitialLoad) previewAssistantFloor(messageItem, message, floors);
+     }
+     renderContext.batchOwned?.add(messageItem);
+     // DOM 气泡拥有只用于交互解析的消息快照。JEV 的历史同步可能在右键事件
+@@ -5368,7 +5370,9 @@ async function renderMessage(message, isInitialLoad = false, appendToDom = true,
+         // uiHelper 会取消该请求，不会把用户重新拉回底部。
+         const shouldReengageBottomFollow = message.role === 'user' && !isInitialLoad;
+         mainRendererReferences.uiHelper.scrollToBottom({
+-            force: shouldReengageBottomFollow
++            force: shouldReengageBottomFollow,
++            ...(shouldReengageBottomFollow && Number.isInteger(renderContext.scrollGeneration)
++                ? { expectedGeneration: renderContext.scrollGeneration } : {})
+         });
+     }
+     return messageItem;
 diff --git a/modules/renderer/chatCoreClient.js b/modules/renderer/chatCoreClient.js
-index 9d1418d89b7730a69771ee6dcabf0560d243a742..95302df7f45793c41b0a4fa8a09c5e130cb139c4 100644
+index 9d1418d89b7730a69771ee6dcabf0560d243a742..b2e694056e0bdc8b1c897969e559884a8c193a46 100644
 --- a/modules/renderer/chatCoreClient.js
 +++ b/modules/renderer/chatCoreClient.js
 @@ -13,6 +13,63 @@ const sameScope = (a, b) => (!a && !b) || (a && b && kindOf(a.itemType) === kind
@@ -931,7 +1673,15 @@ index 9d1418d89b7730a69771ee6dcabf0560d243a742..95302df7f45793c41b0a4fa8a09c5e13
  async function* readFrames(body) {
      let buffer = '';
      for await (const chunk of body.pipeThrough(new TextDecoderStream())) {
-@@ -218,16 +275,17 @@ export function createChatCoreClient({
+@@ -113,6 +170,7 @@ export function createChatCoreClient({
+             const message = {
+                 id, role: 'assistant', ...author, agentId: context.agentId, topicId: context.topicId,
+                 content: '', isThinking: true, timestamp: Date.now(), context, streamOperationId: id,
++                ...(!context.isGroupMessage && turn.foldStamp ? { name: turn.foldStamp.name, timestamp: turn.foldStamp.at } : {}),
+             };
+             if (!context.isGroupMessage) preview?.start(turn, message);
+             await stream.startStreamingMessage(message);
+@@ -218,16 +276,17 @@ export function createChatCoreClient({
              if (fresh.length) returned.restore(fresh.map(entry => entry.message).filter(Boolean), scope);
              // 放回过、核心却还列着的（上次草稿没存成，或签收没送到）：不再放回，只重新签收。
              const unsigned = item.returned.map(entry => entry.id).filter(id => !signing.has(id));
@@ -952,7 +1702,7 @@ index 9d1418d89b7730a69771ee6dcabf0560d243a742..95302df7f45793c41b0a4fa8a09c5e13
              const result = await command('confirm-returned', { topic, ids });
              if (!result?.success) throw new Error(result?.error || '签收失败');
          } catch (error) {
-@@ -308,7 +366,50 @@ export function createChatCoreClient({
+@@ -308,7 +367,50 @@ export function createChatCoreClient({
          const live = () => mine === generation && !disposed;
          for (let attempt = 0; mine === generation && !disposed;) {
              try {
@@ -1105,6 +1855,72 @@ index 672cea9bdba054beebb95cbdfc28d44bc39005b0..e119d487f0354ea754adf0d02ff621de
      if (!isCoreDown(state)) return null;
      return {
          text: state.message || '聊天核心未运行，正在重新启动',
+diff --git a/modules/renderer/domBuilder.js b/modules/renderer/domBuilder.js
+index abda7ef5d4bf4c7ffdbd142ae7f29b7c276f5bc2..3523ae7ad3e1b15ed4cc31edcb395c60a5ab8b6d 100644
+--- a/modules/renderer/domBuilder.js
++++ b/modules/renderer/domBuilder.js
+@@ -138,6 +138,12 @@ export function createMessageSkeleton(message, globalSettings, currentSelectedIt
+             avatarUrlToUse = agentDefault();
+             senderNameToUse = message.name || 'AI';
+         }
++        // Legacy single-chat answers sometimes carry only the owner ID. A label
++        // from the same selected agent is a display fallback, not a history edit.
++        if (!message.isGroupMessage && !message.timestamp && message.agentId && isHost &&
++            message.name === message.agentId && currentSelectedItem?.type === 'agent') {
++            senderNameToUse = currentSelectedItem.name || senderNameToUse;
++        }
+     }
+ 
+     if (message.role === 'user' || message.role === 'assistant') {
+@@ -159,7 +165,7 @@ export function createMessageSkeleton(message, globalSettings, currentSelectedIt
+ 
+         nameTimeDiv.appendChild(senderNameDiv);
+ 
+-        if (message.timestamp && !message.isThinking) {
++        if (message.timestamp && (!message.isThinking || (message.role === 'assistant' && !message.isGroupMessage))) {
+             const timestampDiv = ownerDocument.createElement('div');
+             timestampDiv.classList.add('message-timestamp');
+             timestampDiv.textContent = formatMessageTimestamp(message.timestamp);
+diff --git a/modules/renderer/floorProjection.js b/modules/renderer/floorProjection.js
+index 375c7a68e35d44de70c06ee99ae471223ad7ed96..cc11fc4869f6e2f0d4fad4f618549573a6b57120 100644
+--- a/modules/renderer/floorProjection.js
++++ b/modules/renderer/floorProjection.js
+@@ -14,6 +14,7 @@ const TOOL_PAYLOAD_RE = /^\s*<!--\s*VCP_TOOL_PAYLOAD\s*-->/;
+ const INDEPENDENT_NOTICE_RE = /^[ \t]*\[系统通知\][ \t]*\r?\n[\s\S]*?^[ \t]*\[系统通知结束\][ \t]*(?=\r?\n|$)(?:\r?\n)?/gm;
+ 
+ const floorMapCache = new WeakMap();
++const nextFloor = new WeakMap();
+ 
+ export function extractRawEntryContent(entry) {
+     if (typeof entry?.content === 'string') return entry.content;
+@@ -78,10 +79,19 @@ export function computeFloorMap(history) {
+             map.set(key, seq);
+         }
+     }
++    nextFloor.set(map, seq + 1);
+     floorMapCache.set(history, map);
+     return map;
+ }
+ 
++// Display only: never insert a provisional ID in the TopicMemo floor map.
++export function previewAssistantFloor(item, message, map) {
++    if (message.role !== 'assistant' || !message.isThinking || message.isGroupMessage) return;
++    const sender = item.querySelector(MESSAGE_FLOOR_TARGET_SELECTOR);
++    if (!sender || sender.hasAttribute(MESSAGE_FLOOR_ATTR)) return;
++    sender.setAttribute('data-vcp-pending-floor', String(nextFloor.get(map) ?? 1));
++}
++
+ export function applyMessageFloor(messageItem, messageId, floorMap) {
+     if (!messageItem?.querySelector) return false;
+     const sender = messageItem.querySelector(MESSAGE_FLOOR_TARGET_SELECTOR);
+@@ -89,6 +99,7 @@ export function applyMessageFloor(messageItem, messageId, floorMap) {
+     const key = normalizeMessageIdKey(messageId);
+     const floor = key !== '' && floorMap instanceof Map ? floorMap.get(key) : undefined;
+     if (Number.isInteger(floor) && floor > 0) {
++        if (sender.hasAttribute?.('data-vcp-pending-floor')) sender.removeAttribute('data-vcp-pending-floor');
+         const next = String(floor);
+         if (sender.getAttribute(MESSAGE_FLOOR_ATTR) === next) return false;
+         sender.setAttribute(MESSAGE_FLOOR_ATTR, next);
 diff --git a/modules/renderer/hostedToolCallRendering.js b/modules/renderer/hostedToolCallRendering.js
 index 0e9b359ad90b521e0e36e2045ca679f3bb2623ab..b5a22f5f29a2d1932466407865aca0b4e1d34988 100644
 --- a/modules/renderer/hostedToolCallRendering.js
@@ -1163,6 +1979,79 @@ index 02c48d7fe405845910f3a5aad438840bd70001c7..bbff1d47e3c9337fca793d67a7e4a73b
              if (!result?.success) throw new Error(result?.error || '草稿写入失败');
          } catch (error) {
              for (const key of batch) if (!pending.has(key)) pending.set(key, drafts.get(key) || null);
+diff --git a/modules/renderer/mainChatPreview.js b/modules/renderer/mainChatPreview.js
+index a68cd6127d01d634538834663d33f7a9ac27d143..638fead0d3962f3c184ef2f96dc13fabbea44467 100644
+--- a/modules/renderer/mainChatPreview.js
++++ b/modules/renderer/mainChatPreview.js
+@@ -1,3 +1,5 @@
++import { formatMessageTimestamp } from './domBuilder.js';
++
+ // 只投影当前窗口的点击。真实的消息、回复标识与退回的全文都来自核心。
+ export function createMainChatPreview({ root, input, manager, render, selected, history, showRows, update, command }) {
+     const bubble = id => id && [...root.children].find(node => node.dataset?.messageId === id);
+@@ -93,6 +95,15 @@ export function createMainChatPreview({ root, input, manager, render, selected,
+         const node = bubble(target.id);
+         if (node) {
+             node.dataset.messageId = turn.id;
++            if (turn.foldStamp && !message.isGroupMessage) {
++                node.dataset.timestamp = String(message.timestamp);
++                const time = node.querySelector('.name-time-block > .message-timestamp');
++                if (time) time.textContent = formatMessageTimestamp(message.timestamp);
++                const sender = node.querySelector('.sender-name');
++                if (sender && sender.textContent !== message.name) sender.textContent = message.name;
++                const avatar = node.querySelector('.chat-avatar');
++                if (avatar) avatar.alt = `${message.name} 头像`;
++            }
+             node._vcpMessageModel = message;
+         }
+         if (stopping?.id === target.id) stopping.id = turn.id;
+diff --git a/modules/renderer/messageContextMenu.js b/modules/renderer/messageContextMenu.js
+index f5f9dcaacfcfe5544691adc1029f4277e65f8d8d..bff4aba2fefb7a0f742ac5ada09c2094417d3635 100644
+--- a/modules/renderer/messageContextMenu.js
++++ b/modules/renderer/messageContextMenu.js
+@@ -338,7 +338,8 @@ function showContextMenu(event, messageItem, message) {
+         const copyOption = ownerDocument.createElement('div');
+         copyOption.classList.add('context-menu-item');
+         copyOption.innerHTML = `<i class="fas fa-copy"></i> 复制文本`;
+-        copyOption.onclick = async () => {
++        copyOption.addEventListener('click', async event => {
++            if (!event.isTrusted || event.currentTarget !== copyOption || !copyOption.isConnected) return;
+             const { uiHelper } = mainRefs;
+             const contentDiv = messageItem.querySelector('.md-content');
+             const textToCopy = extractCopyableMessageText({
+@@ -348,13 +349,30 @@ function showContextMenu(event, messageItem, message) {
+ 
+             closeContextMenu();
+             try {
+-                await navigator.clipboard.writeText(textToCopy);
++                // The guarded daily window denies async clipboard permissions. Use the
++                // browser's synchronous copy gesture, without selecting DOM or reading OS data.
++                let supplied = false;
++                const supplyText = event => {
++                    event.preventDefault();
++                    event.stopImmediatePropagation();
++                    if (!event.clipboardData) return;
++                    event.clipboardData.setData('text/plain', textToCopy);
++                    supplied = true;
++                };
++                let copied;
++                ownerDocument.addEventListener('copy', supplyText, true);
++                try {
++                    copied = ownerDocument.execCommand?.('copy') && supplied;
++                } finally {
++                    ownerDocument.removeEventListener('copy', supplyText, true);
++                }
++                if (!copied) await ownerWindow.navigator.clipboard.writeText(textToCopy);
+                 uiHelper.showToastNotification("已复制渲染后的文本。", "success");
+             } catch (error) {
+                 console.error('[MessageContextMenu] Copy failed:', error);
+                 uiHelper.showToastNotification("复制失败，请重试。", "error");
+             }
+-        };
++        });
+         menu.appendChild(copyOption);
+         const ownerCommands = ownerWindow?.VCPContributions?.commands;
+         for (const command of ownerCommands?.list(entry => entry.id.startsWith('message-menu.') && entry.label) || []) {
 diff --git a/modules/renderer/streamIslandGate.js b/modules/renderer/streamIslandGate.js
 index 66a76057ac89b672acb77a4075dbfdce08b666dc..b395a99e80431b5d88f31d627b1b988ac64f20b3 100644
 --- a/modules/renderer/streamIslandGate.js
@@ -1236,7 +2125,7 @@ index 66a76057ac89b672acb77a4075dbfdce08b666dc..b395a99e80431b5d88f31d627b1b988a
  function tagAt(source, start) {
      let quote = null;
 diff --git a/modules/renderer/streamManager.js b/modules/renderer/streamManager.js
-index de802fe82a683247afa9d6aa1d145108a0687f6c..65caa900f0ca9123b164b36489404137fc145716 100644
+index de802fe82a683247afa9d6aa1d145108a0687f6c..86b761f147146d5dce654db6635839bf9c39846e 100644
 --- a/modules/renderer/streamManager.js
 +++ b/modules/renderer/streamManager.js
 @@ -3,7 +3,7 @@ import { frameBudget, createPreviewQueue } from './streamBudget.js';
@@ -1399,6 +2288,15 @@ index de802fe82a683247afa9d6aa1d145108a0687f6c..65caa900f0ca9123b164b36489404137
              messageIsFinalized(messageId), shouldDrainWholeBacklog());
  
          // SSE 可以任意合包。正文已在 accumulatedStreamText 中，只推进可见游标。
+@@ -2390,6 +2439,8 @@ async function projectStreamTerminalInternal(messageId, finishReason, context, f
+ 
+             if (!stillOwnsTerminal() || !isMessageForCurrentView(storedContext)) return null;
+             const nameTimeBlock = messageItem.querySelector('.name-time-block');
++            // Empty/error-only terminals may never get an authoritative numbered floor.
++            nameTimeBlock?.querySelector('.sender-name[data-vcp-pending-floor]')?.removeAttribute('data-vcp-pending-floor');
+             if (nameTimeBlock && !nameTimeBlock.querySelector('.message-timestamp')) {
+                 const timestampDiv = ownerDocument().createElement('div');
+                 timestampDiv.classList.add('message-timestamp');
 diff --git a/modules/renderer/strictAnimationIsland.js b/modules/renderer/strictAnimationIsland.js
 index c43310da181c9a708e5707db1f71a9463386e96a..50df718d9fc471854c59278a47f7bac4a3456115 100644
 --- a/modules/renderer/strictAnimationIsland.js
@@ -2206,6 +3104,48 @@ index 12928f15fc25e91fd5a6e12844e9f43cb0c30970..369df006b3553636fc8da7afa57360b8
          if (!message?.id || !['user', 'assistant'].includes(message.role)) {
              throw new TypeError('Message id and role required');
          }
+diff --git a/modules/trayManager.js b/modules/trayManager.js
+index 21fae647c17630ea270391f47f33b23154e82758..731d59b21274950ad060c84bfeb26188f9c1c257 100644
+--- a/modules/trayManager.js
++++ b/modules/trayManager.js
+@@ -492,17 +492,35 @@ const trayManager = (function () {
+     }
+ 
+     const isEmbeddable = app => window.VCPEmbeddedAppAllowlist?.isEmbeddable?.(app.action) === true;
++    const FOLD_MINIMAL_APP_IDS = new Set([
++        'vchat-app-main',
++        'vchat-app-loom-manager',
++        'vchat-app-translator',
++        'vchat-app-notes',
++        'vchat-app-note-mini',
++        'vchat-app-topic-library',
++        'vchat-app-themes',
++        'vchat-app-project-forge',
++        'vchat-app-terminal',
++        'vchat-app-log',
++    ]);
++    const isFoldMinimal = () => globalThis.document?.documentElement?.dataset?.vcpFoldMinimal === 'true';
++    const activeApps = () => (isFoldMinimal()
++        ? VCHAT_APPS.filter(app => FOLD_MINIMAL_APP_IDS.has(app.id))
++        : VCHAT_APPS);
+ 
+     return {
+         init: init,
+-        getApps: () => VCHAT_APPS.map(app => ({
++        getApps: () => activeApps().map(app => ({
+             ...app,
+             embed: isEmbeddable(app),
+         })),
+         getIcon: (iconName) => SVG_ICONS[iconName] || '',
+         launchApp: launchApp,
+         // 常用应用也显示在 Next 侧栏新标签页的「推荐」里
+-        getPinnedAppIds: () => pinnedAppIds.slice(),
++        getPinnedAppIds: () => (isFoldMinimal()
++            ? pinnedAppIds.filter(id => FOLD_MINIMAL_APP_IDS.has(id))
++            : pinnedAppIds.slice()),
+         openSettings: () => showSettingsModal(),
+         onPinnedChange: (listener) => {
+             pinnedListeners.add(listener);
 diff --git a/package-lock.json b/package-lock.json
 index 74422b1748561967c967b8bec6c172b430f06bc4..5f56922bdc8f63e3801b6b9c32102bc2b61cb8a8 100644
 --- a/package-lock.json
@@ -3464,6 +4404,49 @@ index fd2c83bfeaf8befd1ac17f327c9a19c30cc20df3..ea2613c0d4f2383ce9f301ca28a15482
      },
  };
 \ No newline at end of file
+diff --git a/preloads/chat.js b/preloads/chat.js
+index 2d02422724f00474402706a3439311a778c2447e..13048ad4af9d57458904f7bdd28c0c25a6cc66f6 100644
+--- a/preloads/chat.js
++++ b/preloads/chat.js
+@@ -7,4 +7,38 @@ const { exposeRole } = require('./core/expose');
+ 
+ exposeRole('chat');
+ 
++// Private daily-start probe, not a page API. Only the guarded main window
++// requests it. Report direct history rows, not messages nested in HTML cards.
++if (process.isMainFrame) {
++    const { ipcRenderer } = require('electron');
++    try {
++        if (ipcRenderer.sendSync('fold:is-minimal-runtime') === true) {
++            const markMinimal = () => {
++                if (document.documentElement) document.documentElement.dataset.vcpFoldMinimal = 'true';
++            };
++            if (document.documentElement) markMinimal();
++            else window.addEventListener('DOMContentLoaded', markMinimal, { once: true });
++        }
++    } catch { /* legacy fallback */ }
++    ipcRenderer.once('fold:watch-restore', () => {
++        if (document.documentElement.dataset.vcpRendererReady === 'true') return;
++        let high = 0;
++        const timer = setInterval(() => {
++            const root = document.getElementById('chatMessages');
++            if (!root?.dataset.vcpHistoryPresentation) return;
++            const count = root.querySelectorAll(':scope > .message-item[data-message-id]').length;
++            if (count <= high) return;
++            high = count;
++            ipcRenderer.send('fold:restore-count', count);
++        }, 2000);
++        const stop = () => {
++            clearInterval(timer);
++            window.removeEventListener('vcp-renderer-ready', stop);
++            window.removeEventListener('pagehide', stop);
++        };
++        window.addEventListener('vcp-renderer-ready', stop);
++        window.addEventListener('pagehide', stop);
++    });
++}
++
+ console.log('[Preload][chat] loaded');
 diff --git a/renderer.js b/renderer.js
 index 44baf10c121b2343fd6580373ef182ff36c47ca3..0e903a242dc0e8c63c8ac4f45314949a622fe3a7 100755
 --- a/renderer.js
@@ -3906,6 +4889,40 @@ index 3d8430c87a473788b801a0265e79e29392163741..1b8faee9697c66326ad329b590ca8fd6
                  host: "127.0.0.1".to_string(),
                  port: 0,
                  notify_enabled: false,
+diff --git a/styles/chat.css b/styles/chat.css
+index b612605f9a1f9bda4e192354919c1fc26f4232c2..d9a29e673573e4492d5989c6c14663da7c59bc2f 100644
+--- a/styles/chat.css
++++ b/styles/chat.css
+@@ -2475,6 +2475,7 @@ body.chat-presentation-immersive .message-item.user .md-content:empty {
+  * attribute with zero inheritance into HTML islands and zero empty boxes.
+  * Only classic right-aligned user bubbles swap ::before -> ::after so
+  * panel/immersive/user-bubble-ui-disabled can never render double badges. */
++#chatMessages .message-item.assistant > .details-and-bubble-wrapper > .name-time-block > .sender-name[data-vcp-pending-floor]::before,
+ #chatMessages .message-item > .details-and-bubble-wrapper > .name-time-block > .sender-name[data-vcp-message-floor]::before,
+ body:not(.chat-presentation-panel):not(.chat-presentation-immersive) #chatMessages .message-item.user:not(.user-bubble-ui-disabled) > .details-and-bubble-wrapper > .name-time-block > .sender-name[data-vcp-message-floor]::after {
+     content: "#" attr(data-vcp-message-floor);
+@@ -2501,6 +2502,11 @@ body:not(.chat-presentation-panel):not(.chat-presentation-immersive) #chatMessag
+     user-select: none;
+ }
+ 
++#chatMessages .message-item.assistant > .details-and-bubble-wrapper > .name-time-block > .sender-name[data-vcp-pending-floor]::before {
++    content: "#" attr(data-vcp-pending-floor);
++    margin-inline-end: 5px;
++}
++
+ #chatMessages .message-item > .details-and-bubble-wrapper > .name-time-block > .sender-name[data-vcp-message-floor]::before {
+     margin-inline-end: 5px;
+ }
+@@ -2513,3 +2519,9 @@ body:not(.chat-presentation-panel):not(.chat-presentation-immersive) #chatMessag
+ body:not(.chat-presentation-panel):not(.chat-presentation-immersive) #chatMessages .message-item.user:not(.user-bubble-ui-disabled) > .details-and-bubble-wrapper > .name-time-block > .sender-name[data-vcp-message-floor]::after {
+     margin-inline-start: 5px;
+ }
++
++html[data-vcp-fold-minimal="true"] #voiceChatBtn,
++html[data-vcp-fold-minimal="true"] #musicCapsuleHost,
++html[data-vcp-fold-minimal="true"] #deskPetQuickToggleBtn {
++    display: none !important;
++}
 diff --git a/styles/messageRenderer.css b/styles/messageRenderer.css
 index 3b7b93f2e61da683a22db5ac1ddc4f2bcea31a27..e86602b206215f03ed3c1636d1dee6f56a21d104 100755
 --- a/styles/messageRenderer.css
@@ -4000,6 +5017,45 @@ index 62be2967703cc52ae0dd6224ceb3dc2805a7c6dc..78c88c79ae4b8cf1480528c0c510e9f2
 +    assert.equal((await ask(h.main.event(),{...topic,topicId:'original'})).success,false);
 +    assert.deepEqual(h.commands,[]);
 +});
+diff --git a/tests/chat-manager-selection-race.test.js b/tests/chat-manager-selection-race.test.js
+index ccf6cdbbf59bcac8ab27cc5063200eafed199b09..91c1093a668234f40c6726c729ab7e82b0ebbe11 100644
+--- a/tests/chat-manager-selection-race.test.js
++++ b/tests/chat-manager-selection-race.test.js
+@@ -1838,3 +1838,34 @@ test('switching topics reads history while the selection is still being saved',
+         fixture.dom.window.close();
+     }
+ });
++
++for (const success of [true, false]) test(`quick reply previews before submit settles, keeps composer independent (${success})`, async t => {
++    const gate = deferred(); const entered = deferred();
++    const f = createFixture({ coreSubmit: async ({message}) => { entered.resolve(message); return gate.promise; } });
++    t.after(() => f.dom.window.close());
++    await selectAdmissionFixture(f);
++    const input = f.window.document.querySelector('#messageInput');
++    input.value = '未发送';
++    const file = { originalName: 'keep', file: { name: 'keep', type: 'text/plain', size: 1 } };
++    f.attachmentRef.append(file);
++    const render = f.messageRenderer.renderMessage;
++    let live = false;
++    f.messageRenderer.renderMessage = (m, initial, ...args) => {
++        if (m.role === 'user') live = !initial;
++        return render(m, initial, ...args);
++    };
++    const sending = f.chatManager.handleSendMessage('[[点击按钮:继续]]');
++    const sent = await entered.promise;
++    assert.equal(live, true);
++    assert.equal(f.state().visibleMessageIds.at(-1), sent.id);
++    assert.equal(sent.attachments.length, 0);
++    input.value += '的新字'; gate.resolve({ success, error: 'denied' });
++    if (success) {
++        await sending;
++        assert.equal(f.chatManager.confirmOptimisticSend({itemId:'agent-a',itemType:'agent',topicId:'topic-a'},sent), true);
++    } else await assert.rejects(sending, /denied/);
++    assert.equal(f.state().visibleMessageIds.filter(id => id === sent.id).length, Number(success));
++    assert.equal(f.state().history.some(m => m.id === sent.id), success);
++    assert.equal(input.value, '未发送的新字');
++    assert.deepEqual(f.state().attachedFiles, [file]);
++});
 diff --git a/tests/chat-reply-finish.test.cjs b/tests/chat-reply-finish.test.cjs
 index d9adb2773bd0d4d387c6dbb00b790f1d0b61c1b6..0b1047dda41d3d078d9fdd4ab8cd39b8d8989c0e 100644
 --- a/tests/chat-reply-finish.test.cjs
@@ -4013,6 +5069,43 @@ index d9adb2773bd0d4d387c6dbb00b790f1d0b61c1b6..0b1047dda41d3d078d9fdd4ab8cd39b8
      return path.join(dir, 'ChatCoreEffects', 'ledger.json');
  }
  
+diff --git a/tests/copy-result-feedback.test.mjs b/tests/copy-result-feedback.test.mjs
+index d6719fd51df531f39ca9adeb34a5cc9714cd1625..20ffebf9867b3632afab5eee44718a5761566b9c 100644
+--- a/tests/copy-result-feedback.test.mjs
++++ b/tests/copy-result-feedback.test.mjs
+@@ -19,7 +19,11 @@ for (const [name, write, type] of [
+     ['reports a failure when the clipboard refuses the text', async () => { throw new Error('denied'); }, 'error'],
+ ]) {
+     test(`message menu copy ${name}`, async t => {
+-        const win = windowWithClipboard(t, '<main id="chatMessages"><article><div class="md-content">正文</div></article></main>', write);
++        const writes = [];
++        const win = windowWithClipboard(t, '<main id="chatMessages"><article><div class="md-content">正文</div></article></main>', text => {
++            writes.push(text);
++            return write(text);
++        });
+         const doc = win.document, notices = [];
+         const originals = ['window', 'document', 'navigator'].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]);
+         for (const [key] of originals) Object.defineProperty(globalThis, key, { configurable: true, value: win[key] });
+@@ -39,8 +43,18 @@ for (const [name, write, type] of [
+             currentTopicIdRef: { get: () => 't' },
+             uiHelper: { showToastNotification: (text, kind) => notices.push(kind) },
+         }, {});
++        // jsdom .click() is untrusted. Exercise the real listener as a trusted menu gesture;
++        // the separate script-click rejection test covers the untrusted path.
++        const proto = win.EventTarget.prototype, listen = proto.addEventListener;
++        let onCopy;
++        t.mock.method(proto, 'addEventListener', function (kind, handler, ...options) {
++            if (kind === 'click' && this.textContent?.trim() === '复制文本') onCopy = handler;
++            return listen.call(this, kind, handler, ...options);
++        });
+         menu.showContextMenu({ clientX: 1, clientY: 1, target: doc.querySelector('.md-content') }, doc.querySelector('article'), message);
+-        [...doc.querySelectorAll('.context-menu-item')].find(item => item.textContent.trim() === '复制文本').click();
++        const option = [...doc.querySelectorAll('.context-menu-item')].find(item => item.textContent.trim() === '复制文本');
++        await onCopy.call(option, { isTrusted: true, currentTarget: option });
++        assert.deepEqual(writes, ['正文']);
+         await tick();
+         assert.deepEqual(notices, [type]);
+         assert.equal(doc.getElementById('chatContextMenu'), null);
 diff --git a/tests/history-mutation-queue.test.cjs b/tests/history-mutation-queue.test.cjs
 index 1ff79488539964f0ded1c28e0dab5582209769de..05d9e086e6f2c0de1205b5621245c987e3a7caf6 100644
 --- a/tests/history-mutation-queue.test.cjs

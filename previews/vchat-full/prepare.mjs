@@ -20,7 +20,7 @@ const repository = realpathSync(source);
 assert.equal(git(repository, 'rev-parse', '--verify', `${base}^{commit}`), base);
 const entries = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8'));
 assert.equal(entries.vcpchat, base);
-assert.equal(entries.changes.length, 149);
+assert.equal(entries.changes.length, 169);
 const sha = data => createHash('sha256').update(data).digest('hex');
 const patch = join(dir, 'host.patch');
 assert.equal(sha(readFileSync(patch)), entries.patchSha256);
@@ -37,7 +37,7 @@ for (const {path, baseBlob, sha256} of entries.changes) {
     added.set(path, data);
   }
 }
-assert.equal(added.size, 98);
+assert.equal(added.size, 108);
 // mkdir without recursive or force: an existing path (even empty) must not be reused.
 mkdirSync(target);
 const run = (...args) => git(target, ...args);

@@ -52,7 +52,7 @@ export function createResponder(profile, prompt, onReport, abilities = [], fold,
       projection = project(history, input.runId, profile.config, snapshot, toolRun?.tools, input.ink);
       meter = measure?.(input.meterScope, input.runId, projection.cuts);
       transport = provider.transport(signal, meter, toolRun, projection, activity);
-      const text = await run({ ...input, signal, activity, reasoning:profile.helium ? undefined : input.reasoning }, projection, { model: provider.model, stream: transport.stream }, toolRun, transport.turns);
+      const text = await run({ ...input, signal, activity, helium:profile.helium===true, reasoning:profile.helium ? undefined : input.reasoning }, projection, { model: provider.model, stream: transport.stream }, toolRun, transport.turns);
       outcome = 'completed';
       return text;
     } catch (error) {
@@ -75,7 +75,7 @@ export function createResponder(profile, prompt, onReport, abilities = [], fold,
   };
 }
 
-async function run({ signal, delta, activity, reasoning, inbox, ink, beginTool, endTool }, { messages, prompt, transformContext, cuts }, { model, stream }, toolRun, turns) {
+async function run({ signal, delta, activity, reasoning, inbox, ink, beginTool, endTool, helium }, { messages, prompt, transformContext, cuts }, { model, stream }, toolRun, turns) {
   let visible = false, thinking = false;
   const result = await runAgentLoop([prompt], { messages, tools: toolRun?.tools ?? [] }, {
     model, transformContext: toolRun ? items => toolRun.project(transformContext ? transformContext(items) : items) : transformContext,
@@ -89,7 +89,7 @@ async function run({ signal, delta, activity, reasoning, inbox, ink, beginTool, 
     },
   }, event => {
     if (event.type === 'tool_execution_start' && !signal.aborted) {
-      beginTool?.({name:event.toolName, id:event.toolCallId, arguments:event.args, serviceLimit:toolRun?.callLimit});
+      beginTool?.({name:event.toolName, id:event.toolCallId, arguments:event.args, serviceLimit:toolRun?.callLimit, helium});
       activity('正在调用工具');
     }
     if (event.type === 'tool_execution_end') activity(event.isError ? '工具调用失败' : '工具调用完成');

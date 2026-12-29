@@ -60,10 +60,10 @@ export function modelAccess(root,issue) {
       // Keep existing stream-only queue stamps stable. Credentials and protocol
       // grants are covered by the issuer's policy, mode by the selected preset.
       const preset=digest([binding,config,params,...(stream?[]:['json'])]);
-      return {binding,preset,config,params,system,key,transport:Object.freeze({...protocol,stream})};
+      return {name,binding,preset,config,params,system,key,transport:Object.freeze({...protocol,stream})};
     }
     async function resolve() {
-      const {preset,binding,config,params,system,key,transport}=await read();
+      const {name,preset,binding,config,params,system,key,transport}=await read();
       const base=createModelProfile(config,key,{interrupt:transport.interrupt});
       const fingerprint=digest([key,transport]);
       async function checkSelection() {
@@ -75,7 +75,7 @@ export function modelAccess(root,issue) {
       const profile=Object.freeze({...base,transport,nativeParams:Object.freeze(params),checkSelection,
         ...(dedicated ? {claimRequest:scope.claimRequest,fixedTools:true,helium:scope.helium===true} : {}),
         ...(tools ? {checkAbility:checkSelection,evidence:tools.evidence} : {})});
-      return {profile,preset,binding,...(tools ? tools.bind(profile,prompt) : {prompt})};
+      return {displayName:scope.helium ? name : undefined,profile,preset,binding,...(tools ? tools.bind(profile,prompt) : {prompt})};
     }
     return {policy,resolve,media,review,async register(record) {if(scope.privateEndpoint) return false;return media.register(record,(await read()).binding);}};
   };

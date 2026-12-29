@@ -4,6 +4,7 @@ import {validFiles,sameFiles} from './file-refs.mjs';
 import { validCards } from './tool-cards.mjs';
 import * as fs from 'node:fs/promises';
 import { join } from 'node:path';
+import sharedHistory from '../../services/winHistory/reader.cjs';
 
 export const isId = value => typeof value === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value);
 export const isText = value => typeof value === 'string' && /\S/.test(value);
@@ -40,6 +41,11 @@ export {parse as parseHistory};
 function parse(raw) {
   return validateDocument(unpack(JSON.parse(raw)));
 }
+function validStamp(s) {
+  return s === undefined || (s !== null && typeof s === 'object' && Object.keys(s).length === 2 &&
+    typeof s.name === 'string' && s.name.length > 0 && s.name.length <= 180 &&
+    Number.isSafeInteger(s.at) && s.at > 0 && s.at <= 8640000000000000);
+}
 function validateDocument(doc) {
   const ids = new Set();
   const valid = (doc?.version === 1 || doc?.version === 2) && Array.isArray(doc.turns) &&
@@ -47,7 +53,7 @@ function validateDocument(doc) {
     (doc.version === 2 || doc.revision === doc.turns.length * 2 - Number(doc.turns.at(-1)?.status === 'pending')) &&
     doc.turns.every((t, i) => {
       if (!isId(t?.requestId) || !isId(t.runId) || ids.has(t.requestId) || ids.has(t.runId) ||
-          t.requestId === t.runId) return false;
+          t.requestId === t.runId || !validStamp(t.assistantStamp)) return false;
       if (doc.version === 1 && (t.sourceHash !== undefined || t.userRemoved !== undefined)) return false;
       if (t.background!==undefined && (doc.version!==2 || t.background!==true || t.files || t.images)) return false;
       if (t.files!==undefined && (doc.version!==2 || t.userRemoved)) return false;
@@ -88,7 +94,7 @@ function validateDocument(doc) {
   if ('replacement' in doc) {
     const r = doc.replacement;
     const old = doc.turns[r?.index];
-    if (doc.version !== 2 || !Number.isSafeInteger(r?.index) || !isId(r.runId) || ids.has(r.runId) ||
+    if (doc.version !== 2 || !validStamp(r?.assistantStamp) || !Number.isSafeInteger(r?.index) || !isId(r.runId) || ids.has(r.runId) ||
         !old || old.runId !== r.target || old.userRemoved || old.status !== 'completed' ||
         doc.turns.at(-1)?.status === 'pending') throw Error('INVALID_HISTORY');
   }
@@ -97,7 +103,12 @@ function validateDocument(doc) {
 
 // Only the main process opens one handle per registered topic. The directory
 // is created once; a missing file inside an existing directory is not a new chat.
-export async function openHistory(dir, io = fs, {compact=false} = {}) {
+export async function openHistory(dir, io = fs, {compact=false, assistantName, daily=false, stopAdmission} = {}) {
+  // One per admitted run, never the question time, edit time or save-retry time.
+  function stamp() {
+    const name = assistantName?.();
+    return name ? { assistantStamp: { name, at: Date.now() } } : {};
+  }
   let pageCache=[];
   const path = join(dir, 'history.json');
   try {
@@ -106,10 +117,10 @@ export async function openHistory(dir, io = fs, {compact=false} = {}) {
   } catch (error) {
     if (error.code !== 'EEXIST') throw error;
   }
-  async function load() {
-    const stat = await io.lstat(path);
+  async function load(file=path) {
+    const stat = await io.lstat(file);
     if (!stat.isFile()) throw new Error('INVALID_HISTORY');
-    return io.readFile(path, 'utf8');
+    return io.readFile(file, 'utf8');
   }
   let raw = await load();
   let doc = parse(raw);
@@ -149,22 +160,40 @@ export async function openHistory(dir, io = fs, {compact=false} = {}) {
     const next=packed ? validateDocument(packed.next) : parse(data);
     const tmp = path + '.' + randomUUID() + '.tmp';
     writing = true;
+    let waited = false;
     try {
       await io.writeFile(tmp, data, { flag: 'wx', mode: 0o600, flush: true });
+      // Wait only for publication, never repeat a model call, serialization or write.
+      // This budget belongs to one history (not the shared catalog).
+      // Queue returns, final saves and revocation can also carry a pending turn.
+      // Only an actual submission/promotion/replacement should yield to shutdown.
+      const admitting = change.starting || change.queued;
+      const deadline = performance.now()+6000;
+      let blocked;
       for (let attempt = 0; ; attempt++) {
+        if (daily && attempt && await load(tmp) !== data) throw Error('HISTORY_CHANGED');
         if (await load() !== raw) throw new Error('HISTORY_CHANGED');
+        if (daily && attempt && admitting && stopAdmission?.()) throw Error('CLOSED');
+        // Only on a native daily rename failure and after revalidating both files.
+        if (blocked && await sharedHistory.withSharedReader(tmp, path, blocked)) break;
         try { await io.rename(tmp, path); break; }
         catch (error) {
           const disk = await load();
           if (disk === data) break;
           if (disk !== raw) throw Error('HISTORY_CHANGED');
-          if (process.platform !== 'win32' || attempt >= 4 || !['EPERM','EBUSY'].includes(error.code)) throw error;
-          await new Promise(resolve => setTimeout(resolve, 15 * 2 ** attempt));
+          if (process.platform !== 'win32' || !['EPERM','EBUSY'].includes(error.code)) throw error;
+          if (daily && io === fs) blocked = error;
+          const remaining = daily ? deadline-performance.now() : Infinity;
+          if (attempt >= (daily ? 18 : 4) || remaining <= 0) throw error;
+          const delay = Math.min(15 * 2 ** attempt, 600, Math.ceil(remaining));
+          waited = true;
+          await new Promise(resolve => setTimeout(resolve, delay));
         }
       }
       raw = data;
       doc = next;
       pageCache=packed?.cache ?? [];
+      if (daily && waited && change.starting) return { delayedAdmission: true };
     } finally {
       await io.rm(tmp, { force: true }).catch(() => {});
       writing = false;
@@ -257,6 +286,8 @@ export async function openHistory(dir, io = fs, {compact=false} = {}) {
       const { index, runId } = doc.replacement;
       const base = { ...doc.turns[index] };
       delete base.assistant; delete base.assistantUpdatedAt; delete base.cards;
+      delete base.assistantStamp;
+      if (doc.replacement.assistantStamp) base.assistantStamp = doc.replacement.assistantStamp;
       return structuredClone({ version: 2, revision: doc.revision,
         turns: [...doc.turns.slice(0,index), { ...base, runId, status:'pending' }] });
     },
@@ -272,7 +303,7 @@ export async function openHistory(dir, io = fs, {compact=false} = {}) {
     async regenerate(revision, target, runId) {
       const index = doc.turns.findIndex(t => t.runId === target);
       if (revision !== doc.revision || doc.replacement || index < 0) throw Error('CONFLICT');
-      await commit(doc.turns, { index, runId, target });
+      await commit(doc.turns, { index, runId, target, ...stamp() }, doc.mailbox, doc.revision+1, {starting:true});
     },
     receipt(requestId, user, images, files) {
       const prior = doc.turns.find(t => t.requestId === requestId);
@@ -287,7 +318,7 @@ export async function openHistory(dir, io = fs, {compact=false} = {}) {
       if (!isId(requestId) || !isId(runId) || !validPayload || runId === requestId) throw new Error('INVALID');
       if (doc.replacement || doc.revision !== revision || doc.turns.at(-1)?.status === 'pending' ||
           doc.turns.some(t => [requestId, runId].some(id => id === t.requestId || id === t.runId))) throw new Error('CONFLICT');
-      const turn = { requestId, runId, user, status: 'pending' };
+      const turn = { requestId, runId, user, status: 'pending', ...stamp() };
       if (background) turn.background=true;
       if (files) turn.files=structuredClone(files);
       if (images) turn.images = images.map(({ name, mimeType, data }) => ({ name, mimeType, data }));
@@ -297,8 +328,8 @@ export async function openHistory(dir, io = fs, {compact=false} = {}) {
         if (box.paused || !!first.background!==!!background || first.requestId !== requestId || first.user !== user || !sameFiles(first.files,files)) throw Error('QUEUE_ORDER');
         box.queue.shift();
       }
-      await commit([...doc.turns, turn], undefined, box, doc.revision+1,
-        {admitted:doc.mailbox?.queue.length ? undefined : requestId});
+      return commit([...doc.turns, turn], undefined, box, doc.revision+1,
+        {starting:true, admitted:doc.mailbox?.queue.length ? undefined : requestId});
     },
     async finish(runId, revision, status, assistant, stopMode, cards) {
       const box = mailbox();
@@ -320,7 +351,8 @@ export async function openHistory(dir, io = fs, {compact=false} = {}) {
         if (!isReplyText(assistant)) throw Error('INVALID');
         const { index } = doc.replacement;
         const old = { ...doc.turns[index] };
-        delete old.assistantUpdatedAt; delete old.cards;
+        delete old.assistantUpdatedAt; delete old.cards; delete old.assistantStamp;
+        if (doc.replacement.assistantStamp) old.assistantStamp = doc.replacement.assistantStamp;
         if (cards) old.cards = cards;
         return commit([...doc.turns.slice(0,index), { ...old, runId, assistant }], undefined, box, doc.revision+1, {completed:runId});
       }

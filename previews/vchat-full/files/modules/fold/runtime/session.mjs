@@ -242,7 +242,10 @@ export function createSession(history, notify = () => {}, executor = respond, de
     active = run;
     const begin = target ? history.regenerate(revision, target, run.runId)
       : history.begin({ requestId, user, files, background:run.modelText!==undefined, ...(images ? { images } : {}), revision }, run.runId);
-    run.ack = begin.then(() => {
+    run.ack = begin.then(published => {
+      // Preview stops wait for a run ID. File contention must not consume the
+      // retract window while the question isn't yet durably admitted.
+      if (published?.delayedAdmission) run.admittedAt = performance.now();
       if (binding.revoked?.aborted || run.controller.signal.aborted) {
         run.status = 'cancelled';
         run.done = commit(run);

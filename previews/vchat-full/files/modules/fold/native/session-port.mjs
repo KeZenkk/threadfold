@@ -15,7 +15,7 @@ import { planEdit } from './edits.mjs';
 
 const reject = code => ({ success: false, code, error: code });
 // Internal test host only: the renderer cannot pick a profile, root or destination.
-export async function openPilotPort(root, loopbackPort, { historyFactory = openHistory, continuity, sampleTools = false, binding, changed, settings, prefixPin, compact=false } = {}) {
+export async function openPilotPort(root, loopbackPort, { historyFactory = openHistory, continuity, sampleTools = false, binding, changed, settings, prefixPin, compact=false, daily=false } = {}) {
   const topic = binding ? Object.freeze({...binding}) : legacyTopic;
   const classify = binding ? value => sameTopic(value,topic) ? 'pilot' : 'denied' : legacyClassify;
   if (settings && !continuity) throw Error('INVALID_GRANT');
@@ -32,7 +32,10 @@ export async function openPilotPort(root, loopbackPort, { historyFactory = openH
     const profile = settings ? null : createModelProfile({ modelId: 'fold-s12', contextWindow: 8192,
       baseUrl: `http://127.0.0.1:${loopbackPort}/v1` }, 'synthetic-only');
     let view, history, finish;
-    const open = async dir => (history = await historyFactory(dir,undefined,{compact}));
+    let displayName, closing = false, revoked = false;
+    const open = async dir => (history = await historyFactory(dir,undefined,{
+      compact, assistantName:()=>displayName, daily, stopAdmission:()=>closing || revoked,
+    }));
     const pool = topicSessions(root, registry, topics, (_scope, event) => {
       view.dirty(event);
       if (['started','settled','revised'].includes(event.type)) changed?.(event);
@@ -49,7 +52,8 @@ export async function openPilotPort(root, loopbackPort, { historyFactory = openH
     const stored=session.mailbox();
     [...stored.queue,...stored.returned].forEach(owner.identity);
     await owner.reconcile(history.admission,initialTurns,stored);
-    let restored = null, revoked = history.requiresGrant === true, selection, current;
+    let restored = null, selection, current;
+    revoked = history.requiresGrant === true;
     if (continuity !== undefined) {
       const { serviceId, epoch, enabled } = continuity ?? {};
       if (!isId(serviceId) || !Number.isSafeInteger(epoch) || epoch < 1 || typeof enabled !== 'boolean') throw Error('INVALID_GRANT');
@@ -88,6 +92,8 @@ export async function openPilotPort(root, loopbackPort, { historyFactory = openH
       try {
         if (closing || revoked) return false;
         if (files) await selection.media.authorize(files,next.binding);
+        // A display-only rename need not change the model preset or replay policy.
+        displayName=next.displayName;
         if (current===next.preset) {selection.media.retain(next.binding);return true;}
         if (session.activeRunId) return false;
         const runs=await history.selectReplay({policy:selection.policy,binding:next.binding,preset:next.preset,existingOnly});
@@ -101,7 +107,7 @@ export async function openPilotPort(root, loopbackPort, { historyFactory = openH
         return true;
       } finally { next?.profile.revoke(); }
     }
-    let closing = false, closed = false, lane = Promise.resolve(), stalled = false;
+    let closed = false, lane = Promise.resolve(), stalled = false;
     const serialize = job => {
       const run = lane.then(job);
       lane = run.then(() => undefined, () => undefined);
