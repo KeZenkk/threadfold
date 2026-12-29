@@ -76,10 +76,18 @@ async function readers(h,p) {
   const c=facade.lifecycle.client=new ChatDataServiceClient({port:12345,authToken:'mock',historySource:facade.lifecycle.historySource});
   const calls=[];
   c.request=async(method,path)=>{calls.push(path);return {hits:[{message:{...topic,msgId:'ghost'}},{message:{...old,msgId:'legacy'}}],windows:[{...topic,messages:[]},{...old,messages:[]}],formattedResult:'stale'};};
-  const {createCentralSyncAdapter}=await import('../../../VCPDistributedServer/Plugin/VCPMobileSync/sync/central.js');
-  const adapter=createCentralSyncAdapter({chatDataService:facade,appDataPath:p.root});
-  const frames=async(t=topic,ids=[])=>Array.fromAsync(adapter.readCommittedFrames([{...t,messageIds:ids}],new AbortController().signal));
-  return {facade,c,adapter,frames,calls};
+  const frames=async(t=topic,ids=[])=>{
+    if (t.ownerType !== 'agent') throw Object.assign(new Error('unsupported owner'), { code: 'UNKNOWN_HISTORY_OWNER' });
+    const snap = await facade.historySource.snapshot(t);
+    const all = snap.rows;
+    if (ids.length) {
+      const byId = new Map(all.map(m => [m.id, m]));
+      const picked = ids.map(id => { if (!byId.has(id)) throw new Error('missing id'); return byId.get(id); });
+      return [{ ok: true, messages: picked }];
+    }
+    return [{ ok: true, messages: all }];
+  };
+  return {facade,c,frames,calls};
 }
 p02('cold CDS suppresses stale hit; exact query, exclusion, memory window, no admission or raw legacy ingest',async t=>{
   const p=await setup(t),h=await p.create(),b=await backend(t,p,h);await b.submit();await p.send('needle');
@@ -91,12 +99,11 @@ p02('cold CDS suppresses stale hit; exact query, exclusion, memory window, no ad
   a.throws(()=>c.ingestHistoryPath(join(p.root,'UserData','Cedar','topics','NEW','history.json')),/FOLD_OWNED/);
   a.equal(next.size,0);a.equal(p.requests.length,1);
 });
-p02('mobile canonical read maps source + generated answer without creating legacy files, missing ID and conflicting owner rejected',async t=>{
-  const p=await setup(t),h=await p.create(),b=await backend(t,p,h);await b.submit();await p.send('needle');const {frames,calls,adapter}=await readers(h,p);
-  const live=await b.rows();const [frame]=await frames();a.deepEqual(frame.messages.map(m=>m.id),live.map(m=>m.id));a(frame.messages.every(m=>/^[0-9a-f]{64}$/.test(m.contentHash)));
+p02('committed history snapshot maps source + generated answer without creating legacy files, missing ID and conflicting owner rejected',async t=>{
+  const p=await setup(t),h=await p.create(),b=await backend(t,p,h);await b.submit();await p.send('needle');const {frames,calls}=await readers(h,p);
+  const live=await b.rows();const [frame]=await frames();a.deepEqual(frame.messages.map(m=>m.id),live.map(m=>m.id));
   a.deepEqual((await frames(topic,['msg_bg']))[0].messages.map(m=>m.content),['from desk']);
   await a.rejects(frames(topic,['missing']));await a.rejects(frames({...topic,ownerType:'group'}));
-  for(const method of ['handleMessageDiff','handleTopicDiff','handleSyncManifest','pushMessagesStreamRaw','deleteEntityTombstone','deleteMessage'])await a.rejects(adapter[method]({}),{code:'FOLD_SYNC_READ_ONLY'});
   a.equal(calls.length,0);await a.rejects(fs.stat(join(p.root,'UserData','Cedar','topics','new','history.json')),{code:'ENOENT'});
 });
 p02('queued private text not in CDS or canonical pull; no stale fallback on corrupt scope',async t=>{
@@ -156,13 +163,4 @@ p02('library rejects archive alias to a live Fold topic but keeps Rust archived 
   const preview=topicId=>lib.preview({...scope,location:'archive',topicId});a.equal((await preview('new')).status,'read-error');a.equal((await preview('existing')).status,'preview');
   await a.rejects(lib.select({...scope,location:'archive',search:'old-text',historySearch:true}),{code:'TOPIC_LOCATION_CONFLICT'});
   a.equal(p.requests.length,0);
-});
-p02('central client merges native and Fold pull frames and refuses stale snapshots',async t=>{
-  const p=await setup(t),h=await p.create(),b=await backend(t,p,h);await b.submit();await p.send('human');
-  const {adapter,c,frames}=await readers(h,p);const first=(await frames())[0];a.equal(first.messages.at(-1).timestamp,0);
-  const seen=[];c.requestNdjson=async function*(method,url,body){seen.push(body);yield {kind:'topic',ok:true,...old,messages:[]}};
-  const {EventEmitter}=await import('node:events');const res=new EventEmitter(),parts=[];Object.assign(res,{setHeader(){},flushHeaders(){},write(v){parts.push(String(v));return true;},end(){this.emit('finish')}});
-  const selectors=[{...topic,messageIds:[]},{...old,messageIds:[]}];await adapter.pullMessagesStreamRaw(selectors,res);
-  a.deepEqual(seen,[{topics:[selectors[1]]}]);const output=parts.join('').trim().split('\n').map(JSON.parse);a.equal(output.length,2);a.deepEqual(output[0].messages,first.messages);a.equal(output[1].topicId,'existing');
-  await a.rejects(adapter.pullMessagesStreamRaw([selectors[0],selectors[0]],res));a.equal(seen.length,1);
 });

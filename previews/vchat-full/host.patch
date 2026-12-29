@@ -1,132 +1,5 @@
-diff --git a/VCPDistributedServer/Plugin/VCPMobileSync/index.js b/VCPDistributedServer/Plugin/VCPMobileSync/index.js
-index 15c594c4a1fb657fc47f591a0ae1244454483a3d..7592995a61ee820414fd2a885cd3de28d582b398 100644
---- a/VCPDistributedServer/Plugin/VCPMobileSync/index.js
-+++ b/VCPDistributedServer/Plugin/VCPMobileSync/index.js
-@@ -151,6 +151,15 @@ async function registerRoutes(app, pluginConfig, projectBasePath, services = {})
- }
- 
- async function registerRoutesInSync(app, pluginConfig, appDataPath, services, fence) {
-+  // Neither legacy repair nor CDS wire v3 can commit to both stores. Refuse
-+  // automatic reconciliation before any index, watcher, listener or repair.
-+  for (const name of ['fold-profile','fold-routes','fold-s12']) {
-+    if (!services.chatDataService?.historySource) {
-+      try { await fs.lstat(path.join(appDataPath,name)); }
-+      catch (error) { if (error.code==='ENOENT') continue; throw error; }
-+    }
-+    throw Object.assign(new Error('Mixed history requires read-only transfer'), {code:'FOLD_SYNC_READ_ONLY'});
-+  }
-   const syncToken = pluginConfig.MobileSyncToken;
-   if (typeof syncToken !== "string" || syncToken.trim().length === 0) {
-     throw new Error("MobileSyncToken must be configured before starting VCPMobileSync");
-diff --git a/VCPDistributedServer/Plugin/VCPMobileSync/sync/central.js b/VCPDistributedServer/Plugin/VCPMobileSync/sync/central.js
-index ecfc8d6264a0840e04acbcccaa20339700c003f8..9f5e2f618aa7d3ba779ea70f7d20da2c8d78b422 100644
---- a/VCPDistributedServer/Plugin/VCPMobileSync/sync/central.js
-+++ b/VCPDistributedServer/Plugin/VCPMobileSync/sync/central.js
-@@ -3,7 +3,7 @@
- const { getDb } = require("../core/db");
- const { getLogger } = require("../core/logger");
- const { parseJsonWithoutDuplicateKeys, WIRE_PROTOCOL_VERSION } = require("../protocol");
--const { SyncProtocolError } = require("./canonical");
-+const { SyncProtocolError, canonicalizeTopicFrame } = require("./canonical");
- const {
-   requireCompoundTopicStates,
-   requireMessageDiffStates,
-@@ -357,6 +357,7 @@ class CentralSyncAdapter {
-   }
- 
-   async handleSyncManifest(payload) {
-+    if(this.chatDataService?.historySource && !this.client?.foldCommittedV1) throw Object.assign(new Error('FOLD_SYNC_READ_ONLY'),{code:'FOLD_SYNC_READ_ONLY'});
-     const validated = validateSyncManifestRequest(payload);
-     const stage = validated.manifestType === "topic"
-       ? "topic_metadata"
-@@ -531,6 +532,7 @@ class CentralSyncAdapter {
-   }
- 
-   async handleTopicDiff(payload) {
-+    if(this.chatDataService?.historySource && !this.client?.foldCommittedV1) throw Object.assign(new Error('FOLD_SYNC_READ_ONLY'),{code:'FOLD_SYNC_READ_ONLY'});
-     const topics = requireCompoundTopicStates(payload);
-     const expected = new Set(topics.map(topicIdentityKey));
-     try {
-@@ -565,6 +567,7 @@ class CentralSyncAdapter {
-   }
- 
-   async handleMessageDiff(payload) {
-+    if(this.chatDataService?.historySource && !this.client?.foldCommittedV1) throw Object.assign(new Error('FOLD_SYNC_READ_ONLY'),{code:'FOLD_SYNC_READ_ONLY'});
-     const topics = requireMessageDiffStates(payload);
-     const expected = new Set(topics.map(topicIdentityKey));
-     try {
-@@ -720,6 +723,31 @@ class CentralSyncAdapter {
-     }
-   }
- 
-+  async *readCommittedFrames(topics, signal) {
-+    if(this.chatDataService?.historySource && this.client?.foldCommittedV1) {
-+      // The native snapshot also supplies messageHash / updatedAt used by diff.
-+      for (const topic of topics) this.chatDataService.historySource.check(topic);
-+      yield* this.requireClient().requestNdjson('POST','/v3/sync/messages/pull',{topics},{signal,maxLineBytes:Infinity});
-+      return;
-+    }
-+    const source=this.chatDataService?.historySource;
-+    const legacy=[];
-+    for (const t of topics) {
-+      if (!source?.check(t)) { legacy.push(t); continue; }
-+      signal.throwIfAborted();
-+      const {rows}=await source.snapshot(t);
-+      const wanted=new Set(t.messageIds);
-+      const messages=wanted.size?rows.filter(m=>wanted.has(m.id)):rows;
-+      if (wanted.size && messages.length!==wanted.size) throw createSyncError('SYNC_SNAPSHOT_STALE','Requested messages no longer present',{stage:'messages'});
-+      const {ownerId,ownerType,topicId}=t;
-+      // Pre-timestamp records must hash identically across cold reads. Zero is unknown.
-+      const {frame}=canonicalizeTopicFrame({ownerId,ownerType,topicId,
-+        messages:messages.map(m=>m.timestamp==null?{...m,timestamp:0}:m)});
-+      yield {kind:'topic',ok:true,...frame};
-+    }
-+    if(legacy.length || !source) yield* this.requireClient().requestNdjson('POST','/v3/sync/messages/pull',{topics:legacy},{signal,maxLineBytes:Infinity});
-+  }
-+
-   async pullMessagesStreamRaw(topics, res) {
-     res.setHeader("Content-Type", "application/x-ndjson");
-     res.setHeader("Transfer-Encoding", "chunked");
-@@ -790,12 +818,7 @@ class CentralSyncAdapter {
-     };
-     res.once("close", abortUpstream);
-     res.once("finish", releaseUpstreamListeners);
--    for await (const rawFrame of this.requireClient().requestNdjson(
--      "POST",
--      "/v3/sync/messages/pull",
--      { topics: normalizedTopics },
--      { signal: upstreamController.signal, maxLineBytes: Infinity },
--    )) {
-+    for await (const rawFrame of this.readCommittedFrames(normalizedTopics,upstreamController.signal)) {
-       if (rawFrame?.kind === "streamError") {
-         if (!isCdsItemError(rawFrame.error) || Object.keys(rawFrame).length !== 2) {
-           throw cdsProtocolError("CDS returned an invalid stream error frame", "messages");
-@@ -907,6 +930,7 @@ class CentralSyncAdapter {
-   }
- 
-   async pushMessagesStreamRaw(req, res) {
-+    if(this.chatDataService?.historySource) throw Object.assign(new Error('FOLD_SYNC_READ_ONLY'),{code:'FOLD_SYNC_READ_ONLY'});
-     res.setHeader("Content-Type", "application/x-ndjson");
-     res.setHeader("Transfer-Encoding", "chunked");
-     res.flushHeaders();
-@@ -1130,6 +1154,7 @@ class CentralSyncAdapter {
-   }
- 
-   async deleteEntityTombstone(target) {
-+    if(this.chatDataService?.historySource) throw Object.assign(new Error('FOLD_SYNC_READ_ONLY'),{code:'FOLD_SYNC_READ_ONLY'});
-     const {
-       targetType,
-       ownerType,
-@@ -1203,6 +1228,7 @@ class CentralSyncAdapter {
-   }
- 
-   async deleteMessage({ topicId, ownerType, ownerId, msgId, deletedAt }) {
-+    if(this.chatDataService?.historySource) throw Object.assign(new Error('FOLD_SYNC_READ_ONLY'),{code:'FOLD_SYNC_READ_ONLY'});
-     if (
-       typeof topicId !== "string" ||
-       topicId.length === 0 ||
 diff --git a/backup.py b/backup.py
-index e12d30b01b680ea812b0983d12beedafd1b79401..b8f12c5f2d389fd1eb208aa93857daa3b4eb6515 100644
+index e12d30b01b680ea812b0983d12beedafd1b79401..d85278b0d8b60454a5d370ce629dfaf98a809776 100644
 --- a/backup.py
 +++ b/backup.py
 @@ -2,6 +2,103 @@ import os
@@ -233,7 +106,15 @@ index e12d30b01b680ea812b0983d12beedafd1b79401..b8f12c5f2d389fd1eb208aa93857daa3
  
  def create_backup():
      # 获取当前时间作为备份文件名的一部分
-@@ -39,8 +136,11 @@ def create_backup():
+@@ -26,7 +123,6 @@ def create_backup():
+     # 1. AppData 根目录文件 (不包含子文件夹)
+     # 2-9. 指定子文件夹的所有文件
+     subdirs_to_include = [
+-        "Notemodules",
+         "avatarimage",
+         "generated_lists",
+         "systemPromptPresets",
+@@ -39,8 +135,11 @@ def create_backup():
      if backup_tts_cache:
          subdirs_to_include.append("tts_cache")
  
@@ -246,7 +127,7 @@ index e12d30b01b680ea812b0983d12beedafd1b79401..b8f12c5f2d389fd1eb208aa93857daa3
              # 1. 备份 AppData 根目录下的文件 (不包含子文件夹)
              print("正在备份 AppData 根目录文件...")
              for item in os.listdir(appdata_dir):
-@@ -70,10 +170,13 @@ def create_backup():
+@@ -70,10 +169,13 @@ def create_backup():
                          arcname = os.path.relpath(file_path, os.path.dirname(appdata_dir))
                          backup_zip.write(file_path, arcname=arcname)
  
@@ -260,8 +141,65 @@ index e12d30b01b680ea812b0983d12beedafd1b79401..b8f12c5f2d389fd1eb208aa93857daa3
      
      input("\n按回车键退出...")
  
+diff --git a/main.html b/main.html
+index 3a879a9980b1a4a07dc7919a51fe406a29ace474..50a7498e805c18f53cb216dc9df0b3ac67b3827a 100644
+--- a/main.html
++++ b/main.html
+@@ -64,8 +64,6 @@
+     <link rel="stylesheet" href="styles/ui-system/notification-center-list.css">
+     <link rel="stylesheet" href="styles/ui-system/notification-center-cards.css">
+     <link rel="stylesheet" href="styles/ui-system/notification-center-dock.css">
+-    <link rel="stylesheet" href="Mijiamodules/mijia.css">
+-    <link rel="stylesheet" href="Newsmodules/news.css">
+     <script src="modules/ui-system/lifecycle-scope.js"></script>
+     <script src="modules/ui-system/performance-recorder.js"></script>
+     <script src="modules/ui-system/task-handle.js"></script>
+@@ -81,7 +79,6 @@
+     <script src="modules/ui-system/surface-controller.js"></script>
+     <script src="modules/ui-system/lifecycle-inspector.js"></script>
+     <script src="modules/ui-system/appearance-engine.js"></script>
+-    <link rel="stylesheet" href="Flowlockmodules/flowlock.css">
+     <link rel="stylesheet" href="Promptmodules/prompt-modules.css">
+     <link rel="stylesheet" href="Tavernmodules/tavern.css">
+     <link rel="stylesheet" href="styles/components/text-zoom-modal.css">
+@@ -1402,15 +1399,6 @@
+     <script src="modules/shared/topicTitleInput.js"></script>
+     <script src="modules/notificationRenderer.js"></script>
+     <script src="modules/notificationCenter.js"></script>
+-    <link rel="stylesheet" href="styles/ui-system/music-capsule.css">
+-    <script src="modules/ui-system/music-capsule.js"></script>
+-    <script src="modules/voice/wavAudioEncoder.js"></script>
+-    <script src="modules/voice/speechDirectiveMatcher.js"></script>
+-    <script src="modules/voice/audioRecorder.js"></script>
+-    <script src="modules/voice/voiceWaveform.js"></script>
+-    <script src="modules/voice/voiceComposerView.js"></script>
+-    <script src="modules/voice/passiveVoiceSentinel.js"></script>
+-    <script src="modules/voice/chatVoiceComposer.js"></script>
+     <script src="modules/renderer/composerModelSelect.js"></script>
+     <script src="modules/shared/brace-path-mentions.js"></script>
+     <script src="modules/shared/oversize-file-modal.js"></script>
+@@ -1472,7 +1460,6 @@
+     <script src="vendor/Sortable.min.js"></script>
+     <script src="modules/tavernRulesEngine.js"></script>
+     <script src="Tavernmodules/tavern-manager.js"></script>
+-    <script src="Groupmodules/grouprenderer.js"></script>
+     <script src="modules/renderer/messenger-presentation.js"></script>
+     <script src="modules/renderer/chat-header-style.js"></script>
+     <script type="module" src="modules/renderer/colorUtils.js"></script>
+@@ -1481,11 +1468,7 @@
+     <script type="module" src="modules/renderer/contentProcessor.js"></script>
+     <script type="module" src="modules/renderer/messageContextMenu.js"></script>
+     <script type="module" src="modules/event-listeners.js"></script>
+-    <script src="Flowlockmodules/flowlock-protocol.js"></script>
+-    <script src="Flowlockmodules/flowlock.js"></script>
+-    <script src="Flowlockmodules/flowlock-integration.js"></script>
+     <script type="module" src="renderer.js" defer></script>
+-    <script src="VCPDistributedServer/frontend-plugin-loader.js" defer></script>
+ 
+     <!-- User Emoticon Panel -->
+     <div id="emoticonPanel" class="emoticon-panel"></div>
 diff --git a/main.js b/main.js
-index 1ace50beaf1cb2bff9c996ac901156f9af815b92..3e8f1d822aa3f9f859eefebc1a6f024f40627403 100644
+index 1ace50beaf1cb2bff9c996ac901156f9af815b92..b79821984f987487815f54b14a991348a1de2c6a 100644
 --- a/main.js
 +++ b/main.js
 @@ -1,5 +1,11 @@
@@ -276,10 +214,13 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..3e8f1d822aa3f9f859eefebc1a6f024f
  // Bootstrap-only fatal evidence. The monitor does not consume the exception,
  // so Electron keeps its existing crash behavior while managed/packed launches
  // receive a machine-readable cause instead of a silent ready timeout.
-@@ -52,9 +58,28 @@ const { app, BrowserWindow, webContents, ipcMain, nativeTheme, globalShortcut, s
+@@ -52,9 +58,24 @@ const { app, BrowserWindow, webContents, ipcMain, nativeTheme, globalShortcut, s
  bootProfile.install(ipcMain);
  const { registerChartEmbedScheme, installChartEmbedProtocol } = require('./modules/services/chartEmbedProtocol');
  registerChartEmbedScheme(protocol);
+-// 文坊中原位打开的网页（scriptorium-page:// 协议），须在 app ready 之前登记。
+-const scriptoriumPages = require('./modules/scriptorium/webPages');
+-protocol.registerSchemesAsPrivileged([scriptoriumPages.PRIVILEGE]);
 +const _initPath = require('path');
 +const _initFs = require('fs');
 +const _earlyIsolatedRoot = process.env.VCPCHAT_APP_DATA_DIR?.trim();
@@ -294,105 +235,179 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..3e8f1d822aa3f9f859eefebc1a6f024f
 +        return false;
 +    }
 +})();
- // 文坊中原位打开的网页（scriptorium-page:// 协议），须在 app ready 之前登记。
--const scriptoriumPages = require('./modules/scriptorium/webPages');
--protocol.registerSchemesAsPrivileged([scriptoriumPages.PRIVILEGE]);
-+const scriptoriumPages = isFoldProductLaunch ? null : require('./modules/scriptorium/webPages');
-+if (scriptoriumPages) {
-+    protocol.registerSchemesAsPrivileged([scriptoriumPages.PRIVILEGE]);
-+}
++// Scriptorium protocol removed in Pi minimal build.
 +ipcMain.on('fold:is-minimal-runtime', (event) => {
 +    event.returnValue = isFoldProductLaunch;
 +});
  
  // 不再对整个应用关闭 Chromium 的后台节流（background-timer-throttling / renderer-backgrounding /
  // backgrounding-occluded-windows）和挂起监视器：那组开关让所有窗口、所有 <webview> 和 GPU 进程在后台
-@@ -68,17 +93,17 @@ const { spawn } = require('child_process'); // For executing local python
+@@ -68,140 +89,40 @@ const { spawn } = require('child_process'); // For executing local python
  const { Worker } = require('worker_threads');
  const bootstrapLaunchProtocol = require('./modules/bootstrap/launch-protocol');
  const fileManager = require('./modules/fileManager'); // Import the new file manager
 -const groupChat = require('./Groupmodules/groupchat'); // Import the group chat module
-+const groupChat = isFoldProductLaunch ? null : require('./Groupmodules/groupchat'); // Import the group chat module
- const windowHandlers = require('./modules/ipc/windowHandlers'); // Import window IPC handlers
- const settingsHandlers = require('./modules/ipc/settingsHandlers'); // Import settings IPC handlers
- const fileDialogHandlers = require('./modules/ipc/fileDialogHandlers'); // Import file dialog handlers
+-const windowHandlers = require('./modules/ipc/windowHandlers'); // Import window IPC handlers
+-const settingsHandlers = require('./modules/ipc/settingsHandlers'); // Import settings IPC handlers
+-const fileDialogHandlers = require('./modules/ipc/fileDialogHandlers'); // Import file dialog handlers
 -const deepWikiHandlers = require('./modules/ipc/deepWikiHandlers'); // Ask Nova DeepWiki MCP handlers
-+const deepWikiHandlers = isFoldProductLaunch ? null : require('./modules/ipc/deepWikiHandlers'); // Ask Nova DeepWiki MCP handlers
- const { getAgentConfigById, ...agentHandlers } = require('./modules/ipc/agentHandlers'); // Import agent handlers
- const regexHandlers = require('./modules/ipc/regexHandlers'); // Import regex handlers
- const chatHandlers = require('./modules/ipc/chatHandlers'); // Import chat handlers
- const { createDiagnosticsExporter } = require('./modules/diagnosticsSnapshot'); // 一次性诊断导出（进程指标 + 窗口状态 + 生命周期快照）
+-const { getAgentConfigById, ...agentHandlers } = require('./modules/ipc/agentHandlers'); // Import agent handlers
+-const regexHandlers = require('./modules/ipc/regexHandlers'); // Import regex handlers
+-const chatHandlers = require('./modules/ipc/chatHandlers'); // Import chat handlers
+-const { createDiagnosticsExporter } = require('./modules/diagnosticsSnapshot'); // 一次性诊断导出（进程指标 + 窗口状态 + 生命周期快照）
 -const groupChatHandlers = require('./modules/ipc/groupChatHandlers'); // Import group chat handlers
 -const sovitsHandlers = require('./modules/ipc/sovitsHandlers'); // Import SovitsTTS IPC handlers
-+const groupChatHandlers = isFoldProductLaunch ? null : require('./modules/ipc/groupChatHandlers'); // Import group chat handlers
-+const sovitsHandlers = isFoldProductLaunch ? null : require('./modules/ipc/sovitsHandlers'); // Import SovitsTTS IPC handlers
- const promptHandlers = require('./modules/ipc/promptHandlers'); // Import prompt handlers
- const notesHandlers = require('./modules/ipc/notesHandlers'); // Import notes handlers
- const workspaceHandlers = require('./modules/ipc/workspaceHandlers'); // 工作区索引与实时引用
-@@ -91,31 +116,35 @@ const browserHandlers = require('./modules/ipc/browserHandlers'); // 侧栏浏
+-const promptHandlers = require('./modules/ipc/promptHandlers'); // Import prompt handlers
+-const notesHandlers = require('./modules/ipc/notesHandlers'); // Import notes handlers
+-const workspaceHandlers = require('./modules/ipc/workspaceHandlers'); // 工作区索引与实时引用
+-const projectForgeHandlers = require('./modules/ipc/projectForgeHandlers'); // ProjectForge 施工图 GUI（只读 + 署名回退）
+-const { createSidePaneSenderGuard, guardIpcMain } = require('./modules/ipc/sidePaneIpcPolicy'); // 侧栏相关 IPC 的调用方窗口策略
+-const gitHandlers = require('./modules/ipc/gitHandlers'); // ProjectForge Git 源代码管理侧栏
+-const sourceHandlers = require('./modules/ipc/sourceHandlers'); // ProjectForge 源码浏览 / 轻量编辑侧栏
+-// 侧栏终端、调用轨迹、旁聊的 IPC 由领域激活器按需加载（见下方 domainActivator.register），这里不预先 require
+-const browserHandlers = require('./modules/ipc/browserHandlers'); // 侧栏浏览器（<webview> 的安全围栏）
++const selectionListenerStub = Object.freeze({
++    getSelectionListenerStatus: () => ({ enabled: false, active: false }),
++    stopSelectionListener: () => {},
++    startSelectionListener: () => {},
++});
++const windowHandlers = require('./modules/ipc/windowHandlers');
++const settingsHandlers = require('./modules/ipc/settingsHandlers');
++const fileDialogHandlers = require('./modules/ipc/fileDialogHandlers');
++const { getAgentConfigById, ...agentHandlers } = require('./modules/ipc/agentHandlers');
++const regexHandlers = require('./modules/ipc/regexHandlers');
++const chatHandlers = require('./modules/ipc/chatHandlers');
++const { createDiagnosticsExporter } = require('./modules/diagnosticsSnapshot');
++const promptHandlers = require('./modules/ipc/promptHandlers');
++const workspaceHandlers = require('./modules/ipc/workspaceHandlers');
++const { createSidePaneSenderGuard, guardIpcMain } = require('./modules/ipc/sidePaneIpcPolicy');
++const gitHandlers = require('./modules/ipc/gitHandlers');
++const sourceHandlers = require('./modules/ipc/sourceHandlers');
++const browserHandlers = require('./modules/ipc/browserHandlers');
  const { createDomainActivator, channelsForDomain } = require('./modules/ipc/domainActivator');
  const { describeApis } = require('./preloads/core/registry');
  const { configureSharedRecorder } = require('./modules/modelTrajectory');
 -const { configureAgentMood, getAgentMoodStore } = require('./modules/agentMood');
-+const { configureAgentMood, getAgentMoodStore } = isFoldProductLaunch
-+    ? { configureAgentMood: null, getAgentMoodStore: () => null }
-+    : require('./modules/agentMood');
  const domainActivator = createDomainActivator({ ipcMain });
- // 主进程推送按窗口订阅：只发给订阅了某个主题的窗口（V工程窗口、主窗口的状态面板和侧栏）
+-// 主进程推送按窗口订阅：只发给订阅了某个主题的窗口（V工程窗口、主窗口的状态面板和侧栏）
  const { createStateSubscriptions } = require('./modules/ipc/stateSubscriptions');
  const stateSubscriptions = createStateSubscriptions();
- const assistantHandlers = require('./modules/ipc/assistantHandlers'); // Import assistant handlers
+-const assistantHandlers = require('./modules/ipc/assistantHandlers'); // Import assistant handlers
 -const musicHandlers = require('./modules/ipc/musicHandlers'); // Import music handlers
 -const diceHandlers = require('./modules/ipc/diceHandlers'); // Import dice handlers
-+const musicHandlers = isFoldProductLaunch ? null : require('./modules/ipc/musicHandlers'); // Import music handlers
-+const diceHandlers = isFoldProductLaunch ? null : require('./modules/ipc/diceHandlers'); // Import dice handlers
- const themeHandlers = require('./modules/ipc/themeHandlers'); // Import theme handlers
- const emoticonHandlers = require('./modules/ipc/emoticonHandlers'); // Import emoticon handlers
+-const themeHandlers = require('./modules/ipc/themeHandlers'); // Import theme handlers
+-const emoticonHandlers = require('./modules/ipc/emoticonHandlers'); // Import emoticon handlers
 -const forumHandlers = require('./modules/ipc/forumHandlers'); // Import forum handlers
 -const memoHandlers = require('./modules/ipc/memoHandlers'); // Import memo handlers
-+const forumHandlers = isFoldProductLaunch ? null : require('./modules/ipc/forumHandlers'); // Import forum handlers
-+const memoHandlers = isFoldProductLaunch ? null : require('./modules/ipc/memoHandlers'); // Import memo handlers
- const ragHandlers = require('./modules/ipc/ragHandlers'); // Import RAG handlers
- const translatorHandlers = require('./modules/ipc/translatorHandlers'); // Import translator handlers
+-const ragHandlers = require('./modules/ipc/ragHandlers'); // Import RAG handlers
+-const translatorHandlers = require('./modules/ipc/translatorHandlers'); // Import translator handlers
 -const voiceHandlers = require('./modules/ipc/voiceHandlers'); // Import voice chat handlers
 -const localSttHandlers = require('./modules/ipc/localSttHandlers'); // 本地 SenseVoice 语音识别
-+const voiceHandlers = isFoldProductLaunch ? null : require('./modules/ipc/voiceHandlers'); // Import voice chat handlers
-+const localSttHandlers = isFoldProductLaunch ? null : require('./modules/ipc/localSttHandlers'); // 本地 SenseVoice 语音识别
- const { hostHooks } = require('./modules/hostHooks'); // 可选功能的挂钩点
- const { createAppFeatures } = require('./modules/appFeatures'); // 应用功能模块（modules/*/feature.json）
- // speechRecognizer is now lazy-loaded
+-const { hostHooks } = require('./modules/hostHooks'); // 可选功能的挂钩点
+-const { createAppFeatures } = require('./modules/appFeatures'); // 应用功能模块（modules/*/feature.json）
+-// speechRecognizer is now lazy-loaded
 -const canvasHandlers = require('./modules/ipc/canvasHandlers'); // Import canvas handlers
 -const chartHandlers = require('./modules/ipc/chartHandlers'); // Agent 图表工作台与持久化服务
 -const desktopHandlers = require('./modules/ipc/desktopHandlers'); // Import VCPdesktop handlers
 -const desktopRemoteHandlers = require('./modules/ipc/desktopRemoteHandlers'); // Import desktop remote control handlers
-+const canvasHandlers = isFoldProductLaunch ? null : require('./modules/ipc/canvasHandlers'); // Import canvas handlers
-+const chartHandlers = isFoldProductLaunch ? null : require('./modules/ipc/chartHandlers'); // Agent 图表工作台与持久化服务
-+const desktopHandlers = isFoldProductLaunch ? null : require('./modules/ipc/desktopHandlers'); // Import VCPdesktop handlers
-+const desktopRemoteHandlers = isFoldProductLaunch ? null : require('./modules/ipc/desktopRemoteHandlers'); // Import desktop remote control handlers
- const tavernHandlers = require('./modules/ipc/tavernHandlers'); // Import VCPChatTarven (advanced reply) handlers
+-const tavernHandlers = require('./modules/ipc/tavernHandlers'); // Import VCPChatTarven (advanced reply) handlers
 -const { ScriptoriumAgentControlService } = require('./modules/services/scriptoriumAgentControlService');
-+const { ScriptoriumAgentControlService } = isFoldProductLaunch
-+    ? { ScriptoriumAgentControlService: null }
-+    : require('./modules/services/scriptoriumAgentControlService');
++const themeHandlers = require('./modules/ipc/themeHandlers');
++const emoticonHandlers = require('./modules/ipc/emoticonHandlers');
++const translatorHandlers = require('./modules/ipc/translatorHandlers');
++const { hostHooks } = require('./modules/hostHooks');
++const { createAppFeatures } = require('./modules/appFeatures');
++const tavernHandlers = require('./modules/ipc/tavernHandlers');
  const { GlobalJevService } = require('./modules/services/globalJevService');
  const { createComposerDraftStore } = require('./modules/services/composerDraftStore');
- // docxHandlers 依赖链较重（mammoth/cheerio/marked/jszip 等），冷启动不加载。
-@@ -199,9 +228,11 @@ const docxHandlers = {
- };
+-// docxHandlers 依赖链较重（mammoth/cheerio/marked/jszip 等），冷启动不加载。
+-// 仅在首次真正使用文坊时（IPC 打开、V 桌面图标、Agent 调用）按需加载。
+-const windowService = require('./modules/services/windowService');
+-const WINDOW_APP_IDS = require('./modules/services/windowAppIds');
+-let docxHandlersModule = null;
+-let docxHandlersLoadPromise = null;
+-let docxHandlersInitializeOptions = null;
+-let docxOpenBootstrapRegistered = false;
+-
+-function loadDocxHandlers() {
+-    if (docxHandlersModule) return Promise.resolve(docxHandlersModule);
+-    if (docxHandlersLoadPromise) return docxHandlersLoadPromise;
+-    if (!docxHandlersInitializeOptions) {
+-        return Promise.reject(new Error('[Main] docxHandlers 尚未配置。'));
+-    }
+-
+-    docxHandlersLoadPromise = new Promise((resolve, reject) => {
+-        // 将同步 CommonJS 模块解析移出当前初始化调用栈，避免阻塞主窗口创建。
+-        setImmediate(() => {
+-            try {
+-                // 初始化真实模块前移除临时打开桥接，避免重复注册同名 IPC。
+-                if (docxOpenBootstrapRegistered) {
+-                    ipcMain.removeHandler('open-docx-window');
+-                    docxOpenBootstrapRegistered = false;
+-                }
+-                const handlers = require('./modules/ipc/docxHandlers');
+-                handlers.initialize(docxHandlersInitializeOptions);
+-                docxHandlersModule = handlers;
+-                console.log('[Main] docxHandlers loaded asynchronously.');
+-                resolve(handlers);
+-            } catch (error) {
+-                // 允许后续按需调用重试，同时恢复临时打开入口。
+-                docxHandlersLoadPromise = null;
+-                registerDocxOpenBootstrap();
+-                console.error('[Main] Failed to load docxHandlers:', error);
+-                reject(error);
+-            }
+-        });
+-    });
+-    return docxHandlersLoadPromise;
+-}
+-
+-function registerDocxOpenBootstrap() {
+-    if (docxOpenBootstrapRegistered || docxHandlersModule) return;
+-    ipcMain.handle('open-docx-window', async (_event, options = {}) => {
+-        const handlers = await loadDocxHandlers();
+-        return handlers.openDocxWindow(options);
+-    });
+-    docxOpenBootstrapRegistered = true;
+-}
+-
+-function configureDocxHandlers(options) {
+-    docxHandlersInitializeOptions = options;
+-    registerDocxOpenBootstrap();
+-    // V 桌面等入口通过 windowService 打开文坊，不经过 open-docx-window IPC。
+-    // 预先登记轻量占位；真实模块 initialize() 时会以同一 appId 覆盖 open/getWindow。
+-    windowService.register(WINDOW_APP_IDS.DOCX, {
+-        owner: 'main:docx-lazy',
+-        getWindow: () => docxHandlersModule?.getDocxWindow() || null,
+-        open: async (openOptions = {}) => {
+-            const handlers = await loadDocxHandlers();
+-            return handlers.openDocxWindow(openOptions);
+-        },
+-        readyTimeoutMs: 20000,
+-    });
+-}
+-
+-// 提供稳定对象给控制服务；异步方法在真实模块就绪前自动等待。
+-const docxHandlers = {
+-    openDocxWindow: (...args) =>
+-        loadDocxHandlers().then((handlers) => handlers.openDocxWindow(...args)),
+-    requestAgentOperation: (...args) =>
+-        loadDocxHandlers().then((handlers) => handlers.requestAgentOperation(...args)),
+-    writeProjectArtifact: (...args) =>
+-        loadDocxHandlers().then((handlers) => handlers.writeProjectArtifact(...args)),
+-    getSystemFonts: (...args) =>
+-        loadDocxHandlers().then((handlers) => handlers.getSystemFonts(...args)),
+-    getDocxWindow: () => docxHandlersModule?.getDocxWindow() || null,
+-};
  const loomManagerModule = require('./modules/loom/VCPLoomManager');
  const { PRELOAD_ROLES, resolveProjectPreload } = require('./modules/services/preloadPaths');
 -const audioEngineEndpoint = require('./modules/services/audioEngineEndpoint');
 -const { launchAudioEngine, describeExit: describeAudioEngineExit } = require('./modules/services/audioEngineLauncher');
 -const audioEngineOrphan = require('./modules/services/audioEngineOrphan');
-+const audioEngineEndpoint = isFoldProductLaunch ? null : require('./modules/services/audioEngineEndpoint');
-+const { launchAudioEngine, describeExit: describeAudioEngineExit } = isFoldProductLaunch
-+    ? { launchAudioEngine: null, describeExit: () => '' }
-+    : require('./modules/services/audioEngineLauncher');
-+const audioEngineOrphan = isFoldProductLaunch ? null : require('./modules/services/audioEngineOrphan');
  const { createEmbeddedAppSessionManager } = require('./modules/services/embeddedAppSessionManager');
  const { SenderTaskRegistry } = require('./modules/services/senderTaskRegistry');
  const { ChatDataServiceFacade } = require('./modules/services/chatDataService');
-@@ -213,15 +244,22 @@ let embeddedAppTasks = null;
+@@ -213,15 +134,22 @@ let embeddedAppTasks = null;
  // Data storage will be within the project's 'AppData' directory
  const PROJECT_ROOT = __dirname; // __dirname is the directory of main.js
  const isolatedAppDataRoot = process.env.VCPCHAT_APP_DATA_DIR?.trim();
@@ -417,7 +432,17 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..3e8f1d822aa3f9f859eefebc1a6f024f
      ? path.join(APP_DATA_ROOT_IN_PROJECT, '.vcp_ready')
      : path.join(__dirname, '.vcp_ready');
  
-@@ -270,6 +308,9 @@ let topicArchiveStartup = Promise.resolve();
+@@ -243,8 +171,7 @@ try {
+     console.warn('[Main] GPU preference not applied:', error.message);
+ }
+ // 诊断只观察缓存，不加载执行器；Windows 与非 Windows 的后端都必须计入。
+-const TERMINAL_EXECUTOR_PATHS = ['PowerShellExecutor', 'PTYShellExecutor'].map(name =>
+-    path.join(PROJECT_ROOT, 'VCPDistributedServer', 'Plugin', name, `${name}.js`));
++const TERMINAL_EXECUTOR_PATHS = [];
+ const USER_AVATAR_FILE = path.join(USER_DATA_DIR, 'user_avatar.png'); // Standardized user avatar file
+ const MUSIC_PLAYLIST_FILE = path.join(APP_DATA_ROOT_IN_PROJECT, 'songlist.json');
+ const MUSIC_COVER_CACHE_DIR = path.join(APP_DATA_ROOT_IN_PROJECT, 'MusicCoverCache');
+@@ -270,6 +197,9 @@ let topicArchiveStartup = Promise.resolve();
  let historyMutationQueue = null;
  let topicSubmission = null;
  let chatCoreHost = null;
@@ -427,69 +452,299 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..3e8f1d822aa3f9f859eefebc1a6f024f
  let topicConversationResolver = null;
  let pluginAgentOperationService = null;
  let chartService = null;
-@@ -451,6 +492,7 @@ function scheduleMainRendererRecovery(details = {}) {
+@@ -451,72 +381,8 @@ function scheduleMainRendererRecovery(details = {}) {
  }
  
  function startDistributedServerAfterRenderer() {
-+    if (heliumCheck) return;
-     if (distributedServerStartPromise || distributedServer || isFinalizingQuit || app.isQuitting) {
-         return distributedServerStartPromise;
-     }
-@@ -476,11 +518,11 @@ function startDistributedServerAfterRenderer() {
-                 serverName: 'VCPChat-Desktop-Client-Distributed-Server',
-                 debugMode: true,
-                 rendererProcess: mainWindow.webContents,
+-    if (distributedServerStartPromise || distributedServer || isFinalizingQuit || app.isQuitting) {
+-        return distributedServerStartPromise;
+-    }
+-
+-    distributedServerStartPromise = (async () => {
+-        let server = null;
+-        try {
+-            const settings = await appSettingsManager?.readSettings();
+-            if (!settings?.enableDistributedServer) {
+-                console.log('[Main] Distributed server is disabled in settings.');
+-                return null;
+-            }
+-            await topicArchiveStartup;
+-            if (isFinalizingQuit || app.isQuitting || !mainWindow || mainWindow.isDestroyed()) {
+-                return null;
+-            }
+-
+-            console.log('[Main] Renderer is ready. Initializing distributed server in the background...');
+-            const DistributedServer = require('./VCPDistributedServer/VCPDistributedServer.js');
+-            server = new DistributedServer({
+-                mainServerUrl: settings.vcpLogUrl,
+-                vcpKey: settings.vcpLogKey,
+-                serverName: 'VCPChat-Desktop-Client-Distributed-Server',
+-                debugMode: true,
+-                rendererProcess: mainWindow.webContents,
 -                handleMusicControl: musicHandlers.handleMusicControl,
 -                handleDiceControl: diceHandlers.handleDiceControl,
 -                handleCanvasControl: desktopRemoteHandlers.handleCanvasControl,
 -                handleFlowlockControl: desktopRemoteHandlers.handleFlowlockControl,
 -                handleDesktopRemoteControl: desktopRemoteHandlers.handleDesktopRemoteControl,
-+                handleMusicControl: musicHandlers?.handleMusicControl,
-+                handleDiceControl: diceHandlers?.handleDiceControl,
-+                handleCanvasControl: desktopRemoteHandlers?.handleCanvasControl,
-+                handleFlowlockControl: desktopRemoteHandlers?.handleFlowlockControl,
-+                handleDesktopRemoteControl: desktopRemoteHandlers?.handleDesktopRemoteControl,
-                 chatDataService,
-                 appDataRoot: APP_DATA_ROOT_IN_PROJECT,
-                 loomManager,
-@@ -537,7 +579,7 @@ const AUDIO_ENGINE_RESTART_LIMIT = 3;
- let audioEngineRestarts = [];
- let audioEngineRestartTimer = null;
- function scheduleAudioEngineRestart() {
--    const musicWindow = musicHandlers.getMusicWindow?.();
-+    const musicWindow = musicHandlers?.getMusicWindow?.();
-     if (!musicWindow || musicWindow.isDestroyed() || app.isQuitting) return false;
-     const now = Date.now();
-     audioEngineRestarts = audioEngineRestarts.filter(at => now - at < AUDIO_ENGINE_RESTART_WINDOW_MS);
-@@ -554,6 +596,7 @@ function scheduleAudioEngineRestart() {
+-                chatDataService,
+-                appDataRoot: APP_DATA_ROOT_IN_PROJECT,
+-                loomManager,
+-                scriptoriumAgentControl,
+-                scholarAgent,
+-                pluginAgentOperationService,
+-                updateTurnBookmarks: (target, ops) => require('./VCPDistributedServer/Plugin/TopicBookmark/TopicBookmark')
+-                    .updateBookmarks(target, ops, topicConversationResolver, historyMutationQueue, scope => {
+-                        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('turn-marks-changed', scope);
+-                    }),
+-                chartService,
+-                gameService,
+-                // 工作区只读门面：direct 插件据此动态获取写入白名单
+-                workspaceService: workspaceHandlers.workspaceService,
+-                // 工具调用成功后通知挂钩的功能（例如播报闹钟、新话题）
+-                onToolResult: (...args) => hostHooks.emit('tools:result', ...args)
+-            });
+-            distributedServer = server;
+-            await server.initialize();
+-            return isFinalizingQuit || app.isQuitting ? null : server;
+-        } catch (error) {
+-            // 启动失败也需清理已加载的插件和可能创建的监听器。
+-            if (server) {
+-                await server.stop().catch(cleanupError => {
+-                    console.warn('[Main] Failed to clean up distributed server startup:', cleanupError);
+-                });
+-            }
+-            if (distributedServer === server) distributedServer = null;
+-            console.error('[Main] Failed to initialize distributed server after renderer readiness:', error);
+-            return null;
+-        } finally {
+-            bootProfile.report('distributed-server-settled');
+-        }
+-    })();
+-
+-    return distributedServerStartPromise;
++    bootProfile.report('distributed-server-settled');
++    return Promise.resolve(null);
  }
  
- function startAudioEngine() {
-+    if (isFoldProductLaunch || !audioEngineEndpoint) return Promise.resolve();
-     // --- Uniqueness Check ---
-     if (audioEngineProcess && !audioEngineProcess.killed && audioEngineEndpoint.getStatus().state === 'ready') {
-         console.log('[Main] Audio Engine process is already running.');
-@@ -732,8 +775,8 @@ async function performQuitCleanup() {
+ function toggleDevToolsForWindow(focusedWindow) {
+@@ -526,183 +392,8 @@ function toggleDevToolsForWindow(focusedWindow) {
+     if (contents && !contents.isDestroyed()) contents.toggleDevTools();
+ }
+ 
+-// --- Audio Engine Management ---
+-// Now uses the Rust native audio engine instead of Python
+-let audioEngineStartPromise = null;
+-
+-// 引擎在用着的时候崩了（音乐窗口开着）：一秒后自动重启，音乐窗口收到「就绪」后会重新加载那首歌、
+-// 回到原来的位置。五分钟内最多自动重启三次，再崩就停下，由窗口顶部的提示说明原因。
+-const AUDIO_ENGINE_RESTART_WINDOW_MS = 5 * 60 * 1000;
+-const AUDIO_ENGINE_RESTART_LIMIT = 3;
+-let audioEngineRestarts = [];
+-let audioEngineRestartTimer = null;
+-function scheduleAudioEngineRestart() {
+-    const musicWindow = musicHandlers.getMusicWindow?.();
+-    if (!musicWindow || musicWindow.isDestroyed() || app.isQuitting) return false;
+-    const now = Date.now();
+-    audioEngineRestarts = audioEngineRestarts.filter(at => now - at < AUDIO_ENGINE_RESTART_WINDOW_MS);
+-    if (audioEngineRestarts.length >= AUDIO_ENGINE_RESTART_LIMIT) return false;
+-    audioEngineRestarts.push(now);
+-    clearTimeout(audioEngineRestartTimer);
+-    audioEngineRestartTimer = setTimeout(() => {
+-        audioEngineRestartTimer = null;
+-        if (app.isQuitting) return;
+-        console.warn('[Main] Restarting the audio engine after an unexpected exit.');
+-        startAudioEngine().catch(err => console.error('[Main] Audio engine restart failed:', err?.message || err));
+-    }, 1000);
+-    return true;
+-}
+-
+-function startAudioEngine() {
+-    // --- Uniqueness Check ---
+-    if (audioEngineProcess && !audioEngineProcess.killed && audioEngineEndpoint.getStatus().state === 'ready') {
+-        console.log('[Main] Audio Engine process is already running.');
+-        return Promise.resolve();
+-    }
+-    // 预热和打开音乐窗口可能同时调用，共用同一次启动。
+-    if (audioEngineStartPromise) return audioEngineStartPromise;
+-
+-    audioEngineStartPromise = (async () => {
+-        if (audioEngineStopPromise) await audioEngineStopPromise.catch(() => {});
+-
+-        // Use the Rust audio server binary (moved to audio_engine directory)
+-        const binaryName = process.platform === 'win32' ? 'audio_server.exe' : 'audio_server';
+-        const platformDirectory = `${process.platform}-${process.arch}`;
+-        const audioRoot = app.isPackaged
+-            ? path.join(process.resourcesPath, 'app.asar.unpacked', 'audio_engine')
+-            : path.join(__dirname, 'audio_engine');
+-        const platformBinaryPath = path.join(audioRoot, 'bin', platformDirectory, binaryName);
+-        const legacyBinaryPath = path.join(audioRoot, binaryName);
+-        const legacyMatchesPlatform = process.platform === 'win32' || (process.platform === 'linux' && process.arch === 'x64');
+-        const rustBinaryPath = fs.existsSync(platformBinaryPath)
+-            ? platformBinaryPath
+-            : legacyMatchesPlatform ? legacyBinaryPath : platformBinaryPath;
+-        console.log(`[Main] Starting Rust Audio Engine from: ${rustBinaryPath}`);
+-
+-        // Check if the binary exists
+-        if (!fs.existsSync(rustBinaryPath)) {
+-            const errorMsg = `Rust audio engine binary not found at: ${rustBinaryPath}. Please run 'cargo build --release' in rust_audio_engine directory.`;
+-            console.error(`[Main] ${errorMsg}`);
+-            audioEngineEndpoint.markFailed(`找不到音频引擎程序：${rustBinaryPath}`);
+-            throw new Error(errorMsg);
+-        }
+-
+-        audioEngineStopPromise = null;
+-        isAudioEngineStopping = false;
+-
+-        // 上次 VCPChat 被强行结束时留下的引擎：确认是它以后先结束掉，免得一直占内存、端口，还可能在出声。
+-        const enginePidFile = path.join(APP_DATA_ROOT_IN_PROJECT, 'audio-engine.pid.json');
+-        if (!audioEngineOrphanChecked) {
+-            audioEngineOrphanChecked = true;
+-            await audioEngineOrphan.reapOrphan(enginePidFile, { binaryPath: rustBinaryPath }).catch((error) => {
+-                console.warn('[Main] Leftover audio engine check failed:', error?.message || error);
+-            });
+-        }
+-
+-        const { port } = await launchAudioEngine({
+-            binaryPath: rustBinaryPath,
+-            spawnProcess: spawn,
+-            onStdout: (text) => console.log(`[AudioEngine STDOUT]: ${text.trim()}`),
+-            onProcess: (child, attemptPort) => {
+-                audioEngineProcess = child;
+-                if (child.pid) audioEngineOrphan.writeRecord(enginePidFile, { pid: child.pid, ownerPid: process.pid, binary: rustBinaryPath, at: Date.now() });
+-                child.stderr.on('data', (data) => {
+-                    const logLine = data.toString().trim();
+-                    if (logLine && !logLine.includes('GET /state HTTP/1.1')) {
+-                        const logMethod = isAudioEngineStopping ? console.warn : console.error;
+-                        logMethod(`[AudioEngine STDERR]: ${logLine}`);
+-                    }
+-                });
+-                child.on('close', (code, signal) => {
+-                    console.log(`[Main] Audio Engine process on port ${attemptPort} exited with code ${code}`);
+-                    audioEngineOrphan.clearRecord(enginePidFile, child.pid);
+-                    if (audioEngineProcess !== child) return;
+-                    const wasReady = audioEngineEndpoint.getStatus().state === 'ready';
+-                    const wasStopping = isAudioEngineStopping;
+-                    audioEngineProcess = null;
+-                    audioEngineStopPromise = null;
+-                    isAudioEngineStopping = false;
+-                    if (wasStopping) {
+-                        audioEngineEndpoint.markStopped();
+-                    } else if (wasReady) {
+-                        const restarting = scheduleAudioEngineRestart();
+-                        audioEngineEndpoint.markFailed(restarting
+-                            ? `音频引擎意外退出（${describeAudioEngineExit(code, signal)}），正在重新启动…`
+-                            : `音频引擎意外退出（${describeAudioEngineExit(code, signal)}），重新打开音乐窗口会再启动一次。`);
+-                    }
+-                });
+-                child.on('error', (err) => {
+-                    console.error('[Main] Failed to start Audio Engine process.', err);
+-                });
+-            },
+-        });
+-        console.log(`[Main] Rust Audio Engine is ready on port ${port}.`);
+-    })().finally(() => {
+-        audioEngineStartPromise = null;
+-    });
+-
+-    return audioEngineStartPromise;
+-}
+-
+-async function stopAudioEngine() {
+-    if (audioEngineRestartTimer) {
+-        clearTimeout(audioEngineRestartTimer);
+-        audioEngineRestartTimer = null;
+-    }
+-    if (!audioEngineProcess || audioEngineProcess.killed) {
+-        return;
+-    }
+-
+-    if (audioEngineStopPromise) {
+-        return audioEngineStopPromise;
+-    }
+-
+-    console.log('[Main] Stopping Rust Audio Engine...');
+-    isAudioEngineStopping = true;
+-    const processRef = audioEngineProcess;
+-    const exitPromise = new Promise((resolve) => {
+-        processRef.once('close', () => resolve());
+-    });
+-
+-    audioEngineStopPromise = (async () => {
+-        try {
+-            const controller = new AbortController();
+-            const shutdownTimer = setTimeout(() => controller.abort(), 2000);
+-            try {
+-                await fetch(`${audioEngineEndpoint.getBaseUrl()}/shutdown`, {
+-                    method: 'POST',
+-                    signal: controller.signal
+-                });
+-            } catch (error) {
+-                if (error.name !== 'AbortError') {
+-                    console.warn(`[Main] Audio Engine shutdown request failed: ${error.message}`);
+-                }
+-            } finally {
+-                clearTimeout(shutdownTimer);
+-            }
+-
+-            await Promise.race([
+-                exitPromise,
+-                new Promise((resolve) => setTimeout(resolve, 2500))
+-            ]);
+-
+-            if (audioEngineProcess === processRef && !processRef.killed) {
+-                console.warn('[Main] Audio Engine did not exit after graceful shutdown request. Force killing process.');
+-                processRef.kill();
+-                await Promise.race([
+-                    exitPromise,
+-                    new Promise((resolve) => setTimeout(resolve, 2000))
+-                ]);
+-            }
+-        } finally {
+-            if (audioEngineProcess !== processRef || processRef.killed) {
+-                audioEngineStopPromise = null;
+-            }
+-        }
+-    })();
+-
+-    return audioEngineStopPromise;
+-}
++function startAudioEngine() { return Promise.resolve(); }
++function stopAudioEngine() { return Promise.resolve(); }
+ 
+ async function performQuitCleanup() {
+     if (appQuitCleanupPromise) {
+@@ -728,16 +419,8 @@ async function performQuitCleanup() {
+         }
+         composerDraftStore.persistOnExitSync();
+ 
+-        await getAgentMoodStore()?.flush().catch(() => {});
          await appFeatures.disposeAll();
  
-         try {
+-        try {
 -            localSttHandlers.shutdown();
 -            await voiceHandlers.shutdownVoiceInputEngine();
-+            localSttHandlers?.shutdown?.();
-+            await voiceHandlers?.shutdownVoiceInputEngine?.();
-         } catch (error) {
-             console.warn('[Main] Failed to shut down native voice input engine:', error.message || error);
-         }
-@@ -773,7 +816,7 @@ async function performQuitCleanup() {
-         pluginAgentOperationService = null;
-         if (chartService) {
+-        } catch (error) {
+-            console.warn('[Main] Failed to shut down native voice input engine:', error.message || error);
+-        }
+-
+         if (distributedServer) {
+             console.log('[Main] Stopping distributed server...');
              try {
+@@ -771,13 +454,6 @@ async function performQuitCleanup() {
+         await historyMutationQueue?.dispose?.();
+         historyMutationQueue = null;
+         pluginAgentOperationService = null;
+-        if (chartService) {
+-            try {
 -                await chartHandlers.shutdown();
-+                await chartHandlers?.shutdown?.();
-             } finally {
-                 chartService = null;
-             }
-@@ -843,7 +886,7 @@ function recordMainWindowResponsiveness(responsive, source) {
+-            } finally {
+-                chartService = null;
+-            }
+-        }
+         await stopAudioEngine();
+     })();
+ 
+@@ -843,7 +519,7 @@ function recordMainWindowResponsiveness(responsive, source) {
  }
  
  function createWindow({ deferLoad = false } = {}) {
@@ -498,7 +753,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..3e8f1d822aa3f9f859eefebc1a6f024f
          width: 1370,
          height: 860,
          minWidth: 900,
-@@ -852,6 +895,7 @@ function createWindow({ deferLoad = false } = {}) {
+@@ -852,6 +528,7 @@ function createWindow({ deferLoad = false } = {}) {
          ...(process.platform === 'darwin' ? {} : { titleBarStyle: 'hidden' }),
          webPreferences: {
              preload: resolveProjectPreload(__dirname, PRELOAD_ROLES.CHAT),
@@ -506,7 +761,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..3e8f1d822aa3f9f859eefebc1a6f024f
              sandbox: false, // preloads/* 需要 require 本地模块，沙箱内不可用，见 preloads/README.md
              contextIsolation: true,    // 恢复: 开启上下文隔离
              nodeIntegration: false,  // 恢复: 关闭Node.js集成在渲染进程
-@@ -863,7 +907,9 @@ function createWindow({ deferLoad = false } = {}) {
+@@ -863,7 +540,9 @@ function createWindow({ deferLoad = false } = {}) {
          icon: path.join(__dirname, 'assets', 'icon.png'), // Add an icon
          title: 'VCP AI 聊天客户端',
          show: false, // Don't show until ready
@@ -517,7 +772,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..3e8f1d822aa3f9f859eefebc1a6f024f
      browserHandlers.attachToWindow(mainWindow);
  
      if (!deferLoad) {
-@@ -883,6 +929,14 @@ function createWindow({ deferLoad = false } = {}) {
+@@ -883,6 +562,14 @@ function createWindow({ deferLoad = false } = {}) {
      // 2. 当桌面窗口存在时，隐藏到托盘而非退出（偷天换日！）
      // 3. 其他情况正常退出
      mainWindow.on('close', (event) => {
@@ -532,16 +787,21 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..3e8f1d822aa3f9f859eefebc1a6f024f
          if (app.isQuitting) {
              // 应用正在退出，允许关闭
              return;
-@@ -896,7 +950,7 @@ function createWindow({ deferLoad = false } = {}) {
+@@ -895,13 +582,6 @@ function createWindow({ deferLoad = false } = {}) {
+             return;
          }
  
-         // Windows/Linux：如果桌面窗口存在，隐藏到托盘
+-        // Windows/Linux：如果桌面窗口存在，隐藏到托盘
 -        const dw = desktopHandlers.getDesktopWindow();
-+        const dw = desktopHandlers?.getDesktopWindow?.();
-         if (dw && !dw.isDestroyed()) {
-             event.preventDefault();
-             mainWindow.hide();
-@@ -966,6 +1020,13 @@ function createWindow({ deferLoad = false } = {}) {
+-        if (dw && !dw.isDestroyed()) {
+-            event.preventDefault();
+-            mainWindow.hide();
+-            console.log('[Main] Desktop window active — main window hidden to tray instead of closing.');
+-        }
+         // 否则允许正常关闭（触发 closed 事件）
+     });
+ 
+@@ -966,6 +646,13 @@ function createWindow({ deferLoad = false } = {}) {
  }
  
  function loadMainWindow() {
@@ -555,7 +815,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..3e8f1d822aa3f9f859eefebc1a6f024f
      mainWindow.webContents.once('did-finish-load', () => {
          launchMarks.mark('main-window-loaded');
          const readyFile = NATIVE_SPLASH_READY_FILE;
-@@ -977,7 +1038,7 @@ function loadMainWindow() {
+@@ -977,7 +664,7 @@ function loadMainWindow() {
              }
          }, 3000);
  
@@ -564,25 +824,98 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..3e8f1d822aa3f9f859eefebc1a6f024f
      });
  
      return mainWindow.loadFile('main.html');
-@@ -1056,7 +1117,7 @@ function createTray() {
-         {
-             label: '打开 VCP 桌面',
-             click: () => {
--                desktopHandlers.openDesktopWindow();
-+                desktopHandlers?.openDesktopWindow?.();
+@@ -1013,30 +700,8 @@ function createTray() {
+         return false;
+     };
+ 
+-    const toggleRagObserverVisibility = async () => {
+-        const ragObserverWindow = ragHandlers.getRagObserverWindow();
+-        const ragOverlayWindow = ragHandlers.getRagOverlayWindow();
+-        if (ragObserverWindow && !ragObserverWindow.isDestroyed()) {
+-            if (ragObserverWindow.isVisible()) {
+-                ragObserverWindow.hide();
+-                if (ragOverlayWindow && !ragOverlayWindow.isDestroyed()) {
+-                    ragOverlayWindow.hide();
+-                }
+-            } else {
+-                if (ragObserverWindow.isMinimized()) ragObserverWindow.restore();
+-                ragObserverWindow.show();
+-                ragObserverWindow.focus();
+-            }
+-            return true;
+-        }
+-
+-        await ragHandlers.openRagObserverWindow();
+-        return true;
+-    };
+-
+     const handleTrayPrimaryAction = async () => {
+-        if (toggleMainWindowVisibility()) return;
+-        await toggleRagObserverVisibility();
++        toggleMainWindowVisibility();
+     };
+ 
+     // 挂钩的菜单项会随功能状态变化：收到 tray:refresh 时刷新（见下面）
+@@ -1047,18 +712,6 @@ function createTray() {
+                 toggleMainWindowVisibility();
              }
          },
+-        {
+-            label: '显示/隐藏信息流监听器',
+-            click: () => {
+-                void toggleRagObserverVisibility();
+-            }
+-        },
+-        {
+-            label: '打开 VCP 桌面',
+-            click: () => {
+-                desktopHandlers.openDesktopWindow();
+-            }
+-        },
          ...hostHooks.collect('tray:menu-items'),
-@@ -1164,7 +1225,7 @@ if (!gotTheLock) {
+         { type: 'separator' },
+         {
+@@ -1153,26 +806,6 @@ if (!gotTheLock) {
+             }
+         }, 1500);
  
-         // 如果第二实例带 --desktop-only 参数，打开/聚焦桌面窗口
-         if (wantsDesktop) {
+-        const wantsRagOnly = commandLine.includes('--rag-observer-only');
+-        const wantsDesktop = commandLine.includes('--desktop-only');
+-
+-        // 如果第二实例请求的是 RAG 独立模式，则直接打开/聚焦 RAG 窗口
+-        if (wantsRagOnly) {
+-            await ragHandlers.openRagObserverWindow();
+-            return;
+-        }
+-
+-        // 如果第二实例带 --desktop-only 参数，打开/聚焦桌面窗口
+-        if (wantsDesktop) {
 -            await desktopHandlers.openDesktopWindow();
-+            await desktopHandlers?.openDesktopWindow?.();
-             // 同时确保主窗口也显示出来
-             if (mainWindow && !mainWindow.isDestroyed()) {
-                 if (!mainWindow.isVisible()) mainWindow.show();
-@@ -1232,7 +1293,7 @@ if (!gotTheLock) {
+-            // 同时确保主窗口也显示出来
+-            if (mainWindow && !mainWindow.isDestroyed()) {
+-                if (!mainWindow.isVisible()) mainWindow.show();
+-                mainWindow.focus();
+-            }
+-            return;
+-        }
+-
+         // 默认聚焦主窗口
+         if (mainWindow && !mainWindow.isDestroyed()) {
+             if (mainWindow.isMinimized()) mainWindow.restore();
+@@ -1185,12 +818,6 @@ if (!gotTheLock) {
+             return;
+         }
+ 
+-        const ragObserverWindow = ragHandlers.getRagObserverWindow();
+-        if (ragObserverWindow && !ragObserverWindow.isDestroyed()) {
+-            if (ragObserverWindow.isMinimized()) ragObserverWindow.restore();
+-            if (!ragObserverWindow.isVisible()) ragObserverWindow.show();
+-            ragObserverWindow.focus();
+-        }
+     });
+ 
+ 
+@@ -1232,7 +859,7 @@ if (!gotTheLock) {
          // The native splash screen is started by the batch file, so no action is needed here.
  
          // Pre-warm the audio engine in the background. This doesn't block the main window.
@@ -591,16 +924,18 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..3e8f1d822aa3f9f859eefebc1a6f024f
              console.error('[Main] Failed to pre-warm audio engine on startup:', err);
              // We don't need to show a dialog here, as it will be handled when the
              // music window is actually opened.
-@@ -1247,7 +1308,7 @@ if (!gotTheLock) {
-         fs.ensureDirSync(CANVAS_CACHE_DIR); // Ensure the canvas cache directory exists
+@@ -1244,10 +871,8 @@ if (!gotTheLock) {
+         fs.ensureDirSync(MUSIC_COVER_CACHE_DIR);
+         fs.ensureDirSync(WALLPAPER_THUMBNAIL_CACHE_DIR); // Ensure the thumbnail cache directory exists
+         fs.ensureDirSync(RESAMPLE_CACHE_DIR); // Ensure the resample cache directory exists
+-        fs.ensureDirSync(CANVAS_CACHE_DIR); // Ensure the canvas cache directory exists
          reportLauncherProgress('storage-ready', 0.27, '配置与数据目录已就绪');
          fileManager.initializeFileManager(USER_DATA_DIR, AGENT_DIR); // Initialize FileManager
 -        groupChat.initializePaths({ APP_DATA_ROOT_IN_PROJECT, AGENT_DIR, USER_DATA_DIR, SETTINGS_FILE }); // Initialize GroupChat paths
-+        groupChat?.initializePaths?.({ APP_DATA_ROOT_IN_PROJECT, AGENT_DIR, USER_DATA_DIR, SETTINGS_FILE }); // Initialize GroupChat paths
  
          const AppSettingsManager = require('./modules/utils/appSettingsManager');
          const AgentConfigManager = require('./modules/utils/agentConfigManager');
-@@ -1290,7 +1351,37 @@ if (!gotTheLock) {
+@@ -1290,7 +915,37 @@ if (!gotTheLock) {
          const coreHistoryWriter = createCoreHistoryWriter({
              command: (name, body) => chatCoreHost.command(name, body),
          });
@@ -638,7 +973,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..3e8f1d822aa3f9f859eefebc1a6f024f
              userDataDir: USER_DATA_DIR,
              onActivity: activity => {
                  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('topic-activity-changed', activity);
-@@ -1315,35 +1406,38 @@ if (!gotTheLock) {
+@@ -1315,35 +970,29 @@ if (!gotTheLock) {
              userDataDir: USER_DATA_DIR,
          });
          chatCoreHost = require('./modules/services/chatCoreHost').createChatCoreHost({
@@ -649,31 +984,26 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..3e8f1d822aa3f9f859eefebc1a6f024f
                  userDataRoot: USER_DATA_DIR,
                  agentsRoot: AGENT_DIR,
 -                song: () => musicHandlers.getMusicState().currentSongInfo,
-+                song: () => (musicHandlers ? musicHandlers.getMusicState().currentSongInfo : null),
++                song: () => null,
                  systemAppend: () => hostHooks.collect('chat:system-append'),
                  projectHome: topicId => require('./modules/chat/chatRequestBody').readTopicProjectHome({ topicId }),
                  watchProjects: listener => require('./modules/chat/chatRequestBody').watchProjectForge(listener),
              },
              // 语音聊天与划词助手窗口：可以提交意图、订阅视图
-             getAuxWindows: () => [
+-            getAuxWindows: () => [
 -                ...voiceHandlers.getOpenVoiceChatWindows(),
-+                ...(voiceHandlers ? voiceHandlers.getOpenVoiceChatWindows() : []),
-                 assistantHandlers.getAssistantWindows().assistantWindow,
-             ],
+-                assistantHandlers.getAssistantWindows().assistantWindow,
+-            ],
++            getAuxWindows: () => [],
          });
 -        musicHandlers.onSongChange(() => { void chatCoreHost.runtime.refresh(); });
 -        hostHooks.on('chat:runtime-changed', () => { void chatCoreHost.runtime.refresh(); });
-+        musicHandlers?.onSongChange?.(() => { void chatCoreHost.runtime?.refresh(); });
 +        hostHooks.on('chat:runtime-changed', () => { void chatCoreHost.runtime?.refresh(); });
          // 群话题的 JEV 裁决在主进程答复核心，不经窗口；成员的请求体由核心自己组装。
 -        const chatCoreGroup = require('./modules/services/chatCoreGroup').createChatCoreGroup({
 -            core: chatCoreHost, loadAgent: getAgentConfigById, jevService: globalJevService,
 -        });
-+        const chatCoreGroup = isFoldProductLaunch
-+            ? { hasActiveRound: () => false }
-+            : require('./modules/services/chatCoreGroup').createChatCoreGroup({
-+                core: chatCoreHost, loadAgent: getAgentConfigById, jevService: globalJevService,
-+            });
++        const chatCoreGroup = { hasActiveRound: () => false };
          // 回复结束之后的事（通知、自动命名、心流锁）与心流锁的心跳都在主进程，窗口在不在都照做。
          const chatReplyFinish = require('./modules/services/chatReplyFinish').installChatReplyFinish({
              ipcMain, core: chatCoreHost, getWindow: () => mainWindow, dataRoot: APP_DATA_ROOT_IN_PROJECT,
@@ -681,11 +1011,10 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..3e8f1d822aa3f9f859eefebc1a6f024f
              settingsManager: appSettingsManager,
          });
 -        desktopRemoteHandlers.useFlowlock(chatReplyFinish.flowlock, chatReplyFinish.finish.viewing);
-+        desktopRemoteHandlers?.useFlowlock?.(chatReplyFinish.flowlock, chatReplyFinish.finish.viewing);
          // 删辅助对话的子话题（单独删、随父话题删、随归档清除）之前，先让核心丢掉它的事务。
          require('./modules/ipc/sideChatHandlers').useChatCore(() => chatCoreHost);
          // 单聊与群聊的投递（窗口、来信、派工、桌宠）一律交给聊天核心。
-@@ -1351,11 +1445,13 @@ if (!gotTheLock) {
+@@ -1351,11 +1000,6 @@ if (!gotTheLock) {
          topicSubmission = createTopicSubmission({ getChatCore: () => chatCoreHost });
          // 旧版本留在 TopicMessageQueue/pending.json 里的排队（单聊与群聊）交给聊天核心，接收成功的才从日志去掉；
          // 核心按消息标识认，重复交不会多出一份。没交成的留在日志里，下次启动再交。
@@ -694,17 +1023,18 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..3e8f1d822aa3f9f859eefebc1a6f024f
 -                .createTopicMessageAdmissionStore(path.join(APP_DATA_ROOT_IN_PROJECT, 'TopicMessageQueue', 'pending.json')),
 -            command: (name, body) => chatCoreHost.command(name, body),
 -        }).catch(error => console.warn('[Admission] 旧版排队未能交给聊天核心，暂留在日志中:', error?.message || error));
-+        if (!isFoldProductLaunch) {
-+            void require('./modules/services/legacyQueueImport').importLegacyQueue({
-+                store: require('./modules/services/topicMessageAdmissionStore')
-+                    .createTopicMessageAdmissionStore(path.join(APP_DATA_ROOT_IN_PROJECT, 'TopicMessageQueue', 'pending.json')),
-+                command: (name, body) => chatCoreHost.command(name, body),
-+            }).catch(error => console.warn('[Admission] 旧版排队未能交给聊天核心，暂留在日志中:', error?.message || error));
-+        }
          const { createTopicSponsorDelivery } = require('./modules/services/topicSponsorDelivery');
          const topicDelivery = createTopicSponsorDelivery({
              submission: topicSubmission,
-@@ -1381,9 +1477,20 @@ if (!gotTheLock) {
+@@ -1374,16 +1018,26 @@ if (!gotTheLock) {
+             logger: console
+         });
+ 
+-        const { getArchiveFence } = require('./VCPDistributedServer/Plugin/VCPMobileSync/sync/archiveFence');
+-        const { createTopicArchiveHost } = require('./modules/services/topicArchiveHost');
++        const { createTopicArchiveHost, getArchiveFence } = require('./modules/services/topicArchiveHost');
+         const archiveFence = getArchiveFence(APP_DATA_ROOT_IN_PROJECT);
+         require('./modules/toolRecordReader').configureToolRecordReader({
              settingsFile: SETTINGS_FILE,
              forumConfigFile: path.join(USER_DATA_DIR, 'forum.config.json')
          });
@@ -726,7 +1056,15 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..3e8f1d822aa3f9f859eefebc1a6f024f
          const archiveGroupDir = path.join(APP_DATA_ROOT_IN_PROJECT, 'AgentGroups');
          const archiveSingleInstance = !process.argv.includes('--allow-multiple-instances');
          // A verified child holds the root's native CDS lock; a disabled setting does not.
-@@ -1399,7 +1506,7 @@ if (!gotTheLock) {
+@@ -1392,14 +1046,14 @@ if (!gotTheLock) {
+         const archiveHost = createTopicArchiveHost({ agentDir: AGENT_DIR, groupDir: archiveGroupDir,
+             historyQueue: historyMutationQueue, agentConfigManager,
+             admission: createTopicIdleGate({ getChatCore: () => chatCoreHost }),
+-            runGroupConfigOperation: require('./Groupmodules/groupchat').runGroupConfigOperation,
++            runGroupConfigOperation: (_groupId, fn) => Promise.resolve().then(fn),
+             withExclusiveSync: (scope, operation) => {
+                 if (!archiveMayMove() || isFinalizingQuit || app.isQuitting) throw Object.assign(new Error('归档搬移需要独占桌面实例及兼容的 CDS 协调器'), { code: 'TOPIC_ARCHIVE_COORDINATOR_UNVERIFIED' });
+                 return archiveFence.withExclusiveArchive(scope, operation);
              },
          });
  
@@ -735,7 +1073,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..3e8f1d822aa3f9f859eefebc1a6f024f
          // 启动放在后台，数据库恢复不拖住窗口；停着、重启、起不来的现状经 chatCoreHost 告诉窗口。
          {
              const cdsSettings = await appSettingsManager.readSettings().catch(error => {
-@@ -1414,13 +1521,15 @@ if (!gotTheLock) {
+@@ -1414,13 +1068,15 @@ if (!gotTheLock) {
                  } catch (error) { console.error('[TopicArchive] Could not scan pending operations:', error); }
              };
              chatDataService = new ChatDataServiceFacade({
@@ -752,7 +1090,29 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..3e8f1d822aa3f9f859eefebc1a6f024f
              chatDataService.lifecycle.on('ready', () => {
                  topicArchiveStartup = topicArchiveStartup.then(recoverArchives);
              });
-@@ -1489,6 +1598,10 @@ if (!gotTheLock) {
+@@ -1467,28 +1123,16 @@ if (!gotTheLock) {
+                 };
+             }
+         });
+-        ragHandlers.initialize({ mainWindow, openChildWindows, settingsManager: appSettingsManager, SETTINGS_FILE });
+-
+-        // RAG 独立模式：不创建主窗口，仅初始化 RAG 所需 IPC 并直接打开 RAG 窗口
+-        if (isRagObserverOnlyMode) {
+-            console.log('[Main] Starting in RAG observer only mode.');
+-            windowHandlers.initialize(mainWindow, openChildWindows, { settingsManager: appSettingsManager, projectRoot: PROJECT_ROOT });
+-            themeHandlers.initialize({ mainWindow, openChildWindows, projectRoot: PROJECT_ROOT, APP_DATA_ROOT_IN_PROJECT, settingsManager: appSettingsManager });
+-            ipcMain.handle('get-platform', () => process.platform);
+-
+-            // 关键：独立模式也必须创建系统托盘，否则"最小化到托盘"后无法召回窗口。
+-            createTray();
+-
+-            await ragHandlers.openRagObserverWindow();
+-            publishManagedBootstrapReady({ mainWindow: 'ready', preload: 'ready', renderer: 'ready', surface: 'rag-observer' });
+-            return;
+-        }
+ 
+         // 注意：原 desktop-only 模式已移除。--desktop-only 参数现在仅作为
+         // "启动后自动打开桌面窗口"的标志，所有 IPC 始终完整初始化。
  
          // Function to fetch and cache models from the VCP server
          async function fetchAndCacheModels() {
@@ -763,7 +1123,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..3e8f1d822aa3f9f859eefebc1a6f024f
              const { vcpServerEndpoint } = require('./modules/utils/vcpServerRoutes');
              console.log('[Main] fetchAndCacheModels called');
              try {
-@@ -1523,7 +1636,7 @@ if (!gotTheLock) {
+@@ -1523,7 +1167,7 @@ if (!gotTheLock) {
  
          // Create the native window first, but load the renderer only after IPC registration.
          createWindow({ deferLoad: true });
@@ -772,7 +1132,25 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..3e8f1d822aa3f9f859eefebc1a6f024f
          reportLauncherProgress('window-created', 0.38, '主窗口骨架已创建');
          // --- Application Menu ---
          const isMac = process.platform === 'darwin';
-@@ -1755,12 +1868,14 @@ if (!gotTheLock) {
+@@ -1723,17 +1367,11 @@ if (!gotTheLock) {
+ 
+ 
+         // Group Chat IPC Handlers are now in modules/ipc/groupChatHandlers.js
+-        notesHandlers.initialize({
+-            openChildWindows,
+-            APP_DATA_ROOT_IN_PROJECT,
+-            SETTINGS_FILE
+-        });
+         // 工作区索引在后台预热，不阻塞首屏。
+         // 侧栏相关通道统一在注册层检查调用方窗口，策略表见 modules/ipc/sidePaneIpcPolicy.js
+         const sidePaneGuard = domain => createSidePaneSenderGuard(domain, () => mainWindow);
+         workspaceHandlers.initialize({ settingsManager: appSettingsManager, logger: console, ipcMain: guardIpcMain(ipcMain, sidePaneGuard('workspaces')) });
+         stateSubscriptions.registerIpc(ipcMain, sidePaneGuard('state'));
+-        projectForgeHandlers.initialize({ workspaceService: workspaceHandlers.workspaceService, subscriptions: stateSubscriptions, ipcMain: guardIpcMain(ipcMain, sidePaneGuard('projectForge')) });
+         // Git 也进领域表，但登记时就激活：模块只有 execFile 调用，没什么可省的，
+         // 而状态面板首帧就会读工作区列表；仓库监听仍然等到第一个窗口订阅才开始
+         domainActivator.register('git', {
+@@ -1755,12 +1393,6 @@ if (!gotTheLock) {
              dispose: mod => mod.disposeAll(),
          });
          // 助手的长期心情（Agents/<id>/mood.json）：聊天请求经 chatHandlers 喂进来，变化广播给所有窗口（侧栏立绘和其他显示助手形象的界面）
@@ -782,18 +1160,10 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..3e8f1d822aa3f9f859eefebc1a6f024f
 -                if (!win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send('agent-mood-changed', payload);
 -            }),
 -        });
-+        if (configureAgentMood) {
-+            configureAgentMood({
-+                agentDir: AGENT_DIR,
-+                broadcast: payload => BrowserWindow.getAllWindows().forEach((win) => {
-+                    if (!win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send('agent-mood-changed', payload);
-+                }),
-+            });
-+        }
          domainActivator.register('modelTrajectory', {
              allowSender: sidePaneGuard('modelTrajectory'),
              channels: channelsForDomain(preloadApis, 'modelTrajectory'),
-@@ -1792,14 +1907,23 @@ if (!gotTheLock) {
+@@ -1792,14 +1424,27 @@ if (!gotTheLock) {
              getMainWindow: () => mainWindow,
              settingsManager: appSettingsManager,
              projectRoot: PROJECT_ROOT,
@@ -802,34 +1172,61 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..3e8f1d822aa3f9f859eefebc1a6f024f
                  chatCoreHost?.hasActiveWork?.()
                  || chatCoreGroup.hasActiveRound()
 -                || require('./modules/ipc/gameHandlers').hasActiveGameWork?.()
-+                || (!isFoldProductLaunch && require('./modules/ipc/gameHandlers').hasActiveGameWork?.())
              ),
          });
 -        forumHandlers.initialize({ USER_DATA_DIR }); // Initialize forum handlers
 -        memoHandlers.initialize({ USER_DATA_DIR }); // Initialize memo handlers
-+        if (!isFoldProductLaunch) {
-+            forumHandlers.initialize({ USER_DATA_DIR }); // Initialize forum handlers
-+            memoHandlers.initialize({ USER_DATA_DIR }); // Initialize memo handlers
-+        } else {
++        {
 +            const stubHandle = (ch, fn) => { ipcMain.removeHandler(ch); ipcMain.handle(ch, fn); };
 +            stubHandle('get-agent-groups', async () => []);
 +            stubHandle('load-forum-config', async () => ({ success: true, config: {} }));
++            stubHandle('save-forum-config', async () => ({ success: true }));
 +            stubHandle('music-capsule-get-state', async () => ({ visible: false, playing: false, currentTrack: null }));
 +            stubHandle('sovits-get-models', async () => ({ success: true, models: [] }));
++            stubHandle('get-selection-listener-status', async () => ({ enabled: false, active: false }));
++            stubHandle('toggle-selection-listener', async () => ({ enabled: false, active: false }));
++            stubHandle('get-assistant-runtime-status', async () => ({ available: false, running: false }));
++            stubHandle('get-rust-assistant-config', async () => ({}));
++            stubHandle('save-rust-assistant-config', async () => ({ success: true }));
++            stubHandle('get-local-stt-status', async () => ({ available: false, state: 'disabled' }));
++            stubHandle('search-notes', async () => []);
 +        }
  
          // ⚠️ agentHandlers 必须在 assistantHandlers 之前初始化
          // 因为 assistantHandlers 依赖 getAgentConfigById 函数，该函数需要 AGENT_DIR_CACHE 已被初始化
-@@ -1816,7 +1940,7 @@ if (!gotTheLock) {
+@@ -1808,15 +1453,14 @@ if (!gotTheLock) {
+             USER_DATA_DIR,
+             SETTINGS_FILE,
+             USER_AVATAR_FILE,
+-            getSelectionListenerStatus: assistantHandlers.getSelectionListenerStatus,
+-            stopSelectionListener: assistantHandlers.stopSelectionListener,
+-            startSelectionListener: assistantHandlers.startSelectionListener,
++            getSelectionListenerStatus: selectionListenerStub.getSelectionListenerStatus,
++            stopSelectionListener: selectionListenerStub.stopSelectionListener,
++            startSelectionListener: selectionListenerStub.startSelectionListener,
+             settingsManager: appSettingsManager,
+             agentConfigManager,
              historyMutationQueue
          });
  
 -        await assistantHandlers.initialize({ SETTINGS_FILE });
-+        if (!heliumCheck) await assistantHandlers.initialize({ SETTINGS_FILE });
          reportLauncherProgress('assistant-ready', 0.56, '小助手已经醒来');
          fileDialogHandlers.initialize(mainWindow, {
              USER_DATA_DIR,
-@@ -1837,22 +1961,24 @@ if (!gotTheLock) {
+@@ -1826,9 +1470,9 @@ if (!gotTheLock) {
+             historyMutationQueue,
+             // 附件编辑要找的在途消息：单聊与群聊的都在聊天核心里
+             topicAdmission: createQueuedMessageSource({ core: coreHistoryWriter }),
+-            getSelectionListenerStatus: assistantHandlers.getSelectionListenerStatus,
+-            stopSelectionListener: assistantHandlers.stopSelectionListener,
+-            startSelectionListener: assistantHandlers.startSelectionListener,
++            getSelectionListenerStatus: selectionListenerStub.getSelectionListenerStatus,
++            stopSelectionListener: selectionListenerStub.stopSelectionListener,
++            startSelectionListener: selectionListenerStub.startSelectionListener,
+             openChildWindows,
+             getMainWindow: () => mainWindow,
+             getHistoryMutationQueue: () => historyMutationQueue,
+@@ -1837,44 +1481,21 @@ if (!gotTheLock) {
              settingsManager: appSettingsManager,
              agentConfigManager,
          });
@@ -838,24 +1235,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..3e8f1d822aa3f9f859eefebc1a6f024f
 -            const { GameService } = require('./modules/services/gameService');
 -            gameService = new GameService({ appDataRoot: APP_DATA_ROOT_IN_PROJECT });
 -            await gameService.initialize();
-+        if (!isFoldProductLaunch) {
-+            deepWikiHandlers.initialize({ mainWindow });
-+            if (!gameService) {
-+                const { GameService } = require('./modules/services/gameService');
-+                gameService = new GameService({ appDataRoot: APP_DATA_ROOT_IN_PROJECT });
-+                await gameService.initialize();
-+            }
-+            groupChatHandlers.initialize(mainWindow, {
-+                AGENT_DIR,
-+                USER_DATA_DIR,
-+                getSelectionListenerStatus: assistantHandlers.getSelectionListenerStatus,
-+                stopSelectionListener: assistantHandlers.stopSelectionListener,
-+                startSelectionListener: assistantHandlers.startSelectionListener,
-+                historyMutationQueue,
-+                chatCore: chatCoreHost,
-+                gameService
-+            });
-         }
+-        }
 -        groupChatHandlers.initialize(mainWindow, {
 -            AGENT_DIR,
 -            USER_DATA_DIR,
@@ -869,7 +1249,18 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..3e8f1d822aa3f9f859eefebc1a6f024f
          regexHandlers.initialize({ AGENT_DIR });
          chatHandlers.initialize(mainWindow, {
              AGENT_DIR,
-@@ -1868,13 +1994,15 @@ if (!gotTheLock) {
+             USER_DATA_DIR,
+             APP_DATA_ROOT_IN_PROJECT,
+             NOTES_AGENT_ID,
+-            getSelectionListenerStatus: assistantHandlers.getSelectionListenerStatus,
+-            stopSelectionListener: assistantHandlers.stopSelectionListener,
+-            startSelectionListener: assistantHandlers.startSelectionListener,
++            getSelectionListenerStatus: selectionListenerStub.getSelectionListenerStatus,
++            stopSelectionListener: selectionListenerStub.stopSelectionListener,
++            startSelectionListener: selectionListenerStub.startSelectionListener,
+             agentConfigManager,
+             settingsManager: appSettingsManager,
+             composerDraftStore,
              historyMutationQueue,
              chatCore: chatCoreHost
          });
@@ -880,30 +1271,16 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..3e8f1d822aa3f9f859eefebc1a6f024f
 -            readSettings: () => appSettingsManager.readSettings(),
 -            getMusicState: musicHandlers.getMusicState
 -        });
-+        if (!isFoldProductLaunch) {
-+            scholarAgent = require('./modules/ipc/scholarHandlers').initializeScholar({
-+                listAgents: () => agentHandlers.getAgentsInternal({ AGENT_DIR }),
-+                readAgent: id => agentConfigManager.readAgentConfig(id),
-+                appDataRoot: APP_DATA_ROOT_IN_PROJECT, getMainWindow: () => mainWindow, openChildWindows,
-+                readSettings: () => appSettingsManager.readSettings(),
-+                getMusicState: musicHandlers.getMusicState
-+            });
-+        }
          require('./modules/ipc/topicLibraryHandlers').initializeTopicLibrary({
              getMainWindow: () => mainWindow, agentDir: AGENT_DIR, groupDir: path.join(APP_DATA_ROOT_IN_PROJECT, 'AgentGroups'),
              userAvatarFile: USER_AVATAR_FILE, openChildWindows,
-@@ -1912,48 +2040,60 @@ if (!gotTheLock) {
+@@ -1912,48 +1533,23 @@ if (!gotTheLock) {
              }
          });
  
 -        sovitsHandlers.initialize(mainWindow, appSettingsManager); // Initialize SovitsTTS handlers
 -        musicHandlers.initialize({ mainWindow, openChildWindows, APP_DATA_ROOT_IN_PROJECT, startAudioEngine, stopAudioEngine, settingsManager: appSettingsManager });
 -        diceHandlers.initialize({ projectRoot: PROJECT_ROOT });
-+        if (!isFoldProductLaunch) {
-+            sovitsHandlers.initialize(mainWindow, appSettingsManager); // Initialize SovitsTTS handlers
-+            musicHandlers.initialize({ mainWindow, openChildWindows, APP_DATA_ROOT_IN_PROJECT, startAudioEngine, stopAudioEngine, settingsManager: appSettingsManager });
-+            diceHandlers.initialize({ projectRoot: PROJECT_ROOT });
-+        }
          themeHandlers.initialize({ mainWindow, openChildWindows, projectRoot: PROJECT_ROOT, APP_DATA_ROOT_IN_PROJECT, settingsManager: appSettingsManager });
          emoticonHandlers.initialize({ mainWindow, SETTINGS_FILE, APP_DATA_ROOT_IN_PROJECT, settingsManager: appSettingsManager });
          emoticonHandlers.setupEmoticonHandlers();
@@ -936,36 +1313,6 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..3e8f1d822aa3f9f859eefebc1a6f024f
 -            APP_DATA_ROOT_IN_PROJECT,
 -            appFeatures,
 -        });
-+        if (!isFoldProductLaunch) {
-+            canvasHandlers.initialize({ mainWindow, openChildWindows, CANVAS_CACHE_DIR });
-+            scriptoriumPages.installProtocol();
-+            chartService = await chartHandlers.initialize({
-+                projectRoot: PROJECT_ROOT,
-+                appDataRoot: APP_DATA_ROOT_IN_PROJECT,
-+                mainWindow,
-+                getMainWindow: () => mainWindow,
-+                openChildWindows,
-+                logger: console,
-+            });
-+            configureDocxHandlers({
-+                mainWindow,
-+                openChildWindows,
-+                projectRoot: PROJECT_ROOT,
-+                appDataRoot: APP_DATA_ROOT_IN_PROJECT
-+            });
-+            scriptoriumAgentControl = new ScriptoriumAgentControlService().initialize({
-+                appDataRoot: APP_DATA_ROOT_IN_PROJECT,
-+                documentHandlers: docxHandlers,
-+                logger: console,
-+            });
-+            desktopHandlers.initialize({
-+                mainWindow,
-+                openChildWindows,
-+                settingsManager: appSettingsManager,
-+                APP_DATA_ROOT_IN_PROJECT,
-+                appFeatures,
-+            });
-+        }
          await embeddedAppSessions?.closeAll();
          embeddedAppTasks?.dispose('main-window-reinitialized');
          embeddedAppTasks = new SenderTaskRegistry({ label: 'embedded-app-tasks' });
@@ -973,9 +1320,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..3e8f1d822aa3f9f859eefebc1a6f024f
              mainWindow,
              powerMonitor,
 -            launchStandalone: desktopHandlers.launchVchatApp,
-+            launchStandalone: desktopHandlers
-+                ? desktopHandlers.launchVchatApp
-+                : async (action) => {
++            launchStandalone: async (action) => {
 +                    if (action === 'open-loom-manager') {
 +                        await loomManager?.openManagerWindow?.();
 +                        return { success: true };
@@ -985,7 +1330,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..3e8f1d822aa3f9f859eefebc1a6f024f
          });
          [
              'embedded-vchat-app:create',
-@@ -2045,6 +2185,7 @@ if (!gotTheLock) {
+@@ -2045,6 +1641,7 @@ if (!gotTheLock) {
          ipcMain.on('lifecycle:renderer-ready', event => {
              if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) return;
              if (launchMarks.mark('renderer-ready')) stabilityLog.note('launch', launchMarks.summary());
@@ -993,40 +1338,42 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..3e8f1d822aa3f9f859eefebc1a6f024f
              // 兜底：即使启动耗时超过 20s 轮询死线或窗口处于后台不可见，收到就绪信号仍确保拉起分布式服务器
              setImmediate(() => {
                  void startDistributedServerAfterRenderer();
-@@ -2087,16 +2228,16 @@ if (!gotTheLock) {
+@@ -2087,16 +1684,15 @@ if (!gotTheLock) {
              mainWindow,
              openChildWindows
          });
 -        desktopRemoteHandlers.initialize({ mainWindow });
-+        desktopRemoteHandlers?.initialize?.({ mainWindow });
          reportLauncherProgress('workspace-ready', 0.76, '工作空间与功能模块已连接');
          promptHandlers.initialize({ AGENT_DIR, APP_DATA_ROOT_IN_PROJECT });
          require('./modules/services/conversationContext').initialize({
              load: owner => owner.type === 'agent'
                  ? agentConfigManager.readAgentConfig(owner.id)
 -                : groupChat.getAgentGroupConfig(owner.id),
-+                : (groupChat ? groupChat.getAgentGroupConfig(owner.id) : null),
++                : null,
              update: (owner, mutate) => owner.type === 'agent'
                  ? agentConfigManager.updateAgentConfig(owner.id, mutate)
 -                : groupChat.mutateGroupConfig(owner.id, mutate),
-+                : (groupChat ? groupChat.mutateGroupConfig(owner.id, mutate) : null),
++                : null,
              workspace: () => ({
                  workspaces: workspaceHandlers.workspaceService.list(),
                  activeWorkspaceId: workspaceHandlers.getActiveWorkspaceId(),
-@@ -2105,8 +2246,10 @@ if (!gotTheLock) {
+@@ -2105,13 +1701,11 @@ if (!gotTheLock) {
              rules: () => tavernHandlers.readStore(),
          });
          tavernHandlers.initialize({ APP_DATA_ROOT_IN_PROJECT });
 -        voiceHandlers.initialize({ mainWindow, openChildWindows, settingsManager: appSettingsManager, projectRoot: PROJECT_ROOT });
 -        localSttHandlers.initialize({ appDataRoot: APP_DATA_ROOT_IN_PROJECT });
-+        if (!isFoldProductLaunch) {
-+            voiceHandlers.initialize({ mainWindow, openChildWindows, settingsManager: appSettingsManager, projectRoot: PROJECT_ROOT });
-+            localSttHandlers.initialize({ appDataRoot: APP_DATA_ROOT_IN_PROJECT });
-+        }
          // 应用功能模块拿到的宿主能力（modules/appFeatures.js 的 register(host)）
          appFeatures.registerAll({
              hooks: hostHooks,
-@@ -2124,6 +2267,7 @@ if (!gotTheLock) {
+-            tts: sovitsHandlers,
+-            stt: localSttHandlers,
++            tts: null,
++            stt: null,
+             mainWindow,
+             projectRoot: PROJECT_ROOT,
+             appDataRoot: APP_DATA_ROOT_IN_PROJECT,
+@@ -2124,6 +1718,7 @@ if (!gotTheLock) {
          });
  
          ipcMain.on('minimize-to-tray', () => {
@@ -1034,7 +1381,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..3e8f1d822aa3f9f859eefebc1a6f024f
              if (mainWindow) {
                  mainWindow.hide();
              }
-@@ -2146,11 +2290,11 @@ if (!gotTheLock) {
+@@ -2146,16 +1741,10 @@ if (!gotTheLock) {
              }
          });
  
@@ -1044,20 +1391,30 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..3e8f1d822aa3f9f859eefebc1a6f024f
          });
  
 -        const noteMiniShortcutRegistered = globalShortcut.register('Super+Alt+Z', () => {
-+        const noteMiniShortcutRegistered = heliumCheck || globalShortcut.register('Super+Alt+Z', () => {
-             notesHandlers.createOrFocusNoteMiniWindow();
-         });
-         if (!noteMiniShortcutRegistered) {
-@@ -2187,7 +2331,7 @@ if (!gotTheLock) {
-             console.log('[Main] --desktop-only flag detected. Auto-opening desktop window after full initialization.');
-             // 延迟打开，确保主窗口已完全就绪
-             setTimeout(async () => {
+-            notesHandlers.createOrFocusNoteMiniWindow();
+-        });
+-        if (!noteMiniShortcutRegistered) {
+-            console.warn('[Main] Failed to register global shortcut: Super+Alt+Z');
+-        }
+ 
+         // 移除全局 Command+Q 快捷键，改用标准的应用程序菜单
+ 
+@@ -2183,14 +1772,6 @@ if (!gotTheLock) {
+ 
+         // --- 自动打开桌面窗口 ---
+         // 当使用 --desktop-only 参数启动时，在所有 IPC 初始化完成后自动打开桌面窗口
+-        if (isAutoOpenDesktop) {
+-            console.log('[Main] --desktop-only flag detected. Auto-opening desktop window after full initialization.');
+-            // 延迟打开，确保主窗口已完全就绪
+-            setTimeout(async () => {
 -                await desktopHandlers.openDesktopWindow();
-+                await desktopHandlers?.openDesktopWindow?.();
-                 console.log('[Main] Desktop window auto-opened.');
-             }, 1000);
-         }
-@@ -2233,6 +2377,9 @@ if (!gotTheLock) {
+-                console.log('[Main] Desktop window auto-opened.');
+-            }, 1000);
+-        }
+     });
+ 
+     // --- Python Execution IPC Handler ---
+@@ -2233,6 +1814,9 @@ if (!gotTheLock) {
      });
  
      app.on('window-all-closed', () => {
@@ -1067,7 +1424,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..3e8f1d822aa3f9f859eefebc1a6f024f
          if (process.platform !== 'darwin') {
              app.quit();
          }
-@@ -2258,6 +2405,31 @@ if (!gotTheLock) {
+@@ -2258,6 +1842,31 @@ if (!gotTheLock) {
              return;
          }
  
@@ -1099,30 +1456,48 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..3e8f1d822aa3f9f859eefebc1a6f024f
          // 优化：立即隐藏所有窗口提供即时反馈，因为主进程清理（如音频引擎、分布式服务器）可能耗时数秒
          BrowserWindow.getAllWindows().forEach(w => {
              if (!w.isDestroyed()) w.hide();
-@@ -2294,9 +2466,11 @@ if (!gotTheLock) {
+@@ -2287,16 +1896,12 @@ if (!gotTheLock) {
+ 
+         // 1. 停止所有底层监听器
+         console.log('[Main] App is quitting. Stopping all listeners...');
+-        assistantHandlers.stopSelectionListener();
+-        assistantHandlers.stopMouseListener();
++        selectionListenerStub.stopSelectionListener();
+ 
+         // 2. 注销所有全局快捷键
          globalShortcut.unregisterAll();
          console.log('[Main] All global shortcuts unregistered.');
  
 -        // 3. Stop the speech recognizer
 -        const speechRecognizer = require('./modules/speechRecognizer');
 -        speechRecognizer.shutdown(); // Use the new shutdown function to close the browser
-+        // 3. Stop the speech recognizer if it was ever loaded
-+        const speechRecognizerPath = require.resolve('./modules/speechRecognizer');
-+        if (require.cache[speechRecognizerPath]) {
-+            require(speechRecognizerPath).shutdown();
-+        }
  
          // 4. 关闭WebSocket连接
          if (vcpLogWebSocket) {
-@@ -2309,7 +2483,7 @@ if (!gotTheLock) {
+@@ -2309,7 +1914,6 @@ if (!gotTheLock) {
          // 5. Distributed server cleanup is handled in before-quit.
  
          // 6. Stop the dice server & synchronously clean temporary attachment edit sessions
 -        diceHandlers.stopDiceServer();
-+        diceHandlers?.stopDiceServer?.();
          fileDialogHandlers.disposeAttachmentEditSessionsSync?.();
  
          // 7. Audio engine cleanup is handled in before-quit.
+@@ -2384,7 +1988,6 @@ if (!gotTheLock) {
+             console.log('VCPLog 收到消息:', event.data);
+             try {
+                 const data = JSON.parse(event.data.toString());
+-                require('./Groupmodules/streamWatchdog').noteToolApprovalMessage(data); // 游戏请求在审批挂着时不熔断
+                 if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('vcp-log-message', data);
+             } catch (e) {
+                 console.error('VCPLog 解析消息失败:', e);
+@@ -2441,7 +2044,6 @@ if (!gotTheLock) {
+         if (vcpLogWebSocket && vcpLogWebSocket.readyState === 1) { // 1 is WebSocket.OPEN
+             console.log('VCPLog 发送消息:', data);
+             vcpLogWebSocket.send(JSON.stringify(data));
+-            require('./Groupmodules/streamWatchdog').noteToolApprovalMessage(data);
+         } else {
+             console.warn('VCPLog WebSocket 未连接或未就绪，无法发送消息:', data);
+         }
 diff --git a/modules/appFeatures.js b/modules/appFeatures.js
 index 8847688228fcfa9993f274c4c82ecdf14c4116dc..9b55cff5a7f490bd70ed90d961bae75cc3d054bd 100644
 --- a/modules/appFeatures.js
@@ -1147,11 +1522,37 @@ index 8847688228fcfa9993f274c4c82ecdf14c4116dc..9b55cff5a7f490bd70ed90d961bae75c
          }
      }
  
+diff --git a/modules/chat/chatRequestBody.js b/modules/chat/chatRequestBody.js
+index 6da9fd0b8e9005dbf211e626e55dc9e75bdc66aa..a578134f6ad551b1ad8a52a94c0dd467a3112514 100644
+--- a/modules/chat/chatRequestBody.js
++++ b/modules/chat/chatRequestBody.js
+@@ -212,17 +212,7 @@ async function injectMusicInfo(messages, { settings, getMusicState, appDataRoot
+             bottomParts.push(`[当前播放音乐：${currentSongInfo.title} - ${currentSongInfo.artist} (${currentSongInfo.album || '未知专辑'})]`);
+         }
+ 
+-        // 2. 如果启用了音乐控制，则注入播放列表和控制器
+-        if (settings.agentMusicControl) {
+-            // 2a. 构建播放列表信息 (注入到顶部)
+-            // 曲库没变就用上次的结果；几千首时整份列表会占掉几万 token，超出部分截断并说明。
+-            const { playlistPrompt } = require('../musicPlaylistPrompt');
+-            const playlistText = await playlistPrompt(path.join(appDataRoot, 'songlist.json'));
+-            if (playlistText) topParts.push(playlistText);
+-
+-            // 2b. 注入插件权限
+-            bottomParts.push(`点歌台{{VCPMusicController}}`);
+-        }
++
+ 
+         // 3. 组合并注入到消息数组
+         if (topParts.length > 0 || bottomParts.length > 0) {
 diff --git a/modules/chatManager.js b/modules/chatManager.js
-index 54b76c8a8a4f6d6c79cc0aeac4700ea958520cb3..6fd6f142893657cf2c1088ab359834c75a5894d4 100755
+index 54b76c8a8a4f6d6c79cc0aeac4700ea958520cb3..93bef286a28189db3229c3fe73b496548fdbbe75 100755
 --- a/modules/chatManager.js
 +++ b/modules/chatManager.js
-@@ -3,7 +3,6 @@ import { equalHistoryJson } from './chat/historyJsonEquality.js';
+@@ -1,9 +1,9 @@
++import { createContextCompactionService } from './chat/contextCompactionService.js';
+ // modules/chatManager.js
+ import { equalHistoryJson } from './chat/historyJsonEquality.js';
  import { createOutgoingUserMessage } from './chat/outgoingUserMessage.js';
  import { publishConversationSelection } from './ui-system/sources/conversation-current.js';
  import { effectiveContextHistory, isContextCheckpoint } from './chat/contextCompactionState.js';
@@ -1159,66 +1560,15 @@ index 54b76c8a8a4f6d6c79cc0aeac4700ea958520cb3..6fd6f142893657cf2c1088ab359834c7
  import { unconfirmedSubmits } from './renderer/unconfirmedSubmits.js';
  import {
      ensureAttachmentClientEditUid,
-@@ -38,6 +37,21 @@ export const chatManager = (() => {
+@@ -38,6 +38,7 @@ export const chatManager = (() => {
      let historyMutationAuthority;
      let contextCompactionService;
      let compactionFlowlock;
-+    async function ensureContextCompactionService() {
-+        if (contextCompactionService) return contextCompactionService;
-+        const { createContextCompactionService } = await import('./chat/contextCompactionService.js');
-+        contextCompactionService = createContextCompactionService({
-+            historyMutationAuthority,
-+            flowlock: {
-+                suspendForContextCompaction: (...args) => compactionFlowlock?.suspendForContextCompaction?.(...args),
-+                resumeAfterContextCompaction: lease => compactionFlowlock?.resumeAfterContextCompaction?.(lease),
-+                endContextCompaction: lease => compactionFlowlock?.endContextCompaction?.(lease),
-+            },
-+            interruptRequest: requestId => interruptCapability?.interrupt?.(requestId),
-+            onBusyChanged: () => notifySendStateChanged(),
-+        });
-+        return contextCompactionService;
-+    }
++
      // 发出去的草稿留一份（原样的文字和附件对象），按停止撤回时放回输入框。
      // 只留最近几条：撤回只针对刚发出的、或还在排队没入场的消息。
      const SENT_DRAFT_LIMIT = 20;
-@@ -145,7 +159,7 @@ export const chatManager = (() => {
-         if (selected?.id === agentId && selected.type === 'agent' && currentTopicIdRef.get() === topicId) {
-             uiHelper?.showToastNotification?.('上下文接近容量，自动压缩中', 'warning');
-         }
--        return contextCompactionService.compact({
-+        return (await ensureContextCompactionService()).compact({
-             scope, history, settings: globalSettingsRef.get(), throughMessageId,
-             onCommitted: () => syncHistoryFromFile(agentId, 'agent', topicId),
-         });
-@@ -207,7 +221,7 @@ export const chatManager = (() => {
-         const isCurrent = () => selectedRef.get()?.id === scope.itemId
-             && selectedRef.get()?.type === scope.itemType && topicRef.get() === scope.topicId;
-         if (!isCurrent()) throw new Error('当前话题已切换，请重新选择压缩楼层');
--        const result = await contextCompactionService.compact({
-+        const result = await (await ensureContextCompactionService()).compact({
-             scope,
-             history: historyRef.get(),
-             settings: globalSettingsRef.get(),
-@@ -428,17 +442,8 @@ export const chatManager = (() => {
-                 : () => {});
- 
-         contextCompactionService?.dispose();
-+        contextCompactionService = null;
-         compactionFlowlock = config.flowlockManager || null;
--        contextCompactionService = createContextCompactionService({
--            historyMutationAuthority,
--            flowlock: {
--                suspendForContextCompaction: (...args) => compactionFlowlock?.suspendForContextCompaction?.(...args),
--                resumeAfterContextCompaction: lease => compactionFlowlock?.resumeAfterContextCompaction?.(lease),
--                endContextCompaction: lease => compactionFlowlock?.endContextCompaction?.(lease),
--            },
--            interruptRequest: requestId => interruptCapability?.interrupt?.(requestId),
--            onBusyChanged: () => notifySendStateChanged(),
--        });
- 
-         // Listen for Canvas events
-         if (electronAPI) {
-@@ -2135,7 +2140,8 @@ export const chatManager = (() => {
+@@ -2135,7 +2136,8 @@ export const chatManager = (() => {
          // 兼容渲染 Surface 的文本发送能力。AI 消息快捷按钮等调用方只提交
          // 一段独立文本；将其规范化为请求对象，避免错误回退到主输入框草稿，
          // 同时禁止把输入框中尚未发送的附件混入快捷消息。
@@ -1228,7 +1578,7 @@ index 54b76c8a8a4f6d6c79cc0aeac4700ea958520cb3..6fd6f142893657cf2c1088ab359834c7
              request = {
                  content: request,
                  attachments: [],
-@@ -2144,6 +2150,7 @@ export const chatManager = (() => {
+@@ -2144,6 +2146,7 @@ export const chatManager = (() => {
          }
  
          const { messageInput } = elements;
@@ -1236,7 +1586,7 @@ index 54b76c8a8a4f6d6c79cc0aeac4700ea958520cb3..6fd6f142893657cf2c1088ab359834c7
          const rawInputSnapshot = typeof request?.content === 'string' ? request.content : messageInput.value;
          let content = rawInputSnapshot; // Use let as it might be modified
          const attachedFiles = Array.isArray(request?.attachments) ? request.attachments : attachedFilesRef.get();
-@@ -2174,11 +2181,17 @@ export const chatManager = (() => {
+@@ -2174,11 +2177,17 @@ export const chatManager = (() => {
              return;
          }
          if (!globalSettings.vcpServerUrl) {
@@ -1259,7 +1609,7 @@ index 54b76c8a8a4f6d6c79cc0aeac4700ea958520cb3..6fd6f142893657cf2c1088ab359834c7
          }
          const refusal = sendGate?.();
          if (refusal) {
-@@ -2279,17 +2292,19 @@ export const chatManager = (() => {
+@@ -2279,17 +2288,19 @@ export const chatManager = (() => {
          const withdrawOptimisticSend = () => {
              preview?.submitted(local, null);
              if (!retractOptimisticSend(userMessage.id) && !local?.receipt) return false;
@@ -1283,7 +1633,7 @@ index 54b76c8a8a4f6d6c79cc0aeac4700ea958520cb3..6fd6f142893657cf2c1088ab359834c7
                  sentOptimistically = true;
                  rememberSentDraft(userMessage.id, { content: rawInputSnapshot, attachedFiles: [...attachedFiles] });
                  attachedFilesRef.set([]);
-@@ -2299,7 +2314,7 @@ export const chatManager = (() => {
+@@ -2299,7 +2310,7 @@ export const chatManager = (() => {
              if (!busy) {
                  optimisticSends.set(userMessage.id, sendScope);
                  currentChatHistoryRef.set([...historyBeforeSend, userMessage]);
@@ -1323,26 +1673,23 @@ index 98f764d63f28300c1d052fe60801862f84679d02..ab798985ed4789c7470c006ed76568a4
      createLiveFileReference,
      readLiveReferenceText,
 diff --git a/modules/ipc/agentHandlers.js b/modules/ipc/agentHandlers.js
-index de66af788dd438fd2bf275b0b047f5de499e3a8f..c04fe0557d9be1ec96eae735de2bdf9397fd4118 100644
+index de66af788dd438fd2bf275b0b047f5de499e3a8f..af7792856a07423a3320468f0300bbecb253df1d 100644
 --- a/modules/ipc/agentHandlers.js
 +++ b/modules/ipc/agentHandlers.js
-@@ -4,7 +4,14 @@ const fs = require('fs-extra');
+@@ -4,10 +4,10 @@ const fs = require('fs-extra');
  const path = require('path');
  const { pathToFileURL } = require('url');
  const { clearTrajectoriesOfOwner } = require('../modelTrajectory');
 -const { getAgentMoodStore } = require('../agentMood');
-+function getConfiguredMoodStore() {
-+    try {
-+        const resolved = require.resolve('../agentMood');
-+        return require.cache[resolved] ? require(resolved).getAgentMoodStore() : null;
-+    } catch {
-+        return null;
-+    }
-+}
++function getConfiguredMoodStore() { return null; }
  const { resolvePortraitDisplayPath, forgetPortraitDisplayImages } = require('../services/agentPortraitImages');
  const { hostHooks } = require('../hostHooks');
- const { getGroupchatCast } = require('../services/groupchatCast');
-@@ -378,7 +385,7 @@ function initialize(context) {
+-const { getGroupchatCast } = require('../services/groupchatCast');
++const getGroupchatCast = async () => ({ groups: [], members: [] });
+ const { optimizePortraitBuffer, withPortraitLock, migratePortraitsUnlocked } = require('../services/portraitOptimizer');
+ 
+ let AGENT_DIR_CACHE; // Cache the agent directory path
+@@ -378,7 +378,7 @@ function initialize(context) {
      // 助手的长期心情（modules/agentMood.js）：侧栏立绘等助手形象在回复的情绪过去以后回到它；读不到时为 null
      ipcMain.handle('get-agent-mood', async (event, agentId) => {
          try {
@@ -1351,7 +1698,7 @@ index de66af788dd438fd2bf275b0b047f5de499e3a8f..c04fe0557d9be1ec96eae735de2bdf93
          } catch (error) {
              console.warn(`读取 Agent ${agentId} 心情失败:`, error.message);
              return null;
-@@ -577,6 +584,8 @@ function initialize(context) {
+@@ -577,6 +577,8 @@ function initialize(context) {
  
      ipcMain.handle('create-agent', async (event, agentName, initialConfig = null) => {
          try {
@@ -1360,7 +1707,7 @@ index de66af788dd438fd2bf275b0b047f5de499e3a8f..c04fe0557d9be1ec96eae735de2bdf93
              const now = Date.now();
              const rawSanitized = String(agentName || '').replace(/[^a-zA-Z0-9_-]/g, '_');
              const hasAlnum = /[a-zA-Z0-9]/.test(rawSanitized);
-@@ -610,6 +619,7 @@ function initialize(context) {
+@@ -610,6 +612,7 @@ function initialize(context) {
              }
  
              if (agentConfigManager) {
@@ -1368,7 +1715,7 @@ index de66af788dd438fd2bf275b0b047f5de499e3a8f..c04fe0557d9be1ec96eae735de2bdf93
                  await agentConfigManager.writeAgentConfig(agentId, configToSave);
              } else {
                  console.error(`AgentConfigManager not available, cannot safely create config for agent ${agentId}`);
-@@ -622,11 +632,12 @@ function initialize(context) {
+@@ -622,11 +625,12 @@ function initialize(context) {
                  const topicHistoryDir = path.join(USER_DATA_DIR, agentId, 'topics', firstTopicId);
                  await fs.ensureDir(topicHistoryDir);
                  const historyFilePath = path.join(topicHistoryDir, 'history.json');
@@ -1382,7 +1729,7 @@ index de66af788dd438fd2bf275b0b047f5de499e3a8f..c04fe0557d9be1ec96eae735de2bdf93
              invalidateCaches();
              return { success: true, agentId: agentId, agentName: agentName, config: configToSave, avatarUrl: null };
          } catch (error) {
-@@ -636,6 +647,7 @@ function initialize(context) {
+@@ -636,6 +640,7 @@ function initialize(context) {
      });
  
      ipcMain.handle('delete-agent', async (event, agentId) => {
@@ -1390,7 +1737,7 @@ index de66af788dd438fd2bf275b0b047f5de499e3a8f..c04fe0557d9be1ec96eae735de2bdf93
          if (!agentConfigManager?.runAgentOperation) return { error: 'Agent对象队列不可用' };
          if (!context.historyMutationQueue?.runOwner) return { error: '历史删除屏障不可用' };
          return agentConfigManager.runAgentOperation(agentId, async () => {
-@@ -643,7 +655,7 @@ function initialize(context) {
+@@ -643,7 +648,7 @@ function initialize(context) {
              const agentDir = path.join(AGENT_DIR, agentId);
              const userDataAgentDir = path.join(USER_DATA_DIR, agentId);
              // 先让心情不再写、等正在写的 mood.json 写完，否则删目录时可能撞上写入
@@ -1400,9 +1747,18 @@ index de66af788dd438fd2bf275b0b047f5de499e3a8f..c04fe0557d9be1ec96eae735de2bdf93
              await hostHooks.emitAsync('agent:removed', agentId);
              const portraitFiles = (await fs.readdir(agentDir).catch(() => []))
 diff --git a/modules/ipc/chatHandlers.js b/modules/ipc/chatHandlers.js
-index 695c9d8b1ac546bee164968ff61498863d2cd03b..75a9e5cb53dcfdf2e7f13c1bf765738132860cdd 100644
+index 695c9d8b1ac546bee164968ff61498863d2cd03b..6e57d82c881833e74e47843a77c6d655443963e8 100644
 --- a/modules/ipc/chatHandlers.js
 +++ b/modules/ipc/chatHandlers.js
+@@ -7,7 +7,7 @@ const {
+     resolveRememberedAttachmentDirectory,
+     rememberAttachmentDirectory
+ } = require('../services/attachmentDialogState');
+-const topicTitleManager = require('../../Groupmodules/topicTitleManager');
++const topicTitleManager = require('../services/topicTitleManager');
+ const { clearTrajectoryOf } = require('../modelTrajectory');
+ const { HistoryMutationQueue, conversationKey } = require('../services/historyMutationQueue');
+ const workspaceHandlers = require('./workspaceHandlers');
 @@ -289,9 +289,14 @@ function initialize(mainWindow, context) {
      });
  
@@ -1419,7 +1775,27 @@ index 695c9d8b1ac546bee164968ff61498863d2cd03b..75a9e5cb53dcfdf2e7f13c1bf7657381
              return await composerDraftStore.save(patch);
          } catch (error) {
              console.error('[ComposerDrafts] 草稿写入失败:', error);
-@@ -363,6 +368,10 @@ function initialize(mainWindow, context) {
+@@ -338,18 +343,7 @@ function initialize(mainWindow, context) {
+         }
+         try {
+             conversationKey({ itemType: 'group', itemId: groupId, topicId: 'order' });
+-            const { mutateGroupConfig } = require('../../Groupmodules/groupchat');
+-            const result = await mutateGroupConfig(groupId, config => {
+-                const byId = new Map((Array.isArray(config.topics) ? config.topics : []).map(topic => [topic.id, topic]));
+-                const topics = [];
+-                for (const id of orderedTopicIds) {
+-                    if (!byId.has(id)) continue;
+-                    topics.push(byId.get(id));
+-                    byId.delete(id);
+-                }
+-                return { topics: [...topics, ...byId.values()] };
+-            });
+-            return result.success ? { success: true } : result;
++            return { success: false, error: 'group-chat-removed' };
+         } catch (error) {
+             console.error(`Error saving topic order for group ${groupId}:`, error);
+             return { success: false, error: error.message };
+@@ -363,6 +357,10 @@ function initialize(mainWindow, context) {
          if (!itemId || !itemType || typeof searchTerm !== 'string' || searchTerm.trim() === '') {
              return { success: false, error: 'Invalid arguments for topic content search.', matchedTopicIds: [] };
          }
@@ -1430,7 +1806,7 @@ index 695c9d8b1ac546bee164968ff61498863d2cd03b..75a9e5cb53dcfdf2e7f13c1bf7657381
          const searchTermLower = searchTerm.toLowerCase();
          const matchedTopicIds = [];
  
-@@ -380,6 +389,11 @@ function initialize(mainWindow, context) {
+@@ -380,6 +378,11 @@ function initialize(mainWindow, context) {
              }
  
              for (const topic of itemConfig.topics) {
@@ -1442,7 +1818,7 @@ index 695c9d8b1ac546bee164968ff61498863d2cd03b..75a9e5cb53dcfdf2e7f13c1bf7657381
                  const historyFilePath = path.join(USER_DATA_DIR, itemId, 'topics', topic.id, 'history.json');
                  if (await fs.pathExists(historyFilePath)) {
                      try {
-@@ -410,6 +424,7 @@ function initialize(mainWindow, context) {
+@@ -410,6 +413,7 @@ function initialize(mainWindow, context) {
      ));
  
      ipcMain.handle('regenerate-agent-topic-title', async (event, agentId, topicId) => {
@@ -1450,7 +1826,7 @@ index 695c9d8b1ac546bee164968ff61498863d2cd03b..75a9e5cb53dcfdf2e7f13c1bf7657381
          const isSafeSegment = value => typeof value === 'string'
              && value.trim().length > 0
              && value !== '.'
-@@ -513,12 +528,14 @@ function initialize(mainWindow, context) {
+@@ -513,12 +517,14 @@ function initialize(mainWindow, context) {
      ipcMain.handle('get-turn-marks', (_event, scope) => bookmarks.read(scope));
      ipcMain.handle('set-turn-mark', (_event, scope, messageId, color) => bookmarks.set(scope, messageId, color));
      ipcMain.handle('get-topic-outline', async (_event, ownerId, topicId, mode) => {
@@ -1465,7 +1841,7 @@ index 695c9d8b1ac546bee164968ff61498863d2cd03b..75a9e5cb53dcfdf2e7f13c1bf7657381
          if (!topicId) return { error: `获取Agent ${agentId} 聊天历史失败: topicId 未提供。` };
          try {
              return await historyMutationQueue.readCached(
-@@ -547,6 +564,13 @@ function initialize(mainWindow, context) {
+@@ -547,6 +553,13 @@ function initialize(mainWindow, context) {
          try {
              // 队列把这份目标化成核心的 history 命令：先核对基线，再带上此刻读到的版本；
              // 基线对不上或核心报冲突时返回 HISTORY_CONFLICT。
@@ -1479,7 +1855,7 @@ index 695c9d8b1ac546bee164968ff61498863d2cd03b..75a9e5cb53dcfdf2e7f13c1bf7657381
              await historyMutationQueue.replace(
                  { itemId: agentId, itemType: 'agent', topicId }, history,
                  { requireExisting: true, expectedHistory: options?.expectedHistory });
-@@ -598,6 +622,8 @@ function initialize(mainWindow, context) {
+@@ -598,6 +611,8 @@ function initialize(mainWindow, context) {
  
      ipcMain.handle('create-new-topic-for-agent', async (event, agentId, topicName, isBranch = false) => {
          try {
@@ -1488,7 +1864,7 @@ index 695c9d8b1ac546bee164968ff61498863d2cd03b..75a9e5cb53dcfdf2e7f13c1bf7657381
              const newTopicId = `topic_${Date.now()}`;
              const timestamp = Date.now();
  
-@@ -608,6 +634,7 @@ function initialize(mainWindow, context) {
+@@ -608,6 +623,7 @@ function initialize(mainWindow, context) {
                      return { error: `配置文件已损坏: 'topics' 字段不是一个数组。` };
                  }
                  const existingTopics = currentConfig.topics || [];
@@ -1496,7 +1872,7 @@ index 695c9d8b1ac546bee164968ff61498863d2cd03b..75a9e5cb53dcfdf2e7f13c1bf7657381
  
                  const newTopic = {
                      id: newTopicId,
-@@ -617,16 +644,18 @@ function initialize(mainWindow, context) {
+@@ -617,16 +633,18 @@ function initialize(mainWindow, context) {
                      creatorSource: "ui"
                  };
  
@@ -1516,7 +1892,7 @@ index 695c9d8b1ac546bee164968ff61498863d2cd03b..75a9e5cb53dcfdf2e7f13c1bf7657381
                  return { success: true, topicId: newTopicId, topicName: newTopic.name, topics: updatedConfig.topics };
              } else {
                  console.error(`AgentConfigManager not available, cannot safely create topic for agent ${agentId}`);
-@@ -639,6 +668,7 @@ function initialize(mainWindow, context) {
+@@ -639,6 +657,7 @@ function initialize(mainWindow, context) {
      });
  
      ipcMain.handle('delete-topic', async (event, agentId, topicIdToDelete) => {
@@ -1524,7 +1900,7 @@ index 695c9d8b1ac546bee164968ff61498863d2cd03b..75a9e5cb53dcfdf2e7f13c1bf7657381
          try {
              if (agentConfigManager) {
                  // 先读取当前配置进行验证
-@@ -1058,6 +1088,7 @@ function initialize(mainWindow, context) {
+@@ -1058,6 +1077,7 @@ function initialize(mainWindow, context) {
          }
      });
      ipcMain.handle('get-original-message-content', async (event, itemId, itemType, topicId, messageId) => {
@@ -1548,19 +1924,207 @@ index ac51e205aa08a3c575cb1fd79bc85c083cedd283..d400664b5d02bf87f4743aaa7de268c8
          return handler(event, ...args);
      });
  
+diff --git a/modules/ipc/topicLibraryHandlers.js b/modules/ipc/topicLibraryHandlers.js
+index 896f16c8586f90584b2c16ad68e471b1a8dbae7a..529239b8fa621eaed98985e386b09531a3e0f39f 100644
+--- a/modules/ipc/topicLibraryHandlers.js
++++ b/modules/ipc/topicLibraryHandlers.js
+@@ -88,7 +88,7 @@ function initializeTopicLibrary({ getMainWindow, agentDir, groupDir, userAvatarF
+         };
+         const result = itemType === 'agent'
+             ? await agentConfigManager.updateAgentConfig(itemId, async config => ({ ...config, ...await checkedChange(config) }))
+-            : await require('../../Groupmodules/groupchat').mutateGroupConfig(itemId, checkedChange);
++            : { success: false, error: 'group-chat-removed' };
+         if (!result.success) throw new Error(result.error || '话题配置保存失败');
+         if (kind === 'classification') return result.config;
+         const payload = { itemType, itemId, kind };
 diff --git a/modules/ipc/windowHandlers.js b/modules/ipc/windowHandlers.js
-index 29c4134b65c47a08df20c5c55821162df2818b15..a4b41ca059c18ad19996c4ac27d32d083aca822a 100644
+index 29c4134b65c47a08df20c5c55821162df2818b15..776f0b3d17a6e29dd3919a8d5333cdebc58ec769 100644
 --- a/modules/ipc/windowHandlers.js
 +++ b/modules/ipc/windowHandlers.js
-@@ -69,6 +69,8 @@ function initialize(mainWindow, openChildWindows, options = {}) {
-         return Boolean(desktopWindow && !desktopWindow.isDestroyed());
-     };
+@@ -64,11 +64,10 @@ function initialize(mainWindow, openChildWindows, options = {}) {
+         : () => false;
+ 
+     const getMainWindow = options.getMainWindow || (() => mainWindow);
+-    const isDesktopWindowAlive = () => {
+-        const desktopWindow = require('./desktopHandlers').getDesktopWindow();
+-        return Boolean(desktopWindow && !desktopWindow.isDestroyed());
+-    };
++    const isDesktopWindowAlive = typeof options?.isDesktopWindowAlive === 'function' ? options.isDesktopWindowAlive : () => false;
      const quitFromMainWindow = () => {
 +        // Daily Fold can veto quit while the last answer only exists in memory.
 +        if (options.deferHideUntilDrained === true) return app.quit();
          // Hide immediately while the existing before-quit cleanup runs.
          app.isQuitting = true;
          BrowserWindow.getAllWindows().forEach(w => {
+@@ -162,13 +161,7 @@ function initialize(mainWindow, openChildWindows, options = {}) {
+             // If it's the main window, check if the desktop window is alive.
+             // If so, hide the main window to tray instead of quitting.
+             if (win === mainWindow) {
+-                const desktopHandlers = require('./desktopHandlers');
+-                const desktopWindow = desktopHandlers.getDesktopWindow();
+-                if (desktopWindow && !desktopWindow.isDestroyed()) {
+-                    // 桌面窗口存在时，主窗口关闭 → 最小化到托盘
+-                    console.log('[WindowHandlers] Desktop window is active. Hiding main window to tray instead of quitting.');
+-                    win.hide();
+-                } else {
++                if (false) {
+                     // 桌面窗口不存在时，正常退出
+                     quitFromMainWindow();
+                 }
+@@ -370,127 +363,6 @@ function initialize(mainWindow, openChildWindows, options = {}) {
+         });
+     });
+ 
+-    ipcMain.on('open-forum-window', (_event) => {
+-        if (forumWindowInstance && !forumWindowInstance.isDestroyed()) {
+-            if (!forumWindowInstance.isVisible()) {
+-                forumWindowInstance.show();
+-            }
+-            forumWindowInstance.focus();
+-            return;
+-        }
+-
+-        const forumWindow = new BrowserWindow({
+-            width: 1200,
+-            height: 800,
+-            minWidth: 800,
+-            minHeight: 600,
+-            title: 'VCP 论坛',
+-            modal: false,
+-            frame: false,
+-            ...(process.platform === 'darwin' ? {} : { titleBarStyle: 'hidden' }),
+-            webPreferences: {
+-                preload: resolveAppPreload(app.getAppPath(), PRELOAD_ROLES.UTILITY),
+-                sandbox: false, // preloads/* 需要 require 本地模块，见 preloads/README.md
+-                contextIsolation: true,
+-                nodeIntegration: false,
+-            },
+-            icon: path.join(__dirname, '../../assets/icon.png'),
+-            show: false,
+-        });
+-
+-        forumWindowInstance = forumWindow;
+-
+-        forumWindow.setMenu(null);
+-
+-        const url = `file://${path.join(__dirname, '../../Forummodules/forum.html')}`;
+-        forumWindow.loadURL(url);
+-
+-        forumWindow.once('ready-to-show', () => {
+-            forumWindow.show();
+-        });
+-
+-        // Add to the list of open windows to receive theme updates
+-        openChildWindows.push(forumWindow);
+-
+-        forumWindow.on('close', (event) => {
+-            if (process.platform === 'darwin') {
+-                event.preventDefault();
+-                forumWindow.hide();
+-            }
+-        });
+-
+-        forumWindow.on('closed', () => {
+-            const index = openChildWindows.indexOf(forumWindow);
+-            if (index > -1) {
+-                openChildWindows.splice(index, 1);
+-            }
+-            forumWindowInstance = null;
+-        });
+-    });
+-
+-    ipcMain.on('open-memo-window', (_event) => {
+-        if (memoWindowInstance && !memoWindowInstance.isDestroyed()) {
+-            if (!memoWindowInstance.isVisible()) {
+-                memoWindowInstance.show();
+-            }
+-            memoWindowInstance.focus();
+-            return;
+-        }
+-
+-        const memoWindow = new BrowserWindow({
+-            width: 1200,
+-            height: 800,
+-            minWidth: 800,
+-            minHeight: 600,
+-            title: 'VCP Memo 中心',
+-            modal: false,
+-            frame: false,
+-            ...(process.platform === 'darwin' ? {} : { titleBarStyle: 'hidden' }),
+-            webPreferences: {
+-                preload: resolveAppPreload(app.getAppPath(), PRELOAD_ROLES.UTILITY),
+-                sandbox: false, // preloads/* 需要 require 本地模块，见 preloads/README.md
+-                contextIsolation: true,
+-                nodeIntegration: false,
+-            },
+-            icon: path.join(__dirname, '../../assets/icon.png'),
+-            show: false,
+-        });
+-
+-        memoWindowInstance = memoWindow;
+-
+-        memoWindow.setMenu(null);
+-
+-        const url = `file://${path.join(__dirname, '../../Memomodules/memo.html')}`;
+-        memoWindow.webContents.on('will-navigate', (navEvent, navigationUrl) => {
+-            if (typeof navigationUrl === 'string' && !navigationUrl.includes('Memomodules/memo.html') && !navigationUrl.includes('Memomodules\\memo.html')) {
+-                navEvent.preventDefault();
+-            }
+-        });
+-        memoWindow.loadURL(url);
+-
+-        memoWindow.once('ready-to-show', () => {
+-            memoWindow.show();
+-        });
+-
+-        // Add to the list of open windows to receive theme updates
+-        openChildWindows.push(memoWindow);
+-
+-        memoWindow.on('close', (event) => {
+-            if (process.platform === 'darwin') {
+-                event.preventDefault();
+-                memoWindow.hide();
+-            }
+-        });
+-
+-        memoWindow.on('closed', () => {
+-            const index = openChildWindows.indexOf(memoWindow);
+-            if (index > -1) {
+-                openChildWindows.splice(index, 1);
+-            }
+-        memoWindowInstance = null;
+-        });
+-    });
+-
+     ipcMain.on('open-log-window', (_event) => {
+         if (logWindowInstance && !logWindowInstance.isDestroyed()) {
+             if (!logWindowInstance.isVisible()) {
+diff --git a/modules/loom/VCPLoomManager.js b/modules/loom/VCPLoomManager.js
+index 0f25f022de1de9e68999c76b4c10d6eb716bbbf8..f893db5063951fd01bc9417bc1d1d7a8ec43c51d 100644
+--- a/modules/loom/VCPLoomManager.js
++++ b/modules/loom/VCPLoomManager.js
+@@ -2036,17 +2036,12 @@ class VCPLoomManager {
+         return null;
+     }
+ 
+-    async openSkillManagerInCanvas(instance = null) {
++    async openSkillManagerInCanvas(_instance = null) {
+         const skillsRoot = path.join(this.appDataRoot, 'LoomSkills');
+         await fs.ensureDir(skillsRoot);
+-        const canvasHandlers = require('../ipc/canvasHandlers');
+-        await canvasHandlers.createCanvasWindow({
+-            rootDir: skillsRoot,
+-            context: 'loom-skill',
+-            metadata: {
+-                appId: instance?.appId || null,
+-                title: 'Loom Skill',
+-            },
++        const { shell } = require('electron');
++        await shell.openPath(skillsRoot);
++        if (false) ({
+         });
+         return {
+             success: true,
 diff --git a/modules/messageRenderer.js b/modules/messageRenderer.js
 index 8ef98e99bce00bb3ddd0cf52559e2978541270fa..f04d5909cd272377883f81afb22661ae0a7133bc 100644
 --- a/modules/messageRenderer.js
@@ -2052,6 +2616,58 @@ index f5f9dcaacfcfe5544691adc1029f4277e65f8d8d..bff4aba2fefb7a0f742ac5ada09c2094
          menu.appendChild(copyOption);
          const ownerCommands = ownerWindow?.VCPContributions?.commands;
          for (const command of ownerCommands?.list(entry => entry.id.startsWith('message-menu.') && entry.label) || []) {
+diff --git a/modules/renderer/renderWorkerRuntime.js b/modules/renderer/renderWorkerRuntime.js
+index 1d7bb26f5d488c5eb6648b0d78b42a398de6433e..96a1c6eab3e94efd7111ba6211c73c1ab0378575 100644
+--- a/modules/renderer/renderWorkerRuntime.js
++++ b/modules/renderer/renderWorkerRuntime.js
+@@ -1,4 +1,3 @@
+-import '../../Flowlockmodules/flowlock-protocol.js';
+ import { Marked } from '../../node_modules/marked/lib/marked.esm.js';
+ import { applyMarkdownPolicy } from './markdownPolicy.js';
+ import { createRenderTemplateCompiler, extractTopicRiverQuote, renderTopicRiverQuote } from './renderTemplateCompiler.js';
+diff --git a/modules/renderer/sidePaneLauncherWiring.js b/modules/renderer/sidePaneLauncherWiring.js
+index b3dc71a3c714c2d0a64f7e5e8f071726679e99d6..9b5af72868d19d7f1aa25b69de24e45546499a7f 100644
+--- a/modules/renderer/sidePaneLauncherWiring.js
++++ b/modules/renderer/sidePaneLauncherWiring.js
+@@ -145,37 +145,7 @@ export function createSidePaneLauncherWiring({ doc, win, chatAPI, chatManager, u
+     win.addEventListener?.('vcp-agent-portrait-changed', onPortraitChanged);
+     subscriptions.add({ dispose: () => win.removeEventListener?.('vcp-agent-portrait-changed', onPortraitChanged) });
+ 
+-    const mijiaKind = 'mijia';
+-    const openMijiaTab = async () => {
+-        controller.setVisible(true);
+-        return controller.openTab({ kind: mijiaKind, id: 'side-pane-mijia', title: '米家',
+-            scopeMode: 'global', closable: true });
+-    };
+-    const unregisterMijia = controller.registerTabType({
+-        kind: mijiaKind, label: '米家', icon: 'home', searchHint: '米家 智能家居 设备',
+-        load: async () => {
+-            const { mountMijiaPanel } = await import('../../Mijiamodules/panel.js');
+-            return {
+-                mountTab(_tab, view) {
+-                    return mountMijiaPanel(view, chatAPI || win.electronAPI);
+-                },
+-            };
+-        },
+-    });
+-    subscriptions.add({ dispose: unregisterMijia });
+-    const openNewsTab = () => {
+-        controller.setVisible(true);
+-        return controller.openTab({ kind: 'news', id: 'side-pane-news', title: '新闻', scopeMode: 'global', closable: true });
+-    };
+-    subscriptions.add({ dispose: controller.registerTabType({
+-        kind: 'news', label: '新闻', icon: 'newspaper', searchHint: '新闻 今日热榜 热点',
+-        entry: { label: '新闻热点', order: 45, open: openNewsTab },
+-        load: async () => {
+-            const { mountNewsPanel } = await import('../../Newsmodules/panel.js');
+-            return { mountTab: (_tab, view) => mountNewsPanel(view, chatAPI || win.electronAPI, false, openNewsUrl) };
+-        },
+-    }) });
+-    const paneActions = new Map([['open-mijia-window', openMijiaTab], ['open-news-window', openNewsTab]]);
++    const paneActions = new Map();
+ 
+     // 「应用」列表复用托盘目录，米家在右侧工作区内打开。
+     // 应用页和「推荐」各自一套动态图标，重画一处不会把另一处的画布停掉
 diff --git a/modules/renderer/streamIslandGate.js b/modules/renderer/streamIslandGate.js
 index 66a76057ac89b672acb77a4075dbfdce08b666dc..b395a99e80431b5d88f31d627b1b988ac64f20b3 100644
 --- a/modules/renderer/streamIslandGate.js
@@ -2483,6 +3099,29 @@ index 0bb4ec88ecc2609e116d445c194a14eeee8c05eb..73d1ce660f8d022a33dac1e7b917dfc6
      normalizeHash,
      normalizePathKey,
      extractHashFromAttachment,
+diff --git a/modules/services/chatCoreEffects.js b/modules/services/chatCoreEffects.js
+index 4f5879965fc982e08519e60a7ab5118645b186df..c912f6e516750c893835d15a131a74cd1dfe86b6 100644
+--- a/modules/services/chatCoreEffects.js
++++ b/modules/services/chatCoreEffects.js
+@@ -21,16 +21,15 @@ function usageOf(turn, message) {
+ 
+ /** 调用记录与心情共用一个句柄：请求发出时开始，回复的分片与结局都喂给它。 */
+ function beginTrackedCall({ id, context, body }) {
+-    const { observeAgentMood, teeCall } = require('../agentMood');
+     const { messages, ...params } = body;
+-    return teeCall(beginTrajectoryCall({
++    return beginTrajectoryCall({
+         sessionKey: sessionKeyFromContext(context),
+         requestId: id,
+         source: sourceFromContext(context),
+         model: body.model,
+         params,
+         messages,
+-    }), observeAgentMood({ context, messages, messageId: id }));
++    });
+ }
+ 
+ /** 群成员的一次请求只进调用记录（旧行为）：不观察心情，参数只记这三项。 */
 diff --git a/modules/services/chatCoreHost.js b/modules/services/chatCoreHost.js
 index a50ab3227882a6bfcc09498c18d9df1652165216..dbfde80b1b1e0bf708df9d1cf6f8c9f951c0f998 100644
 --- a/modules/services/chatCoreHost.js
@@ -2616,6 +3255,19 @@ index a50ab3227882a6bfcc09498c18d9df1652165216..dbfde80b1b1e0bf708df9d1cf6f8c9f9
          },
          state: serviceStateNow,
          stop() { stopped = true; controller?.abort(); runtime?.stop(); },
+diff --git a/modules/services/chatCoreMaterials.js b/modules/services/chatCoreMaterials.js
+index 5ffbef31f4a8a4f3164f7ad803b873b842876afe..8f028dda0b026582f5d1e9b779bff543daed314a 100644
+--- a/modules/services/chatCoreMaterials.js
++++ b/modules/services/chatCoreMaterials.js
+@@ -15,7 +15,7 @@ function mainSources() {
+         liveReference: attachment => require('../fileManager').readLiveReferenceSnapshot(attachment),
+         conversation: owner => require('./conversationContext').resolve(owner),
+         workspace: (text, snapshot) => require('../ipc/workspaceHandlers').expandPlaceholders(text, snapshot),
+-        canvas: () => require('../ipc/canvasHandlers').handleGetLatestCanvasContent(),
++        canvas: async () => ({ error: 'Canvas window is not open.' }),
+         sanitize: (text, keepThoughtChains) => require('../contextSanitizer').sanitizeContent(text, keepThoughtChains),
+     };
+ }
 diff --git a/modules/services/chatDataService/client.js b/modules/services/chatDataService/client.js
 index 86215480219975ebbf9da5d6bef823fa1cae073c..bb5ba18d78f9801a13d3f100423997df999ec4c2 100644
 --- a/modules/services/chatDataService/client.js
@@ -2848,6 +3500,75 @@ index 972cccf75dd5f2bfdb67a4cc314f1895577ecbe0..2c0a53bca6b92f6729744b0c277f51e5
      // 协议号相同的旧程序没有聊天核心：握手里没有窗口订阅视图用的只读令牌。当作就绪的话，窗口永远订阅不上，却没有任何说明。
      if (typeof handshake.viewToken !== 'string' || !handshake.viewToken) {
          throw new ChatDataServiceError('VCP-CDS runtime has no chat core (handshake lacks viewToken).', {
+diff --git a/modules/services/chatReplyFinish.js b/modules/services/chatReplyFinish.js
+index ab30ece47daaa33198c70c7ce1e95ce96d9da2ed..e1b1b801b94bc96bc2b617f601988fbb6720d915 100644
+--- a/modules/services/chatReplyFinish.js
++++ b/modules/services/chatReplyFinish.js
+@@ -84,7 +84,7 @@ function createChatReplyFinish({ core, ledger, flowlock, autoTitle, notify, read
+                 effects.push(guarded('auto title failed', () => autoTitle.attempt({ agentId, topicId })).then(() => record('title')));
+             }
+         }
+-        if (!began.has('flowlock')) effects.push(guarded('flowlock failed', () => flowlock.settle(outcome)).then(() => record('flowlock')));
++        if (flowlock?.settle && !began.has('flowlock')) effects.push(guarded('flowlock failed', () => flowlock.settle(outcome)).then(() => record('flowlock')));
+         await Promise.all(effects);
+         await ledger.complete(id).catch(failure => logger.error('[ChatReplyFinish] ledger write failed (complete)', failure));
+     }
+@@ -140,17 +140,14 @@ function createChatReplyFinish({ core, ledger, flowlock, autoTitle, notify, read
+  * 所有依赖由 main.js 给出，这里只负责把它们接起来。
+  */
+ function installChatReplyFinish({
+-    ipcMain, core, getWindow, dataRoot, USER_DATA_DIR, AGENT_DIR, projectRoot,
++    core, getWindow, dataRoot, projectRoot,
+     agentConfigManager, historyMutationQueue, settingsManager, logger = console,
+ }) {
+     const path = require('path');
+     const { createReplyEffectsLedger } = require('./replyEffectsLedger');
+-    const { createFlowlockClaims } = require('./flowlockClaims');
+-    const { createFlowlockService } = require('./flowlockService');
+     const { createTopicAutoTitle } = require('./topicAutoTitle');
+     const { createAgentTopicTitleSaver } = require('./agentTopicTitle');
+     const { createDesktopTaskNotificationService, createReplyOutcomeNotifier } = require('./desktopTaskNotification');
+-    const { registerFlowlockIpc } = require('../ipc/flowlockHandlers');
+ 
+     const liveContents = () => {
+         const contents = getWindow()?.webContents;
+@@ -161,24 +158,14 @@ function installChatReplyFinish({
+     const readAgentConfig = agentId => agentConfigManager.readAgentConfig(agentId);
+     const readHistory = topic => historyMutationQueue.read({ itemId: topic.ownerId, itemType: topic.ownerType, topicId: topic.topicId });
+ 
+-    const flowlock = createFlowlockService({
+-        submit: (topic, prompt, receipt) => core.command('submit', {
+-            topic, trigger: 'reply', prompt, immediate: true, ...(receipt ? { receipt } : {}),
+-        }),
+-        claims: createFlowlockClaims({ agentConfigManager, historyMutationQueue, USER_DATA_DIR, AGENT_DIR, getChatCore: () => core }),
+-        readSettings, readAgentConfig,
+-        readHistory: (agentId, topicId) => readHistory({ ownerType: 'agent', ownerId: agentId, topicId }),
+-        parse: require('../../Flowlockmodules/flowlock-protocol').parse,
+-        publish: event => send('flowlock:event', event),
+-        logger,
+-    });
++    const flowlock = { settle: async () => {}, dispose: () => {} };
+     const finish = createChatReplyFinish({
+         core, flowlock, readHistory, send, logger,
+         ledger: createReplyEffectsLedger({ file: path.join(dataRoot, 'ChatCoreEffects', 'ledger.json'), logger }),
+         autoTitle: createTopicAutoTitle({
+             readAgentConfig, readSettings,
+             readHistory: (agentId, topicId) => readHistory({ ownerType: 'agent', ownerId: agentId, topicId }),
+-            generate: (...args) => require('../../Groupmodules/topicTitleManager').generateTitleFromAI(...args),
++            generate: (...args) => require('./topicTitleManager').generateTitleFromAI(...args),
+             saveTitle: createAgentTopicTitleSaver({ agentConfigManager }),
+             logger,
+         }),
+@@ -187,9 +174,6 @@ function installChatReplyFinish({
+             getAgentConfig: readAgentConfig,
+         }),
+     });
+-    registerFlowlockIpc({ ipcMain, flowlock, finish, getWindow });
+-    // 上次留下、还没认领的派工请求：启动后认领一次（以前靠窗口每次载入时做）。
+-    void flowlock.recoverPendingRequests().catch(error => logger.error('[Flowlock] Failed to recover pending requests:', error));
+     return { finish, flowlock };
+ }
+ 
 diff --git a/modules/services/composerDraftStore.js b/modules/services/composerDraftStore.js
 index f5e529f71ea1d5f9f0c6267e36e9b6bbdb4a0472..23e632aa1025f86ed663f4d41e20a4b2feefb4b4 100644
 --- a/modules/services/composerDraftStore.js
@@ -3039,7 +3760,7 @@ index 5956513d522d7b3b563b9efd66db73702587d2c1..ca75f36288981e418cefb345bd8a79ea
          if (typeof transform !== 'function') {
              throw new TypeError('History mutation requires a transform');
 diff --git a/modules/services/topicArchiveHost.js b/modules/services/topicArchiveHost.js
-index 66d79fa920623ae812deaf9862e15e919b8bf94e..cca03fd5e645096c7c769e4c4d1d02d20d8f6d32 100644
+index 66d79fa920623ae812deaf9862e15e919b8bf94e..5d4047a3efb056079a2323fa44a791b377f5bd78 100644
 --- a/modules/services/topicArchiveHost.js
 +++ b/modules/services/topicArchiveHost.js
 @@ -47,7 +47,11 @@ function createTopicArchiveHost({ agentDir, groupDir, agentConfigManager, runGro
@@ -3055,6 +3776,41 @@ index 66d79fa920623ae812deaf9862e15e919b8bf94e..cca03fd5e645096c7c769e4c4d1d02d2
      });
      async function recoverPending() {
          const recovered = [];
+@@ -80,4 +84,33 @@ function createTopicArchiveHost({ agentDir, groupDir, agentConfigManager, runGro
+     return { move: transaction.move, recoverPending };
+ }
+ 
+-module.exports = { createTopicArchiveHost };
++
++const archiveFences = new Map();
++function getArchiveFence(appDataPath) {
++    const resolved = path.resolve(appDataPath);
++    const key = process.platform === 'win32' ? resolved.toLowerCase() : resolved;
++    if (archiveFences.has(key)) return archiveFences.get(key);
++    let activeSync = 0;
++    let archive = null;
++    const fence = {
++        async runSync(operation) {
++            while (archive) await archive;
++            activeSync++;
++            try { return await operation(); }
++            finally { activeSync--; }
++        },
++        async withExclusiveArchive(_scope, operation) {
++            if (activeSync || archive) {
++                throw Object.assign(new Error('桌面同步正在处理数据，请稍后重试归档'), { code: 'TOPIC_ARCHIVE_SYNC_BUSY' });
++            }
++            let release;
++            archive = new Promise(resolve => { release = resolve; });
++            try { return await operation(); }
++            finally { archive = null; release(); }
++        },
++    };
++    archiveFences.set(key, fence);
++    return fence;
++}
++
++module.exports = { createTopicArchiveHost, getArchiveFence };
 diff --git a/modules/services/topicLibraryQuery.js b/modules/services/topicLibraryQuery.js
 index f06bd8e3cfd2ac5fef6688d6a0c802a2ae973a49..43464eb2d0940eb0275ec471eeb82aae9c36575b 100644
 --- a/modules/services/topicLibraryQuery.js
@@ -3104,11 +3860,59 @@ index 12928f15fc25e91fd5a6e12844e9f43cb0c30970..369df006b3553636fc8da7afa57360b8
          if (!message?.id || !['user', 'assistant'].includes(message.role)) {
              throw new TypeError('Message id and role required');
          }
+diff --git a/modules/services/windowPinService.js b/modules/services/windowPinService.js
+index 8df3e73649c4a50f5110265073e1dbaca64bc9ee..ad173c5395c177711c925214a62aad4a712cb4ad 100644
+--- a/modules/services/windowPinService.js
++++ b/modules/services/windowPinService.js
+@@ -416,11 +416,7 @@ function isExcludedWindow(win, mainWindow) {
+ 		if (mainWindow && win === mainWindow) return true;
+ 		if (typeof win.isModal === "function" && win.isModal()) return true;
+ 
+-		try {
+-			const desktopHandlers = require("../ipc/desktopHandlers");
+-			const desktopWin = desktopHandlers.getDesktopWindow?.();
+-			if (desktopWin && win === desktopWin) return true;
+-		} catch (_) {}
++
+ 
+ 		const url = win.webContents?.getURL?.() || "";
+ 		if (
+diff --git a/modules/shared/embeddedAppAllowlist.js b/modules/shared/embeddedAppAllowlist.js
+index fb433794ee24a513dcf923a6075e49797bc1e87b..17a0b0dc3dad2965520d759bb549a81405d895ed 100644
+--- a/modules/shared/embeddedAppAllowlist.js
++++ b/modules/shared/embeddedAppAllowlist.js
+@@ -8,17 +8,9 @@
+     // standalone launch actions; Main uses this projection only to validate
+     // which local pages may run inside a WebContentsView.
+     const entries = Object.freeze([
+-        { action: 'open-notes-window', page: 'Notemodules/notes.html' },
+-        { action: 'open-note-mini-window', page: 'Notemodules/notemini.html' },
+         { action: 'open-translator-window', page: 'Translatormodules/translator.html' },
+-        { action: 'open-memo-window', page: 'Memomodules/memo.html' },
+-        { action: 'open-forum-window', page: 'Forummodules/forum.html' },
+         { action: 'open-log-window', page: 'Logmodules/log.html' },
+         { action: 'open-themes-window', page: 'Themesmodules/themes.html' },
+-        { action: 'open-task-window', page: 'Agenttaskmodules/task.html' },
+-        { action: 'open-game-window', page: 'Gamemodules/game.html' },
+-        { action: 'open-plugin-manager-window', page: 'PluginManagerModules/plugin-manager.html' },
+-        { action: 'open-project-forge-window', page: 'ProjectForgemodules/projectforge.html' },
+     ].map(Object.freeze));
+     const byAction = new Map(entries.map(entry => [entry.action, entry]));
+     return Object.freeze({
 diff --git a/modules/trayManager.js b/modules/trayManager.js
-index 21fae647c17630ea270391f47f33b23154e82758..731d59b21274950ad060c84bfeb26188f9c1c257 100644
+index 21fae647c17630ea270391f47f33b23154e82758..3c890fdd3b8f3e89503dacd3c889a7d18b08d590 100644
 --- a/modules/trayManager.js
 +++ b/modules/trayManager.js
-@@ -492,17 +492,35 @@ const trayManager = (function () {
+@@ -13,7 +13,7 @@ const trayManager = (function () {
+     const desktopApi = window.chatAPI || window.electronAPI;
+ 
+     // 常用应用 ID 列表（默认 4 个）
+-    let pinnedAppIds = ['vchat-app-translator', 'vchat-app-notes', 'vchat-app-music', 'vchat-app-canvas'];
++    let pinnedAppIds = ['vchat-app-loom-manager', 'vchat-app-topic-library', 'vchat-app-translator', 'vchat-app-themes'];
+     const pinnedListeners = new Set();
+     let outsideClickListenerBound = false;
+     let outsideClickBindTimer = null;
+@@ -492,17 +492,29 @@ const trayManager = (function () {
      }
  
      const isEmbeddable = app => window.VCPEmbeddedAppAllowlist?.isEmbeddable?.(app.action) === true;
@@ -3116,18 +3920,12 @@ index 21fae647c17630ea270391f47f33b23154e82758..731d59b21274950ad060c84bfeb26188
 +        'vchat-app-main',
 +        'vchat-app-loom-manager',
 +        'vchat-app-translator',
-+        'vchat-app-notes',
-+        'vchat-app-note-mini',
 +        'vchat-app-topic-library',
 +        'vchat-app-themes',
-+        'vchat-app-project-forge',
 +        'vchat-app-terminal',
 +        'vchat-app-log',
 +    ]);
-+    const isFoldMinimal = () => globalThis.document?.documentElement?.dataset?.vcpFoldMinimal === 'true';
-+    const activeApps = () => (isFoldMinimal()
-+        ? VCHAT_APPS.filter(app => FOLD_MINIMAL_APP_IDS.has(app.id))
-+        : VCHAT_APPS);
++    const activeApps = () => VCHAT_APPS.filter(app => FOLD_MINIMAL_APP_IDS.has(app.id));
  
      return {
          init: init,
@@ -4366,10 +5164,10 @@ index 74422b1748561967c967b8bec6c172b430f06bc4..5f56922bdc8f63e3801b6b9c32102bc2
        "version": "5.0.0",
        "resolved": "https://registry.npmjs.org/w3c-xmlserializer/-/w3c-xmlserializer-5.0.0.tgz",
 diff --git a/package.json b/package.json
-index 8a9387c36fd3096043b09f2a19a73c49b95a7268..359a61c495972f8ee6679ebdd7bbfb655777b3d0 100644
+index 8a9387c36fd3096043b09f2a19a73c49b95a7268..4903c57779f58cf960dec954613c895a65e9f4df 100644
 --- a/package.json
 +++ b/package.json
-@@ -3,8 +3,12 @@
+@@ -3,107 +3,16 @@
    "version": "1.0.0",
    "description": "一个为VCP服务器打造的AI聊天桌面客户端",
    "main": "main.js",
@@ -4380,13 +5178,240 @@ index 8a9387c36fd3096043b09f2a19a73c49b95a7268..359a61c495972f8ee6679ebdd7bbfb65
      "postinstall": "node scripts/app-features.cjs install",
 +    "verify:fold": "node modules/fold/verify-workspace.mjs",
      "start": "electron .",
-     "sovits5cppmanager": "node sovits5cppmanager/server.js",
-     "doctor": "node scripts/vcpchat-doctor.mjs",
+-    "sovits5cppmanager": "node sovits5cppmanager/server.js",
+-    "doctor": "node scripts/vcpchat-doctor.mjs",
+-    "start:managed": "node scripts/vcpchat-dev-launcher.mjs",
+-    "vcpchat": "node scripts/vcpchat.mjs",
+-    "vcpchat:ui": "node scripts/vcpchat-recovery-ui.mjs",
+-    "bootstrap": "node scripts/vcpchat-bootstrap.mjs",
+-    "repair:managed": "node scripts/vcpchat-repair.mjs",
+-    "start:recovery": "node scripts/vcpchat-recovery-ui.mjs",
+-    "installer:dev": "npm --prefix apps/bootstrap-installer run tauri:dev",
+-    "installer:typecheck": "npm --prefix apps/bootstrap-installer run typecheck",
+-    "installer:build": "npm --prefix apps/bootstrap-installer run tauri:build",
+-    "installer:portable": "node scripts/package-portable-installer.mjs",
+-    "check:release-surface": "node scripts/check-release-surface.mjs",
+-    "test:installer-contract": "node --test tests/vcpchat-installer-contract.test.mjs tests/vcpchat-installer-git-update.test.mjs",
+-    "verify:runtime-closure": "node scripts/vcpchat-runtime-closure.mjs --json",
+-    "test:packed-install": "node scripts/vcpchat-packed-smoke.mjs",
+-    "update:managed": "node scripts/vcpchat-update.mjs",
+-    "evidence:managed": "node scripts/vcpchat-release-evidence.mjs",
+-    "start:desktop": "electron . --desktop-only",
+-    "start:rag-observer": "electron . --rag-observer-only",
+-    "build": "node rust_chat_data_service/build-runtime.js && node rust_voice_input_engine/build-runtime.js && node rust_projectforge_indexer/build-runtime.js && npm run build:shield && npm run build:visibility",
+-    "build:visibility": "node rust_visibility/build-runtime.js",
+-    "test:desktop-visibility": "node -e \"require('node:child_process').execFileSync(require('electron'),['--disable-gpu','--disable-direct-composition','tests/fixtures/desktop-visibility-smoke.cjs'],{stdio:'inherit'})\"",
+     "build:shield": "node rust_loom_shield/build-runtime.js",
+-    "test:shield": "node -e \"require('node:child_process').execFileSync(require('electron'),['tests/loom-shield.electron.cjs'],{stdio:'inherit'})\"",
+-    "build:pf-indexer": "node rust_projectforge_indexer/build-runtime.js",
+-    "test:voice-input-parser": "cargo test --manifest-path rust_voice_input_engine/Cargo.toml --locked",
+-    "test:voice-input": "npm run test:voice-input-parser && node --test tests/voice-input-engine.test.js",
+-    "test:pf-indexer": "cargo test --manifest-path rust_projectforge_indexer/Cargo.toml --locked",
+-    "test:pf-service": "node scripts/test-projectforge-service.cjs",
+-    "check:pf-indexer:clippy": "cargo clippy --manifest-path rust_projectforge_indexer/Cargo.toml --locked --all-targets -- -D warnings",
+-    "check:uiux:artifacts": "node scripts/check-uiux-artifacts.mjs",
+-    "check:uiux": "npm run check:uiux:artifacts && npm run test:uiux && node --test tests/settings-schema-render.test.mjs tests/settings-value-golden.test.mjs tests/global-settings-save.test.mjs",
+-    "build:uiux": "npm run check:uiux:artifacts",
+-    "test:uiux": "node --test tests/uiux-theme-presenter.test.mjs tests/uiux-settings-adapter.test.mjs tests/uiux-primitives.test.mjs tests/uiux-dom-renderer.test.mjs tests/uiux-service-registry.test.mjs tests/uiux-rust-assistant-adapter.test.mjs tests/uiux-forum-config-adapter.test.mjs tests/uiux-assistant-runtime-adapter.test.mjs tests/uiux-settings-css-parts.test.mjs tests/uiux-settings-bridge-modules.test.mjs",
+-    "check:settings-ownership": "node scripts/check-global-settings-section-ownership.mjs",
+-    "audit:settings-layout": "node scripts/audit-settings-layout.mjs --shots",
+-    "test:sidebar:electron": "node scripts/test-settings-sidebar-parity-electron.mjs",
+-    "lint:ui-system": "stylelint \"styles/ui-system/**/*.css\" --config stylelint.ui-system.config.cjs",
+-    "guard:design-subtraction": "node scripts/check-design-system-boundary.mjs",
+-    "guard:classic-parity": "node scripts/check-classic-parity.mjs",
+-    "guard:classic-retirement": "node scripts/check-classic-retirement-boundary.mjs",
+-    "guard:next-delta": "node scripts/check-next-delta-contract.mjs",
+-    "guard:chat-kernel-consumers": "node scripts/check-chat-kernel-consumers.mjs",
+-    "guard:ui-interaction": "node scripts/check-ui-interaction-inventory.mjs",
+-    "guard:ui-async-state": "node scripts/check-ui-async-state-matrix.mjs",
+-    "guard:ui-task-journeys": "node scripts/check-ui-task-journeys.mjs",
+-    "guard:theme-provenance": "node scripts/check-theme-provenance.mjs",
+-    "test:chat-kernel": "node --test tests/chat-*.test.mjs tests/content-*.test.mjs tests/stream-*.test.mjs tests/main-chat-*.test.mjs tests/topic-selection-readiness.test.mjs tests/owned-preload-subscription.test.mjs tests/stream-transient-history.test.mjs tests/lifecycle-scope.test.js tests/lifecycle-inspector.test.js tests/chat-manager-selection-race.test.js tests/history-watcher-lease-manager.test.js tests/message-edit-watcher-failure.test.js tests/stream-manager-terminal-cleanup.test.js tests/ui-helper-chat-scroll-follow.test.js tests/diagnostics-snapshot.test.js tests/stability-log.test.js tests/launch-marks.test.js tests/main-window-background-throttling.test.mjs",
+-    "build:chat-event-graph": "node scripts/build-chat-event-graph.mjs",
+-    "test:features": "node scripts/app-features.cjs test",
+-    "check:chat-contracts": "node scripts/check-chat-contracts.mjs",
+-    "check:artifact-plane": "node scripts/check-artifact-plane.mjs",
+-    "test:built-artifact-smoke": "node scripts/test-built-artifact-smoke.mjs",
+-    "test:side-pane": "node --test tests/powershell-output-boundaries.test.js tests/side-pane-*.test.mjs tests/side-chat-*.test.mjs tests/side-browser-address.test.mjs tests/side-plan-revert-confirmation.test.mjs tests/sidebar-resizer-lifecycle.test.mjs tests/conversation-status-panel.test.mjs tests/domain-activator.test.js tests/browser-handlers.test.js tests/git-service.test.js tests/git-watcher.test.js tests/git-file-diff.test.mjs tests/git-changes-source.test.mjs tests/git-workspace-source.test.mjs",
+-    "test:workbench": "node --test tests/git-mutation-outcome.test.js tests/side-plan-revert-record-failure.test.cjs tests/source-service.test.js tests/main-chat-send-owner.test.mjs tests/notification-renderer-lifecycle.test.mjs tests/dom-listener-owner.test.mjs tests/terminal-cd-command.test.js tests/workspace-handlers-sender.test.js tests/side-pane-ipc-sender.test.js tests/side-chat-core.test.mjs tests/side-chat-edit-save.test.mjs tests/history-mutation-queue.test.cjs tests/conversation-current-source.test.mjs tests/conversation-scope.test.mjs tests/conversation-status-races.test.mjs tests/design-system-boundary.test.mjs tests/group-chat-url.test.js tests/group-stream-watchdog.test.js tests/line-diff-budget.test.mjs tests/main-composer-commands.test.mjs tests/message-file-changes-projectforge.test.mjs tests/message-file-changes.test.mjs tests/messenger-presentation.test.mjs tests/model-trajectory-handlers.test.js tests/model-trajectory-model.test.mjs tests/model-trajectory-recorder.test.js tests/notification-center.test.js tests/popover-window-blur.test.mjs tests/projectforge-changes-source.test.mjs tests/selection-reference.test.mjs tests/shared-source.test.mjs tests/source-handlers-sender.test.js tests/state-subscriptions.test.js tests/terminal-command-run-watch.test.js tests/terminal-native-helper.test.js tests/terminal-package-closure.test.js tests/tool-approval-card-enhancement.test.mjs tests/tool-presentation-settings.test.cjs tests/tool-presentation.test.mjs tests/message-renderer-tool-cards.test.mjs tests/tool-request-malformed-marker.test.mjs",
+-    "check:chat-evidence": "node scripts/check-chat-evidence.mjs",
+-    "check:chat-release-evidence": "node scripts/check-chat-release-evidence.mjs",
+-    "write:chat-evidence-manifest": "node scripts/write-chat-evidence-manifest.mjs",
+-    "test:chat-evidence-manifest": "node scripts/test-chat-evidence-manifest.mjs",
+-    "test:facade-registry-invalid": "node scripts/test-facade-registry-invalid.mjs",
+-    "test:artifact-plane-invalid": "node scripts/test-artifact-plane-invalid.mjs",
+-    "test:packaged-artifact-smoke": "node scripts/test-packaged-artifact-smoke.mjs",
+-    "test:packaged-artifact-invalid": "node scripts/test-packaged-artifact-invalid.mjs",
+-    "guard:ui-system": "node scripts/check-ui-system.mjs && node scripts/check-vcpui-consumers.mjs",
+-    "check:ui-applications": "node scripts/check-ui-applications.mjs && node scripts/test-page-runtime.mjs",
+-    "pack:check": "npm run vendor:webawesome:check && node scripts/check-webawesome-pack.mjs",
+-    "vendor:webawesome:report": "node scripts/build-webawesome-runtime.mjs",
+-    "vendor:webawesome:check": "node scripts/build-webawesome-runtime.mjs --check vendor/webawesome-runtime",
+-    "test:ui-system": "node scripts/test-ui-system.mjs && node --test tests/performance-recorder.test.js tests/embedded-app-security.test.js tests/overlay-coordinator.test.js tests/embedded-app-controller.test.js tests/app-tab-host.test.js tests/assistant-search-controller.test.js tests/account-menu-controller.test.js tests/escape-dispatcher.test.js tests/notification-menu-controller.test.js tests/notification-tool-approval-events.test.js tests/host-hooks.test.js tests/launchpad-controller.test.js tests/creation-controller.test.js tests/global-settings-save.test.mjs tests/task-handle.test.js tests/sender-task-registry.test.js tests/contribution-registry.test.js tests/state-channel.test.js tests/state-authority.test.js tests/settlement.test.js tests/surface-controller.test.js tests/lifecycle-inspector.test.js tests/main-chat-sequence-model.test.js tests/chat-manager-selection-race.test.js tests/history-watcher-lease-manager.test.js tests/message-edit-watcher-failure.test.js tests/stream-manager-terminal-cleanup.test.js tests/theme-handlers.test.js",
+-    "test:dedicated-preload": "node scripts/test-dedicated-preload-electron.mjs",
+-    "smoke:side-pane": "node scripts/smoke-side-pane-e2e.mjs",
+-    "test:bootstrap": "node --test tests/vcpchat-bootstrap.test.mjs tests/vcpchat-managed-bootstrap-m3-m8.test.mjs tests/vcpchat-platform-boundary.test.mjs",
+-    "test:launchpad-icons": "node --test tests/launchpad-icons.test.js tests/launchpad-controller.test.js",
+-    "test:next-ui-empty-state": "node scripts/test-next-ui-empty-state.mjs",
+-    "test:ui-motion-contract": "node scripts/test-ui-motion-contract.mjs",
+-    "check:ui-system": "npm run guard:design-subtraction && npm run guard:classic-parity && npm run guard:classic-retirement && npm run guard:next-delta && npm run guard:ui-interaction && npm run guard:ui-async-state && npm run guard:ui-task-journeys && npm run guard:theme-provenance && npm run test:ui-motion-contract && node --check modules/ui-system/lifecycle-scope.js && node --check VCPDistributedServer/frontend-plugin-loader.js && node --check modules/ui-system/component-manifest.js && node --check modules/ui-system/vcp-ui.js && node --check modules/ui-system/webawesome-runtime-manifest.js && node --check modules/ui-system/webawesome-adapter.js && node --check modules/ui-system/appearance-engine.js && node --check modules/ui-system/appearance-studio.js && node --check modules/ui-system/next-ui-apps.js && node --check modules/ui-system/component-showcase.js && node --check modules/ui-system/webawesome-comparison.js && node --check modules/topTabManager.js && npm run lint:ui-system && npm run guard:ui-system && npm run check:ui-applications && npm run test:ui-system && npm run test:appearance-engine && npm run test:appearance-studio && node scripts/test-next-ui-tab-lifecycle.mjs && node scripts/test-webawesome-adapter.mjs && node --test tests/lifecycle-scope.test.js tests/next-ui-registries.test.mjs tests/topic-list-mode-lifecycle.test.js tests/topic-list-load-robustness.test.js tests/settings-unsaved-indicator.test.mjs tests/settings-agent-draft-retention.test.mjs tests/sidebar-resizer-lifecycle.test.mjs tests/topic-list-keyboard.test.js tests/item-list-behavior.test.js tests/settings-select-projection-forms.test.mjs tests/settings-mimo-slot-lifecycle.test.mjs tests/side-chat-message-keyboard.test.mjs tests/side-pane-screen-reader-names.test.mjs tests/settings-section-a11y.test.mjs && npm run test:bootstrap",
+-    "test:appearance-engine": "node scripts/test-appearance-engine.mjs",
+-    "test:appearance-studio": "node scripts/test-appearance-studio.mjs",
+-    "test:vcp-ui-select-proxy": "node scripts/test-vcp-ui-select-proxy.mjs",
+-    "test:electron-ui-apps": "node scripts/test-electron-ui-apps-smoke.mjs",
+-    "test:settings-wa-electron": "node --test tests/settings-autosave-electron.test.mjs && node scripts/test-settings-wa-electron.mjs",
+-    "test:electron-lifecycle-stress": "node scripts/test-electron-lifecycle-stress.mjs",
+-    "test:electron-main-chat-sequences": "node scripts/test-electron-main-chat-sequences.mjs",
+-    "test:windows-matrix": "node scripts/test-electron-windows-matrix.mjs",
+-    "test:manual-soak": "node scripts/test-electron-manual-soak.mjs",
+-    "test:electron-stability": "npm run test:electron-ui-apps && npm run test:electron-main-chat-sequences && npm run test:electron-lifecycle-stress",
+-    "pack": "npm run build && node scripts/app-features.cjs package && electron-builder --dir",
+-    "dist": "npm run build && node scripts/app-features.cjs package && electron-builder",
+-    "test:mobile-sync": "node --test tests/mobile-sync-protocol.test.js tests/mobile-sync-error-contract.test.js tests/mobile-sync-central-adapter.test.js tests/mobile-sync-canonical.test.js tests/mobile-sync-failure-contract.test.js tests/mobile-sync-sqlite-delete.test.js tests/mobile-sync-streaming.test.js tests/mobile-sync-degraded-mode.test.js tests/mobile-sync-package.test.js",
+     "test:cds": "cargo test --manifest-path rust_chat_data_service/Cargo.toml --locked",
+-    "check:cds:fmt": "cargo fmt --manifest-path rust_chat_data_service/Cargo.toml -- --check",
+-    "check:cds:clippy": "cargo clippy --manifest-path rust_chat_data_service/Cargo.toml --locked --all-targets -- -D warnings",
+-    "test": "node scripts/run-all-tests.mjs",
+-    "test:music": "node scripts/test-music.mjs",
+-    "check:music": "node scripts/music-arch.mjs check",
+-    "music:context": "node scripts/music-arch.mjs context",
+-    "verify:development": "npm test && npm run check:ui-system && npm run check:chat-evidence && npm run check:settings-ownership && npm run check:uiux:artifacts && npm run check:release-surface && npm run guard:chat-kernel-consumers && npm run test:dedicated-preload && npm run test:voice-input-parser"
++    "test": "node --test modules/fold/test/*.test.mjs tests/fold-*.test.mjs"
+   },
+   "keywords": [
+     "VCP",
+@@ -181,118 +90,5 @@
+   },
+   "optionalDependencies": {
+     "electron-edge-js": "^44.0.0"
+-  },
+-  "build": {
+-    "appId": "com.vcp.chatdesktop",
+-    "productName": "VCP聊天客户端",
+-    "asarUnpack": [
+-      "Desktopmodules/bin/win32-x64/vcp_visibility.exe",
+-      "rust_loom_shield/shield.node",
+-      "modules/services/chatDataService/bin/**/*",
+-      "audio_engine/**/*",
+-      "rust_assistant_engine/runtime/**/*",
+-      "rust_voice_input_engine/runtime/**/*",
+-      "node_modules/node-pty/**/*",
+-      "node_modules/pdf-poppler/lib/{win,osx}/**/*",
+-      "node_modules/sherpa-onnx-node/**/*",
+-      "node_modules/sherpa-onnx-win-x64/**/*",
+-      "node_modules/sherpa-onnx-darwin-arm64/**/*",
+-      "node_modules/sherpa-onnx-darwin-x64/**/*",
+-      "node_modules/sherpa-onnx-linux-arm64/**/*",
+-      "node_modules/sherpa-onnx-linux-x64/**/*",
+-      "modules/voice/localStt/sttWorker.js",
+-      "modules/deskpet/wake/kwsWorker.js",
+-      "VCPDistributedServer/Plugin/PowerShellExecutor/AdminConfirm.py",
+-      "Mijiamodules/mijia_bridge.py",
+-      "Mijiamodules/capabilities.json",
+-      "VCPDistributedServer/Plugin/ProjectForge/**/*",
+-      "VCPDistributedServer/shared/**/*"
+-    ],
+-    "files": [
+-      "rust_loom_shield/shield.node",
+-      "Loommodules/**/*",
+-      "main.js",
+-      "preload.js",
+-      "preloads/**/*",
+-      "renderer.js",
+-      "main.html",
+-      "bootstrap/**/*",
+-      "audio_engine/**/*",
+-      "image-viewer.html",
+-      "text-viewer.html",
+-      "style.css",
+-      "styles/**/*",
+-      "VCPDistributedServer/VCPDistributedServer.js",
+-      "VCPDistributedServer/Plugin.js",
+-      "VCPDistributedServer/frontend-plugin-loader.js",
+-      "VCPDistributedServer/Plugin/ChartController/**/*",
+-      "VCPDistributedServer/Plugin/ScholarController/**/*",
+-      "VCPDistributedServer/Plugin/ProjectForge/**/*",
+-      "VCPDistributedServer/shared/**/*",
+-      "ProjectForgemodules/**/*",
+-      "VCPDistributedServer/Plugin/VCPMobileSync/**/*",
+-      "VCPDistributedServer/Plugin/VChatDynamicWallpaper/**/*",
+-      "VCPDistributedServer/Plugin/VChatAutoTTS/**/*",
+-      "VCPDistributedServer/Plugin/VCPLeonidaMotion/**/*",
+-      "VCPDistributedServer/Plugin/PowerShellExecutor/PowerShellExecutor.js",
+-      "VCPDistributedServer/Plugin/PowerShellExecutor/commandRunStore.js",
+-      "VCPDistributedServer/Plugin/PowerShellExecutor/commandCapture.js",
+-      "VCPDistributedServer/Plugin/PowerShellExecutor/terminalPool.js",
+-      "VCPDistributedServer/Plugin/PowerShellExecutor/shellEditor.js",
+-      "VCPDistributedServer/Plugin/PowerShellExecutor/commandSecurityCheck.js",
+-      "VCPDistributedServer/Plugin/PowerShellExecutor/secretRedactor.js",
+-      "VCPDistributedServer/Plugin/PowerShellExecutor/backgroundTaskStore.js",
+-      "VCPDistributedServer/Plugin/PowerShellExecutor/terminalOutputSanitizer.js",
+-      "VCPDistributedServer/Plugin/PowerShellExecutor/command-output-parser.js",
+-      "VCPDistributedServer/Plugin/PowerShellExecutor/plugin-manifest.json",
+-      "VCPDistributedServer/Plugin/PowerShellExecutor/AdminConfirm.py",
+-      "VCPDistributedServer/Plugin/PowerShellExecutor/gui/**/*",
+-      "assets/",
+-      "modules/**/*",
+-      "sovits5cppmanager/**/*",
+-      "Groupmodules/**/*",
+-      "DeskPetmodules/**/*",
+-      "Flowlockmodules/**/*",
+-      "Promptmodules/**/*",
+-      "ScriptoriumModules/**/*",
+-      "Tavernmodules/**/*",
+-      "rust_assistant_engine/ui/**/*",
+-      "rust_assistant_engine/runtime/**/*",
+-      "rust_voice_input_engine/runtime/**/*",
+-      "Chartmodules/**/*",
+-      "Notemodules/**/*",
+-      "Mijiamodules/**/*",
+-      "Translatormodules/**/*",
+-      "vendor/**/*",
+-      "node_modules/**/*",
+-      "VCPDistributedServer/Plugin/PowerShellExecutor/nativeHelperPath.js"
+-    ],
+-    "directories": {
+-      "buildResources": "assets"
+-    },
+-    "afterPack": "scripts/electron-builder-bootstrap-hooks.cjs",
+-    "mac": {
+-      "files": [
+-        "VCPDistributedServer/Plugin/PTYShellExecutor/*.js",
+-        "VCPDistributedServer/Plugin/PTYShellExecutor/plugin-manifest.json",
+-        "VCPDistributedServer/Plugin/PTYShellExecutor/gui/**/*"
+-      ],
+-      "category": "public.app-category.productivity",
+-      "icon": "assets/icon.icns"
+-    },
+-    "win": {
+-      "target": "nsis",
+-      "files": ["Desktopmodules/bin/win32-x64/vcp_visibility.exe"],
+-      "icon": "assets/icon.ico"
+-    },
+-    "linux": {
+-      "files": [
+-        "VCPDistributedServer/Plugin/PTYShellExecutor/*.js",
+-        "VCPDistributedServer/Plugin/PTYShellExecutor/plugin-manifest.json",
+-        "VCPDistributedServer/Plugin/PTYShellExecutor/gui/**/*"
+-      ],
+-      "target": "AppImage",
+-      "icon": "assets"
+-    }
+   }
+ }
 diff --git a/preloads/api/chat.js b/preloads/api/chat.js
-index fd2c83bfeaf8befd1ac17f327c9a19c30cc20df3..ea2613c0d4f2383ce9f301ca28a15482757e8756 100644
+index fd2c83bfeaf8befd1ac17f327c9a19c30cc20df3..c008f92c897efa26001af1fe76dedb5c4639cb65 100644
 --- a/preloads/api/chat.js
 +++ b/preloads/api/chat.js
-@@ -44,7 +44,7 @@ module.exports = {
+@@ -10,7 +10,6 @@ module.exports = {
+     api: {
+         // 话题
+         openTopicLibrary: send('open-topic-library', 'scope', 'sortPreferences'),
+-        openScholar: send('open-scholar'),
+         updateTopicLibrarySort: send('topic-library:sort-source-changed', 'sortPreferences'),
+         getTopicActivityTimes: invoke('get-topic-activity-times', 'itemId', 'topicIds'),
+         onTopicActivityChanged: on('topic-activity-changed'),
+@@ -44,7 +43,7 @@ module.exports = {
          getOriginalMessageContent: invoke('get-original-message-content', 'itemId', 'itemType', 'topicId', 'messageId'),
          // 聊天核心：意图交给 Rust，正文由窗口直接订阅视图
          chatCoreCommand: invoke('chat-core:command', 'name', 'body'),
@@ -4395,7 +5420,7 @@ index fd2c83bfeaf8befd1ac17f327c9a19c30cc20df3..ea2613c0d4f2383ce9f301ca28a15482
          chatCoreWaiting: invoke('chat-core:waiting'),
          chatCoreCompacted: invoke('chat-core:compacted', 'topic', 'id'),
          chatCorePrepareFailed: invoke('chat-core:prepare-failed', 'topic', 'id', 'error'),
-@@ -70,6 +70,6 @@ module.exports = {
+@@ -70,6 +69,6 @@ module.exports = {
          onAddFileToInput: on('add-file-to-input'),
          takeComposerDrafts: invoke('composer-drafts:take'),
          patchComposerDrafts: send('composer-drafts:patch', 'patch'),
@@ -4448,10 +5473,18 @@ index 2d02422724f00474402706a3439311a778c2447e..13048ad4af9d57458904f7bdd28c0c25
 +
  console.log('[Preload][chat] loaded');
 diff --git a/renderer.js b/renderer.js
-index 44baf10c121b2343fd6580373ef182ff36c47ca3..0e903a242dc0e8c63c8ac4f45314949a622fe3a7 100755
+index 44baf10c121b2343fd6580373ef182ff36c47ca3..d639573df61c18c2a94172917d3e34330e26c3e5 100755
 --- a/renderer.js
 +++ b/renderer.js
-@@ -33,7 +33,7 @@ import { createTopicAdmissionQueueView } from './modules/renderer/topicAdmission
+@@ -9,7 +9,6 @@ import { createOwnedPreloadSubscription } from './modules/renderer/ownedPreloadS
+ import { createTopicSelectionReadiness } from './modules/renderer/topicSelectionReadiness.js';
+ import { createTtsSurfaceOwner } from './modules/renderer/ttsSurfaceOwner.js';
+ import { createMainChatAuxiliaryEventOwner } from './modules/renderer/mainChatAuxiliaryEventOwner.js';
+-import { createMainChatFlowlockOwner } from './modules/renderer/mainChatFlowlockOwner.js';
+ import { createForwardMessageOwner } from './modules/renderer/forwardMessageOwner.js';
+ import { createMainChatSettingsOwner } from './modules/renderer/mainChatSettingsOwner.js';
+ import { createDomListenerOwner } from './modules/renderer/domListenerOwner.js';
+@@ -33,7 +32,7 @@ import { createTopicAdmissionQueueView } from './modules/renderer/topicAdmission
  import { compactForCore, createCorePrepareResponder } from './modules/chat/coreReplyRequest.js';
  import { createMainChatPreview } from './modules/renderer/mainChatPreview.js';
  import { createChatCoreClient } from './modules/renderer/chatCoreClient.js';
@@ -4460,7 +5493,7 @@ index 44baf10c121b2343fd6580373ef182ff36c47ca3..0e903a242dc0e8c63c8ac4f45314949a
  import { createChatCoreFinishEffects } from './modules/renderer/chatCoreFinishEffects.js';
  import { isSideChatChildTopicId } from './modules/chat/sideChatSessionService.js';
  import { createConversationTurnNavigator } from './modules/ui-system/conversation-turn-navigator.js';
-@@ -1913,7 +1913,7 @@ mainChatSettingsPresentationOwner.configureStartup({
+@@ -1913,7 +1912,7 @@ mainChatSettingsPresentationOwner.configureStartup({
              onChange: state => {
                  const notice = describeCoreNotice(state);
                  admissionQueueView.setNotice(notice && { ...notice, onAction: () => chatCoreStatus.retry() });
@@ -4469,6 +5502,38 @@ index 44baf10c121b2343fd6580373ef182ff36c47ca3..0e903a242dc0e8c63c8ac4f45314949a
              },
          });
          chatManager.setSendGate(chatCoreStatus.sendRefusal);
+@@ -2270,31 +2269,7 @@ mainChatSettingsPresentationOwner.configureStartup({
+     // 到这里侧栏页签、话题列表等都已接好才公开：外部（验收脚本、插件）把它当作“窗口启动完成”的标志。
+     window.chatCoreClient = chatCoreClient;
+ 
+-    // --- Initialize Flowlock Module ---
+-    if (window.initializeFlowlockIntegration) {
+-        window.initializeFlowlockIntegration({
+-            chatManager,
+-            listenerOwner: mainChatDomListenerOwner,
+-        });
+-        console.log('[Renderer] Flowlock integration initialized.');
+-    } else {
+-        console.warn('[Renderer] Flowlock integration function not found.');
+-    }
+ 
+-    // 插件对输入框的远程指令由 MainChatFlowlockOwner 处理；心流锁的启停在主进程。
+-
+-
+-    const flowlockOwner = createMainChatFlowlockOwner({
+-        subscriptions: { command: chatAPI?.onFlowlockCommand, request: chatAPI?.onFlowlockRequest },
+-        messageInput,
+-        uiHelperFunctions: window.uiHelperFunctions,
+-        sendResponse: (commandData, responseData) => {
+-            if (!commandData?.requestId || !chatAPI?.sendFlowlockRpcResponse) return;
+-            chatAPI.sendFlowlockRpcResponse({ requestId: commandData.requestId, ok: responseData?.success !== false, data: responseData?.success === false ? undefined : responseData, error: responseData?.success === false ? responseData.error : undefined });
+-        },
+-    });
+-    flowlockOwner.mount();
+-    ownedRendererSubscriptions.add(flowlockOwner);
+ 
+ });
+ 
 diff --git a/rust_chat_data_service/src/config.rs b/rust_chat_data_service/src/config.rs
 index 9b8482348bdb5c8c715b93460a66f1002ec470be..c816a33e979055ee720e905b91947fb6925976e6 100644
 --- a/rust_chat_data_service/src/config.rs
@@ -4968,6 +6033,74 @@ index 080f7beaffd5489e824c5a943c258e52a7d0055d..e90e539008b282984cdc6d69c6cb1478
      const manager = new AgentConfigManager(root);
      const handlers = new Map();
      const ipcMain = { handle: (name, fn) => handlers.set(name, fn), on() {} };
+diff --git a/tests/chat-core-context-host.test.mjs b/tests/chat-core-context-host.test.mjs
+index 68ec3a6b82541d1f4dde654fbe46b9c86e006582..e98c488200e98009ada6d8b0de793436fbbc8c19 100644
+--- a/tests/chat-core-context-host.test.mjs
++++ b/tests/chat-core-context-host.test.mjs
+@@ -30,7 +30,6 @@ require.cache[electronFile] = { id: electronFile, filename: electronFile, loaded
+ const { createChatCoreRuntime, utcOffsets } = require('../modules/services/chatCoreRuntime.js');
+ const { createChatCoreMaterials, gatherAll, mainSources } = require('../modules/services/chatCoreMaterials.js');
+ const { createChatCoreHost } = require('../modules/services/chatCoreHost.js');
+-const { createPetStream } = require('../modules/deskpet/petStream.js');
+ const { createHostHooks } = require('../modules/hostHooks.js');
+ 
+ const fixture = name => JSON.parse(fs.readFileSync(path.join(FIXTURES, name, 'fixture.json'), 'utf8'));
+@@ -168,55 +167,6 @@ function evaluateAppend(parts, systemPrompt) {
+         .map(part => part.text).join('\n');
+ }
+ 
+-test('桌宠要追加的系统提示写成数据后，按约定判断得到的文字与录下的相同', async () => {
+-    for (const name of ['desk-pet', 'desk-pet-partial', 'desk-pet-no-system']) {
+-        const { runtime, request } = fixture(name);
+-        const stream = createPetStream({ pets: new Map(Object.entries(runtime.deskPet)), emotionPrompt });
+-        const hooks = createHostHooks({ logger: quiet });
+-        hooks.on('chat:system-append', stream.systemAppend);
+-        const core = fakeCore();
+-        const pushed = createChatCoreRuntime({
+-            client: core.client, logger: quiet,
+-            sources: { userDataRoot: runtime.userDataRoot, systemAppend: () => hooks.collect('chat:system-append') },
+-        });
+-        await pushed.refresh();
+-        const parts = core.runtime[0].systemAppend[request.topic.ownerId];
+-        assert.ok(parts.length >= 2, name);
+-        for (const part of parts) assert.deepEqual(Object.keys(part.unless), ['source', 'flags']);
+-
+-        // 挂钩看到的系统提示词：请求体里的系统消息去掉追加的那段（音乐段落是之后才加的，这几份夹具里都在末尾之外）。
+-        const { systemAppend } = recorded(name);
+-        const system = expectedBody(name).messages.find(message => message.role === 'system')?.content ?? '';
+-        const at = system.indexOf(systemAppend);
+-        assert.ok(at >= 0, `${name}：请求体里找不到追加的那段`);
+-        const before = at >= 2 ? system.slice(0, at - 2) : '';
+-        assert.equal(evaluateAppend(parts, before), systemAppend, name);
+-        // 旧挂钩（其余入口还在用）与数据是同一个来源。
+-        assert.equal(stream.getSystemPromptAppend(request.topic.ownerId, before), systemAppend, name);
+-    }
+-});
+-
+-test('桌宠的三段各自的 unless 生效', () => {
+-    const pet = { ready: true, backendKind: 'live2d', outfit: 'a', capabilitiesOutfit: 'a', capabilities: fixture('desk-pet').runtime.deskPet.agent_lin.capabilities };
+-    const stream = createPetStream({ pets: new Map([['agent_lin', pet]]), emotionPrompt });
+-    const parts = stream.systemAppend();
+-    assert.equal(parts.length, 3);
+-    assert.ok(parts.every(part => part.agentId === 'agent_lin'));
+-    const kept = prompt => parts.map(({ unless }) => !new RegExp(unless.source, unless.flags).test(prompt));
+-    assert.deepEqual(kept(''), [true, true, true]);
+-    assert.deepEqual(kept('用 <!-- EMO： happy 1 --> 标记'), [false, true, true]);
+-    assert.deepEqual(kept('例如 <!--emo:happy/nod 0.8-->'), [false, false, true]);
+-    assert.deepEqual(kept('【桌宠动作】已说明'), [true, false, true]);
+-    assert.deepEqual(kept('<!--emo:happy/nodding 1-->'), [false, true, true], '动作名要完整');
+-    assert.deepEqual(kept('【模型能力】'), [true, true, false]);
+-    for (const prompt of ['', '<!--emo:x-->', '【桌宠动作】', '【模型能力】 <!-- emo : a/bow -->']) {
+-        assert.equal(stream.getSystemPromptAppend('agent_lin', prompt), evaluateAppend(parts, prompt));
+-    }
+-    assert.deepEqual(createPetStream({ pets: new Map([['agent_lin', pet]]), emotionPrompt: null }).systemAppend(), []);
+-});
+-
+-// ---- 材料 ----
+-
+ test('净化：真实的 jsdom + turndown，与夹具里录下的 Markdown 相同', async () => {
+     let checked = 0;
+     for (const name of ['sanitizer-on', 'sanitizer-default-depth', 'checkpoint-sanitized']) {
 diff --git a/tests/chat-core-host-aux.test.js b/tests/chat-core-host-aux.test.js
 index 62be2967703cc52ae0dd6224ceb3dc2805a7c6dc..78c88c79ae4b8cf1480528c0c510e9f2dc24d165 100644
 --- a/tests/chat-core-host-aux.test.js
@@ -5057,10 +6190,20 @@ index ccf6cdbbf59bcac8ab27cc5063200eafed199b09..91c1093a668234f40c6726c729ab7e82
 +    assert.deepEqual(f.state().attachedFiles, [file]);
 +});
 diff --git a/tests/chat-reply-finish.test.cjs b/tests/chat-reply-finish.test.cjs
-index d9adb2773bd0d4d387c6dbb00b790f1d0b61c1b6..0b1047dda41d3d078d9fdd4ab8cd39b8d8989c0e 100644
+index d9adb2773bd0d4d387c6dbb00b790f1d0b61c1b6..9eb4801e6d210c25b62a9e4a743504ed9a1d6514 100644
 --- a/tests/chat-reply-finish.test.cjs
 +++ b/tests/chat-reply-finish.test.cjs
-@@ -20,7 +20,7 @@ const saved = (id, content = '做完了', finishReason = 'completed') => ({ id,
+@@ -10,9 +10,6 @@ const test = require('node:test');
+ const { EventEmitter } = require('node:events');
+ const { createChatReplyFinish } = require('../modules/services/chatReplyFinish');
+ const { createReplyEffectsLedger } = require('../modules/services/replyEffectsLedger');
+-const { createFlowlockService } = require('../modules/services/flowlockService');
+-const { registerFlowlockIpc } = require('../modules/ipc/flowlockHandlers');
+-const { parse } = require('../Flowlockmodules/flowlock-protocol');
+ 
+ const quiet = { error() {}, warn() {}, log() {} };
+ const TOPIC = { ownerType: 'agent', ownerId: 'a1', topicId: 't1' };
+@@ -20,7 +17,7 @@ const saved = (id, content = '做完了', finishReason = 'completed') => ({ id,
  
  async function ledgerFile(t) {
      const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'vcp-reply-finish-'));
@@ -5069,6 +6212,82 @@ index d9adb2773bd0d4d387c6dbb00b790f1d0b61c1b6..0b1047dda41d3d078d9fdd4ab8cd39b8
      return path.join(dir, 'ChatCoreEffects', 'ledger.json');
  }
  
+@@ -228,75 +225,3 @@ function fakeWindow() {
+     contents.isDestroyed = () => false;
+     return { webContents: contents, event: { sender: contents, senderFrame: contents.mainFrame } };
+ }
+-
+-test('窗口在心流途中刷新：会话与心跳留在主进程，新页面取到现状，心流继续', async () => {
+-    const timers = [];
+-    const submitted = [];
+-    let current = fakeWindow();
+-    const flowlock = createFlowlockService({
+-        submit: async (topic, prompt) => { submitted.push(prompt); return { success: true }; },
+-        claims: { claim: async () => ({ success: false, code: 'NOT_FOUND' }), restore: async () => ({}), listPending: async () => ({ success: true, requests: [] }) },
+-        readSettings: async () => ({ vcpServerUrl: 'http://vcp', flowlockContinueDelay: 3 }),
+-        readAgentConfig: async () => ({ name: 'Nova' }),
+-        readHistory: async () => [{ role: 'assistant', content: 'x' }],
+-        parse,
+-        publish: event => current?.webContents.send('flowlock:event', event),
+-        logger: quiet,
+-        timers: {
+-            setTimeout: (fn, delay) => { const handle = { fn, delay }; timers.push(handle); return handle; },
+-            clearTimeout: handle => { if (handle) handle.cleared = true; },
+-        },
+-    });
+-    const handlers = new Map();
+-    const viewing = [];
+-    registerFlowlockIpc({
+-        ipcMain: { handle: (channel, fn) => handlers.set(channel, fn), on: (channel, fn) => handlers.set(channel, fn) },
+-        flowlock, finish: { setViewing: topic => viewing.push(topic) }, getWindow: () => current,
+-    });
+-    const control = (command, payload) => handlers.get('flowlock:control')(current.event, command, payload);
+-    const fire = async () => {
+-        const timer = timers.filter(item => !item.cleared && !item.fired).at(-1);
+-        timer.fired = true;
+-        timer.fn();
+-        await new Promise(resolve => setImmediate(resolve));
+-    };
+-
+-    // 窗口发启动：答复里带着做完之后的现状
+-    const started = await control('start', { agentId: 'a1', topicId: 't1', options: { startImmediately: true } });
+-    assert.equal(started.success, true);
+-    assert.deepEqual(started.sessions.map(session => [session.agentId, session.status]), [['a1', 'active']]);
+-    handlers.get('chat-core:viewing')(current.event, TOPIC);
+-    assert.deepEqual(viewing, [TOPIC]);
+-    await fire();
+-    assert.equal(submitted.length, 1);
+-
+-    // 压缩途中刷新：旧页面发起的挂起收回，窗口在看的话题清掉
+-    await flowlock.settle({ id: 'reply_1', topic: TOPIC, phase: 'completed', message: saved('reply_1', '继续') });
+-    const suspended = await control('suspend', { agentId: 'a1', topicId: 't1' });
+-    assert.equal(suspended.sessions[0].contextCompactionSuspended, true);
+-    const old = current;
+-    old.webContents.emit('did-navigate');
+-    assert.equal(flowlock.getSession('a1').contextCompactionSuspended, false);
+-    assert.equal(viewing.at(-1), null);
+-
+-    // 没有窗口的那一段：心跳照发，回复结束照排下一轮
+-    current = null;
+-    await fire();
+-    assert.equal(submitted.length, 2);
+-    await flowlock.settle({ id: 'reply_2', topic: TOPIC, phase: 'completed', message: saved('reply_2', '继续') });
+-
+-    // 新页面载入：取现状，不靠补发错过的事件
+-    current = fakeWindow();
+-    const state = await handlers.get('flowlock:state')(current.event);
+-    assert.deepEqual(state.map(session => [session.agentId, session.topicId, session.status, session.round]), [['a1', 't1', 'active', 2]]);
+-    await fire();
+-    assert.equal(submitted.length, 3);
+-    assert.ok(current.webContents.received.some(([channel, event]) => channel === 'flowlock:event' && event.type === 'heartbeat'));
+-
+-    // 别的页面（子框架、其他窗口）不能操作
+-    const stranger = fakeWindow();
+-    assert.deepEqual(await handlers.get('flowlock:control')(stranger.event, 'stop', { agentId: 'a1' }), { success: false, error: '仅主窗口可用' });
+-    assert.deepEqual(await handlers.get('flowlock:state')(stranger.event), []);
+-    assert.deepEqual(await control('nope', {}), { success: false, error: '未知命令' });
+-    assert.equal((await control('stop', { agentId: 'a1', options: { silent: true } })).sessions.length, 0);
+-});
 diff --git a/tests/copy-result-feedback.test.mjs b/tests/copy-result-feedback.test.mjs
 index d6719fd51df531f39ca9adeb34a5cc9714cd1625..20ffebf9867b3632afab5eee44718a5761566b9c 100644
 --- a/tests/copy-result-feedback.test.mjs
@@ -5124,9 +6343,22 @@ index 1ff79488539964f0ded1c28e0dab5582209769de..05d9e086e6f2c0de1205b5621245c987
      return queue;
  }
 diff --git a/tests/main-close-guard-and-modal-shell.test.mjs b/tests/main-close-guard-and-modal-shell.test.mjs
-index 928afc5988f13592e5ff61d839ede3f86b73f371..ff9790aa18261b46e84737570ed013b0071bef46 100644
+index 928afc5988f13592e5ff61d839ede3f86b73f371..dd441e8a0229b29b5a5447ae4b9c2ba8a78b0b73 100644
 --- a/tests/main-close-guard-and-modal-shell.test.mjs
 +++ b/tests/main-close-guard-and-modal-shell.test.mjs
+@@ -250,11 +250,11 @@ test('right-corner close atomically hides, asks, or quits in main; errors never
+                 ipcMain: ipc, app, BrowserWindow: { getAllWindows: () => [currentWindow] }, clipboard: {}, screen: {},
+             };
+             if (request === '../services/windowPinService') return { setupGlobalWindowPinObserver() {} };
+-            if (request === './desktopHandlers') return { getDesktopWindow: () => desktopWindow };
+             return originalLoad.call(this, request, parent, isMain);
+         };
+         require('../modules/ipc/windowHandlers.js').initialize(mainWindow, [], {
+             getMainWindow: () => currentWindow,
++            isDesktopWindowAlive: () => desktopAlive,
+             hasActiveMainChatWork: () => {
+                 if (throwOnProbe) throw new Error('probe-failed');
+                 return activeWork;
 @@ -284,6 +284,24 @@ test('right-corner close atomically hides, asks, or quits in main; errors never
          throwOnProbe = false;
          assert.equal(handle(eventFor(currentWindow), 'idle'), 'quitting');
@@ -5152,6 +6384,176 @@ index 928afc5988f13592e5ff61d839ede3f86b73f371..ff9790aa18261b46e84737570ed013b0
      } finally {
          Module._load = originalLoad;
          delete require.cache[modulePath];
+@@ -437,169 +455,6 @@ test('VCPModalShell 深水维稳：双层叠加 LIFO Escape、框内拖拽选字
+     assert.equal(doc.activeElement?.id, 'baseBtn');
+ });
+ 
+-test('游戏阶段全真链路：斗地主 GameRuntime(AI推进 vs 等待人类出牌) 与 VTradeOrchestrator(空轮询 vs 席位应答)', async () => {
+-    const os = require('node:os');
+-    const { pathToFileURL } = require('node:url');
+-    const fs = require('fs-extra');
+-    const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'vcp-game-guard-'));
+-    const originalLoad = Module._load;
+-    const originalFetch = globalThis.fetch;
+-    const gameHandlersPath = require.resolve('../modules/ipc/gameHandlers.js');
+-    delete require.cache[gameHandlersPath];
+-
+-    let vtradeInvites = [];
+-    let stopVtradeWithAuthErr = false;
+-    let releaseVtradeTurn = null;
+-    let vtradeTurnEntered = null;
+-    const ipcHandlers = new Map();
+-
+-    class FakeVTradeClient {
+-        async duel(action) {
+-            if (stopVtradeWithAuthErr) {
+-                throw Object.assign(new Error('stopped'), { code: 'UNAUTHORIZED' });
+-            }
+-            if (action === 'invites') return { invites: vtradeInvites };
+-            if (action === 'turn') {
+-                vtradeTurnEntered?.();
+-                if (releaseVtradeTurn) await releaseVtradeTurn;
+-                return { turn: { decided: true, status: 'done', day: 1 } };
+-            }
+-            return {};
+-        }
+-    }
+-
+-    try {
+-        Module._load = function patchedGameLoad(request, parent, isMain) {
+-            if (request === 'electron') {
+-                return {
+-                    BrowserWindow: class {},
+-                    ipcMain: { handle: (ch, fn) => ipcHandlers.set(ch, fn) },
+-                };
+-            }
+-            if (request === '../game/vtrade/client') {
+-                return { VTradeClient: FakeVTradeClient };
+-            }
+-            if (request === '../game/vtrade/window') {
+-                return { open: async () => {}, isOpen: () => false };
+-            }
+-            // 游戏决策由 groupRequest 组装后自己发一次请求：组装处推进座位，请求给一份空响应。
+-            if (request === '../../Groupmodules/groupRequest') {
+-                return {
+-                    buildGroupSpeakerRequest: async () => {
+-                        turnSeat = 1;
+-                        return { transport: { url: 'http://127.0.0.1:9/v1/chat/completions', apiKey: '' }, body: { stream: false }, name: 'Bot1' };
+-                    },
+-                };
+-            }
+-            return originalLoad.call(this, request, parent, isMain);
+-        };
+-        globalThis.fetch = async () => new Response('{}');
+-        const gameHandlers = require('../modules/ipc/gameHandlers.js');
+-        gameHandlers.initialize();
+-
+-        assert.equal(gameHandlers.hasActiveGameWork(), false, '未启动游戏时为 false');
+-
+-        // 构造带受控门的斗地主 GameService：第一拍是 AI 座位 0，推进后切到人类座位 1
+-        let turnSeat = 0;
+-        let obsEntered;
+-        const obsGateEntered = new Promise(r => { obsEntered = r; });
+-        let releaseObs;
+-        const obsGate = new Promise(r => { releaseObs = r; });
+-
+-        const fakeGameService = {
+-            async read(matchId) {
+-                return {
+-                    matchId,
+-                    groupId: 'g_ddz',
+-                    topicId: 't_ddz',
+-                    pendingEvents: [],
+-                    seats: [
+-                        { kind: 'agent', agentId: 'a1', name: 'Bot1' },
+-                        { kind: 'human', name: 'User' },
+-                    ],
+-                    state: { phase: 'playing', turn: turnSeat, revision: turnSeat + 1 },
+-                };
+-            },
+-            async acknowledgeEvents() {},
+-            async getObservation(_matchId, seat) {
+-                obsEntered();
+-                await obsGate;
+-                return { decisionId: `d_${seat}`, revision: 1 };
+-            },
+-        };
+-
+-        const fakeGroupChat = {
+-            getAgentGroupConfig: async () => ({ mode: 'game', topics: [{ id: 't_ddz' }] }),
+-            appendGroupHistoryMessage: async () => {},
+-            createAgentGroup: async () => ({ success: true, agentGroup: { id: 'g_vt', topics: [{ id: 't_vt' }] } }),
+-        };
+-
+-        const runtime = gameHandlers.configureRuntime({
+-            gameService: fakeGameService,
+-            groupChat: fakeGroupChat,
+-            loadAgent: async id => ({ id, name: 'Bot1', model: 'm1' }),
+-            listAgents: async () => [{ id: 'a1', name: 'Bot1', model: 'm1' }],
+-        });
+-
+-        // 1. 启动斗地主对局推进：卡在 getObservation 间隙（尚未开始组装请求）
+-        const matchRun = runtime.continue('match_1');
+-        await obsGateEntered;
+-        assert.equal(gameHandlers.hasActiveGameWork(), true, '斗地主 AI 回合观测/同步间隙必须报忙');
+-
+-        releaseObs();
+-        const finalState = await matchRun;
+-        assert.equal(finalState.status, 'waiting-human');
+-        assert.equal(gameHandlers.hasActiveGameWork(), false, '轮到人类玩家等待出牌时必须归零不误拦');
+-
+-        // 2. 通过大厅 IPC 启动 VTrade 对决：直接检验 gameHandlers.hasActiveGameWork() 对内部 vtrade.orchestrator 的感知
+-        const hallUrl = pathToFileURL(path.join(ROOT, 'Gamemodules/game.html')).href;
+-        const mainFrame = { url: hallUrl };
+-        const hallEvent = {
+-            sender: { isDestroyed: () => false, mainFrame },
+-            senderFrame: mainFrame,
+-        };
+-
+-        // 2a. 空闲轮询无待决策席位时：hasActiveGameWork() 必须保持 false
+-        vtradeInvites = [];
+-        const launchRes = await ipcHandlers.get('vcp-game:launch')(hallEvent, 'vtrade');
+-        assert.equal(launchRes.success, true);
+-        await new Promise(r => setTimeout(r, 20));
+-        assert.equal(gameHandlers.hasActiveGameWork(), false, 'VTrade 空轮询无待决策席位时不误拦');
+-
+-        // 2b. 停掉旧轮询后装入待决策席位重新启动：拉取 turn 间隙必须精准报忙
+-        stopVtradeWithAuthErr = true;
+-        await ipcHandlers.get('vcp-game:launch')(hallEvent, 'vtrade');
+-        await new Promise(r => setTimeout(r, 20));
+-        stopVtradeWithAuthErr = false;
+-
+-        vtradeInvites = [{ roundId: 'round_1234567', seatId: 's1', day: 1, agent: 'Bot1', label: 'Bot1' }];
+-        const turnEnteredPromise = new Promise(r => { vtradeTurnEntered = r; });
+-        let unblockTurn;
+-        releaseVtradeTurn = new Promise(r => { unblockTurn = r; });
+-
+-        await ipcHandlers.get('vcp-game:launch')(hallEvent, 'vtrade');
+-        await turnEnteredPromise;
+-        assert.equal(gameHandlers.hasActiveGameWork(), true, 'VTrade 席位拉取回合与执行间隙必须报忙');
+-
+-        vtradeInvites = [];
+-        unblockTurn();
+-        for (let i = 0; i < 30 && gameHandlers.hasActiveGameWork(); i++) {
+-            await new Promise(r => setTimeout(r, 10));
+-        }
+-        assert.equal(gameHandlers.hasActiveGameWork(), false, 'VTrade 席位应答结束后立即归零');
+-
+-        // 触发 UNAUTHORIZED 自动清理内部 setInterval 定时器，保持事件循环零残留
+-        stopVtradeWithAuthErr = true;
+-        await ipcHandlers.get('vcp-game:launch')(hallEvent, 'vtrade');
+-        await new Promise(r => setTimeout(r, 20));
+-    } finally {
+-        Module._load = originalLoad;
+-        globalThis.fetch = originalFetch;
+-        delete require.cache[gameHandlersPath];
+-        await fs.remove(tmpRoot).catch(() => {});
+-    }
+-});
+-
+ test('chatManager 上下文压缩全真链路：开启压缩并在话题 A 压缩时切往话题 B，hasActiveWork() 跨话题保持 true 直至落盘', async () => {
+     const dom = new JSDOM('<!doctype html><html><body><div id="chatMessages"></div><textarea id="messageInput"></textarea></body></html>', {
+         url: 'https://vcpchat.local/',
 diff --git a/tests/message-renderer-animation-island.test.mjs b/tests/message-renderer-animation-island.test.mjs
 index f7e1ce62529cf697d9f2c20c4b7aa0cc1f881e2e..f8721bcced5d102e6d68ec538ade4466b0c9b50e 100644
 --- a/tests/message-renderer-animation-island.test.mjs
@@ -5186,6 +6588,32 @@ index f7e1ce62529cf697d9f2c20c4b7aa0cc1f881e2e..f8721bcced5d102e6d68ec538ade4466
  test('split tag example remains text and does not disrupt animation island adoption', async () => {
      const fixture = await createRendererFixture('', null, true);
      try {
+diff --git a/tests/model-trajectory-recorder.test.js b/tests/model-trajectory-recorder.test.js
+index 9bbd9544759675c50f13672738b80d30d221978a..2dc4912836a34c3c78e7f263be43e1cef3280daf 100644
+--- a/tests/model-trajectory-recorder.test.js
++++ b/tests/model-trajectory-recorder.test.js
+@@ -171,7 +171,7 @@ test('session key and source come from the request context (group beats agent)',
+ 
+ test('topic title generation is recorded as a title call when it knows its topic, and not at all without one', async () => {
+     const { configureSharedRecorder } = require('../modules/modelTrajectory');
+-    const topicTitleManager = require('../Groupmodules/topicTitleManager');
++    const topicTitleManager = require('../modules/services/topicTitleManager');
+     const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vcp-trajectory-title-'));
+     const recorder = configureSharedRecorder({ rootDir });
+     const realFetch = globalThis.fetch;
+diff --git a/tests/topic-archive-host.test.cjs b/tests/topic-archive-host.test.cjs
+index fb2bf1777acf7e364a6091e32eb49761a66e4458..002bc678d2e6577037bbf5975baf5c0c424a295c 100644
+--- a/tests/topic-archive-host.test.cjs
++++ b/tests/topic-archive-host.test.cjs
+@@ -12,7 +12,7 @@ const scope = { itemType: 'group', itemId: 'group-1', topicId: 'topic-1' };
+ 
+ test('host refuses incompatible coordinators and replays only its real owner journal', async t => {
+     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'vchat-archive-host-'));
+-    t.after(() => fs.rm(root, { recursive: true, force: true }));
++    t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 4, retryDelay: 60 }));
+     const agentDir = path.join(root, 'Agents');
+     const groupDir = path.join(root, 'AgentGroups');
+     const userDataDir = path.join(root, 'UserData');
 diff --git a/tests/topic-archive-transaction.test.cjs b/tests/topic-archive-transaction.test.cjs
 index b4b0e1d6a394ceda5523578e0c16f27e52c12d92..74137866d6e10dcd7de6b42850d9d54a28adc9bb 100644
 --- a/tests/topic-archive-transaction.test.cjs
@@ -5225,28 +6653,205 @@ index 4c1eca7242df31670264491615ca5c01f3776314..59059c871fdb8fd7f8e57ee2a4d53cfb
 +        await fsp.rm(tmpRoot, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
      }
  });
+diff --git a/tests/topic-submission.test.cjs b/tests/topic-submission.test.cjs
+index 31e82e9dfdd8ab45bc02935926dfa9559edffef8..54765c6aebc7f979d81d34fcb40bb9ad0fbbaa8d 100644
+--- a/tests/topic-submission.test.cjs
++++ b/tests/topic-submission.test.cjs
+@@ -104,51 +104,6 @@ test('派工带上回执凭据，核心认出重发时如实带回', async () =>
+     assert.deepEqual(accepted, { success: true, queued: true, entryId: 'entry-1', replayed: true });
+ });
+ 
+-test('旧版本留下的单聊与群聊排队按话题交给核心，交成的才从日志去掉', async () => {
+-    const { importLegacyQueue } = require('../modules/services/legacyQueueImport');
+-    const entry = (entryId, topicId, id, more = {}) => ({
+-        entryId, scope: { itemType: 'agent', itemId: 'Nova', topicId }, message: { id, role: 'user', content: id },
+-        state: 'recovered', triggerPolicy: 'reply', invitePrompt: '', ...more,
+-    });
+-    const entries = [
+-        entry('e1', 't1', 'u1'), entry('e2', 't1', 'a1', { triggerPolicy: 'none', invitePrompt: '请回应' }),
+-        entry('e3', 't1', 'r1', { state: 'returned' }), entry('e4', 't2', 'r2', { state: 'returned' }),
+-        entry('e5', 'gone', 'u5'), entry('e6', 'down', 'u6'),
+-        entry('g1', 'tg', 'gu1', { scope: group, invitePrompt: '群里不带' }),
+-        // 同名的单聊与群聊话题各交各的
+-        entry('g2', 'topic_g', 'au1', { scope: { itemType: 'agent', itemId: 'team', topicId: 'topic_g' } }),
+-        { entryId: 'lease', kind: 'lease-diagnostic', scope: group }, { entryId: 'broken', scope: group },
+-    ];
+-    const commands = [];
+-    let saved = null;
+-    const store = { loadState: async () => ({ entries }), save: async kept => { saved = kept; } };
+-    const result = await importLegacyQueue({
+-        store,
+-        command: async (name, body) => {
+-            commands.push([name, body]);
+-            if (body.topic.topicId === 'gone') return { success: false, code: 'NOT_FOUND' };
+-            return body.topic.topicId === 'down' ? { success: false, code: 'CORE_UNAVAILABLE' } : { success: true };
+-        },
+-    });
+-    assert.deepEqual(commands[0], ['import', {
+-        topic: { ownerType: 'agent', ownerId: 'Nova', topicId: 't1' },
+-        queue: [{ message: entries[0].message, trigger: 'reply' }, { message: entries[1].message, trigger: 'none', prompt: '请回应' }],
+-        returned: [{ message: entries[2].message }],
+-        paused: '旧版本留下的排队，等待继续',
+-    }]);
+-    assert.deepEqual(commands[1][1], { topic: { ownerType: 'agent', ownerId: 'Nova', topicId: 't2' }, queue: [], returned: [{ message: entries[3].message }] });
+-    assert.deepEqual(commands[4][1], {
+-        topic: { ownerType: 'group', ownerId: 'team', topicId: 'topic_g' },
+-        queue: [{ message: entries[6].message, trigger: 'reply' }], returned: [], paused: '旧版本留下的排队，等待继续',
+-    });
+-    assert.equal(commands[5][1].topic.ownerType, 'agent');
+-    assert.equal(commands.length, 6);
+-    assert.deepEqual(saved.map(item => item.entryId), ['e6'], '话题已不在的、不是消息的也去掉，核心没接到的留着');
+-    assert.deepEqual(result, { imported: 6, kept: 1 });
+-    const empty = { loadState: async () => ({ entries: [] }), save: assert.fail };
+-    assert.deepEqual(await importLegacyQueue({ store: empty, command: assert.fail }), { imported: 0, kept: 0 });
+-});
+-
+ test('主进程从核心事件流得知话题忙不忙', async t => {
+     let push;
+     const frames = { async *[Symbol.asyncIterator]() {
+diff --git a/tests/topic-title-input.test.cjs b/tests/topic-title-input.test.cjs
+index d6603a67bd1c4864d2fe50587de68b88ad9bd714..cf2864eb445e2c8af08ae8a9bac1d7d9572c7039 100644
+--- a/tests/topic-title-input.test.cjs
++++ b/tests/topic-title-input.test.cjs
+@@ -3,7 +3,7 @@
+ const test = require('node:test');
+ const assert = require('node:assert/strict');
+ const { boundBubbleText, isUntitled } = require('../modules/shared/topicTitleInput');
+-const { generateTitleForHistory } = require('../Groupmodules/topicTitleManager');
++const { generateTitleForHistory } = require('../modules/services/topicTitleManager');
+ 
+ test('bubble budget preserves exact limits and Unicode code points', () => {
+     assert.equal(boundBubbleText('😀'.repeat(500)), '😀'.repeat(500));
 diff --git a/tests/topic-unread-unified.test.js b/tests/topic-unread-unified.test.js
-index 304f64b76048bdecaebcf8ec43393da477a3ec1a..22f0c7a72d41aa10769858b020580d4411dbcf63 100644
+index 304f64b76048bdecaebcf8ec43393da477a3ec1a..92a98c0250e55d299d7c95a3b322d01f3ac86a11 100644
 --- a/tests/topic-unread-unified.test.js
 +++ b/tests/topic-unread-unified.test.js
-@@ -70,13 +70,18 @@ test('topicUnread uses topic.unread === true as the single persistent authority
+@@ -8,8 +8,6 @@ const path = require('node:path');
+ const { JSDOM } = require('jsdom');
  
- test('TopicSponsor, MobileSync, and DeskPet idleChat stamp authoritative unreadSource metadata consistently', async (t) => {
-     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'vcp-unread-unified-'));
+ const topicUnread = require('../modules/shared/topicUnread');
+-const { applyAgentTopicDTO } = require('../VCPDistributedServer/Plugin/VCPMobileSync/dto/topic.dto');
+-const { recordLine } = require('../modules/deskpet/idleChat');
+ const AgentConfigManager = require('../modules/utils/agentConfigManager');
+ const { HistoryMutationQueue } = require('../modules/services/historyMutationQueue');
+ const { PluginAgentOperationService } = require('../modules/services/pluginAgentOperationService');
+@@ -68,119 +66,6 @@ test('topicUnread uses topic.unread === true as the single persistent authority
+     assert.equal(topicUnread.calculateTopicUnreadCount({ id: 't_leg', unread: true }, participatedHistory), 0);
+ });
+ 
+-test('TopicSponsor, MobileSync, and DeskPet idleChat stamp authoritative unreadSource metadata consistently', async (t) => {
+-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'vcp-unread-unified-'));
 -    t.after(async () => { await fs.remove(root); });
-+    // Stop the history writer before removing its isolated Windows test tree.
-+    let disposeHistory;
-+    t.after(async () => {
-+        try { await disposeHistory?.(); }
-+        finally { await require('node:fs/promises').rm(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }); }
-+    });
- 
-     const agentDir = path.join(root, 'Agents');
-     const userDataDir = path.join(root, 'UserData');
-     const manager = new AgentConfigManager(agentDir);
-     const historyQueue = new HistoryMutationQueue({ userDataDir });
+-
+-    const agentDir = path.join(root, 'Agents');
+-    const userDataDir = path.join(root, 'UserData');
+-    const manager = new AgentConfigManager(agentDir);
+-    const historyQueue = new HistoryMutationQueue({ userDataDir });
 -    t.after(async () => { await historyQueue.dispose(); });
-+    disposeHistory = () => historyQueue.dispose();
- 
-     await manager.writeAgentConfig('hana', {
-         name: 'HANNA',
+-
+-    await manager.writeAgentConfig('hana', {
+-        name: 'HANNA',
+-        topics: [{ id: 't_init', name: '初始话题', createdAt: 100, unread: false }],
+-    });
+-    await historyQueue.replace({ itemId: 'hana', itemType: 'agent', topicId: 't_init' }, []);
+-
+-    const service = new PluginAgentOperationService({
+-        agentDir,
+-        userDataDir,
+-        appDataRoot: root,
+-        agentConfigManager: manager,
+-        historyMutationQueue: historyQueue,
+-    });
+-
+-    // 1. TopicSponsor CreateTopic stamps unread: true + unreadSource: 'plugin'
+-    const created = await service.processTopicCommand({
+-        command: 'CreateTopic',
+-        maid: 'HANNA',
+-        topic_name: '主动早安',
+-        initial_message: '早上好！',
+-    });
+-    let cfg = await manager.readAgentConfig('hana');
+-    const createdTopic = cfg.topics.find(row => row.id === created.topic_id);
+-    assert.equal(createdTopic.unread, true);
+-    assert.equal(createdTopic.unreadSource, 'plugin');
+-
+-    // 2. TopicSponsor prepareDispatchTopic (mode="new_topic") stamps unread: true + unreadSource: 'plugin'
+-    const dispatched = await service.prepareDispatchTopic({
+-        agent: { id: 'hana', name: 'HANNA' },
+-        speaker: { id: 'kerr', name: 'Kerr' },
+-        sourceId: 't_init',
+-        title: '派工核验',
+-        key: 'abcdef1234567890abcdef1234567890',
+-        fingerprint: 'fp_1',
+-        flowlock: false,
+-    });
+-    assert.equal(dispatched.topic.unread, true);
+-    assert.equal(dispatched.topic.unreadSource, 'plugin');
+-
+-    // 3. MobileSync applySyncedAgentTopics & applyAgentTopicDTO stamp 'sync' and clean up on false
+-    await service.applySyncedAgentTopics('hana', [{
+-        id: 't_init',
+-        ownerId: 'hana',
+-        name: '初始话题',
+-        createdAt: 100,
+-        locked: true,
+-        unread: true,
+-    }]);
+-    cfg = await manager.readAgentConfig('hana');
+-    assert.equal(cfg.topics.find(row => row.id === 't_init').unreadSource, 'sync');
+-
+-    await service.applySyncedAgentTopics('hana', [{
+-        id: 't_init',
+-        ownerId: 'hana',
+-        name: '初始话题',
+-        createdAt: 100,
+-        locked: true,
+-        unread: false,
+-    }]);
+-    cfg = await manager.readAgentConfig('hana');
+-    assert.equal(cfg.topics.find(row => row.id === 't_init').unread, false);
+-    assert.equal('unreadSource' in cfg.topics.find(row => row.id === 't_init'), false);
+-
+-    const dtoTarget = { id: 'dto_1', name: 'DTO', createdAt: 1, unread: false };
+-    applyAgentTopicDTO(dtoTarget, { id: 'dto_1', name: 'DTO', createdAt: 1, unread: true });
+-    assert.equal(dtoTarget.unreadSource, 'sync');
+-    applyAgentTopicDTO(dtoTarget, { id: 'dto_1', name: 'DTO', createdAt: 1, unread: false });
+-    assert.equal('unreadSource' in dtoTarget, false);
+-
+-    // 4. DeskPet idleChat stamps unreadSource: 'deskpet' on creation and reuse (preserving 'manual')
+-    const updateConfig = (agentId, updater) => manager.updateAgentConfig(agentId, existing => updater(existing).config);
+-    const idleTopicId = await recordLine({
+-        agent: { id: 'hana', name: 'HANNA' },
+-        text: '今天天气不错～',
+-        updateConfig,
+-        historyQueue,
+-        submit: async () => ({ success: true, queued: true }),
+-        now: 500,
+-    });
+-    cfg = await manager.readAgentConfig('hana');
+-    assert.equal(cfg.topics.find(row => row.id === idleTopicId).unreadSource, 'deskpet');
+-
+-    // Simulate user replying in idle topic, then DeskPet speaking again -> stays unread (-1 dot)
+-    await historyQueue.mutate({ itemId: 'hana', itemType: 'agent', topicId: idleTopicId }, h => [
+-        ...h,
+-        { id: 'u1', role: 'user', content: '确实不错', timestamp: 501 },
+-    ]);
+-    await recordLine({
+-        agent: { id: 'hana', name: 'HANNA' },
+-        text: '晚上喝热咖啡吗？',
+-        updateConfig,
+-        historyQueue,
+-        submit: async () => ({ success: true, queued: true }),
+-        now: 600,
+-    });
+-    cfg = await manager.readAgentConfig('hana');
+-    const reusedIdle = cfg.topics.find(row => row.id === idleTopicId);
+-    const idleHistory = await historyQueue.read({ itemId: 'hana', itemType: 'agent', topicId: idleTopicId });
+-    assert.equal(reusedIdle.unread, true);
+-    assert.equal(reusedIdle.unreadSource, 'deskpet');
+-    assert.equal(topicUnread.calculateTopicUnreadCount(reusedIdle, idleHistory), -1);
+-});
+-
+ test('TopicListManager short-circuits unread filter IO, updates background dispatched topics live, and hides unread menu on groups', async () => {
+     const repoRoot = path.resolve(__dirname, '..');
+     const dom = new JSDOM(`<!DOCTYPE html><html><body>

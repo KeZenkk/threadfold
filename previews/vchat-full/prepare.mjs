@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync} from 'node:fs';
+import {existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync} from 'node:fs';
 import {dirname, join, relative, resolve, sep} from 'node:path';
 import {pathToFileURL} from 'node:url';
 
@@ -20,10 +20,14 @@ const repository = realpathSync(source);
 assert.equal(git(repository, 'rev-parse', '--verify', `${base}^{commit}`), base);
 const entries = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8'));
 assert.equal(entries.vcpchat, base);
-assert.equal(entries.changes.length, 169);
+assert.equal(entries.changes.length, 183);
+assert.equal(Array.isArray(entries.removed) && entries.removed.length, 3394);
 const sha = data => createHash('sha256').update(data).digest('hex');
 const patch = join(dir, 'host.patch');
 assert.equal(sha(readFileSync(patch)), entries.patchSha256);
+for (const rel of entries.removed) {
+  assert(!rel.startsWith('/') && !rel.includes('..') && !rel.includes('\\'), rel);
+}
 const added = new Map();
 for (const {path, baseBlob, sha256} of entries.changes) {
   assert(path.split('/').every(part => /^[\w-][\w.-]*$/.test(part)), path);
@@ -46,6 +50,12 @@ assert.equal(realpathSync(run('rev-parse', '--show-toplevel')), realpathSync(tar
 run('config', 'core.autocrlf', 'false');
 run('fetch', '--quiet', '--no-tags', '--depth=1', pathToFileURL(repository).href, base);
 run('checkout', '--quiet', '--detach', base);
+for (let i = 0; i < entries.removed.length; i += 200) {
+  run('rm', '--quiet', '-f', '--', ...entries.removed.slice(i, i + 200));
+}
+for (const rel of entries.removed) {
+  assert(!existsSync(join(target, rel)), rel);
+}
 run('apply', '--index', '--check', patch);
 run('apply', '--index', patch);
 for (const [path, data] of added) {
@@ -60,5 +70,5 @@ for (const {path, sha256} of entries.changes) {
 }
 run('-c', 'core.whitespace=cr-at-eol', 'diff', '--cached', '--diff-filter=M', '--check');
 assert.equal(run('write-tree'), entries.tree);
-console.log(`VCPChat ${base} + ${entries.changes.length} verified paths; tree ${entries.tree}`);
+console.log(`VCPChat ${base} - ${entries.removed.length} removed + ${entries.changes.length} verified paths; ${ 2100 } files; tree ${entries.tree}`);
 console.log('Temporary review checkout only. Changes are staged; no application or install script has run.');

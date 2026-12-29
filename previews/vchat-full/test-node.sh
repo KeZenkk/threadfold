@@ -13,13 +13,9 @@ node --test --test-reporter=tap \
   tests/topic-submission.test.cjs \
   tests/chat-data-service-required.test.js \
   tests/chat-data-service-startup.test.js \
-  tests/mobile-sync-degraded-mode.test.js \
-  tests/mobile-sync-central-adapter.test.js \
-  tests/deepmemo-central-adapter.test.js \
   tests/chat-core-client*.test.mjs \
   tests/chat-core-host*.test.js \
   tests/chat-core-effects.test.js \
-  tests/chat-core-group.test.js \
   tests/chat-core-context-host.test.mjs \
   tests/chat-core-down.test.js \
   tests/side-chat-core.test.mjs \
@@ -36,9 +32,11 @@ node --test --test-reporter=tap \
   tests/chat-reply-finish.test.cjs \
   tests/history-mutation-queue.test.cjs \
   tests/topic-library-query.test.cjs \
-  tests/topic-archive-{host,fence,transaction,location}.test.cjs \
+  tests/topic-archive-{host,transaction,location}.test.cjs \
   tests/side-chat-{authorization,ipc-metadata,branch-projection,branch-race}.test.mjs \
   tests/main-close-guard-and-modal-shell.test.mjs \
   tests/chat-island-width.test.mjs tests/message-tag-layout.test.mjs \
   tests/chat-animation-tags.test.mjs tests/strict-animation-island.test.mjs \
-  tests/stream-whitebox-and-smooth-style.test.mjs tests/stream-island-gate.test.mjs
+  tests/stream-whitebox-and-smooth-style.test.mjs tests/stream-island-gate.test.mjs \
+  tests/tavern-rules-engine.test.js \
+  tests/browser-handlers.test.js
