@@ -13,11 +13,19 @@ function check(ok){if(!ok)throw Error('INVALID_HELIUM_DESKTOP');}
 function plan(root,env,extras){
   check(extras.length===0 && path.dirname(root)===path.resolve(os.tmpdir()) && /^vcpchat-e2-[A-Za-z0-9]{6}$/.test(path.basename(root)));
   check(fs.lstatSync(root).isDirectory() && path.dirname(fs.realpathSync(root))===fs.realpathSync(os.tmpdir()));
+  return childPlan(root,env,child);
+}
+function dailyPlan(root,env,extras){
+  check(extras.length===0);
+  require('./daily-profile.cjs').inspect(root,env);
+  return childPlan(root,env,path.join(__dirname,'daily-entry.cjs'));
+}
+function childPlan(root,env,entry){
   const clean={VCPCHAT_APP_DATA_DIR:root};
   for(const key of ['SystemRoot','WINDIR','SystemDrive','USERPROFILE','APPDATA','LOCALAPPDATA','TMP','TEMP','ComSpec']){
     if(env[key])clean[key]=env[key];
   }
-  return {file:executable,args:[child,...flags,'--user-data-dir='+root],options:{cwd:project,env:clean,windowsHide:true,shell:false}};
+  return {file:executable,args:[entry,...flags,'--user-data-dir='+root],options:{cwd:project,env:clean,windowsHide:true,shell:false}};
 }
 function prepare(root){
   const policy=Object.freeze({profileId:randomUUID(),serviceId:randomUUID(),epoch:1,
@@ -32,10 +40,10 @@ function secondary(displays,primary){
   check(matches.length===1 && matches[0].workArea.width>=1500 && matches[0].workArea.height>=960);
   return matches[0];
 }
-async function provision(root,host,manager){
-  const id='_Agent_Helium_'+Date.now(),topic={id:'default',name:'主要对话',createdAt:Date.now()};
+async function provision(root,host,manager,dailyAt){
+  const id='_Agent_Helium_'+(dailyAt??Date.now()),topic={id:'default',name:'主要对话',createdAt:dailyAt??Date.now()};
   check(host.productMode && host.experienceModels?.length===1 && host.experienceModels[0]===fixed.model && !host.pilotTopics().length);
-  await fs.promises.mkdir(path.join(root,'Agents',id));
+  await fs.promises.mkdir(path.join(root,'Agents',id),{recursive:dailyAt!==undefined});
   await host.reserveCreation(id,topic.id,topic.createdAt);
   const prompt='你是 Helium，一位中文对话助手。自然简洁地回答，需要计算、当前时间或示例查询时请使用可用工具，并依据返回结果作答。';
   await manager.writeAgentConfig(id,{name:'Helium',model:fixed.model,systemPrompt:prompt,originalSystemPrompt:prompt,
@@ -57,9 +65,11 @@ function inside(area,b){
     b.x+b.width<=area.x+area.width && b.y+b.height<=area.y+area.height;
 }
 const gateway=new URL(fixed.origin).hostname;
-function canConnect(options,tlsSocket,port,live){
-  if(!options || options.path || options.socket || !Number.isInteger(port) || port<=0 || port>65535)return false;
-  if(options.host==='127.0.0.1' && Number(options.port)===port)return true;
+function canConnect(options,tlsSocket,port,live,daily=false){
+  if(!options || options.path || options.socket)return false;
+  const validPort=Number.isInteger(port) && port>0 && port<=65535;
+  if(options.host==='127.0.0.1')return validPort && Number(options.port)===port;
+  if(!validPort && daily!==true)return false;
   return live===true && tlsSocket===true && options.host===gateway && options.servername===gateway &&
     Number(options.port)===443 && options.rejectUnauthorized===true;
 }
@@ -69,4 +79,4 @@ function createMain(BrowserWindow,options){
     prefs.contextIsolation===true && prefs.nodeIntegration===false);
   return new BrowserWindow(options);
 }
-module.exports=Object.freeze({project,plan,prepare,secondary,provision,fixed,check,interactivePlan,inside,canConnect,createMain});
+module.exports=Object.freeze({project,plan,prepare,secondary,provision,fixed,check,interactivePlan,dailyPlan,inside,canConnect,createMain});

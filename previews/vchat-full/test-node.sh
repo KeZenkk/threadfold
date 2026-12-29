@@ -33,6 +33,7 @@ node --test --test-reporter=tap \
   tests/topic-library-query.test.cjs \
   tests/topic-archive-{host,fence,transaction,location}.test.cjs \
   tests/side-chat-{authorization,ipc-metadata,branch-projection,branch-race}.test.mjs \
+  tests/main-close-guard-and-modal-shell.test.mjs \
   tests/chat-island-width.test.mjs tests/message-tag-layout.test.mjs \
   tests/chat-animation-tags.test.mjs tests/strict-animation-island.test.mjs \
   tests/stream-whitebox-and-smooth-style.test.mjs tests/stream-island-gate.test.mjs

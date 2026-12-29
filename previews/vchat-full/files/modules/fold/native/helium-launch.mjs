@@ -5,7 +5,7 @@ import {basename,dirname,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {mainFrameGuard} from './host.mjs';
 import {openConfiguredFold} from './deployment.mjs';
-import {HELIUM_MODEL,HELIUM_ORIGIN,heliumPolicy,sealHeliumGrant} from './helium-provider.mjs';
+import {HELIUM_MODEL,HELIUM_ORIGIN,heliumPolicy,sealHeliumGrant,sealDailyGrant} from './helium-provider.mjs';
 
 const page=new URL('./helium-entry.html',import.meta.url);
 const failure=()=>Error('INVALID_HELIUM_LAUNCH');
@@ -43,7 +43,8 @@ function prompt({BrowserWindow,session,screen,safeStorage},policy,signal,desktop
       let ticket;
       try {
         if(ready && !settled && !signal.aborted && trusted(event) && bytes instanceof Uint8Array){
-          ticket=sealHeliumGrant(policy,Buffer.from(bytes.buffer,bytes.byteOffset,bytes.byteLength),safeStorage);
+          const token=Buffer.from(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+          ticket=desktop?.daily ? sealDailyGrant(desktop.daily,token,safeStorage) : sealHeliumGrant(policy,token,safeStorage);
         }
       }catch{
         // A credential boundary must not propagate storage or token errors.
@@ -71,7 +72,7 @@ function prompt({BrowserWindow,session,screen,safeStorage},policy,signal,desktop
         return;
       }
       ready=true;
-      wc.send('helium:scope',`${HELIUM_ORIGIN}/v1 · ${HELIUM_MODEL} · 最多 ${policy.maxRequests} 次请求，每次输入估算 ${policy.maxInput}，输出上限 ${policy.maxOutput}。${interactive?' 5 分钟内确认，首次发送才计费。关闭体验后清除临时聊天。':''}`);
+      wc.send('helium:scope',`${HELIUM_ORIGIN}/v1 · ${HELIUM_MODEL} · 最多 ${policy.maxRequests} 次请求，每次输入估算 ${policy.maxInput}，输出上限 ${policy.maxOutput}。${desktop?.daily?' 日用档案：本机保留聊天，不保存令牌。授权相同时续接已完成记录，换令牌不回传旧记录。5 分钟内确认。':interactive?' 5 分钟内确认，首次发送才计费。关闭体验后清除临时聊天。':''}`);
       if(interactive)desktop.presentEntry(win);
     }).catch(cancel);
   });
@@ -84,9 +85,16 @@ export async function launchHeliumTrial(context,policy) {
   const electron=createRequire(import.meta.url)('electron');
   const {app,root,getWindow,composerDraftStore}=context;
   if(app!==electron.app || !app.isReady() || app.isPackaged || root!==app.getPath('userData') ||
-     root!==process.env.VCPCHAT_APP_DATA_DIR || dirname(root)!==resolve(tmpdir()) || !/^vcpchat-e2-[a-zA-Z0-9]{6}$/.test(basename(root)) ||
+     root!==process.env.VCPCHAT_APP_DATA_DIR ||
      Object.keys(process.env).some(k=>k.toUpperCase().startsWith('VCPCHAT_FOLD_')))throw failure();
   const fixed=heliumPolicy(policy);
+  const daily=context.desktop?.daily;
+  if(daily){
+    const profiles=createRequire(import.meta.url)('./daily-profile.cjs');
+    if(context.desktop.interactive!==true || daily.root!==root ||
+       JSON.stringify(profiles.inspect(root,process.env))!==JSON.stringify(daily) ||
+       Object.keys(fixed).some(k=>fixed[k]!==daily.policy[k]))throw failure();
+  }else if(dirname(root)!==resolve(tmpdir()) || !/^vcpchat-e2-[a-zA-Z0-9]{6}$/.test(basename(root)))throw failure();
   started=true;
   const life=new AbortController();
   let ticket;
@@ -105,6 +113,9 @@ export async function launchHeliumTrial(context,policy) {
       try{await context.desktop.provision(root,host,context.agentConfigManager);}
       catch(error){await host.drain();throw error;}
     }
+    // Until provision succeeds, quit still cancels the prompt. Thereafter the
+    // daily product's successful drain disposes the grant; process exit is a backstop.
+    if(daily)app.removeListener('before-quit',revoke);
     return host;
   }catch(error){revoke();throw error;}
 }

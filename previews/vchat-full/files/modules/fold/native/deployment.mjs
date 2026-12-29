@@ -19,7 +19,7 @@ async function configuration(root) {
   if (value?.version!==1 || typeof value.enabled!=='boolean') invalid();
   if (value.enabled) {
     if (Object.keys(value).sort().join(' ')!=='enabled profileId provider routing version' ||
-        !['local','experience','helium'].includes(value.provider) || value.routing!=='new' || typeof value.profileId!=='string') invalid();
+        !['local','experience','helium','helium-daily'].includes(value.provider) || value.routing!=='new' || typeof value.profileId!=='string') invalid();
   } else if (Object.keys(value).length!==2) invalid();
   return Object.freeze(value);
 }
@@ -41,7 +41,14 @@ async function open(context,env,dedicated) {
       (trial!==undefined && (raw!==undefined || env.VCPCHAT_FOLD_PILOT!==undefined))) throw Error('FOLD_MODE_MISMATCH');
   const [config,marker,routes,fixture,fixed]=await Promise.all([configuration(root),
     ...['fold-profile','fold-routes','.fold-fixture','fold-s12'].map(name=>stat(join(root,name)))]);
-  const helium=config?.provider==='helium';
+  const daily=config?.provider==='helium-daily';
+  const helium=daily || config?.provider==='helium';
+  if(daily!==!!dedicated?.pin.daily)throw Error('FOLD_MODE_MISMATCH');
+  if(daily) {
+    const {default:profiles}=await import('./daily-profile.cjs');
+    const {policy}=profiles.inspect(root,env);
+    if(policy.profileId!==dedicated.pin.profileId || policy.serviceId!==dedicated.pin.serviceId)throw Error('FOLD_PROFILE_MISMATCH');
+  }
   if (helium!==!!dedicated || (helium && (trial!==undefined || raw!==undefined || env.VCPCHAT_FOLD_PILOT!==undefined)))
     throw Error('FOLD_MODE_MISMATCH');
   if (env.VCPCHAT_FOLD_PILOT==='1') {
@@ -62,7 +69,7 @@ async function open(context,env,dedicated) {
   }
   const experience=helium || config.provider==='experience';
   if (experience ? raw!==undefined : trial!==undefined) throw Error('FOLD_MODE_MISMATCH');
-  if (experience && (dirname(await realpath(root))!==await realpath(tmpdir()) ||
+  if (experience && !daily && (dirname(await realpath(root))!==await realpath(tmpdir()) ||
       !(helium ? /^vcpchat-e2-[a-zA-Z0-9]{6}$/ : /^vcpchat-e1-[a-zA-Z0-9]{6}$/).test(basename(root)))) throw Error('FOLD_MODE_MISMATCH');
   if (experience) {
     const settings=join(root,'settings.json');

@@ -30,6 +30,12 @@ export function heliumPolicy(policy) {
 // The caller transfers ownership of a disposable Buffer, never a persisted key.
 // Keep the encrypted bytes only in this closure. Decrypt once per actual POST.
 export function sealHeliumGrant(policy,token,storage,offline=false) {
+  return seal(policy,token,storage,offline,false);
+}
+export function sealDailyGrant(record,token,storage) {
+  return seal(record.policy,token,storage,false,true,record.previous);
+}
+function seal(policy,token,storage,offline,daily,previous) {
   if (!Buffer.isBuffer(token)) invalid();
   let ciphertext, fingerprint;
   try {
@@ -41,9 +47,16 @@ export function sealHeliumGrant(policy,token,storage,offline=false) {
     if (!Buffer.isBuffer(ciphertext)||!ciphertext.length||ciphertext.includes(token)) invalid();
   } catch { if (Buffer.isBuffer(ciphertext)) ciphertext.fill(0); invalid(); }
   finally {token.fill(0);}
-  const {profileId,serviceId,epoch,maxRequests,maxInput,maxOutput}=policy;
+  const {profileId,serviceId,maxRequests,maxInput,maxOutput}=policy;
+  let epoch=policy.epoch;
   const stamp=digest(['helium-v1',profileId,serviceId,endpoint,HELIUM_MODEL,fingerprint,maxRequests,maxInput,maxOutput]);
-  const pin=Object.freeze({profileId,serviceId,epoch,stamp,experience:true,helium:true});
+  // Only the daily launcher derives a new generation. The catalog lease still
+  // rejects stale generations or a competing stamp for the same generation.
+  if(daily && previous && previous.stamp!==stamp) {
+    epoch++;
+    if(!Number.isSafeInteger(epoch)){ciphertext.fill(0);invalid();}
+  }
+  const pin=Object.freeze({profileId,serviceId,epoch,stamp,experience:true,helium:true,...(daily?{daily:true}:{})});
   const continuity=Object.freeze({serviceId,epoch,enabled:true});
   const models=Object.freeze([HELIUM_MODEL]);
   const protocol=requestPolicy({json:true,interrupt:false,maxBytes:1048576});

@@ -261,7 +261,7 @@ index e12d30b01b680ea812b0983d12beedafd1b79401..b8f12c5f2d389fd1eb208aa93857daa3
      input("\n按回车键退出...")
  
 diff --git a/main.js b/main.js
-index 1ace50beaf1cb2bff9c996ac901156f9af815b92..a9314ad2f26f7386e42b8ba457552e3645cf4122 100644
+index 1ace50beaf1cb2bff9c996ac901156f9af815b92..cac2ec4c5f970753785a397c28b4aa5886e01d12 100644
 --- a/main.js
 +++ b/main.js
 @@ -1,5 +1,11 @@
@@ -341,7 +341,22 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..a9314ad2f26f7386e42b8ba457552e36
      browserHandlers.attachToWindow(mainWindow);
  
      if (!deferLoad) {
-@@ -977,7 +993,7 @@ function loadMainWindow() {
+@@ -883,6 +899,14 @@ function createWindow({ deferLoad = false } = {}) {
+     // 2. 当桌面窗口存在时，隐藏到托盘而非退出（偷天换日！）
+     // 3. 其他情况正常退出
+     mainWindow.on('close', (event) => {
++        // Native close must not destroy the only retry UI before Fold commits.
++        if (foldHost?.dailyOnly) {
++            event.preventDefault();
++            if (!drainingFold) setImmediate(() => {
++                if (foldHost?.dailyOnly && !drainingFold) app.quit();
++            });
++            return;
++        }
+         if (app.isQuitting) {
+             // 应用正在退出，允许关闭
+             return;
+@@ -977,7 +1001,7 @@ function loadMainWindow() {
              }
          }, 3000);
  
@@ -350,7 +365,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..a9314ad2f26f7386e42b8ba457552e36
      });
  
      return mainWindow.loadFile('main.html');
-@@ -1232,7 +1248,7 @@ if (!gotTheLock) {
+@@ -1232,7 +1256,7 @@ if (!gotTheLock) {
          // The native splash screen is started by the batch file, so no action is needed here.
  
          // Pre-warm the audio engine in the background. This doesn't block the main window.
@@ -359,7 +374,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..a9314ad2f26f7386e42b8ba457552e36
              console.error('[Main] Failed to pre-warm audio engine on startup:', err);
              // We don't need to show a dialog here, as it will be handled when the
              // music window is actually opened.
-@@ -1290,7 +1306,37 @@ if (!gotTheLock) {
+@@ -1290,7 +1314,37 @@ if (!gotTheLock) {
          const coreHistoryWriter = createCoreHistoryWriter({
              command: (name, body) => chatCoreHost.command(name, body),
          });
@@ -397,7 +412,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..a9314ad2f26f7386e42b8ba457552e36
              userDataDir: USER_DATA_DIR,
              onActivity: activity => {
                  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('topic-activity-changed', activity);
-@@ -1315,6 +1361,7 @@ if (!gotTheLock) {
+@@ -1315,6 +1369,7 @@ if (!gotTheLock) {
              userDataDir: USER_DATA_DIR,
          });
          chatCoreHost = require('./modules/services/chatCoreHost').createChatCoreHost({
@@ -405,7 +420,18 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..a9314ad2f26f7386e42b8ba457552e36
              ipcMain, getService: () => chatDataService, getWindow: () => mainWindow, hooks: hostHooks,
              // 核心组装请求体要用的运行态，变化时整份推给它
              runtimeSources: {
-@@ -1381,9 +1428,20 @@ if (!gotTheLock) {
+@@ -1331,8 +1386,8 @@ if (!gotTheLock) {
+                 assistantHandlers.getAssistantWindows().assistantWindow,
+             ],
+         });
+-        musicHandlers.onSongChange(() => { void chatCoreHost.runtime.refresh(); });
+-        hostHooks.on('chat:runtime-changed', () => { void chatCoreHost.runtime.refresh(); });
++        musicHandlers.onSongChange(() => { void chatCoreHost.runtime?.refresh(); });
++        hostHooks.on('chat:runtime-changed', () => { void chatCoreHost.runtime?.refresh(); });
+         // 群话题的 JEV 裁决在主进程答复核心，不经窗口；成员的请求体由核心自己组装。
+         const chatCoreGroup = require('./modules/services/chatCoreGroup').createChatCoreGroup({
+             core: chatCoreHost, loadAgent: getAgentConfigById, jevService: globalJevService,
+@@ -1381,9 +1436,20 @@ if (!gotTheLock) {
              settingsFile: SETTINGS_FILE,
              forumConfigFile: path.join(USER_DATA_DIR, 'forum.config.json')
          });
@@ -427,15 +453,25 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..a9314ad2f26f7386e42b8ba457552e36
          const archiveGroupDir = path.join(APP_DATA_ROOT_IN_PROJECT, 'AgentGroups');
          const archiveSingleInstance = !process.argv.includes('--allow-multiple-instances');
          // A verified child holds the root's native CDS lock; a disabled setting does not.
-@@ -1414,6 +1472,7 @@ if (!gotTheLock) {
+@@ -1399,7 +1465,7 @@ if (!gotTheLock) {
+             },
+         });
+ 
+-        // 聊天核心（VCP-CDS）是必需的：发送、收流与历史保存都在它里面，没有关掉它的开关。
++        // 原版聊天依赖 CDS；Fold 日用档案只让它提供可恢复的派生索引。
+         // 启动放在后台，数据库恢复不拖住窗口；停着、重启、起不来的现状经 chatCoreHost 告诉窗口。
+         {
+             const cdsSettings = await appSettingsManager.readSettings().catch(error => {
+@@ -1414,13 +1480,15 @@ if (!gotTheLock) {
                  } catch (error) { console.error('[TopicArchive] Could not scan pending operations:', error); }
              };
              chatDataService = new ChatDataServiceFacade({
 +                foldHost,
                  appDataPath: APP_DATA_ROOT_IN_PROJECT,
-                 requireTopicArchive: true,
+-                requireTopicArchive: true,
++                requireTopicArchive: !foldHost?.dailyOnly,
                  notifyEnabled: cdsSettings.ChatDataServiceNotifyEnabled !== false,
-@@ -1421,6 +1480,7 @@ if (!gotTheLock) {
+                 tantivyEnabled: cdsSettings.ChatDataServiceTantivyEnabled !== false,
                  mobileSyncUseCentralIndex: cdsSettings.MobileSyncUseCentralIndex !== false,
                  logger: console
              });
@@ -443,7 +479,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..a9314ad2f26f7386e42b8ba457552e36
              chatDataService.lifecycle.on('ready', () => {
                  topicArchiveStartup = topicArchiveStartup.then(recoverArchives);
              });
-@@ -1489,6 +1549,10 @@ if (!gotTheLock) {
+@@ -1489,6 +1557,10 @@ if (!gotTheLock) {
  
          // Function to fetch and cache models from the VCP server
          async function fetchAndCacheModels() {
@@ -454,7 +490,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..a9314ad2f26f7386e42b8ba457552e36
              const { vcpServerEndpoint } = require('./modules/utils/vcpServerRoutes');
              console.log('[Main] fetchAndCacheModels called');
              try {
-@@ -1523,7 +1587,7 @@ if (!gotTheLock) {
+@@ -1523,7 +1595,7 @@ if (!gotTheLock) {
  
          // Create the native window first, but load the renderer only after IPC registration.
          createWindow({ deferLoad: true });
@@ -463,7 +499,15 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..a9314ad2f26f7386e42b8ba457552e36
          reportLauncherProgress('window-created', 0.38, '主窗口骨架已创建');
          // --- Application Menu ---
          const isMac = process.platform === 'darwin';
-@@ -1816,7 +1880,7 @@ if (!gotTheLock) {
+@@ -1792,6 +1864,7 @@ if (!gotTheLock) {
+             getMainWindow: () => mainWindow,
+             settingsManager: appSettingsManager,
+             projectRoot: PROJECT_ROOT,
++            deferHideUntilDrained: foldHost?.dailyOnly === true,
+             hasActiveMainChatWork: () => Boolean(
+                 chatCoreHost?.hasActiveWork?.()
+                 || chatCoreGroup.hasActiveRound()
+@@ -1816,7 +1889,7 @@ if (!gotTheLock) {
              historyMutationQueue
          });
  
@@ -472,7 +516,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..a9314ad2f26f7386e42b8ba457552e36
          reportLauncherProgress('assistant-ready', 0.56, '小助手已经醒来');
          fileDialogHandlers.initialize(mainWindow, {
              USER_DATA_DIR,
-@@ -2045,6 +2109,7 @@ if (!gotTheLock) {
+@@ -2045,6 +2118,7 @@ if (!gotTheLock) {
          ipcMain.on('lifecycle:renderer-ready', event => {
              if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) return;
              if (launchMarks.mark('renderer-ready')) stabilityLog.note('launch', launchMarks.summary());
@@ -480,7 +524,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..a9314ad2f26f7386e42b8ba457552e36
              // 兜底：即使启动耗时超过 20s 轮询死线或窗口处于后台不可见，收到就绪信号仍确保拉起分布式服务器
              setImmediate(() => {
                  void startDistributedServerAfterRenderer();
-@@ -2124,6 +2189,7 @@ if (!gotTheLock) {
+@@ -2124,6 +2198,7 @@ if (!gotTheLock) {
          });
  
          ipcMain.on('minimize-to-tray', () => {
@@ -488,7 +532,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..a9314ad2f26f7386e42b8ba457552e36
              if (mainWindow) {
                  mainWindow.hide();
              }
-@@ -2146,11 +2212,11 @@ if (!gotTheLock) {
+@@ -2146,11 +2221,11 @@ if (!gotTheLock) {
              }
          });
  
@@ -502,7 +546,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..a9314ad2f26f7386e42b8ba457552e36
              notesHandlers.createOrFocusNoteMiniWindow();
          });
          if (!noteMiniShortcutRegistered) {
-@@ -2233,6 +2299,9 @@ if (!gotTheLock) {
+@@ -2233,6 +2308,9 @@ if (!gotTheLock) {
      });
  
      app.on('window-all-closed', () => {
@@ -512,7 +556,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..a9314ad2f26f7386e42b8ba457552e36
          if (process.platform !== 'darwin') {
              app.quit();
          }
-@@ -2258,6 +2327,23 @@ if (!gotTheLock) {
+@@ -2258,6 +2336,31 @@ if (!gotTheLock) {
              return;
          }
  
@@ -520,17 +564,25 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..a9314ad2f26f7386e42b8ba457552e36
 +            event.preventDefault();
 +            if (drainingFold) return;
 +            drainingFold = true;
++            const daily = foldHost.dailyOnly === true;
 +            try {
 +                if (!await foldHost.drain()) {
 +                    console.error('[Fold] UNSAVED: refusing to quit');
 +                    return;
 +                }
 +                foldHost = null;
++                if (daily) app.isQuitting = true;
 +                heliumCheck?.drained();
 +                app.quit();
 +            } catch (error) {
 +                console.error('[Fold] shutdown failed', error);
-+            } finally { drainingFold = false; }
++            } finally {
++                drainingFold = false;
++                if (daily && foldHost) {
++                    app.isQuitting = false;
++                    receivedShutdownSignal = false;
++                }
++            }
 +            return;
 +        }
          // 优化：立即隐藏所有窗口提供即时反馈，因为主进程清理（如音频引擎、分布式服务器）可能耗时数秒
@@ -785,6 +837,19 @@ index ac51e205aa08a3c575cb1fd79bc85c083cedd283..d400664b5d02bf87f4743aaa7de268c8
          return handler(event, ...args);
      });
  
+diff --git a/modules/ipc/windowHandlers.js b/modules/ipc/windowHandlers.js
+index 29c4134b65c47a08df20c5c55821162df2818b15..a4b41ca059c18ad19996c4ac27d32d083aca822a 100644
+--- a/modules/ipc/windowHandlers.js
++++ b/modules/ipc/windowHandlers.js
+@@ -69,6 +69,8 @@ function initialize(mainWindow, openChildWindows, options = {}) {
+         return Boolean(desktopWindow && !desktopWindow.isDestroyed());
+     };
+     const quitFromMainWindow = () => {
++        // Daily Fold can veto quit while the last answer only exists in memory.
++        if (options.deferHideUntilDrained === true) return app.quit();
+         // Hide immediately while the existing before-quit cleanup runs.
+         app.isQuitting = true;
+         BrowserWindow.getAllWindows().forEach(w => {
 diff --git a/modules/messageRenderer.js b/modules/messageRenderer.js
 index 8ef98e99bce00bb3ddd0cf52559e2978541270fa..6ba480eb29ccff2c14f59cd6faed10a5731d0fab 100644
 --- a/modules/messageRenderer.js
@@ -1016,6 +1081,30 @@ index 49b7b57699f711d744cb9150dc1ec9e33ba6986d..4e359c00937336963713cad57dd35899
          },
      };
  }
+diff --git a/modules/renderer/chatCoreStatus.js b/modules/renderer/chatCoreStatus.js
+index 672cea9bdba054beebb95cbdfc28d44bc39005b0..e119d487f0354ea754adf0d02ff621de00bf9359 100644
+--- a/modules/renderer/chatCoreStatus.js
++++ b/modules/renderer/chatCoreStatus.js
+@@ -4,10 +4,18 @@
+  */
+ const DOWN = new Set(['restarting', 'blocked', 'stopped']);
+ 
+-export const isCoreDown = state => DOWN.has(state?.status);
++export const isCoreDown = state => state?.foldOnly !== true && DOWN.has(state?.status);
+ 
+ /** 输入框上方那一行：没有可说的返回 null。起不来的故障带“重试”。 */
+ export function describeCoreNotice(state) {
++    if (state?.foldOnly === true && state.status === 'starting') {
++        return { text: '历史索引正在启动，当前对话可继续。' };
++    }
++    if (state?.foldOnly === true && DOWN.has(state.status)) {
++        if (state.status === 'restarting') return { text: '历史索引正在重启，当前对话可继续。' };
++        const issue = state.code === 'FOLD_INDEX_INCOMPATIBLE' ? '索引程序版本不兼容' : '历史索引不可用';
++        return { text: issue + '，当前对话可继续。', ...(state.status === 'blocked' ? { action: '重试' } : {}) };
++    }
+     if (!isCoreDown(state)) return null;
+     return {
+         text: state.message || '聊天核心未运行，正在重新启动',
 diff --git a/modules/renderer/hostedToolCallRendering.js b/modules/renderer/hostedToolCallRendering.js
 index 0e9b359ad90b521e0e36e2045ca679f3bb2623ab..b5a22f5f29a2d1932466407865aca0b4e1d34988 100644
 --- a/modules/renderer/hostedToolCallRendering.js
@@ -1497,7 +1586,7 @@ index 0bb4ec88ecc2609e116d445c194a14eeee8c05eb..73d1ce660f8d022a33dac1e7b917dfc6
      normalizePathKey,
      extractHashFromAttachment,
 diff --git a/modules/services/chatCoreHost.js b/modules/services/chatCoreHost.js
-index a50ab3227882a6bfcc09498c18d9df1652165216..6740e54ba441ec818e2e3eb42714604002dd35c1 100644
+index a50ab3227882a6bfcc09498c18d9df1652165216..dbfde80b1b1e0bf708df9d1cf6f8c9f951c0f998 100644
 --- a/modules/services/chatCoreHost.js
 +++ b/modules/services/chatCoreHost.js
 @@ -19,6 +19,7 @@ const SUBMIT_RETRY_MS = [500, 1000, 2000, 5000, 10000, 15000, 30000, 30000];
@@ -1508,7 +1597,28 @@ index a50ab3227882a6bfcc09498c18d9df1652165216..6740e54ba441ec818e2e3eb427146040
      ipcMain, getService, getWindow, getAuxWindows = () => [], hooks, runtimeSources = null, materialSources, logger = console,
      submitRetryMs = SUBMIT_RETRY_MS,
  }) {
-@@ -160,6 +161,16 @@ function createChatCoreHost({
+@@ -34,7 +35,10 @@ function createChatCoreHost({
+ 
+     // 核心进程的现状（lifecycle 的 state）：窗口据此写明“未运行，正在重新启动”或起不来的原因。
+     const STARTING = { status: 'starting', code: null, message: '聊天核心正在启动', attempt: 0, retryAt: null };
+-    const serviceStateNow = () => getService()?.state || STARTING;
++    // Only an exclusively Fold-owned daily catalog may treat CDS as an optional index.
++    const dailyOnly = foldHost?.dailyOnly === true;
++    const projectState = state => dailyOnly ? { ...state, foldOnly: true } : state;
++    const serviceStateNow = () => projectState(getService()?.state || STARTING);
+     const down = state => state.status === 'restarting' || state.status === 'blocked' || state.status === 'stopped';
+     async function client() {
+         const service = getService();
+@@ -64,7 +68,7 @@ function createChatCoreHost({
+     });
+     listeners.add(effects.accept);
+     // 核心自己组装请求体要用的两样：推送的运行态、按需取的材料。都只在主进程，不经窗口。
+-    const runtime = runtimeSources ? createChatCoreRuntime({ client, sources: runtimeSources, logger }) : null;
++    const runtime = !dailyOnly && runtimeSources ? createChatCoreRuntime({ client, sources: runtimeSources, logger }) : null;
+     listeners.add(createChatCoreMaterials({ client, sources: materialSources, logger }).accept);
+     // 事件流断了（核心退出、连接中断）：手里的现状不再可信，全部清掉，
+     // 否则退出确认、isBusy、isAgentReplying 会一直以为还有回复在进行。重连后的第一帧（reset）会重建。
+@@ -160,6 +164,17 @@ function createChatCoreHost({
          }
      }
      async function command(name, body) {
@@ -1522,10 +1632,11 @@ index a50ab3227882a6bfcc09498c18d9df1652165216..6740e54ba441ec818e2e3eb427146040
 +                return { success: false, error: 'FOLD_OWNED' };
 +            }
 +        }
++        if (dailyOnly) return { success: false, error: 'FOLD_ROUTE_DENIED' };
          if (runtime && STARTS_REPLY.has(name)) await runtime.watchTopic(body?.topic?.topicId).catch(() => {});
          if (name === 'submit') return submit(body);
          try {
-@@ -187,13 +198,26 @@ function createChatCoreHost({
+@@ -187,13 +202,27 @@ function createChatCoreHost({
          isMain(event) || isAux(event) ? handler(event, ...args) : { success: false, error: '仅聊天窗口可用' }
      );
      ipcMain.handle('chat-core:command', fromChatWindow((event, name, body) => (
@@ -1551,10 +1662,20 @@ index a50ab3227882a6bfcc09498c18d9df1652165216..6740e54ba441ec818e2e3eb427146040
 +            if (type === 'pilot') return foldHost.view(event, key, ack, topic);
 +            if (type !== 'original' || key) return { success: false, error: 'DENIED' };
 +        }
++        if (dailyOnly) return { success: false, error: 'DENIED' };
          try {
              await client();
              const { port, viewToken } = getService().lifecycle.handshake;
-@@ -217,6 +241,7 @@ function createChatCoreHost({
+@@ -206,7 +235,7 @@ function createChatCoreHost({
+         await getService()?.retry?.();
+         return serviceStateNow();
+     }));
+-    void watch();
++    if (!dailyOnly) void watch();
+ 
+     return {
+         command,
+@@ -217,6 +246,7 @@ function createChatCoreHost({
          runtime,
          /** 话题正在回复，或还有排队、待退回的消息。scope 是主进程通用的 { itemId, topicId }。 */
          isBusy(scope) {
@@ -1562,7 +1683,7 @@ index a50ab3227882a6bfcc09498c18d9df1652165216..6740e54ba441ec818e2e3eb427146040
              const key = keyOf({ ownerId: scope?.itemId, topicId: scope?.topicId });
              return pending.has(key) || [...replying.values()].some(item => keyOf(item.topic) === key);
          },
-@@ -225,20 +250,23 @@ function createChatCoreHost({
+@@ -225,27 +255,30 @@ function createChatCoreHost({
           * 读的是事件流已经给到的现状，不另外询问核心；停着等用户处理的排队不算。
           */
          isAgentReplying(agentId, { except = null } = {}) {
@@ -1589,6 +1710,14 @@ index a50ab3227882a6bfcc09498c18d9df1652165216..6740e54ba441ec818e2e3eb427146040
          onFrame(listener) { listeners.add(listener); return () => listeners.delete(listener); },
          /** 每条回复结束（或再也等不到结局）时调用一次：{ id, topic, phase, error, message, pressure, lost? }。 */
          onFinished(listener) { finishListeners.add(listener); return () => finishListeners.delete(listener); },
+         /** 核心进程的现状变了（main.js 接 lifecycle 的 state 事件）：告诉各聊天窗口；不在运行时手里的现状作废。 */
+         serviceState(state) {
+             if (state.status !== 'ready') lost();
+-            toChatWindows('chat-core:state', state);
++            toChatWindows('chat-core:state', projectState(state));
+         },
+         state: serviceStateNow,
+         stop() { stopped = true; controller?.abort(); runtime?.stop(); },
 diff --git a/modules/services/chatDataService/client.js b/modules/services/chatDataService/client.js
 index 86215480219975ebbf9da5d6bef823fa1cae073c..bb5ba18d78f9801a13d3f100423997df999ec4c2 100644
 --- a/modules/services/chatDataService/client.js
@@ -1646,20 +1775,49 @@ index 42d3ed43a61e8ae986ac99824c0face5bdc11c65..5e32190cb07e23dbbdbceda11525c74a
          // 消费者迁移开关随 Electron 持有的共享 facade 注入插件，
          // 不把 CDS 临时令牌或端口写入全局环境变量。
 diff --git a/modules/services/chatDataService/lifecycle.js b/modules/services/chatDataService/lifecycle.js
-index 972cccf75dd5f2bfdb67a4cc314f1895577ecbe0..bc81a58136627b587e315b410ba5983be368f7a6 100644
+index 972cccf75dd5f2bfdb67a4cc314f1895577ecbe0..2c0a53bca6b92f6729744b0c277f51e5057b4108 100644
 --- a/modules/services/chatDataService/lifecycle.js
 +++ b/modules/services/chatDataService/lifecycle.js
-@@ -50,6 +50,7 @@ class ChatDataServiceLifecycle extends EventEmitter {
+@@ -40,7 +40,7 @@ function describeState(status, code) {
+ }
+ 
+ /**
+- * 聊天核心（VCP-CDS）进程的看护。这个服务是必需的：
++ * VCP-CDS 进程看护。原版聊天必需；独立日用档案仅用作索引：
+  * - 可重试的故障（崩溃、启动超时）一直重启下去，间隔按指数退避、封顶，不会悄悄放弃；
+  * - 重启必然复现的故障（程序版本不符、找不到程序、数据库恢复超时）停下并写明原因，等用户 retry()；
+  * - 现状随 'state' 事件给出：{ status, code, message, attempt, retryAt }，
+@@ -50,7 +50,12 @@ class ChatDataServiceLifecycle extends EventEmitter {
      constructor(options = {}) {
          super();
          this.appDataPath = options.appDataPath;
+-        this.binaryPath = options.binaryPath || resolveDefaultBinaryPath();
 +        this.historySource = options.historySource;
-         this.binaryPath = options.binaryPath || resolveDefaultBinaryPath();
++        this.indexOnly = options.foldHost?.dailyOnly === true || options.indexOnly === true;
++        // A daily profile must never rely on a legacy executable rejecting an unfamiliar flag.
++        this.binaryPath = options.binaryPath || (this.indexOnly
++            ? path.join(path.dirname(resolveDefaultBinaryPath()), process.platform === 'win32' ? 'vcp_fold_index.exe' : 'vcp_fold_index')
++            : resolveDefaultBinaryPath());
          this.requireTopicArchive = options.requireTopicArchive === true;
          this.notifyEnabled = options.notifyEnabled !== false;
-@@ -180,11 +181,15 @@ class ChatDataServiceLifecycle extends EventEmitter {
+         this.tantivyEnabled = options.tantivyEnabled !== false;
+@@ -143,6 +148,11 @@ class ChatDataServiceLifecycle extends EventEmitter {
+                 code: 'INVALID_CONFIGURATION', retryable: false
+             });
+         }
++        if (this.indexOnly && typeof this.historySource?.committedBatches !== 'function') {
++            throw new ChatDataServiceError('Daily index requires the committed history pipe.', {
++                code: 'INVALID_CONFIGURATION', retryable: false
++            });
++        }
+         if (!fs.existsSync(this.binaryPath)) {
+             throw new ChatDataServiceError(
+                 `VCP-CDS binary was not found at ${this.binaryPath}.`,
+@@ -179,12 +189,17 @@ class ChatDataServiceLifecycle extends EventEmitter {
+                 '--notify-enabled', String(this.notifyEnabled),
                  '--tantivy-enabled', String(this.tantivyEnabled)
              ];
++            if (this.indexOnly) args.push('--fold-index-only');
              if (this.requireTopicArchive) args.push('--require-topic-archive-v1');
 +            const foldPipe=typeof this.historySource?.committedBatches==='function';
 +            const env={ ...process.env, VCP_CDS_STARTUP_PROGRESS: '1' };
@@ -1675,7 +1833,7 @@ index 972cccf75dd5f2bfdb67a4cc314f1895577ecbe0..bc81a58136627b587e315b410ba5983b
              });
              this.process = child;
              let timeout;
-@@ -214,8 +219,24 @@ class ChatDataServiceLifecycle extends EventEmitter {
+@@ -214,8 +229,24 @@ class ChatDataServiceLifecycle extends EventEmitter {
                  'database_open', 'integrity_check', 'integrity_complete',
                  'database_ready', 'watcher_start', 'watcher_ready'
              ]);
@@ -1700,7 +1858,17 @@ index 972cccf75dd5f2bfdb67a4cc314f1895577ecbe0..bc81a58136627b587e315b410ba5983b
                  if (settled || healthPending || !line.trim()) return;
                  try {
                      const frame = JSON.parse(line);
-@@ -251,10 +272,14 @@ class ChatDataServiceLifecycle extends EventEmitter {
+@@ -242,7 +273,8 @@ class ChatDataServiceLifecycle extends EventEmitter {
+                         this.emit('startup-progress', progress);
+                         return;
+                     }
+-                    validateHandshake(frame);
++                    if (this.process !== child) return;
++                    validateHandshake(frame, this.indexOnly);
+                     if (this.requireTopicArchive && frame.topicArchiveV1 !== true) {
+                         throw new ChatDataServiceError('VCP-CDS does not support topic archive reconciliation.', {
+                             code: 'CDS_ARCHIVE_UNSUPPORTED', retryable: false
+@@ -251,10 +283,14 @@ class ChatDataServiceLifecycle extends EventEmitter {
                      healthPending = true;
                      stage = 'health';
                      const client = new ChatDataServiceClient({
@@ -1715,6 +1883,73 @@ index 972cccf75dd5f2bfdb67a4cc314f1895577ecbe0..bc81a58136627b587e315b410ba5983b
                      await client.health();
                      if (settled || this.stopping || this.process !== child) return;
                      handshakeReceived = true;
+@@ -291,7 +327,11 @@ class ChatDataServiceLifecycle extends EventEmitter {
+                     this.client = null;
+                     this.handshake = null;
+                 }
+-                if (!settled) {
++                if (!settled && this.indexOnly && stage === 'spawn' && code === 2) {
++                    fail(new ChatDataServiceError('CDS rejected the index-only launch contract.', {
++                        code: 'FOLD_INDEX_INCOMPATIBLE', retryable: false
++                    }), false);
++                } else if (!settled) {
+                     fail(new ChatDataServiceError(
+                         `VCP-CDS exited before ready at ${stage} (code=${code}, signal=${signal}).`,
+                         { code: 'EARLY_EXIT', retryable: true }
+@@ -351,6 +391,7 @@ class ChatDataServiceLifecycle extends EventEmitter {
+         this.stopPromise = (async () => {
+             const child = this.process;
+             if (!child) return;
++            const exited = new Promise(resolve => child.once('exit', resolve));
+ 
+             if (this.client) {
+                 try {
+@@ -360,10 +401,9 @@ class ChatDataServiceLifecycle extends EventEmitter {
+                 }
+             }
+ 
+-            await Promise.race([
+-                new Promise(resolve => child.once('exit', resolve)),
+-                new Promise(resolve => setTimeout(resolve, 3500))
+-            ]);
++            let timer;
++            await Promise.race([exited, new Promise(resolve => { timer = setTimeout(resolve, 3500); })]);
++            clearTimeout(timer);
+ 
+             if (this.process === child && !child.killed) {
+                 child.kill();
+@@ -381,7 +421,7 @@ class ChatDataServiceLifecycle extends EventEmitter {
+     }
+ }
+ 
+-function validateHandshake(handshake) {
++function validateHandshake(handshake, indexOnly = false) {
+     if (!handshake || handshake.type !== 'ready') {
+         throw new ChatDataServiceError('Unexpected VCP-CDS handshake type.', {
+             code: 'INVALID_HANDSHAKE'
+@@ -399,11 +439,21 @@ function validateHandshake(handshake) {
+             { code: 'SCHEMA_MISMATCH', retryable: false }
+         );
+     }
+-    if (!Number.isInteger(handshake.port) || !handshake.authToken || !handshake.instanceId) {
++    if (!Number.isInteger(handshake.port) || handshake.port < 1 || handshake.port > 65535 || !handshake.authToken || !handshake.instanceId) {
+         throw new ChatDataServiceError('VCP-CDS handshake is incomplete.', {
+             code: 'INVALID_HANDSHAKE'
+         });
+     }
++    if (indexOnly) {
++        if (handshake.foldCommittedV1 !== true || !Array.isArray(handshake.capabilities) ||
++            handshake.capabilities.length !== 1 || handshake.capabilities[0] !== 'fold.index-only' ||
++            handshake.viewToken || handshake.topicArchiveV1) {
++            throw new ChatDataServiceError('Not an exclusive Fold index.', {
++                code: 'FOLD_INDEX_INCOMPATIBLE', retryable: false
++            });
++        }
++        return;
++    }
+     // 协议号相同的旧程序没有聊天核心：握手里没有窗口订阅视图用的只读令牌。当作就绪的话，窗口永远订阅不上，却没有任何说明。
+     if (typeof handshake.viewToken !== 'string' || !handshake.viewToken) {
+         throw new ChatDataServiceError('VCP-CDS runtime has no chat core (handshake lacks viewToken).', {
 diff --git a/modules/services/composerDraftStore.js b/modules/services/composerDraftStore.js
 index f5e529f71ea1d5f9f0c6267e36e9b6bbdb4a0472..23e632aa1025f86ed663f4d41e20a4b2feefb4b4 100644
 --- a/modules/services/composerDraftStore.js
@@ -3229,6 +3464,43 @@ index fd2c83bfeaf8befd1ac17f327c9a19c30cc20df3..ea2613c0d4f2383ce9f301ca28a15482
      },
  };
 \ No newline at end of file
+diff --git a/renderer.js b/renderer.js
+index 44baf10c121b2343fd6580373ef182ff36c47ca3..0e903a242dc0e8c63c8ac4f45314949a622fe3a7 100755
+--- a/renderer.js
++++ b/renderer.js
+@@ -33,7 +33,7 @@ import { createTopicAdmissionQueueView } from './modules/renderer/topicAdmission
+ import { compactForCore, createCorePrepareResponder } from './modules/chat/coreReplyRequest.js';
+ import { createMainChatPreview } from './modules/renderer/mainChatPreview.js';
+ import { createChatCoreClient } from './modules/renderer/chatCoreClient.js';
+-import { createChatCoreStatus, describeCoreNotice, showCorePause } from './modules/renderer/chatCoreStatus.js';
++import { createChatCoreStatus, describeCoreNotice, isCoreDown, showCorePause } from './modules/renderer/chatCoreStatus.js';
+ import { createChatCoreFinishEffects } from './modules/renderer/chatCoreFinishEffects.js';
+ import { isSideChatChildTopicId } from './modules/chat/sideChatSessionService.js';
+ import { createConversationTurnNavigator } from './modules/ui-system/conversation-turn-navigator.js';
+@@ -1913,7 +1913,7 @@ mainChatSettingsPresentationOwner.configureStartup({
+             onChange: state => {
+                 const notice = describeCoreNotice(state);
+                 admissionQueueView.setNotice(notice && { ...notice, onAction: () => chatCoreStatus.retry() });
+-                showCorePause(chatMessagesDiv, Boolean(notice)); // 还在回复中的气泡停在原处
++                showCorePause(chatMessagesDiv, isCoreDown(state)); // 还在回复中的气泡停在原处
+             },
+         });
+         chatManager.setSendGate(chatCoreStatus.sendRefusal);
+diff --git a/rust_chat_data_service/src/config.rs b/rust_chat_data_service/src/config.rs
+index 9b8482348bdb5c8c715b93460a66f1002ec470be..c816a33e979055ee720e905b91947fb6925976e6 100644
+--- a/rust_chat_data_service/src/config.rs
++++ b/rust_chat_data_service/src/config.rs
+@@ -17,6 +17,10 @@ pub struct Cli {
+     #[arg(long)]
+     pub require_topic_archive_v1: bool,
+ 
++    /// Dedicated Fold daily profile: no legacy execution or chat routes.
++    #[arg(long)]
++    pub fold_index_only: bool,
++
+     /// Loopback address. Non-loopback addresses are rejected.
+     #[arg(long, default_value = "127.0.0.1")]
+     pub host: String,
 diff --git a/rust_chat_data_service/src/core/history.rs b/rust_chat_data_service/src/core/history.rs
 index 4da1c9dd4260741cd62f235b5ba6362bdd26b896..d2bc1f04e95cf77c0afb1794ab5a03b4f5cbecc7 100644
 --- a/rust_chat_data_service/src/core/history.rs
@@ -3269,7 +3541,7 @@ index a1ebaf57e4763dfc51fa5dc88412854c8289eb65..da09bc7cf0413b295b73c323ffe15c30
      assert_eq!(handshake["capabilities"], json!(["view", "view.origin", "withdraw.returned", "group.pin", "attachments", "attachments.text", "stop.reply", "stop.round", "materials.ask", "submit.receipt", "history.expect"]));
  }
 diff --git a/rust_chat_data_service/src/ingest.rs b/rust_chat_data_service/src/ingest.rs
-index 1c49a152e38b07cdda223261e6e10bf538df942c..01faa5733973a6b8d1584c4b05e5a15e6d547d39 100644
+index 1c49a152e38b07cdda223261e6e10bf538df942c..173b7c2ba208c8b3706e6dc561e2c2ee8c5d0936 100644
 --- a/rust_chat_data_service/src/ingest.rs
 +++ b/rust_chat_data_service/src/ingest.rs
 @@ -117,6 +117,11 @@ impl Reconciler {
@@ -3395,8 +3667,16 @@ index 1c49a152e38b07cdda223261e6e10bf538df942c..01faa5733973a6b8d1584c4b05e5a15e
      fn topic_source(&self, owner: &OwnerRecord, topic: &TopicDefinition) -> TopicSource {
          TopicSource {
              key: TopicKey {
+@@ -1598,6 +1667,7 @@ mod tests {
+             ServiceConfig::from_cli(Cli {
+                 app_data,
+                 require_topic_archive_v1: false,
++                fold_index_only: false,
+                 host: "127.0.0.1".to_string(),
+                 port: 0,
+                 notify_enabled: false,
 diff --git a/rust_chat_data_service/src/main.rs b/rust_chat_data_service/src/main.rs
-index a3f0dc600c29bdbdb308260fd5563d34a2dba6c0..d00a317c96b6ec1d4de2a85c28904a5ad9f99025 100644
+index a3f0dc600c29bdbdb308260fd5563d34a2dba6c0..07feca10b58c1f260e2b44d6fc1d00faab302df4 100644
 --- a/rust_chat_data_service/src/main.rs
 +++ b/rust_chat_data_service/src/main.rs
 @@ -4,6 +4,7 @@ mod domain;
@@ -3407,19 +3687,59 @@ index a3f0dc600c29bdbdb308260fd5563d34a2dba6c0..d00a317c96b6ec1d4de2a85c28904a5a
  mod protocol;
  mod search;
  mod startup;
-@@ -96,6 +97,11 @@ async fn run() -> Result<()> {
+@@ -95,7 +96,13 @@ async fn main() {
+ async fn run() -> Result<()> {
      let startup_started = Instant::now();
      let cli = Cli::parse();
++    let index_only = cli.fold_index_only;
      let config = Arc::new(ServiceConfig::from_cli(cli)?);
-+    if fold::enabled(&config) {
++    if index_only || fold::enabled(&config) {
 +        anyhow::ensure!(std::env::var("VCP_CDS_FOLD_PIPE").as_deref() == Ok("1"),
 +            "a Fold profile requires its host");
-+        fold::catalog(&config)?;
++        fold::check_role(&config, index_only)?;
 +    }
      fs::create_dir_all(&config.agents_dir)?;
      fs::create_dir_all(&config.groups_dir)?;
      fs::create_dir_all(&config.user_data_dir)?;
-@@ -188,12 +194,22 @@ async fn run() -> Result<()> {
+@@ -131,6 +138,9 @@ async fn run() -> Result<()> {
+         .then(|| SearchRuntime::new(config.index_dir.clone(), database.clone()));
+ 
+     let cancellation = CancellationToken::new();
++    if index_only {
++        fold::watch_parent(cancellation.clone())?;
++    }
+     let reconcile_lock = Arc::new(Mutex::new(()));
+     startup::progress("watcher_start");
+     let watcher_started = Instant::now();
+@@ -150,14 +160,19 @@ async fn run() -> Result<()> {
+         .as_ref()
+         .map(|runtime| runtime.metrics.clone());
+ 
+-    let chat = core::ChatCore::new(
+-        reconciler.clone(),
+-        search.clone(),
+-        reconcile_lock.clone(),
+-        view_token.clone(),
+-        cancellation.clone(),
+-    )?;
+-    chat.recover();
++    let chat = if index_only {
++        None
++    } else {
++        let chat = core::ChatCore::new(
++            reconciler.clone(),
++            search.clone(),
++            reconcile_lock.clone(),
++            view_token.clone(),
++            cancellation.clone(),
++        )?;
++        chat.recover();
++        Some(chat)
++    };
+ 
+     let state = AppState {
+         chat: chat.clone(),
+@@ -188,12 +203,22 @@ async fn run() -> Result<()> {
          anyhow::bail!("refusing to bind VCP-CDS to a non-loopback address");
      }
  
@@ -3446,15 +3766,32 @@ index a3f0dc600c29bdbdb308260fd5563d34a2dba6c0..d00a317c96b6ec1d4de2a85c28904a5a
      println!(
          "{}",
          serde_json::to_string(&ReadyHandshake {
-@@ -205,6 +221,7 @@ async fn run() -> Result<()> {
+@@ -203,9 +228,10 @@ async fn run() -> Result<()> {
+             port: address.port(),
+             instance_id,
              auth_token,
-             view_token,
-             topic_archive_v1: true,
+-            view_token,
+-            topic_archive_v1: true,
+-            capabilities: core::CAPABILITIES,
++            view_token: if index_only { String::new() } else { view_token },
++            topic_archive_v1: !index_only,
 +            fold_committed_v1: fold::enabled(&config),
-             capabilities: core::CAPABILITIES,
++            capabilities: if index_only { &["fold.index-only"] } else { core::CAPABILITIES },
          })?
      );
-@@ -329,3 +346,19 @@ fn generate_auth_token() -> String {
+     std::io::stdout().flush()?;
+@@ -283,7 +309,9 @@ async fn run() -> Result<()> {
+         .context("HTTP server failed")?;
+ 
+     cancellation.cancel();
+-    chat.finish().await;
++    if let Some(chat) = chat {
++        chat.finish().await;
++    }
+     if let Some(runtime) = watcher_runtime {
+         runtime.shutdown().await;
+     }
+@@ -329,3 +357,19 @@ fn generate_auth_token() -> String {
      rand::rng().fill_bytes(&mut bytes);
      URL_SAFE_NO_PAD.encode(bytes)
  }
@@ -3475,9 +3812,18 @@ index a3f0dc600c29bdbdb308260fd5563d34a2dba6c0..d00a317c96b6ec1d4de2a85c28904a5a
 +    }
 +}
 diff --git a/rust_chat_data_service/src/protocol.rs b/rust_chat_data_service/src/protocol.rs
-index 48149266f9a3aa454a89615cb0f0fa61334471f5..8312cd2c682dc00b26dc2d1baf7825c11e3e347a 100644
+index 48149266f9a3aa454a89615cb0f0fa61334471f5..d51b6ff6d8d859bad76567e7c3388aa7d008b191 100644
 --- a/rust_chat_data_service/src/protocol.rs
 +++ b/rust_chat_data_service/src/protocol.rs
+@@ -49,7 +49,7 @@ use crate::{
+ 
+ #[derive(Clone)]
+ pub struct AppState {
+-    pub chat: ChatCore,
++    pub chat: Option<ChatCore>,
+     pub instance_id: Uuid,
+     pub auth_token: Arc<str>,
+     pub started_at: i64,
 @@ -74,6 +74,7 @@ pub struct ReadyHandshake {
      pub auth_token: String,
      pub view_token: String,
@@ -3486,7 +3832,36 @@ index 48149266f9a3aa454a89615cb0f0fa61334471f5..8312cd2c682dc00b26dc2d1baf7825c1
      /// 聊天核心会做的事，见 `core::CAPABILITIES`。
      pub capabilities: &'static [&'static str],
  }
-@@ -351,6 +352,22 @@ async fn authenticate(
+@@ -278,6 +279,16 @@ struct SyncVersionResponse {
+ }
+ 
+ pub fn router(state: AppState) -> Router {
++    let Some(chat) = state.chat.clone() else {
++        // No chat, archive, ingress or sync handlers in the dedicated daily role.
++        return Router::new()
++            .route("/v1/status", get(status))
++            .route("/v1/search/messages", post(search_messages))
++            .route("/v1/shutdown", post(shutdown))
++            .route_layer(middleware::from_fn_with_state(state.clone(), authenticate))
++            .route("/v1/health", get(health))
++            .with_state(state);
++    };
+     let protected = Router::new()
+         .route("/v1/status", get(status))
+         .route("/v1/rebuild-search-index", post(rebuild_search))
+@@ -319,9 +330,9 @@ pub fn router(state: AppState) -> Router {
+         .layer(DefaultBodyLimit::disable());
+ 
+     let chat_routes = core::command_routes()
+-        .with_state(state.chat.clone())
++        .with_state(chat.clone())
+         .route_layer(middleware::from_fn_with_state(state.clone(), authenticate));
+-    let view_routes = core::view_routes(state.chat.clone()).with_state(state.chat.clone());
++    let view_routes = core::view_routes(chat.clone()).with_state(chat);
+ 
+     Router::new()
+         .route("/v1/health", get(health))
+@@ -351,6 +362,22 @@ async fn authenticate(
      if !valid {
          return Err(ServiceError::Unauthorized);
      }
@@ -3509,7 +3884,7 @@ index 48149266f9a3aa454a89615cb0f0fa61334471f5..8312cd2c682dc00b26dc2d1baf7825c1
      Ok(next.run(request).await)
  }
  
-@@ -418,6 +435,9 @@ async fn reconcile(State(state): State<AppState>) -> ServiceResult<Json<Reconcil
+@@ -418,6 +445,9 @@ async fn reconcile(State(state): State<AppState>) -> ServiceResult<Json<Reconcil
      }
      let result = async {
          let stats = state.reconciler.reconcile().await?;
@@ -3519,6 +3894,18 @@ index 48149266f9a3aa454a89615cb0f0fa61334471f5..8312cd2c682dc00b26dc2d1baf7825c1
          let indexed_topics = state
              .search
              .as_ref()
+diff --git a/rust_chat_data_service/src/sync.rs b/rust_chat_data_service/src/sync.rs
+index 3d8430c87a473788b801a0265e79e29392163741..1b8faee9697c66326ad329b590ca8fd6bbe0d205 100644
+--- a/rust_chat_data_service/src/sync.rs
++++ b/rust_chat_data_service/src/sync.rs
+@@ -2704,6 +2704,7 @@ mod tests {
+             ServiceConfig::from_cli(Cli {
+                 app_data,
+                 require_topic_archive_v1: false,
++                fold_index_only: false,
+                 host: "127.0.0.1".to_string(),
+                 port: 0,
+                 notify_enabled: false,
 diff --git a/styles/messageRenderer.css b/styles/messageRenderer.css
 index 3b7b93f2e61da683a22db5ac1ddc4f2bcea31a27..e86602b206215f03ed3c1636d1dee6f56a21d104 100755
 --- a/styles/messageRenderer.css
@@ -3643,6 +4030,35 @@ index 1ff79488539964f0ded1c28e0dab5582209769de..05d9e086e6f2c0de1205b5621245c987
      });
      return queue;
  }
+diff --git a/tests/main-close-guard-and-modal-shell.test.mjs b/tests/main-close-guard-and-modal-shell.test.mjs
+index 928afc5988f13592e5ff61d839ede3f86b73f371..ff9790aa18261b46e84737570ed013b0071bef46 100644
+--- a/tests/main-close-guard-and-modal-shell.test.mjs
++++ b/tests/main-close-guard-and-modal-shell.test.mjs
+@@ -284,6 +284,24 @@ test('right-corner close atomically hides, asks, or quits in main; errors never
+         throwOnProbe = false;
+         assert.equal(handle(eventFor(currentWindow), 'idle'), 'quitting');
+         assert.equal(quitCount, 2);
++
++        // Daily profile: app.quit requests a drain. It is not permission to hide
++        // the retry UI or latch isQuitting before the host accepts the request.
++        app.isQuitting = false;
++        delete require.cache[modulePath];
++        require('../modules/ipc/windowHandlers.js').initialize(currentWindow, [], {
++            deferHideUntilDrained: true, hasActiveMainChatWork: () => true,
++        });
++        const daily = handlers.get('request-main-window-close');
++        const visibleBefore = hideCount;
++        assert.equal(daily(eventFor(currentWindow), 'busy'), 'confirm');
++        assert.equal(quitCount, 2);
++        for (let request = 1; request <= 2; request++) {
++            assert.equal(daily(eventFor(currentWindow), 'confirmed'), 'quitting');
++            assert.equal(quitCount, 2 + request);
++            assert.equal(hideCount, visibleBefore);
++            assert.equal(app.isQuitting, false);
++        }
+     } finally {
+         Module._load = originalLoad;
+         delete require.cache[modulePath];
 diff --git a/tests/message-renderer-animation-island.test.mjs b/tests/message-renderer-animation-island.test.mjs
 index f7e1ce62529cf697d9f2c20c4b7aa0cc1f881e2e..f8721bcced5d102e6d68ec538ade4466b0c9b50e 100644
 --- a/tests/message-renderer-animation-island.test.mjs

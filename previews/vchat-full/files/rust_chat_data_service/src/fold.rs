@@ -31,10 +31,20 @@ fn regular(p:&Path)->Result<Vec<u8>> {
 }
 fn segment(s:&str)->bool { (1..=180).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric()||matches!(b,b'_'|b'-')) }
 pub fn catalog(cfg:&ServiceConfig)->Result<HashSet<TopicKey>> {
+    read_catalog(cfg, None)
+}
+pub fn check_role(cfg:&ServiceConfig, index_only:bool)->Result<()> {
+    read_catalog(cfg, Some(index_only)).map(|_| ())
+}
+fn read_catalog(cfg:&ServiceConfig, index_only:Option<bool>)->Result<HashSet<TopicKey>> {
     if !enabled(cfg) { return Ok(HashSet::new()) }
     let profile=regular(&cfg.app_data.join("fold-profile"))?;
     let doc:Catalog=serde_json::from_slice(&regular(&cfg.app_data.join("fold-routes/routes.json"))?)?;
     ensure!(doc.version==3 && !profile.is_empty() && doc.pin["profileId"].as_str().map(str::as_bytes)==Some(profile.as_slice()),"invalid fold catalog");
+    if let Some(expected)=index_only {
+        ensure!(expected == (doc.pin["daily"] == true), "Fold service role mismatch");
+        ensure!(!expected || doc.rows.iter().all(|row| row.kind != "original"), "mixed daily profile");
+    }
     let mut keys=HashSet::new();let mut seen=HashSet::new();
     for row in doc.rows {
         let t=row.topic;
@@ -47,6 +57,32 @@ pub fn reserved(cfg:&ServiceConfig,owner:&str,topic:&str)->Result<bool>{
     Ok(catalog(cfg)?.iter().any(|k|k.owner_id.eq_ignore_ascii_case(owner.trim_end_matches([' ','.']))&&k.topic_id.eq_ignore_ascii_case(topic.trim_end_matches([' ','.']))))
 }
 
+// An idle daily index must release its database when the desktop disappears.
+// One blocking reader owns the private pipe; a separate EOF reader would steal
+// replies. A detached OS thread does not block Tokio shutdown on an idle stdin.
+const MAX_FRAME: usize = 32 * 1024 * 1024;
+type Inbox = tokio::sync::Mutex<tokio::sync::mpsc::Receiver<Vec<u8>>>;
+static DAILY_INBOX: std::sync::OnceLock<Inbox> = std::sync::OnceLock::new();
+
+pub fn watch_parent(cancel: tokio_util::sync::CancellationToken) -> Result<()> {
+    let (tx, rx) = tokio::sync::mpsc::channel(1);
+    ensure!(DAILY_INBOX.set(Inbox::new(rx)).is_ok(), "duplicate daily reader");
+    std::thread::Builder::new().name("daily-index-pipe".into()).spawn(move || {
+        use std::io::{BufRead, Read};
+        let mut input = std::io::stdin().lock();
+        loop {
+            let mut bytes = Vec::new();
+            let line = input.by_ref().take(MAX_FRAME as u64 + 1).read_until(b'\n', &mut bytes);
+            if line.is_err() || bytes.last() != Some(&b'\n') || bytes.len() > MAX_FRAME
+                || tx.try_send(bytes).is_err() {
+                break;
+            }
+        }
+        cancel.cancel();
+    })?;
+    Ok(())
+}
+
 // Exchanges are serialized by reconcile_lock. A cancelled frame cannot satisfy
 // a different request. No caller-supplied file names, sockets or model commands.
 pub async fn read(topic: Option<&TopicKey>, count: usize, known: Option<&str>) -> Result<Option<(Vec<Value>,i64,String)>> {
@@ -57,9 +93,14 @@ pub async fn read(topic: Option<&TopicKey>, count: usize, known: Option<&str>) -
         let mut out=tokio::io::stdout();
         out.write_all(format!("FOLD_READ_V1 {request}\n").as_bytes()).await?;
         out.flush().await?;
-        let mut bytes=Vec::new();
-        BufReader::new(tokio::io::stdin().take(32*1024*1024+1)).read_until(b'\n',&mut bytes).await?;
-        ensure!(bytes.last()==Some(&b'\n')&&bytes.len()<=32*1024*1024,"invalid snapshot frame");
+        let bytes = if let Some(inbox) = DAILY_INBOX.get() {
+            inbox.lock().await.recv().await.ok_or_else(|| anyhow::anyhow!("Fold parent left"))?
+        } else {
+            let mut bytes = Vec::new();
+            BufReader::new(tokio::io::stdin().take(MAX_FRAME as u64 + 1)).read_until(b'\n', &mut bytes).await?;
+            ensure!(bytes.last()==Some(&b'\n')&&bytes.len()<=MAX_FRAME,"invalid snapshot frame");
+            bytes
+        };
         Ok::<Frame,anyhow::Error>(serde_json::from_slice(&bytes)?)
     }).await??;
     ensure!(id==frame.id,"stale snapshot frame");

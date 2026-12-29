@@ -12,11 +12,11 @@ function stop(reason='denied'){
   app.exit(78);
   throw Error('HELIUM_PREFLIGHT_STOP');
 }
-module.exports=function boot(interactive){
-  check(typeof interactive==='boolean');
+module.exports=function boot(interactive,daily=false){
+  check(typeof interactive==='boolean' && typeof daily==='boolean' && (!daily || interactive));
   const {TLSSocket}=require('node:tls');
   check(process.type==='browser' && !app.isPackaged && !app.isReady() && process.platform==='win32');
-  const {file,args}=(interactive?desktop.interactivePlan:desktop.plan)(root,process.env,[]);
+  const {file,args}=(daily?desktop.dailyPlan:interactive?desktop.interactivePlan:desktop.plan)(root,process.env,[]);
   check(process.execPath.toLowerCase()===file.toLowerCase() && process.cwd()===project &&
     JSON.stringify(process.argv.slice(1))===JSON.stringify(args));
   check(!Object.keys(process.env).some(k=>/^VCPCHAT_(?!APP_DATA_DIR$)|^NODE_OPTIONS$|^ELECTRON_RUN_AS_NODE$/i.test(k)));
@@ -25,10 +25,13 @@ module.exports=function boot(interactive){
   check(!app.commandLine.hasSwitch('remote-debugging-port') && !app.commandLine.hasSwitch('remote-debugging-pipe'));
   app.commandLine.appendSwitch('host-resolver-rules','MAP * ~NOTFOUND');
   app.commandLine.appendSwitch('disable-component-update');
-  check(!['Agents','UserData','settings.json','fold-runtime.json','fold-routes','fold-profile'].some(n=>fs.existsSync(path.join(root,n))));
-  const policy=desktop.prepare(root);
+  if(!daily)check(!['Agents','UserData','settings.json','fold-runtime.json','fold-routes','fold-profile'].some(n=>fs.existsSync(path.join(root,n))));
+  const profiles=daily && require('./daily-profile.cjs');
+  if(daily)process.once('exit',profiles.acquire(root,process.env));
+  const record=daily ? profiles.inspect(root,process.env) : undefined;
+  const policy=record?.policy ?? desktop.prepare(root);
   const deny=()=>stop();
-  let screenId,windows=0,closed=0,cdsPort,service,rendered,quitting=false;
+  let screenId,windows=0,closed=0,cdsPort,service,rendered,quitting=false,provisioned=false;
   const target=()=>{
     const d=desktop.secondary(screen.getAllDisplays(),screen.getPrimaryDisplay().id);
     check(screenId===undefined || d.id===screenId);
@@ -60,13 +63,18 @@ module.exports=function boot(interactive){
   socket.connect=function(...args){
     const a=Array.isArray(args[0])?args[0][0]:args[0];
     const opts=typeof a==='object'?a:{port:a,host:args[1]};
-    if(!desktop.canConnect(opts,this instanceof TLSSocket,cdsPort,interactive && active && !quitting))stop('network');
+    if(!desktop.canConnect(opts,this instanceof TLSSocket,cdsPort,interactive && active && !quitting,daily)){
+      // Reject a pending request to a departed local index without exiting Fold.
+      if(daily && opts?.host==='127.0.0.1')throw Error('INDEX_DISCONNECTED');
+      stop('network');
+    }
     return connect.apply(this,args);
   };
   globalShortcut.register=()=>false;
   app.focus=shell.openExternal=Notification.prototype.show=deny;
+  function beginQuit(){quitting=true;active=false;checkIn(30000);}
   if(interactive){
-    app.once('before-quit',()=>{quitting=true;active=false;checkIn(30000);});
+    if(!daily)app.once('before-quit',beginQuit);
     app.on('session-created',s=>s.on('will-download',event=>event.preventDefault()));
   }
   for(const method of ['showErrorBox','showMessageBox','showMessageBoxSync','showOpenDialog','showSaveDialog'])dialog[method]=deny;
@@ -108,7 +116,7 @@ module.exports=function boot(interactive){
   });
   function done(){
     if(!rendered||!service||quitting||active)return;
-    check(service.isReady && windows===2 && closed===1 && BrowserWindow.getAllWindows().length===1);
+    check((daily ? provisioned : service.isReady) && windows===2 && closed===1 && BrowserWindow.getAllWindows().length===1);
     const wc=rendered.webContents,prefs=wc.getLastWebPreferences();
     // Electron 44 omits devTools in the returned subset. Enforce it at construction too.
     check(rendered===authorizedMain && !wc.isDevToolsOpened() && !wc.devToolsWebContents &&
@@ -133,7 +141,7 @@ module.exports=function boot(interactive){
       authorizedMain=desktop.createMain(BrowserWindow,options);
       return authorizedMain;
     },
-    interactive,
+    interactive,daily:record,
     presentEntry(win){check(windows===1 && !closed);present(win,'input');},
     page(wc,p,origin,model){
       const prefs=wc.getLastWebPreferences();
@@ -143,7 +151,14 @@ module.exports=function boot(interactive){
       step('page');
     },
     sealed(){check(windows===1 && BrowserWindow.getAllWindows().length===0);checkIn(35000);step('sealed');},
-    async provision(dir,host,manager){check(dir===root);await desktop.provision(dir,host,manager);step('agent');},
+    async provision(dir,host,manager){
+      check(dir===root);
+      if(record)await profiles.restore(record,host,manager);
+      else await desktop.provision(dir,host,manager);
+      if(daily)check(host.dailyOnly===true);
+      provisioned=true;
+      step('agent');
+    },
     windowOptions(){
       const a=target().workArea;
 
@@ -152,6 +167,17 @@ module.exports=function boot(interactive){
         focusable:false,skipTaskbar:!interactive,movable:false,resizable:false,maximizable:false,minimizable:false,fullscreenable:false};
     },
     bindService(lifecycle){
+      if(daily){
+        check(provisioned && lifecycle.indexOnly===true && !service);
+        service=lifecycle;
+        // A validated port is valid only for this process generation, including its health probe.
+        lifecycle.on('validated-port',p=>{cdsPort=p;});
+        lifecycle.on('state',state=>{if(state.status==='restarting'||state.status==='blocked')cdsPort=undefined;});
+        lifecycle.on('exit',()=>{if(!lifecycle.process)cdsPort=undefined;});
+        lifecycle.on('ready',()=>{check(cdsPort===lifecycle.handshake.port);step('cds');});
+        done();
+        return;
+      }
       lifecycle.once('validated-port',p=>{check(Number.isInteger(p)&&p>0&&p<=65535);cdsPort=p;});
       lifecycle.once('ready',()=>{check(cdsPort===lifecycle.handshake.port);service=lifecycle;step('cds');done();});
       lifecycle.on('exit',()=>{cdsPort=undefined;if(!quitting)deny();});
@@ -160,7 +186,11 @@ module.exports=function boot(interactive){
       check(event.senderFrame===win.webContents.mainFrame && event.senderFrame.url===pathToFileURL(path.join(project,'main.html')).href);
       verify(win);rendered=win;step('renderer');done();
     },
-    drained(){check(quitting);step('drained');}
+    drained(){
+      // A vetoed daily close is not a shutdown. Never time out the retry UI.
+      if(daily)beginQuit();
+      check(quitting);step('drained');
+    }
   });
   checkIn(interactive?325000:35000);
   require('./helium-bootstrap.cjs').start(policy,sessionGuard);

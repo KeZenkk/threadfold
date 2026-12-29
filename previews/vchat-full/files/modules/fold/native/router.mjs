@@ -55,6 +55,7 @@ export async function openRouter({root,initial,getWindow,url,verifyCreation,grou
   const trusted=mainFrameGuard(getWindow,url);
   let watched; // Single native main window. Update its activity list even on a different Fold topic.
   function entry(t,kind,ready=false,createdAt) {
+    if(pin?.daily && kind==='original') throw Error('INVALID_DAILY_PROFILE');
     const id=key(t);
     if (!id || groupOwners.has(t.ownerId.toLowerCase()) || !['original','pilot','creating'].includes(kind) || aliases.has(id.toLowerCase())) throw Error('INVALID_ROUTE');
     if (kind==='creating') {
@@ -74,6 +75,7 @@ export async function openRouter({root,initial,getWindow,url,verifyCreation,grou
     catalogImage=next;
   }
   try {
+    if(pin?.daily && groups.length) throw Error('INVALID_DAILY_PROFILE');
     for(const g of groups){
       const k=groupKey(g);
       if(!k||groupAliases.has(k.toLowerCase())) throw Error('INVALID_GROUP');
@@ -89,7 +91,7 @@ export async function openRouter({root,initial,getWindow,url,verifyCreation,grou
       if(options.product && (doc.transferIntent!==undefined || doc.rows.some(row=>row?.imported!==undefined))) throw Error('HANDOFF_DENIED');
       if (pin) {
         const old=doc.pin;
-        if (!old || old.experience!==pin.experience || old.helium!==pin.helium || old.profileId!==pin.profileId || old.serviceId!==pin.serviceId ||
+        if (!old || old.daily!==pin.daily || old.experience!==pin.experience || old.helium!==pin.helium || old.profileId!==pin.profileId || old.serviceId!==pin.serviceId ||
             !Number.isSafeInteger(old.epoch) || old.epoch<1 || old.epoch>pin.epoch ||
             typeof old.stamp!=='string' || !/^[0-9a-f]{64}$/.test(old.stamp) ||
             (old.epoch===pin.epoch && old.stamp!==pin.stamp)) throw Error('FOLD_POLICY_CONFLICT');
@@ -282,8 +284,15 @@ export async function openRouter({root,initial,getWindow,url,verifyCreation,grou
       return host.route(event,name,body,deny);
     });
   };
+  let dailyDrain;
   async function view(event,cursor,ack,t) {
     if(!trusted(event)||classify(t)!=='pilot') return deny();
+    // A closed reply permanently detaches the renderer. A pending final write
+    // can still fail, so keep its cursor until the daily drain actually resolves.
+    while(dailyDrain) {
+      await dailyDrain.promise;
+      if(!trusted(event)||classify(t)!=='pilot') return deny();
+    }
     if(closing) return {success:true,closed:true};
     if(cursor!==undefined && !sessions.has(key(t))) return deny();
     if(cursor===undefined) watched=key(t);
@@ -295,6 +304,7 @@ export async function openRouter({root,initial,getWindow,url,verifyCreation,grou
     if(closed) return true;
     if(closing || [...sessions.values()].some(h=>h.unsaved)) return false;
     closing=true;
+    if(pin?.daily) dailyDrain=Promise.withResolvers();
     try {
       await writing;
       await Promise.allSettled([...opening.values(),...retiring.values()]);
@@ -303,7 +313,11 @@ export async function openRouter({root,initial,getWindow,url,verifyCreation,grou
         sessions.delete(id);
       }
       await unlock();closed=true;return true;
-    } finally { closing=closed; }
+    } finally {
+      closing=closed;
+      dailyDrain?.resolve();
+      dailyDrain=undefined;
+    }
   }
   async function inspectRows(scope,includeMailbox=false,probe) {
     const id=key(fromScope(scope)), row=routes.get(id);
@@ -318,7 +332,7 @@ export async function openRouter({root,initial,getWindow,url,verifyCreation,grou
   }
   // Product routing never imports or hands off an original topic while running.
   const originalCount=[...routes.values()].filter(r=>r.kind==='original').length;
-  return {productMode:!!pin,deliver:pin?deliver:undefined,classify,owned,reserved,route,view,drain,trusted,enroll,activity,inspectRows,
+  return {dailyOnly:pin?.daily===true,productMode:!!pin,deliver:pin?deliver:undefined,classify,owned,reserved,route,view,drain,trusted,enroll,activity,inspectRows,
     allowOriginalAux:t=>classify(t)==='original',
     allowArchive(scope){
       const t=fromScope(scope);

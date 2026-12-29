@@ -1,8 +1,8 @@
 {
   "vcpchat": "41464eb6f93c362f196367b6f45b69873e896d40",
   "threadfold": "fde31ef977d9ccbcc0d69db8e29f451afd8137cc",
-  "tree": "a92e2b37ce12020a9e630137c14972a347f948a7",
-  "patchSha256": "d5f749b7b7cb896dade5c6dbe7fa47db78069ec380582d76df78f27082c666e9",
+  "tree": "935939c617fdce9593d8efd8446c3ffa495f75c8",
+  "patchSha256": "27f1fa90564fe57671a0d9dd92c02542d721daef5cf2dcb978d1a8f783028f1e",
   "changes": [
     {
       "path": "VCPDistributedServer/Plugin/VCPMobileSync/index.js",
@@ -22,7 +22,7 @@
     {
       "path": "main.js",
       "baseBlob": "1ace50beaf1cb2bff9c996ac901156f9af815b92",
-      "sha256": "d05671107a6751448b5f415881e4fb1e0a43b7475451e31b1b638e4ad609f67b"
+      "sha256": "5a162eabe72a806fcb4f3719e4fc8161f6b0ab2c3915d81d8c19f527e851685f"
     },
     {
       "path": "modules/chatManager.js",
@@ -42,7 +42,7 @@
     {
       "path": "modules/fold/README.md",
       "baseBlob": null,
-      "sha256": "9fdc1ace17033eb774f40391f45b76b9029e6ce2d9c028aa81793380472dc631"
+      "sha256": "cdb78c96c6c9382a7365538e92f11fb8b07c349f0af9f5084116a27e51e17ad6"
     },
     {
       "path": "modules/fold/helium-chat.cjs",
@@ -53,6 +53,11 @@
       "path": "modules/fold/helium-check.cjs",
       "baseBlob": null,
       "sha256": "47f9a5df5cfd36ef671e5702d84de34e21ca213ba50d45c11b9d3c4ea9202f0b"
+    },
+    {
+      "path": "modules/fold/helium-daily.cjs",
+      "baseBlob": null,
+      "sha256": "085ac0df4578fc9f3e40d4d2618ff4762a17aa510ae8ed1e885eb75d82e0d08f"
     },
     {
       "path": "modules/fold/model/lightmemo.mjs",
@@ -85,6 +90,16 @@
       "sha256": "1a0ddb4fe5fd0ecccf6a6cdfa0cf767077784118b74cda1c1b57dd8ee2d11215"
     },
     {
+      "path": "modules/fold/native/daily-entry.cjs",
+      "baseBlob": null,
+      "sha256": "af3c88e859fcc0039f4e5fdde16f074d6af511ff592e5d41591a659f918975a9"
+    },
+    {
+      "path": "modules/fold/native/daily-profile.cjs",
+      "baseBlob": null,
+      "sha256": "69fc6e88793b34f9b2212f702488a3ab4cf1413518c05c70154f3cbc4a89436c"
+    },
+    {
       "path": "modules/fold/native/delivery.mjs",
       "baseBlob": null,
       "sha256": "a99d720409b716d7b7a349af7c191ffad14689488282303a2ea8302b736a1ba8"
@@ -92,7 +107,7 @@
     {
       "path": "modules/fold/native/deployment.mjs",
       "baseBlob": null,
-      "sha256": "4672be5397327ab6cabb26630c3c0ee032ff5d464d31671c37e18764d101e3bd"
+      "sha256": "f886515cd9274dfa1794c43bf4c30bf7318cb5c1539106df46c11e8199a0daaf"
     },
     {
       "path": "modules/fold/native/edits.mjs",
@@ -132,7 +147,7 @@
     {
       "path": "modules/fold/native/helium-desktop.cjs",
       "baseBlob": null,
-      "sha256": "57e37cd586ce8f79f1c3ad956899d81157c14d9a8855ffd81c850ec22ba6efb4"
+      "sha256": "cfa014572fee92f1ffaef30948826bbeaaf4a487b5c90a2c5dc19ce87ae37295"
     },
     {
       "path": "modules/fold/native/helium-entry.cjs",
@@ -152,7 +167,7 @@
     {
       "path": "modules/fold/native/helium-launch.mjs",
       "baseBlob": null,
-      "sha256": "b990c2c8314bb4e78b0272d137982de3c144190f624f06402b147ba8ec435dda"
+      "sha256": "b17eed428b43491e276513f1d31f8202bcdbce1ec5ff9ad2939be38c27d122ef"
     },
     {
       "path": "modules/fold/native/helium-preflight.cjs",
@@ -162,12 +177,12 @@
     {
       "path": "modules/fold/native/helium-provider.mjs",
       "baseBlob": null,
-      "sha256": "79858dbdececc177b3099be15f850efeb9dc5b39db3a9e04e5d2cb52090e8dd8"
+      "sha256": "084fb649cbd96f0407c8113f047f77d0caa6cde4fa2bd689bde093db85222e75"
     },
     {
       "path": "modules/fold/native/helium-session.cjs",
       "baseBlob": null,
-      "sha256": "27f359f337c1a296ccd9b7aada9057e5fc3700944278d504f560295db3a3ac3f"
+      "sha256": "d415c66d59bbe43d5eb73b80d71a492e68b7695c6028ff5836515a0024ff4c37"
     },
     {
       "path": "modules/fold/native/host.mjs",
@@ -207,7 +222,7 @@
     {
       "path": "modules/fold/native/router.mjs",
       "baseBlob": null,
-      "sha256": "aa87e8e6c71dd758e7a9b915af510876b5ada8c35c5a10874f447570a9b977a4"
+      "sha256": "4a2ce580e5db864dac4a61f0687e2dbc3cd1d8210b1a9075028e071f12e3afcc"
     },
     {
       "path": "modules/fold/native/sample-reader.mjs",
@@ -355,6 +370,11 @@
       "sha256": "7880798fbf063aa5535263f033ecae77a27b8001757a9bf3336a43e680362b7a"
     },
     {
+      "path": "modules/fold/test/integration/daily-index.mjs",
+      "baseBlob": null,
+      "sha256": "b12c88e01a06e1ca9715f73dc2d26d54518cee7642f77ec311cda2cb85e855fd"
+    },
+    {
       "path": "modules/fold/test/integration/helium-electron.cjs",
       "baseBlob": null,
       "sha256": "08d8ac9029e738c92d9f4058d267e5e8e5ab7ef30cf711a78433dd775fcae7c8"
@@ -378,6 +398,16 @@
       "path": "modules/fold/test/native-continuity.test.mjs",
       "baseBlob": null,
       "sha256": "a115a547069d29cadd2d003e42c5e4667a793b269c85f2f6bbeb82a565a0bac7"
+    },
+    {
+      "path": "modules/fold/test/native-daily-index.test.mjs",
+      "baseBlob": null,
+      "sha256": "9bc817f51d5ab94e0a7e9f05108a0e34621f099660957634acfc9117f3630202"
+    },
+    {
+      "path": "modules/fold/test/native-daily-profile.test.mjs",
+      "baseBlob": null,
+      "sha256": "151bfd2c69d2d357b8769df8193174c15dfcb24941547b5e8101645b190aaabc"
     },
     {
       "path": "modules/fold/test/native-delivery.test.mjs",
@@ -485,6 +515,11 @@
       "sha256": "0d44b631d55da09b1a39fe75c8d8ed34517ea6cf36362820a7853b8f1e655548"
     },
     {
+      "path": "modules/ipc/windowHandlers.js",
+      "baseBlob": "29c4134b65c47a08df20c5c55821162df2818b15",
+      "sha256": "b922d88a303a91ba84cb5126641a25db5cfe3b777fa5d36f2b388d6d07d24b2b"
+    },
+    {
       "path": "modules/messageRenderer.js",
       "baseBlob": "8ef98e99bce00bb3ddd0cf52559e2978541270fa",
       "sha256": "226c609e6ebfd7a470f048ead71f600116ab391fa2e819fae65624fa893e64ba"
@@ -498,6 +533,11 @@
       "path": "modules/renderer/chatCoreFinishEffects.js",
       "baseBlob": "49b7b57699f711d744cb9150dc1ec9e33ba6986d",
       "sha256": "f68ae9ccec80066b8a0dbfd099f44c5da05aca1c4695361bb492f299bf86398a"
+    },
+    {
+      "path": "modules/renderer/chatCoreStatus.js",
+      "baseBlob": "672cea9bdba054beebb95cbdfc28d44bc39005b0",
+      "sha256": "6ff8ae74f381d1ec69f6fc0cdfbfdaa2e149b8ae3dd69cb9084c6426d6cfbc7c"
     },
     {
       "path": "modules/renderer/hostedToolCallRendering.js",
@@ -537,7 +577,7 @@
     {
       "path": "modules/services/chatCoreHost.js",
       "baseBlob": "a50ab3227882a6bfcc09498c18d9df1652165216",
-      "sha256": "ad2c188dff45cf45993ab29f65c8761437f0cdf19d58a831c16ef974b366da45"
+      "sha256": "d7cbc2f2460c87751c11e5f7ab51e524d6573f5c7a1ab83bbabe7b4e9c5429b1"
     },
     {
       "path": "modules/services/chatDataService/client.js",
@@ -552,7 +592,7 @@
     {
       "path": "modules/services/chatDataService/lifecycle.js",
       "baseBlob": "972cccf75dd5f2bfdb67a4cc314f1895577ecbe0",
-      "sha256": "fd4c6a58afca8dd32b56d27c0a9ed835e0d0aadb331131930bd26678334a219f"
+      "sha256": "fd2c0c4f9610e5bb4bc6a878d2e4acb419871d8dde2b32ed69ebb94b6b66158b"
     },
     {
       "path": "modules/services/committedHistory.js",
@@ -600,6 +640,16 @@
       "sha256": "71055397f4a5b4d87e7c3fb735256b71c3283339800763a4a487bdd794f58adf"
     },
     {
+      "path": "renderer.js",
+      "baseBlob": "44baf10c121b2343fd6580373ef182ff36c47ca3",
+      "sha256": "efac47f667a8f498e8d685fa360093c78c01521c35cda119774575ca432447db"
+    },
+    {
+      "path": "rust_chat_data_service/src/config.rs",
+      "baseBlob": "9b8482348bdb5c8c715b93460a66f1002ec470be",
+      "sha256": "07ee9305f3acaca40afdc16eba9b20a64156c58f3947b2d38bad13e7dbe6a5dd"
+    },
+    {
       "path": "rust_chat_data_service/src/core/history.rs",
       "baseBlob": "4da1c9dd4260741cd62f235b5ba6362bdd26b896",
       "sha256": "d44e8b6966fdb3edc01299e06aba1d6f9575bff66421d25a742b4373681d01f4"
@@ -612,22 +662,27 @@
     {
       "path": "rust_chat_data_service/src/fold.rs",
       "baseBlob": null,
-      "sha256": "8874c9d763dc2cc7e48f7c59761143f274227d310b3b62b0d0328b56d10a136d"
+      "sha256": "7a7138f7107c65095e33a072c804a4b337fd512cf832b5db838fe84a86e31461"
     },
     {
       "path": "rust_chat_data_service/src/ingest.rs",
       "baseBlob": "1c49a152e38b07cdda223261e6e10bf538df942c",
-      "sha256": "6448d650d0e1f428be70a17650f33ff44cb0d446f9199cdcc5d856f0fb1d8c1b"
+      "sha256": "aa378cc2910fcac9f757600cc30e99c7c7f45adb5b75a9a4bc57fa05770b582b"
     },
     {
       "path": "rust_chat_data_service/src/main.rs",
       "baseBlob": "a3f0dc600c29bdbdb308260fd5563d34a2dba6c0",
-      "sha256": "63cdccda124dd13add4cf602a17ae5f5029f7af6d86b0e1d66c7f685e9e72057"
+      "sha256": "949f65784b94827d4ab588104aafd48150b3a33f06a9b45e65be0a735b538438"
     },
     {
       "path": "rust_chat_data_service/src/protocol.rs",
       "baseBlob": "48149266f9a3aa454a89615cb0f0fa61334471f5",
-      "sha256": "dce453d763601022fadbfb5b8ba631ef9732c131cc3cda6215f68aaa25f3a88d"
+      "sha256": "977c6c0d1a4242a94fcd4d9a4a84aa4848a79afe5d464401ea553f9f474aace3"
+    },
+    {
+      "path": "rust_chat_data_service/src/sync.rs",
+      "baseBlob": "3d8430c87a473788b801a0265e79e29392163741",
+      "sha256": "2e7fbcc18b6d2a508296a18fa90ba82bc6dbd77399027afe7f17e2277866f7d1"
     },
     {
       "path": "styles/messageRenderer.css",
@@ -663,6 +718,11 @@
       "path": "tests/history-mutation-queue.test.cjs",
       "baseBlob": "1ff79488539964f0ded1c28e0dab5582209769de",
       "sha256": "f8b0232cd73612eca386ec472ba2dd9e11700d6e5ce6f0b60fc1944a839f232a"
+    },
+    {
+      "path": "tests/main-close-guard-and-modal-shell.test.mjs",
+      "baseBlob": "928afc5988f13592e5ff61d839ede3f86b73f371",
+      "sha256": "5e50f496ab703637899dc4f2547de740937ac505c3d643248df2705a57be73ba"
     },
     {
       "path": "tests/message-renderer-animation-island.test.mjs",
