@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-src 'none'; object-src 'none'">
+<title>单次测试授权</title>
+<style>
+body{font:15px/1.55 system-ui;margin:24px;color:#192c3a;background:#f5f8f7}p{margin:6px 0 15px}input{display:block;box-sizing:border-box;width:100%;padding:8px;margin:5px 0 16px}button{padding:6px 14px;margin-right:12px}#confirm{background:#145953;color:white;border:2px solid #145953}small{color:#465865}
+</style>
+</head>
+<body>
+<strong>仅本次启动 · 独立测试令牌</strong>
+<p id="target"></p>
+<label>请输入限模型、限额的 NewAPI 测试令牌
+<input type="password" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="4097" disabled></label>
+<button type="button" id="confirm" disabled>仅授权这一次</button><button type="button" id="cancel">取消</button>
+<p><small>不保存令牌。重试和工具续轮也计次，费用上限请在网关设置。</small></p>
+</body></html>

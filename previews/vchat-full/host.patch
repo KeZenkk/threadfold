@@ -1,0 +1,3743 @@
+diff --git a/VCPDistributedServer/Plugin/VCPMobileSync/index.js b/VCPDistributedServer/Plugin/VCPMobileSync/index.js
+index 15c594c4a1fb657fc47f591a0ae1244454483a3d..7592995a61ee820414fd2a885cd3de28d582b398 100644
+--- a/VCPDistributedServer/Plugin/VCPMobileSync/index.js
++++ b/VCPDistributedServer/Plugin/VCPMobileSync/index.js
+@@ -151,6 +151,15 @@ async function registerRoutes(app, pluginConfig, projectBasePath, services = {})
+ }
+ 
+ async function registerRoutesInSync(app, pluginConfig, appDataPath, services, fence) {
++  // Neither legacy repair nor CDS wire v3 can commit to both stores. Refuse
++  // automatic reconciliation before any index, watcher, listener or repair.
++  for (const name of ['fold-profile','fold-routes','fold-s12']) {
++    if (!services.chatDataService?.historySource) {
++      try { await fs.lstat(path.join(appDataPath,name)); }
++      catch (error) { if (error.code==='ENOENT') continue; throw error; }
++    }
++    throw Object.assign(new Error('Mixed history requires read-only transfer'), {code:'FOLD_SYNC_READ_ONLY'});
++  }
+   const syncToken = pluginConfig.MobileSyncToken;
+   if (typeof syncToken !== "string" || syncToken.trim().length === 0) {
+     throw new Error("MobileSyncToken must be configured before starting VCPMobileSync");
+diff --git a/VCPDistributedServer/Plugin/VCPMobileSync/sync/central.js b/VCPDistributedServer/Plugin/VCPMobileSync/sync/central.js
+index ecfc8d6264a0840e04acbcccaa20339700c003f8..9f5e2f618aa7d3ba779ea70f7d20da2c8d78b422 100644
+--- a/VCPDistributedServer/Plugin/VCPMobileSync/sync/central.js
++++ b/VCPDistributedServer/Plugin/VCPMobileSync/sync/central.js
+@@ -3,7 +3,7 @@
+ const { getDb } = require("../core/db");
+ const { getLogger } = require("../core/logger");
+ const { parseJsonWithoutDuplicateKeys, WIRE_PROTOCOL_VERSION } = require("../protocol");
+-const { SyncProtocolError } = require("./canonical");
++const { SyncProtocolError, canonicalizeTopicFrame } = require("./canonical");
+ const {
+   requireCompoundTopicStates,
+   requireMessageDiffStates,
+@@ -357,6 +357,7 @@ class CentralSyncAdapter {
+   }
+ 
+   async handleSyncManifest(payload) {
++    if(this.chatDataService?.historySource && !this.client?.foldCommittedV1) throw Object.assign(new Error('FOLD_SYNC_READ_ONLY'),{code:'FOLD_SYNC_READ_ONLY'});
+     const validated = validateSyncManifestRequest(payload);
+     const stage = validated.manifestType === "topic"
+       ? "topic_metadata"
+@@ -531,6 +532,7 @@ class CentralSyncAdapter {
+   }
+ 
+   async handleTopicDiff(payload) {
++    if(this.chatDataService?.historySource && !this.client?.foldCommittedV1) throw Object.assign(new Error('FOLD_SYNC_READ_ONLY'),{code:'FOLD_SYNC_READ_ONLY'});
+     const topics = requireCompoundTopicStates(payload);
+     const expected = new Set(topics.map(topicIdentityKey));
+     try {
+@@ -565,6 +567,7 @@ class CentralSyncAdapter {
+   }
+ 
+   async handleMessageDiff(payload) {
++    if(this.chatDataService?.historySource && !this.client?.foldCommittedV1) throw Object.assign(new Error('FOLD_SYNC_READ_ONLY'),{code:'FOLD_SYNC_READ_ONLY'});
+     const topics = requireMessageDiffStates(payload);
+     const expected = new Set(topics.map(topicIdentityKey));
+     try {
+@@ -720,6 +723,31 @@ class CentralSyncAdapter {
+     }
+   }
+ 
++  async *readCommittedFrames(topics, signal) {
++    if(this.chatDataService?.historySource && this.client?.foldCommittedV1) {
++      // The native snapshot also supplies messageHash / updatedAt used by diff.
++      for (const topic of topics) this.chatDataService.historySource.check(topic);
++      yield* this.requireClient().requestNdjson('POST','/v3/sync/messages/pull',{topics},{signal,maxLineBytes:Infinity});
++      return;
++    }
++    const source=this.chatDataService?.historySource;
++    const legacy=[];
++    for (const t of topics) {
++      if (!source?.check(t)) { legacy.push(t); continue; }
++      signal.throwIfAborted();
++      const {rows}=await source.snapshot(t);
++      const wanted=new Set(t.messageIds);
++      const messages=wanted.size?rows.filter(m=>wanted.has(m.id)):rows;
++      if (wanted.size && messages.length!==wanted.size) throw createSyncError('SYNC_SNAPSHOT_STALE','Requested messages no longer present',{stage:'messages'});
++      const {ownerId,ownerType,topicId}=t;
++      // Pre-timestamp records must hash identically across cold reads. Zero is unknown.
++      const {frame}=canonicalizeTopicFrame({ownerId,ownerType,topicId,
++        messages:messages.map(m=>m.timestamp==null?{...m,timestamp:0}:m)});
++      yield {kind:'topic',ok:true,...frame};
++    }
++    if(legacy.length || !source) yield* this.requireClient().requestNdjson('POST','/v3/sync/messages/pull',{topics:legacy},{signal,maxLineBytes:Infinity});
++  }
++
+   async pullMessagesStreamRaw(topics, res) {
+     res.setHeader("Content-Type", "application/x-ndjson");
+     res.setHeader("Transfer-Encoding", "chunked");
+@@ -790,12 +818,7 @@ class CentralSyncAdapter {
+     };
+     res.once("close", abortUpstream);
+     res.once("finish", releaseUpstreamListeners);
+-    for await (const rawFrame of this.requireClient().requestNdjson(
+-      "POST",
+-      "/v3/sync/messages/pull",
+-      { topics: normalizedTopics },
+-      { signal: upstreamController.signal, maxLineBytes: Infinity },
+-    )) {
++    for await (const rawFrame of this.readCommittedFrames(normalizedTopics,upstreamController.signal)) {
+       if (rawFrame?.kind === "streamError") {
+         if (!isCdsItemError(rawFrame.error) || Object.keys(rawFrame).length !== 2) {
+           throw cdsProtocolError("CDS returned an invalid stream error frame", "messages");
+@@ -907,6 +930,7 @@ class CentralSyncAdapter {
+   }
+ 
+   async pushMessagesStreamRaw(req, res) {
++    if(this.chatDataService?.historySource) throw Object.assign(new Error('FOLD_SYNC_READ_ONLY'),{code:'FOLD_SYNC_READ_ONLY'});
+     res.setHeader("Content-Type", "application/x-ndjson");
+     res.setHeader("Transfer-Encoding", "chunked");
+     res.flushHeaders();
+@@ -1130,6 +1154,7 @@ class CentralSyncAdapter {
+   }
+ 
+   async deleteEntityTombstone(target) {
++    if(this.chatDataService?.historySource) throw Object.assign(new Error('FOLD_SYNC_READ_ONLY'),{code:'FOLD_SYNC_READ_ONLY'});
+     const {
+       targetType,
+       ownerType,
+@@ -1203,6 +1228,7 @@ class CentralSyncAdapter {
+   }
+ 
+   async deleteMessage({ topicId, ownerType, ownerId, msgId, deletedAt }) {
++    if(this.chatDataService?.historySource) throw Object.assign(new Error('FOLD_SYNC_READ_ONLY'),{code:'FOLD_SYNC_READ_ONLY'});
+     if (
+       typeof topicId !== "string" ||
+       topicId.length === 0 ||
+diff --git a/backup.py b/backup.py
+index e12d30b01b680ea812b0983d12beedafd1b79401..b8f12c5f2d389fd1eb208aa93857daa3b4eb6515 100644
+--- a/backup.py
++++ b/backup.py
+@@ -2,6 +2,103 @@ import os
+ import zipfile
+ import datetime
+ import sys
++import hashlib
++import json
++import re
++import uuid
++import socket
++from pathlib import Path
++from contextlib import contextmanager
++
++
++def _regular(p, directory=False):
++    if p.is_symlink() or getattr(p, 'is_junction', lambda: False)() or not (p.is_dir() if directory else p.is_file()):
++        raise ValueError('Fold 备份缺少文件或存在链接: ' + p.name)
++    return p
++
++
++@contextmanager
++def fold_files(appdata):
++    appdata = Path(appdata)
++    root = appdata / 'fold-routes'
++    if os.path.lexists(appdata / 'fold-s12'):
++        raise ValueError('不支持旧单话题试验目录')
++    if not os.path.lexists(root):
++        if os.path.lexists(appdata / 'fold-profile'):
++            raise ValueError('Fold 路由目录丢失')
++        yield []
++        if os.path.lexists(root):
++            raise ValueError('备份期间创建了 Fold 目录')
++        return
++    _regular(root, True)
++    lock = root / 'pilot.lock'
++    token = json.dumps(dict(host=socket.gethostname(), pid=os.getpid(), id=str(uuid.uuid4())))
++    with lock.open('x', encoding='ascii') as f:
++        f.write(token)
++    try:
++        routes = _regular(root / 'routes.json')
++        table = json.loads(routes.read_bytes())
++        if table.get('version') not in (1, 2, 3) or 'transferIntent' in table:
++            raise ValueError('Fold 目录版本或移交状态无效')
++        if table['version'] == 3:
++            marker = _regular(appdata / 'fold-profile').read_text('ascii')
++            cfg = json.loads(_regular(appdata / 'fold-runtime.json').read_bytes())
++            if marker != table['pin']['profileId'] or marker != cfg['profileId']:
++                raise ValueError('Fold 资料目录不匹配')
++        files = [routes, _regular(root / 'catalog.created')]
++        scopes = set()
++        keys = set()
++        for row in table['rows']:
++            topic = row['topic']
++            key = [topic['ownerType'], topic['ownerId'], topic['topicId']]
++            if key[0] != 'agent' or not all(re.fullmatch('[a-zA-Z0-9_-]{1,180}', x) for x in key):
++                raise ValueError('无效归属')
++            identity = json.dumps(key, separators=(',', ':'))
++            if identity.lower() in keys or row['kind'] not in ('original', 'pilot'):
++                raise ValueError('目录冲突或未完成建档')
++            keys.add(identity.lower())
++            if row['kind'] == 'original':
++                continue
++            legacy = appdata / 'UserData' / key[1] / 'topics' / key[2] / 'history.json'
++            if os.path.lexists(legacy):
++                raise ValueError('历史来源冲突')
++            if row['ready'] is False:
++                continue
++            folder = _regular(root / ('scope-' + hashlib.sha256(identity.encode()).hexdigest()), True)
++            scopes.add(folder.name)
++            if os.path.lexists(folder / 'pilot.lock'):
++                raise ValueError('会话未关闭')
++            info = _regular(folder / 'pilot.json')
++            meta = json.loads(info.read_bytes())
++            if meta['topic'] != topic or not re.fullmatch('[a-f0-9-]{36}:[a-f0-9-]{36}', meta['scope']):
++                raise ValueError('会话归属不符')
++            data = _regular(folder / ('topic-' + meta['scope'].replace(':', '-')), True)
++            history = _regular(data / 'history.json')
++            document = json.loads(history.read_bytes())
++            if document.get('version') == 3:
++                pages = document.get('pages')
++                if (not isinstance(pages, list) or not pages or
++                        hashlib.sha256('.'.join(pages).encode('ascii')).hexdigest() != document.get('checksum')):
++                    raise ValueError('历史页摘要不符')
++            elif 'pages' in document or 'checksum' in document:
++                raise ValueError('历史版本与页标记冲突')
++            if not isinstance(document['turns'], list):
++                raise ValueError('历史格式错误')
++            files.extend([info, _regular(folder / 'registry.json'), history])
++            if os.path.lexists(folder / 'effects.json'):
++                files.append(_regular(folder / 'effects.json'))
++            snapshot = folder / 'legacy.snapshot'
++            if 'imported' in row or os.path.lexists(snapshot):
++                if hashlib.sha256(_regular(snapshot).read_bytes()).hexdigest() != row['imported']['sha']:
++                    raise ValueError('原文摘要不符')
++                files.append(snapshot)
++        if scopes != {p.name for p in root.iterdir() if p.name.startswith('scope-')}:
++            raise ValueError('存在未登记的会话目录')
++        yield files
++    finally:
++        if lock.read_text('ascii') != token:
++            raise ValueError('备份锁已变更')
++        lock.unlink()
+ 
+ def create_backup():
+     # 获取当前时间作为备份文件名的一部分
+@@ -39,8 +136,11 @@ def create_backup():
+     if backup_tts_cache:
+         subdirs_to_include.append("tts_cache")
+ 
++    temp = backup_filename + '.' + uuid.uuid4().hex + '.tmp'
+     try:
+-        with zipfile.ZipFile(backup_filename, 'w', zipfile.ZIP_DEFLATED) as backup_zip:
++        with fold_files(appdata_dir) as fold, zipfile.ZipFile(temp, 'x', zipfile.ZIP_DEFLATED) as backup_zip:
++            for source in fold:
++                backup_zip.write(source, arcname=str(source))
+             # 1. 备份 AppData 根目录下的文件 (不包含子文件夹)
+             print("正在备份 AppData 根目录文件...")
+             for item in os.listdir(appdata_dir):
+@@ -70,10 +170,13 @@ def create_backup():
+                         arcname = os.path.relpath(file_path, os.path.dirname(appdata_dir))
+                         backup_zip.write(file_path, arcname=arcname)
+ 
++        os.replace(temp, backup_filename)
+         print(f"\n备份完成！")
+         print(f"备份文件已保存为: {os.path.abspath(backup_filename)}")
+     except Exception as e:
+         print(f"\n备份过程中出错: {e}")
++        Path(temp).unlink(missing_ok=True)
++        raise SystemExit(1) from e
+     
+     input("\n按回车键退出...")
+ 
+diff --git a/main.js b/main.js
+index 1ace50beaf1cb2bff9c996ac901156f9af815b92..a9314ad2f26f7386e42b8ba457552e3645cf4122 100644
+--- a/main.js
++++ b/main.js
+@@ -1,5 +1,11 @@
+ // main.js - Electron 主窗口
+ 
++const heliumTrialPolicy = require('./modules/fold/native/helium-bootstrap.cjs').takePolicy();
++const heliumCheck = heliumTrialPolicy && require('./modules/fold/native/helium-bootstrap.cjs').offline();
++// Consume the synthetic experience grant before loading any child services.
++let foldExperienceGrant = process.env.VCPCHAT_FOLD_EXPERIENCE_GRANT;
++delete process.env.VCPCHAT_FOLD_EXPERIENCE_GRANT;
++
+ // Bootstrap-only fatal evidence. The monitor does not consume the exception,
+ // so Electron keeps its existing crash behavior while managed/packed launches
+ // receive a machine-readable cause instead of a silent ready timeout.
+@@ -213,6 +219,9 @@ let embeddedAppTasks = null;
+ // Data storage will be within the project's 'AppData' directory
+ const PROJECT_ROOT = __dirname; // __dirname is the directory of main.js
+ const isolatedAppDataRoot = process.env.VCPCHAT_APP_DATA_DIR?.trim();
++// Keep the local authority out of child environments (including audio pre-warm).
++let foldLocalGrant = process.env.VCPCHAT_FOLD_LOCAL_GRANT;
++delete process.env.VCPCHAT_FOLD_LOCAL_GRANT;
+ if (isolatedAppDataRoot) app.setPath('userData', path.resolve(isolatedAppDataRoot));
+ const APP_DATA_ROOT_IN_PROJECT = isolatedAppDataRoot
+     ? path.resolve(isolatedAppDataRoot)
+@@ -221,7 +230,7 @@ const APP_DATA_ROOT_IN_PROJECT = isolatedAppDataRoot
+ const appFeatures = createAppFeatures({ projectRoot: PROJECT_ROOT, appDataRoot: APP_DATA_ROOT_IN_PROJECT });
+ appFeatures.registerSchemes(protocol);
+ appFeatures.installIpc(ipcMain);
+-const NATIVE_SPLASH_READY_FILE = app.isPackaged
++const NATIVE_SPLASH_READY_FILE = (app.isPackaged || heliumCheck)
+     ? path.join(APP_DATA_ROOT_IN_PROJECT, '.vcp_ready')
+     : path.join(__dirname, '.vcp_ready');
+ 
+@@ -270,6 +279,9 @@ let topicArchiveStartup = Promise.resolve();
+ let historyMutationQueue = null;
+ let topicSubmission = null;
+ let chatCoreHost = null;
++let foldHost = null;
++let drainingFold = false;
++let openingHeliumTrial = false;
+ let topicConversationResolver = null;
+ let pluginAgentOperationService = null;
+ let chartService = null;
+@@ -451,6 +463,7 @@ function scheduleMainRendererRecovery(details = {}) {
+ }
+ 
+ function startDistributedServerAfterRenderer() {
++    if (heliumCheck) return;
+     if (distributedServerStartPromise || distributedServer || isFinalizingQuit || app.isQuitting) {
+         return distributedServerStartPromise;
+     }
+@@ -843,7 +856,7 @@ function recordMainWindowResponsiveness(responsive, source) {
+ }
+ 
+ function createWindow({ deferLoad = false } = {}) {
+-    mainWindow = new BrowserWindow({
++    const mainOptions = {
+         width: 1370,
+         height: 860,
+         minWidth: 900,
+@@ -852,6 +865,7 @@ function createWindow({ deferLoad = false } = {}) {
+         ...(process.platform === 'darwin' ? {} : { titleBarStyle: 'hidden' }),
+         webPreferences: {
+             preload: resolveProjectPreload(__dirname, PRELOAD_ROLES.CHAT),
++            ...(heliumCheck ? { devTools: false } : {}),
+             sandbox: false, // preloads/* 需要 require 本地模块，沙箱内不可用，见 preloads/README.md
+             contextIsolation: true,    // 恢复: 开启上下文隔离
+             nodeIntegration: false,  // 恢复: 关闭Node.js集成在渲染进程
+@@ -863,7 +877,9 @@ function createWindow({ deferLoad = false } = {}) {
+         icon: path.join(__dirname, 'assets', 'icon.png'), // Add an icon
+         title: 'VCP AI 聊天客户端',
+         show: false, // Don't show until ready
+-    });
++        ...(heliumCheck ? heliumCheck.windowOptions() : {}),
++    };
++    mainWindow = heliumCheck ? heliumCheck.createMain(mainOptions) : new BrowserWindow(mainOptions);
+     browserHandlers.attachToWindow(mainWindow);
+ 
+     if (!deferLoad) {
+@@ -977,7 +993,7 @@ function loadMainWindow() {
+             }
+         }, 3000);
+ 
+-        mainWindow.show();
++        if (!heliumCheck) mainWindow.show();
+     });
+ 
+     return mainWindow.loadFile('main.html');
+@@ -1232,7 +1248,7 @@ if (!gotTheLock) {
+         // The native splash screen is started by the batch file, so no action is needed here.
+ 
+         // Pre-warm the audio engine in the background. This doesn't block the main window.
+-        if (process.env.VCPCHAT_E2E_TEST !== '1') startAudioEngine().catch(err => {
++        if (!heliumCheck && process.env.VCPCHAT_E2E_TEST !== '1') startAudioEngine().catch(err => {
+             console.error('[Main] Failed to pre-warm audio engine on startup:', err);
+             // We don't need to show a dialog here, as it will be handled when the
+             // music window is actually opened.
+@@ -1290,7 +1306,37 @@ if (!gotTheLock) {
+         const coreHistoryWriter = createCoreHistoryWriter({
+             command: (name, body) => chatCoreHost.command(name, body),
+         });
++        try {
++            const context = { app, getWindow: () => mainWindow, root: APP_DATA_ROOT_IN_PROJECT, composerDraftStore };
++            if (heliumTrialPolicy) {
++                if (foldLocalGrant !== undefined || foldExperienceGrant !== undefined) throw Error('FOLD_MODE_MISMATCH');
++                const { launchHeliumTrial } = await import('./modules/fold/native/helium-launch.mjs');
++                openingHeliumTrial = true;
++                try {
++                    foldHost = await launchHeliumTrial({ ...context, desktop: heliumCheck, agentConfigManager }, heliumTrialPolicy);
++                } finally {
++                    openingHeliumTrial = false;
++                }
++            } else {
++                const { openConfiguredFold } = await import('./modules/fold/native/deployment.mjs');
++                foldHost = await openConfiguredFold({ ...context, localGrant: foldLocalGrant, experienceGrant: foldExperienceGrant });
++            }
++        } catch (error) {
++            // No partial startup: the original CDS must not claim an owned topic.
++            const code = /^(?:INVALID_|FOLD_|LOST_)[A-Z_]{1,60}$/.test(error?.message) ? error.message : 'FOLD_BOOT_FAILED';
++            console.error('[Main] Fold configuration or storage unavailable:', code);
++            app.exit(78);
++            return;
++        } finally {
++            foldLocalGrant = undefined;
++            foldExperienceGrant = undefined;
++        }
++        if (foldHost) {
++            if (foldHost.registerFile) fileManager.setSnapshotReceiver(foldHost.registerFile);
++            if (foldHost.pilotTopics) attachmentReferenceIndex.bindFold(USER_DATA_DIR,foldHost);
++        }
+         historyMutationQueue = new HistoryMutationQueue({
++            foldHost,
+             userDataDir: USER_DATA_DIR,
+             onActivity: activity => {
+                 if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('topic-activity-changed', activity);
+@@ -1315,6 +1361,7 @@ if (!gotTheLock) {
+             userDataDir: USER_DATA_DIR,
+         });
+         chatCoreHost = require('./modules/services/chatCoreHost').createChatCoreHost({
++            foldHost,
+             ipcMain, getService: () => chatDataService, getWindow: () => mainWindow, hooks: hostHooks,
+             // 核心组装请求体要用的运行态，变化时整份推给它
+             runtimeSources: {
+@@ -1381,9 +1428,20 @@ if (!gotTheLock) {
+             settingsFile: SETTINGS_FILE,
+             forumConfigFile: path.join(USER_DATA_DIR, 'forum.config.json')
+         });
+-        configureSharedRecorder({
++        const recorder = configureSharedRecorder({
+             rootDir: path.join(APP_DATA_ROOT_IN_PROJECT, 'ModelTrajectory')
+         });
++        if (foldHost && (foldHost.productMode || process.env.VCPCHAT_FOLD_FINISH === '1')) {
++            const { installPilotFinish } = await import('./modules/fold/native/finish.mjs');
++            await installPilotFinish({ host: foldHost, dataRoot: APP_DATA_ROOT_IN_PROJECT,
++                agentConfigManager, recorder, viewing: chatReplyFinish.finish.viewing,
++                titleEnabled: !foldHost.productMode && process.env.VCPCHAT_FOLD_TITLE === '1',
++                send(channel, payload) {
++                    const wc = mainWindow?.webContents;
++                    if (wc && !wc.isDestroyed()) wc.send(channel, payload);
++                },
++            });
++        }
+         const archiveGroupDir = path.join(APP_DATA_ROOT_IN_PROJECT, 'AgentGroups');
+         const archiveSingleInstance = !process.argv.includes('--allow-multiple-instances');
+         // A verified child holds the root's native CDS lock; a disabled setting does not.
+@@ -1414,6 +1472,7 @@ if (!gotTheLock) {
+                 } catch (error) { console.error('[TopicArchive] Could not scan pending operations:', error); }
+             };
+             chatDataService = new ChatDataServiceFacade({
++                foldHost,
+                 appDataPath: APP_DATA_ROOT_IN_PROJECT,
+                 requireTopicArchive: true,
+                 notifyEnabled: cdsSettings.ChatDataServiceNotifyEnabled !== false,
+@@ -1421,6 +1480,7 @@ if (!gotTheLock) {
+                 mobileSyncUseCentralIndex: cdsSettings.MobileSyncUseCentralIndex !== false,
+                 logger: console
+             });
++            heliumCheck?.bindService(chatDataService.lifecycle);
+             chatDataService.lifecycle.on('ready', () => {
+                 topicArchiveStartup = topicArchiveStartup.then(recoverArchives);
+             });
+@@ -1489,6 +1549,10 @@ if (!gotTheLock) {
+ 
+         // Function to fetch and cache models from the VCP server
+         async function fetchAndCacheModels() {
++            if (foldHost?.experienceModels) {
++                cachedModels = foldHost.experienceModels.map(id => ({ id }));
++                return;
++            }
+             const { vcpServerEndpoint } = require('./modules/utils/vcpServerRoutes');
+             console.log('[Main] fetchAndCacheModels called');
+             try {
+@@ -1523,7 +1587,7 @@ if (!gotTheLock) {
+ 
+         // Create the native window first, but load the renderer only after IPC registration.
+         createWindow({ deferLoad: true });
+-        createTray();
++        if (!heliumCheck) createTray();
+         reportLauncherProgress('window-created', 0.38, '主窗口骨架已创建');
+         // --- Application Menu ---
+         const isMac = process.platform === 'darwin';
+@@ -1816,7 +1880,7 @@ if (!gotTheLock) {
+             historyMutationQueue
+         });
+ 
+-        await assistantHandlers.initialize({ SETTINGS_FILE });
++        if (!heliumCheck) await assistantHandlers.initialize({ SETTINGS_FILE });
+         reportLauncherProgress('assistant-ready', 0.56, '小助手已经醒来');
+         fileDialogHandlers.initialize(mainWindow, {
+             USER_DATA_DIR,
+@@ -2045,6 +2109,7 @@ if (!gotTheLock) {
+         ipcMain.on('lifecycle:renderer-ready', event => {
+             if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) return;
+             if (launchMarks.mark('renderer-ready')) stabilityLog.note('launch', launchMarks.summary());
++            heliumCheck?.renderer(event, mainWindow);
+             // 兜底：即使启动耗时超过 20s 轮询死线或窗口处于后台不可见，收到就绪信号仍确保拉起分布式服务器
+             setImmediate(() => {
+                 void startDistributedServerAfterRenderer();
+@@ -2124,6 +2189,7 @@ if (!gotTheLock) {
+         });
+ 
+         ipcMain.on('minimize-to-tray', () => {
++            if (heliumCheck?.interactive) return;
+             if (mainWindow) {
+                 mainWindow.hide();
+             }
+@@ -2146,11 +2212,11 @@ if (!gotTheLock) {
+             }
+         });
+ 
+-        globalShortcut.register('Control+Shift+I', () => {
++        if (!heliumCheck) globalShortcut.register('Control+Shift+I', () => {
+             toggleDevToolsForWindow(BrowserWindow.getFocusedWindow());
+         });
+ 
+-        const noteMiniShortcutRegistered = globalShortcut.register('Super+Alt+Z', () => {
++        const noteMiniShortcutRegistered = heliumCheck || globalShortcut.register('Super+Alt+Z', () => {
+             notesHandlers.createOrFocusNoteMiniWindow();
+         });
+         if (!noteMiniShortcutRegistered) {
+@@ -2233,6 +2299,9 @@ if (!gotTheLock) {
+     });
+ 
+     app.on('window-all-closed', () => {
++        // Destroying the credential window leaves a temporary zero-window gap.
++        // Explicit quit still revokes the grant; failed entry exits via the boot catch.
++        if (openingHeliumTrial) return;
+         if (process.platform !== 'darwin') {
+             app.quit();
+         }
+@@ -2258,6 +2327,23 @@ if (!gotTheLock) {
+             return;
+         }
+ 
++        if (foldHost) {
++            event.preventDefault();
++            if (drainingFold) return;
++            drainingFold = true;
++            try {
++                if (!await foldHost.drain()) {
++                    console.error('[Fold] UNSAVED: refusing to quit');
++                    return;
++                }
++                foldHost = null;
++                heliumCheck?.drained();
++                app.quit();
++            } catch (error) {
++                console.error('[Fold] shutdown failed', error);
++            } finally { drainingFold = false; }
++            return;
++        }
+         // 优化：立即隐藏所有窗口提供即时反馈，因为主进程清理（如音频引擎、分布式服务器）可能耗时数秒
+         BrowserWindow.getAllWindows().forEach(w => {
+             if (!w.isDestroyed()) w.hide();
+diff --git a/modules/chatManager.js b/modules/chatManager.js
+index 54b76c8a8a4f6d6c79cc0aeac4700ea958520cb3..82b2e4525bd10b70da6b2fa9944d844e3043e58d 100755
+--- a/modules/chatManager.js
++++ b/modules/chatManager.js
+@@ -2174,11 +2174,17 @@ export const chatManager = (() => {
+             return;
+         }
+         if (!globalSettings.vcpServerUrl) {
+-            const error = new Error('请先在全局设置中配置 VCP 服务器 URL。');
+-            uiHelper.showToastNotification(error.message, 'error');
+-            uiHelper.openModal('globalSettingsModal');
+-            if (request?.propagateError) throw error;
+-            return;
++            const local = sendContext.itemType === 'agent' && await electronAPI.chatCoreCommand?.('fold-experience', {
++                topic: { ownerType: 'agent', ownerId: sendContext.agentId, topicId: currentTopicId }
++            });
++            if (!isSendContextCurrent() || (typeof request?.content !== 'string' && messageInput.value !== rawInputSnapshot)) return;
++            if (local?.success !== true) {
++                const error = new Error('请先在全局设置中配置 VCP 服务器 URL。');
++                uiHelper.showToastNotification(error.message, 'error');
++                uiHelper.openModal('globalSettingsModal');
++                if (request?.propagateError) throw error;
++                return;
++            }
+         }
+         const refusal = sendGate?.();
+         if (refusal) {
+diff --git a/modules/fileManager.js b/modules/fileManager.js
+index 98f764d63f28300c1d052fe60801862f84679d02..ab798985ed4789c7470c006ed76568a40dfaf996 100644
+--- a/modules/fileManager.js
++++ b/modules/fileManager.js
+@@ -57,6 +57,7 @@ const pdfAttachmentService = require('./services/pdfAttachmentService');
+ // Base directory for all user-specific data, including attachments.
+ // This will be initialized by main.js
+ let USER_DATA_ROOT;
++let snapshotReceiver;
+ let AGENT_DATA_ROOT; // Might be needed if agent config influences storage
+ let ATTACHMENTS_DIR; // 新增：中心化附件存储目录
+ 
+@@ -188,7 +189,8 @@ async function storeFile(sourcePathOrBuffer, originalName, agentId, topicId, fil
+         console.error(`[FileManager] Error during content extraction for ${attachmentData.name}:`, error);
+     }
+ 
+-    console.log('[FileManager] File processed:', attachmentData);
++    if (snapshotReceiver) await snapshotReceiver(agentId,topicId,attachmentData);
++    else console.log('[FileManager] File processed:', attachmentData);
+     return attachmentData;
+ }
+ 
+@@ -728,6 +730,7 @@ async function _convertPdfToImages(pdfPath) {
+ 
+ module.exports = {
+     initializeFileManager,
++    setSnapshotReceiver(fn) { snapshotReceiver=fn; },
+     storeFile,
+     createLiveFileReference,
+     readLiveReferenceText,
+diff --git a/modules/ipc/agentHandlers.js b/modules/ipc/agentHandlers.js
+index de66af788dd438fd2bf275b0b047f5de499e3a8f..d977b1d766abe4453322cfde4e313dc44d1dd950 100644
+--- a/modules/ipc/agentHandlers.js
++++ b/modules/ipc/agentHandlers.js
+@@ -577,6 +577,8 @@ function initialize(context) {
+ 
+     ipcMain.handle('create-agent', async (event, agentName, initialConfig = null) => {
+         try {
++            const router = context.historyMutationQueue?.foldHost;
++            if (router?.enroll && (!router.trusted(event) || initialConfig?.topics !== undefined)) return {error:'FOLD_ROUTE_DENIED'};
+             const now = Date.now();
+             const rawSanitized = String(agentName || '').replace(/[^a-zA-Z0-9_-]/g, '_');
+             const hasAlnum = /[a-zA-Z0-9]/.test(rawSanitized);
+@@ -610,6 +612,7 @@ function initialize(context) {
+             }
+ 
+             if (agentConfigManager) {
++                await router?.reserveCreation?.(agentId,configToSave.topics[0].id,configToSave.topics[0].createdAt);
+                 await agentConfigManager.writeAgentConfig(agentId, configToSave);
+             } else {
+                 console.error(`AgentConfigManager not available, cannot safely create config for agent ${agentId}`);
+@@ -622,11 +625,12 @@ function initialize(context) {
+                 const topicHistoryDir = path.join(USER_DATA_DIR, agentId, 'topics', firstTopicId);
+                 await fs.ensureDir(topicHistoryDir);
+                 const historyFilePath = path.join(topicHistoryDir, 'history.json');
+-                if (!await fs.pathExists(historyFilePath)) {
++                if (!router?.reserveCreation && !await fs.pathExists(historyFilePath)) {
+                     await fs.writeJson(historyFilePath, [], { spaces: 2 });
+                 }
+             }
+ 
++            await router?.enroll?.(agentId,configToSave.topics[0].id);
+             invalidateCaches();
+             return { success: true, agentId: agentId, agentName: agentName, config: configToSave, avatarUrl: null };
+         } catch (error) {
+@@ -636,6 +640,7 @@ function initialize(context) {
+     });
+ 
+     ipcMain.handle('delete-agent', async (event, agentId) => {
++        if (context.historyMutationQueue?.foldHost?.hasAgent?.(agentId)) return {error:'FOLD_OWNED'};
+         if (!agentConfigManager?.runAgentOperation) return { error: 'Agent对象队列不可用' };
+         if (!context.historyMutationQueue?.runOwner) return { error: '历史删除屏障不可用' };
+         return agentConfigManager.runAgentOperation(agentId, async () => {
+diff --git a/modules/ipc/chatHandlers.js b/modules/ipc/chatHandlers.js
+index 695c9d8b1ac546bee164968ff61498863d2cd03b..75a9e5cb53dcfdf2e7f13c1bf765738132860cdd 100644
+--- a/modules/ipc/chatHandlers.js
++++ b/modules/ipc/chatHandlers.js
+@@ -289,9 +289,14 @@ function initialize(mainWindow, context) {
+     });
+ 
+     // 改动落盘之后才答复：聊天核心退回的提问要等这一步才签收。
+-    ipcMain.handle('composer-drafts:save', async (_event, patch) => {
++    ipcMain.handle('composer-drafts:save', async (event, patch, receipt) => {
+         if (!composerDraftStore) return { success: false, error: '草稿存储不可用' };
+         try {
++            if (receipt) {
++                const fold = historyMutationQueue?.foldHost;
++                if (!fold || !await fold.verifyDraft(event, receipt)) return {success:false, error:'DENIED'};
++                return await composerDraftStore.save(patch, receipt.ids);
++            }
+             return await composerDraftStore.save(patch);
+         } catch (error) {
+             console.error('[ComposerDrafts] 草稿写入失败:', error);
+@@ -363,6 +368,10 @@ function initialize(mainWindow, context) {
+         if (!itemId || !itemType || typeof searchTerm !== 'string' || searchTerm.trim() === '') {
+             return { success: false, error: 'Invalid arguments for topic content search.', matchedTopicIds: [] };
+         }
++        if (historyMutationQueue?.foldHost && (!historyMutationQueue.foldHost.trusted(event) ||
++            !['agent','group'].includes(itemType) || !/^[A-Za-z0-9_-]+$/.test(itemId))) {
++            return {success:false,error:'DENIED',matchedTopicIds:[]};
++        }
+         const searchTermLower = searchTerm.toLowerCase();
+         const matchedTopicIds = [];
+ 
+@@ -380,6 +389,11 @@ function initialize(mainWindow, context) {
+             }
+ 
+             for (const topic of itemConfig.topics) {
++                const rows = await historyMutationQueue?.inspectFold?.({itemType,itemId,topicId:topic.id});
++                if (rows) {
++                    if (rows.some(m => typeof m.content === 'string' && m.content.toLowerCase().includes(searchTermLower))) matchedTopicIds.push(topic.id);
++                    continue;
++                }
+                 const historyFilePath = path.join(USER_DATA_DIR, itemId, 'topics', topic.id, 'history.json');
+                 if (await fs.pathExists(historyFilePath)) {
+                     try {
+@@ -410,6 +424,7 @@ function initialize(mainWindow, context) {
+     ));
+ 
+     ipcMain.handle('regenerate-agent-topic-title', async (event, agentId, topicId) => {
++        if (historyMutationQueue?.foldHost?.reserved(topicId,agentId)) return { success: false, error: 'FOLD_OWNED' };
+         const isSafeSegment = value => typeof value === 'string'
+             && value.trim().length > 0
+             && value !== '.'
+@@ -513,12 +528,14 @@ function initialize(mainWindow, context) {
+     ipcMain.handle('get-turn-marks', (_event, scope) => bookmarks.read(scope));
+     ipcMain.handle('set-turn-mark', (_event, scope, messageId, color) => bookmarks.set(scope, messageId, color));
+     ipcMain.handle('get-topic-outline', async (_event, ownerId, topicId, mode) => {
++        if (historyMutationQueue?.foldHost?.reserved(topicId,ownerId)) return { success: false, error: 'FOLD_OWNED' };
+         const historyPath = historyMutationQueue.getHistoryPath(ownerId, topicId);
+         const service = require('../services/topicOutline');
+         return mode === 'snapshot' ? service.snapshot(historyPath) : service.readOutline(historyPath);
+     });
+ 
+     ipcMain.handle('get-chat-history', async (event, agentId, topicId) => {
++        if (historyMutationQueue?.foldHost?.reserved(topicId,agentId) && !historyMutationQueue.foldHost.trusted(event)) return { error: 'DENIED' };
+         if (!topicId) return { error: `获取Agent ${agentId} 聊天历史失败: topicId 未提供。` };
+         try {
+             return await historyMutationQueue.readCached(
+@@ -547,6 +564,13 @@ function initialize(mainWindow, context) {
+         try {
+             // 队列把这份目标化成核心的 history 命令：先核对基线，再带上此刻读到的版本；
+             // 基线对不上或核心报冲突时返回 HISTORY_CONFLICT。
++            const fold = historyMutationQueue?.foldHost;
++            if (fold?.reserved(topicId,agentId)) {
++                if (!fold.trusted(event) || !fold.owned({ itemId: agentId, itemType:'agent', topicId })) {
++                    return { success:false, error:'DENIED' };
++                }
++                return await fold.replaceRows(options.expectedHistory, history, {itemId:agentId,itemType:'agent',topicId});
++            }
+             await historyMutationQueue.replace(
+                 { itemId: agentId, itemType: 'agent', topicId }, history,
+                 { requireExisting: true, expectedHistory: options?.expectedHistory });
+@@ -598,6 +622,8 @@ function initialize(mainWindow, context) {
+ 
+     ipcMain.handle('create-new-topic-for-agent', async (event, agentId, topicName, isBranch = false) => {
+         try {
++            const router = historyMutationQueue?.foldHost;
++            if (router?.enroll && (!router.trusted(event) || isBranch || !router.hasOwner(agentId))) return {error:'FOLD_ROUTE_DENIED'};
+             const newTopicId = `topic_${Date.now()}`;
+             const timestamp = Date.now();
+ 
+@@ -608,6 +634,7 @@ function initialize(mainWindow, context) {
+                     return { error: `配置文件已损坏: 'topics' 字段不是一个数组。` };
+                 }
+                 const existingTopics = currentConfig.topics || [];
++                if (router?.enroll && existingTopics.some(row => row.id === newTopicId)) return {error:'DUPLICATE_TOPIC'};
+ 
+                 const newTopic = {
+                     id: newTopicId,
+@@ -617,16 +644,18 @@ function initialize(mainWindow, context) {
+                     creatorSource: "ui"
+                 };
+ 
++                await router?.reserveCreation?.(agentId,newTopicId,timestamp);
+                 const update = await agentConfigManager.updateAgentConfig(agentId, existingConfig => ({
+                     ...existingConfig,
+                     topics: [newTopic, ...(existingConfig.topics || [])]
+                 }), { afterWrite: async () => {
+                     const topicHistoryDir = path.join(USER_DATA_DIR, agentId, 'topics', newTopicId);
+                     await fs.ensureDir(topicHistoryDir);
+-                    await fs.writeJson(path.join(topicHistoryDir, 'history.json'), [], { spaces: 2 });
++                    if (!router?.reserveCreation) await fs.writeJson(path.join(topicHistoryDir, 'history.json'), [], { spaces: 2 });
+                 } });
+                 const updatedConfig = update.config;
+ 
++                await router?.enroll?.(agentId,newTopicId);
+                 return { success: true, topicId: newTopicId, topicName: newTopic.name, topics: updatedConfig.topics };
+             } else {
+                 console.error(`AgentConfigManager not available, cannot safely create topic for agent ${agentId}`);
+@@ -639,6 +668,7 @@ function initialize(mainWindow, context) {
+     });
+ 
+     ipcMain.handle('delete-topic', async (event, agentId, topicIdToDelete) => {
++        if (historyMutationQueue?.foldHost?.reserved(topicIdToDelete,agentId)) return { success: false, error: 'FOLD_OWNED' };
+         try {
+             if (agentConfigManager) {
+                 // 先读取当前配置进行验证
+@@ -1058,6 +1088,7 @@ function initialize(mainWindow, context) {
+         }
+     });
+     ipcMain.handle('get-original-message-content', async (event, itemId, itemType, topicId, messageId) => {
++        if (historyMutationQueue?.foldHost?.reserved(topicId,itemId)) return { success: false, error: 'FOLD_OWNED' };
+         if (!itemId || !itemType || !topicId || !messageId) {
+             return { success: false, error: '无效的参数' };
+         }
+diff --git a/modules/ipc/sideChatHandlers.js b/modules/ipc/sideChatHandlers.js
+index ac51e205aa08a3c575cb1fd79bc85c083cedd283..d400664b5d02bf87f4743aaa7de268c8314a28f8 100644
+--- a/modules/ipc/sideChatHandlers.js
++++ b/modules/ipc/sideChatHandlers.js
+@@ -156,6 +156,11 @@ function initialize(paths) {
+     const isAllowedSender = createApplicationSenderGuard({ getWebContents: () => resolveWindowWebContents(getMainWindow) });
+     const register = (channel, handler) => ipc.handle(channel, async (event, ...args) => {
+         if (!isAllowedSender(event)) return { success: false, error: 'UNAUTHORIZED_SENDER' };
++        // Side branches have separate Rust ownership and may snapshot a parent.
++        // Never create an unregistered child or copy a Fold transcript to Rust.
++        if (historyMutationQueue?.foldHost && channel !== 'side-chat:list-metadata') {
++            return { success:false, error:'FOLD_BRANCH_UNAVAILABLE' };
++        }
+         return handler(event, ...args);
+     });
+ 
+diff --git a/modules/messageRenderer.js b/modules/messageRenderer.js
+index 8ef98e99bce00bb3ddd0cf52559e2978541270fa..6ba480eb29ccff2c14f59cd6faed10a5731d0fab 100644
+--- a/modules/messageRenderer.js
++++ b/modules/messageRenderer.js
+@@ -144,7 +144,7 @@ function prepareAnimationIslands(source, messageItem, { terminal = false } = {})
+     const used = new Set();
+     let output = '';
+     let cursor = 0;
+-    for (const range of collectStrictAnimationIslands(source)) {
++    for (const range of collectStrictAnimationIslands(source, { chatReadouts: true })) {
+         const raw = source.slice(range.start, range.end);
+         let record = terminal && [...records.values()].find(entry =>
+             !used.has(entry.key) && entry.source === raw && entry.node?.isConnected
+diff --git a/modules/renderer/chatCoreClient.js b/modules/renderer/chatCoreClient.js
+index 9d1418d89b7730a69771ee6dcabf0560d243a742..95302df7f45793c41b0a4fa8a09c5e130cb139c4 100644
+--- a/modules/renderer/chatCoreClient.js
++++ b/modules/renderer/chatCoreClient.js
+@@ -13,6 +13,63 @@ const sameScope = (a, b) => (!a && !b) || (a && b && kindOf(a.itemType) === kind
+     && a.itemId === b.itemId && a.topicId === b.topicId);
+ const keyOf = scope => `${kindOf(scope.itemType)}/${scope.itemId}/${scope.topicId}`;
+ 
++// Isolated synthetic review only. No approval action in model-rendered markup.
++function mountFixtureReview(ticket, decide) {
++    const box = document.createElement('aside');
++    box.dataset.foldReview = 'pending';
++    box.setAttribute('role','region');
++    box.setAttribute('aria-label','模拟写入审批');
++    box.style.cssText = 'position:fixed;z-index:10000;right:18px;bottom:100px;max-width:min(410px,80vw);padding:16px;background:var(--panel-bg,#202937);color:var(--primary-text,#fafafa);border:2px solid #d99532;white-space:pre-wrap;overflow-wrap:anywhere;box-shadow:0 4px 18px #0003';
++    const {args,ownerId,topicId,model,expiresAt}=ticket;
++    box.textContent = `模拟写入审批 · 不修改文件\n${ownerId} / ${topicId} · ${model}\ndemo_write · ${args.projectId}/${args.path} → ${args.value}\n有效至 ${new Date(expiresAt).toLocaleTimeString()}，仅限本次调用\n`;
++    let sent = false;
++    for (const [action,label] of [['deny','拒绝'],['approve','批准本次模拟']]) {
++        const button = document.createElement('button');
++        button.type = 'button';
++        button.dataset.foldDecision = action;
++        button.textContent = label;
++        button.style.cssText='padding:6px 11px;margin:10px 8px 0 0;cursor:pointer';
++        button.addEventListener('click', event => {
++            if (sent || !event.isTrusted || !box.isConnected) return;
++            sent = true;
++            for (const child of box.children) child.disabled=true;
++            void decide(action);
++        });
++        box.append(button);
++    }
++    document.body.append(box);
++    return () => box.remove();
++}
++
++function mountSaveRetry(frame, retry) {
++    const box=document.createElement('aside');
++    box.dataset.foldSave='unsaved';
++    box.setAttribute('role','alert');
++    box.style.cssText='position:fixed;z-index:10001;right:18px;bottom:100px;max-width:min(390px,80vw);padding:14px;background:var(--panel-bg,#202937);color:var(--primary-text,#fafafa);border:2px solid #d99532';
++    const status=document.createElement('div');
++    status.textContent=`回答尚未保存（${frame.storage || 'STORAGE'}）。请勿强制退出。`;
++    const button=document.createElement('button');
++    button.type='button';
++    button.textContent='重试保存 · 不重新提问';
++    button.style.cssText='margin-top:10px;padding:6px 10px;cursor:pointer';
++    button.addEventListener('click',async event=>{
++        if (!event.isTrusted || button.disabled || !box.isConnected) return;
++        button.disabled=true;
++        status.textContent='正在保存…';
++        try {
++            if ((await retry())?.success) return;
++            status.textContent='仍未保存，请检查空间和文件状态后再试。';
++        } catch (error) {
++            status.textContent='保存结果未确认，请重新打开此话题检查。';
++            console.error('[Fold] save retry',error);
++        }
++        button.disabled=false;
++    });
++    box.append(status,button);
++    document.body.append(box);
++    return ()=>box.remove();
++}
++
+ async function* readFrames(body) {
+     let buffer = '';
+     for await (const chunk of body.pipeThrough(new TextDecoderStream())) {
+@@ -218,16 +275,17 @@ export function createChatCoreClient({
+             if (fresh.length) returned.restore(fresh.map(entry => entry.message).filter(Boolean), scope);
+             // 放回过、核心却还列着的（上次草稿没存成，或签收没送到）：不再放回，只重新签收。
+             const unsigned = item.returned.map(entry => entry.id).filter(id => !signing.has(id));
+-            if (unsigned.length) void sign(item.topic, unsigned);
++            if (unsigned.length) void sign(item.topic, unsigned, item.foldDraft);
+         }
+     }
+ 
+     // 签收退回的消息：草稿写到磁盘之后才签。先签后存的话，中间程序被强行结束，核心已经忘了这条，输入框里的字也没了。
+     // 没存成就不签，核心下一次给出排队时再试。
+-    async function sign(topic, ids) {
++    async function sign(topic, ids, foldDraft) {
+         for (const id of ids) signing.add(id);
+         try {
+-            await returned.flush();
++            if (foldDraft) await returned.flush({topic,ids});
++            else await returned.flush();
+             const result = await command('confirm-returned', { topic, ids });
+             if (!result?.success) throw new Error(result?.error || '签收失败');
+         } catch (error) {
+@@ -308,7 +366,50 @@ export function createChatCoreClient({
+         const live = () => mine === generation && !disposed;
+         for (let attempt = 0; mine === generation && !disposed;) {
+             try {
+-                const endpoint = await api.chatCoreView();
++                const target = scope ? toTopic(scope) : null;
++                const endpoint = await api.chatCoreView(target);
++                if (!live() || signal.aborted || endpoint?.closed) return;
++                if (endpoint?.success && endpoint.pilot) {
++                    let ack = 0, nonce, unmount, saveRun, unmountSave;
++                    const clear = () => { unmount?.(); unmount=nonce=undefined; };
++                    const clean = () => { clear(); unmountSave?.(); unmountSave=saveRun=undefined; };
++                    signal.addEventListener('abort',clean,{once:true});
++                    try {
++                        while (live() && !signal.aborted) {
++                            const result = await api.chatCoreView(target, endpoint.pilot, ack);
++                            if (!live() || signal.aborted || result?.closed) return;
++                            if (!result?.success) throw Error('Fold view lost');
++                            if (!result.frame) continue;
++                            const ticket=result.frame.foldReview;
++                            if (ticket?.nonce!==nonce) {
++                                clear();
++                                if (ticket) {
++                                    nonce=ticket.nonce;
++                                    unmount=mountFixtureReview(ticket,async decision=>{
++                                        if (!live() || nonce!==ticket.nonce) return;
++                                        try {
++                                            const r=await command('fold-review',{topic:target,ticket,decision});
++                                            if (!r?.success && live() && nonce===ticket.nonce) clear();
++                                        } catch (error) { reportError('[Fold] review failed',error); }
++                                    });
++                                }
++                            }
++                            await accept(result.frame, scope, live);
++                            if (!live() || signal.aborted) return;
++                            const runId=result.frame.saveRunId;
++                            if (saveRun!==runId) {
++                                unmountSave?.(); unmountSave=undefined; saveRun=runId;
++                                if (runId) unmountSave=mountSaveRetry(result.frame,()=>live() && saveRun===runId &&
++                                    command('fold-retry-save',{topic:target,runId,cursor:endpoint.pilot}));
++                            }
++                            ack++;
++                        }
++                    } finally {
++                        signal.removeEventListener('abort',clean);
++                        clean();
++                    }
++                    return;
++                }
+                 if (!endpoint?.success) throw new Error(endpoint?.error || '聊天核心未启动');
+                 const response = await fetch(endpoint.url, {
+                     method: 'POST', signal,
+diff --git a/modules/renderer/chatCoreFinishEffects.js b/modules/renderer/chatCoreFinishEffects.js
+index 49b7b57699f711d744cb9150dc1ec9e33ba6986d..4e359c00937336963713cad57dd358994907539d 100644
+--- a/modules/renderer/chatCoreFinishEffects.js
++++ b/modules/renderer/chatCoreFinishEffects.js
+@@ -16,6 +16,12 @@ export function createChatCoreFinishEffects({
+ }) {
+     // 当前话题正在显示的回复：结束信号可能比最后一段正文先到，表情要等正文显示完才收尾。
+     const live = new Map(); // 回复标识 -> { context, text, finished }
++    // The Fold terminal view and global refresh travel independently.
++    const ended = new Set();
++    const remember = id => {
++        ended.add(id);
++        if (ended.size > 256) ended.delete(ended.values().next().value);
++    };
+ 
+     const run = (label, effect) => {
+         const fail = error => reportError(`[ChatCoreEffects] ${label}`, error);
+@@ -47,15 +53,20 @@ export function createChatCoreFinishEffects({
+         } else if (reply) {
+             live.delete(messageId);
+             clearPressure(messageId);
+-            emit(type, messageId, context);
++            if (!ended.has(messageId) || !reply.foldFinished) emit(type, messageId, context);
++            remember(messageId);
+             run('context pressure', () => getPressure()?.refresh());
+         }
+     }
+ 
+-    async function refreshCount(itemId, topicId) {
++    async function refreshCount(itemId, topicId, savedCount) {
+         const isCurrent = () => getSelectedItem()?.type === 'agent' && getSelectedItem().id === itemId && getTopicId() === topicId;
+         // 其他话题行由话题活动自己重读；只有当前话题需要直接给出条数。
+         if (!isCurrent()) return;
++        if (Number.isSafeInteger(savedCount) && savedCount >= 0) {
++            getTopicList()?.updateTopicMessageCount(topicId, savedCount, { itemId, itemType: 'agent', isCurrent: true });
++            return;
++        }
+         const history = await repository.getHistory(itemId, 'agent', topicId);
+         if (Array.isArray(history)) {
+             getTopicList()?.updateTopicMessageCount(topicId, history.length, { itemId, itemType: 'agent', isCurrent: isCurrent() });
+@@ -83,7 +94,7 @@ export function createChatCoreFinishEffects({
+         getPressure()?.acceptPressureEvent?.({ type: 'end', messageId, context });
+     }
+ 
+-    function onFinished({ id, topic, phase, message = null, pressure = null } = {}) {
++    function onFinished({ id, topic, phase, message = null, pressure = null, fold = false, foldCount } = {}) {
+         const { ownerType, ownerId: agentId, topicId } = topic || {};
+         if (!id || ownerType !== 'agent' || !agentId || !topicId || isSideChatChildTopicId(topicId)) return;
+         const context = { agentId, topicId };
+@@ -91,11 +102,16 @@ export function createChatCoreFinishEffects({
+         const failed = phase === 'failed';
+ 
+         const reply = live.get(id);
+-        if (reply) reply.finished = failed ? 'error' : 'end';
+-        else emit(failed ? 'error' : 'end', id, context);
++        if (reply) {
++            reply.finished = failed ? 'error' : 'end';
++            reply.foldFinished = fold;
++        } else if (!fold || !ended.has(id)) {
++            emit(failed ? 'error' : 'end', id, context);
++            if (fold) remember(id);
++        }
+ 
+         run('topic list', () => getTopicList()?.noteTopicActivity({ itemId: agentId, itemType: 'agent', topicId, time: Date.now() }));
+-        run('message count', () => refreshCount(agentId, topicId));
++        run('message count', () => refreshCount(agentId, topicId, fold ? foldCount : undefined));
+         run('context pressure', () => {
+             reportFinal(messageId, context, pressure);
+             return getPressure()?.refresh();
+@@ -125,6 +141,7 @@ export function createChatCoreFinishEffects({
+             unsubscribe?.();
+             unsubscribeTopics?.();
+             live.clear();
++            ended.clear();
+         },
+     };
+ }
+diff --git a/modules/renderer/hostedToolCallRendering.js b/modules/renderer/hostedToolCallRendering.js
+index 0e9b359ad90b521e0e36e2045ca679f3bb2623ab..b5a22f5f29a2d1932466407865aca0b4e1d34988 100644
+--- a/modules/renderer/hostedToolCallRendering.js
++++ b/modules/renderer/hostedToolCallRendering.js
+@@ -79,6 +79,22 @@ export function createHostedToolCallCard(document, calls) {
+         title.className = 'vcp-tool-name-highlight';
+         title.textContent = label || '未命名';
+         summary.append('函数调用 · ', title);
++        if (['calculator','current_time','sample_lookup','fold_sample','vability','projectforge','rag_lookup','demo_write'].includes(call.function.name) && ['ok','failed','cancelled'].includes(call.foldStatus)) {
++            const status = document.createElement('span');
++            status.dataset.foldStatus = call.foldStatus;
++            status.textContent = ' · ' + ({ok:'已完成',failed:'失败',cancelled:'已取消'})[call.foldStatus];
++            if (call.function.name==='demo_write' && call.foldStatus==='ok') {
++                const outcomes=new Map([['simulated','已模拟，未写入'],['denied','已拒绝'],['expired','审批超时']]);
++                status.textContent=' · '+(outcomes.get(call.foldOutcome) || '审批结果未知');
++            }
++            summary.append(status);
++            if (call.foldStatus === 'ok' && ['calculator','current_time','sample_lookup'].includes(call.function.name) &&
++                (Number.isFinite(call.foldValue) || (typeof call.foldValue === 'string' && /^(?:DIVISION_BY_ZERO|OUT_OF_RANGE|[0-9TZ:.\-]{24})$/.test(call.foldValue)))) {
++                payloadText += `\n结果: ${call.foldValue}`;
++            } else if (call.foldStatus === 'ok' && Number.isInteger(call.foldValue) && call.foldValue >= 0 && call.foldValue <= 99) {
++                payloadText += `\n查询结果: ${call.foldValue}`;
++            }
++        }
+         const body = document.createElement('div');
+         body.className = 'vcp-tool-details';
+         const template = document.createElement('template');
+diff --git a/modules/renderer/mainChatDraftOwner.js b/modules/renderer/mainChatDraftOwner.js
+index 02c48d7fe405845910f3a5aad438840bd70001c7..bbff1d47e3c9337fca793d67a7e4a73bd54ab092 100644
+--- a/modules/renderer/mainChatDraftOwner.js
++++ b/modules/renderer/mainChatDraftOwner.js
+@@ -301,12 +301,15 @@ export function createMainChatDraftOwner({
+ 
+     // 把还没送出的改动交给主进程并等它写到磁盘：聊天核心退回的提问放回输入框后，要等这一步才签收。
+     // 写入失败时抛出，改动留着下次再送。
+-    const saveChanges = async () => {
++    const saveChanges = async receipt => {
++        if (receipt && (disposed || typeof chatAPI?.saveComposerDrafts !== 'function')) throw Error('DRAFT_UNAVAILABLE');
+         if (disposed) return;
+-        flushChanges();
++        if (!receipt) flushChanges();
+         if (typeof chatAPI?.saveComposerDrafts !== 'function') return;
+         await ready; // 启动时取回旧草稿之前不送改动
++        if (disposed && receipt) throw Error('DRAFT_UNAVAILABLE');
+         if (disposed) return;
++        if (receipt && activeKey) captureKey(activeKey);
+         if (syncTimer !== null) {
+             clearTimeout(syncTimer);
+             syncTimer = null;
+@@ -316,7 +319,7 @@ export function createMainChatDraftOwner({
+         pending.clear();
+         try {
+             // 没有新改动也要问一次：先前只送到内存的那些同样要落盘。
+-            const result = await chatAPI.saveComposerDrafts(patch);
++            const result = receipt ? await chatAPI.saveComposerDrafts(patch, receipt) : await chatAPI.saveComposerDrafts(patch);
+             if (!result?.success) throw new Error(result?.error || '草稿写入失败');
+         } catch (error) {
+             for (const key of batch) if (!pending.has(key)) pending.set(key, drafts.get(key) || null);
+diff --git a/modules/renderer/streamIslandGate.js b/modules/renderer/streamIslandGate.js
+index 66a76057ac89b672acb77a4075dbfdce08b666dc..b395a99e80431b5d88f31d627b1b988ac64f20b3 100644
+--- a/modules/renderer/streamIslandGate.js
++++ b/modules/renderer/streamIslandGate.js
+@@ -6,6 +6,67 @@ export const STREAM_ISLAND_COMMIT_INTERVAL_MS = 650;
+ const MAX_ISLAND_CHARS = 256 * 1024;
+ const MAX_DIV_DEPTH = 128;
+ const RAW_TAGS = new Set(['script', 'style', 'pre', 'code', 'textarea', 'title', 'xmp', 'iframe', 'noembed', 'noframes']);
++const FAST_FORWARD_REGION_KINDS = new Set(['style', 'script', 'comment', 'html-tag']);
++const VISUAL_VOID_OR_MEDIA_TAG_RE = /<(?:img|svg|canvas|video|audio|iframe|hr|input|select|textarea|table|pre|code|progress|meter|object|embed)\b/i;
++const CLOSED_VISIBLE_ELEMENT_RE = /<\/(?:div|p|span|h[1-6]|li|ul|ol|dl|dt|dd|a|strong|em|b|i|u|s|small|sub|sup|mark|del|ins|q|blockquote|cite|dfn|abbr|time|kbd|samp|var|button|section|article|aside|nav|header|footer|main|figure|figcaption|details|summary|label|fieldset|legend|form)\s*>/i;
++
++/**
++ * True when an unclosed line-start HTML island prefix contains only opening container
++ * tags, comments, or style/script blocks—with zero visible text, media/void elements,
++ * or closed inner visible elements. Rendering such a prefix prematurely paints an empty
++ * styled box (e.g. a padded white #vcp-root shell) while waiting on large <style> blocks.
++ */
++export function isBareContainerShell(source) {
++    if (typeof source !== 'string') return false;
++    const trimmed = source.trim();
++    if (!trimmed || !/^<div(?=[\s>])/i.test(trimmed)) return false;
++    const stripped = trimmed
++        .replace(/<!--[\s\S]*?(?:-->|$)/g, '')
++        .replace(/<(style|script)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, '');
++    if (VISUAL_VOID_OR_MEDIA_TAG_RE.test(stripped)) return false;
++    if (CLOSED_VISIBLE_ELEMENT_RE.test(stripped)) return false;
++    const textOnly = stripped
++        .replace(/<\/?[a-zA-Z][a-zA-Z0-9:-]*(?:\s+(?:"[^"]*"|'[^']*'|[^'"<>])*)?\s*\/?>/g, '')
++        .trim();
++    return textOnly.length === 0;
++}
++
++/**
++ * Computes the target cursor past non-prose hidden markup (<style>, <script>, HTML
++ * comments, and HTML tags) at the current smooth-streaming cursor, while strictly
++ * preserving character-by-character pacing inside code fences, inline code, tool blocks,
++ * thought chains, and visible Markdown prose.
++ */
++export function computeSmoothHiddenMarkupEnd(source, cursor, cacheHolder = null) {
++    if (typeof source !== 'string' || cursor < 0 || cursor >= source.length) return cursor;
++    if (source.length > MAX_ISLAND_CHARS || !source.includes('<')) return cursor;
++    let cached = cacheHolder?.smoothMarkup;
++    if (cached?.source !== source) {
++        const regions = tokenizeVcpDocument(source, { mode: 'stream' });
++        cached = { source, regions, protectedRanges: extraOpaqueRanges(source) };
++        if (cacheHolder) cacheHolder.smoothMarkup = cached;
++    }
++    const { regions, protectedRanges } = cached;
++    let lo = 0, hi = regions.length;
++    while (lo < hi) {
++        const mid = (lo + hi) >>> 1;
++        if (regions[mid].end <= cursor) lo = mid + 1;
++        else hi = mid;
++    }
++    let pos = cursor;
++    for (let i = lo; i < regions.length; i++) {
++        const region = regions[i];
++        if (FAST_FORWARD_REGION_KINDS.has(region.kind)) {
++            if (protectedRanges.some(r => r.start < region.end && r.end > pos)) break;
++        } else if (region.kind !== 'markdown' || (pos === cursor && pos !== 0)
++            || !FAST_FORWARD_REGION_KINDS.has(regions[i + 1]?.kind)
++            || !/^\s*$/.test(source.slice(pos, region.end))) {
++            break;
++        }
++        pos = region.end;
++    }
++    return pos;
++}
+ 
+ function tagAt(source, start) {
+     let quote = null;
+diff --git a/modules/renderer/streamManager.js b/modules/renderer/streamManager.js
+index de802fe82a683247afa9d6aa1d145108a0687f6c..65caa900f0ca9123b164b36489404137fc145716 100644
+--- a/modules/renderer/streamManager.js
++++ b/modules/renderer/streamManager.js
+@@ -3,7 +3,7 @@ import { frameBudget, createPreviewQueue } from './streamBudget.js';
+ import { createHostedToolCallCard, renderHostedAssistantSegments } from './hostedToolCallRendering.js';
+ import { appendAssistantSegmentText } from '../chat/hostedToolHistory.js';
+ import { collectToolBatchRanges } from './toolBatchRegions.js';
+-import { createStreamIslandGate } from './streamIslandGate.js';
++import { createStreamIslandGate, isBareContainerShell, computeSmoothHiddenMarkupEnd } from './streamIslandGate.js';
+ import { findExplicitStablePrefix, createStableBoundaryState } from './streamStableBoundary.js';
+ // modules/renderer/streamManager.js
+ import { formatMessageTimestamp } from './domBuilder.js';
+@@ -544,7 +544,9 @@ function getOrCreateStreamSegmentState(messageId) {
+             // toolResultDepth 为当前未闭合工具结果的嵌套深度，0 表示不在区间内；
+             // toolResultScannedTo 为已计数标记的末尾偏移，防止回看窗口重复计数同一标记。
+             toolResultDepth: 0,
+-            toolResultScannedTo: 0
++            toolResultScannedTo: 0,
++            shellOffset: null,
++            smoothMarkup: null
+         };
+         streamSegmentStates.set(messageId, state);
+     }
+@@ -1039,6 +1041,25 @@ function publishStreamScopedCss(segmentState, scopeId, messageItem) {
+     segmentState.scopedCssDirty = false;
+ }
+ 
++function prepareStreamTail(tailText, segmentState, scopeId, messageItem) {
++    const tailCssChunks = [];
++    const renderTailText = typeof refs.processAssistantScopedHtmlContent === 'function'
++        ? refs.processAssistantScopedHtmlContent(
++            tailText,
++            scopeId,
++            messageItem,
++            { injectStyles: false, cssChunks: tailCssChunks, mode: 'stream' }
++        )
++        : tailText;
++    if (tailCssChunks.length !== segmentState.tailCssChunks.length
++        || tailCssChunks.some((css, index) => css !== segmentState.tailCssChunks[index])) {
++        segmentState.tailCssChunks = tailCssChunks;
++        segmentState.scopedCssDirty = true;
++    }
++    publishStreamScopedCss(segmentState, scopeId, messageItem);
++    return renderTailText;
++}
++
+ /**
+  * Renders a single frame of the streaming message using morphdom for efficient DOM updates.
+  * This version performs minimal processing to keep it fast and avoid destroying JS state.
+@@ -1188,6 +1209,8 @@ function renderStreamFrame(messageId) {
+             segmentState.tailCssChunks = [];
+             segmentState.scopedCssDirty = true;
+             segmentState.openCode = null;
++            segmentState.shellOffset = null;
++            segmentState.smoothMarkup = null;
+         }
+     }
+     const visibleTextLength = shouldEnableSmoothStreaming()
+@@ -1200,7 +1223,12 @@ function renderStreamFrame(messageId) {
+         owner: contentDiv,
+         now: Date.now(),
+     });
+-    if (gate.commit || gate.delay === null) {
++    const safeCandidate = textForRendering.slice(0, gate.length);
++    // A style/script-only commit must not make the first visible content wait 650ms.
++    const offset = segmentState.shellOffset;
++    const commit = gate.commit || (offset !== null && gate.length > offset
++        && safeCandidate.slice(offset).trim() !== '' && !isBareContainerShell(safeCandidate.slice(offset)));
++    if (commit || gate.delay === null) {
+         clearOwnedTimeout(segmentState.islandGateTimer);
+         segmentState.islandGateTimer = null;
+     } else if (!segmentState.islandGateTimer) {
+@@ -1213,8 +1241,9 @@ function renderStreamFrame(messageId) {
+             processAndRenderSmoothChunk(messageId);
+         }, gate.delay);
+     }
+-    if (!gate.commit) return false;
+-    textForRendering = textForRendering.slice(0, gate.length);
++    if (!commit) return false;
++    textForRendering = safeCandidate;
++    segmentState.shellOffset = null;
+ 
+     const boundary = segmentState.boundaryScanner.update(textForRendering, {
+         appendEpoch: segmentState.sourceEpoch,
+@@ -1256,6 +1285,14 @@ function renderStreamFrame(messageId) {
+         return;
+     }
+ 
++    // Keep the existing thinking indicator until there is something to paint.
++    if (gate.active && !boundary.cutoff && !segmentState.hostedSegments
++        && contentDiv.querySelector('.thinking-indicator') && isBareContainerShell(textForRendering)) {
++        prepareStreamTail(textForRendering, segmentState, messageItem.id || null, messageItem);
++        if (/<\/(?:style|script)\s*>/i.test(textForRendering)) segmentState.shellOffset = 0;
++        return;
++    }
++
+     messageItem.classList.add('streaming');
+     messageItem.classList.remove('thinking');
+     const { stableRoot, stableBlocksRoot, tailRoot } = ensureStreamingRoots(contentDiv);
+@@ -1321,21 +1358,17 @@ function renderStreamFrame(messageId) {
+         return;
+     }
+ 
+-    const tailCssChunks = [];
+-    const renderTailText = typeof refs.processAssistantScopedHtmlContent === 'function'
+-        ? refs.processAssistantScopedHtmlContent(
+-            tailText,
+-            streamRenderOptions.scopeId,
+-            streamRenderOptions.messageItem,
+-            { injectStyles: false, cssChunks: tailCssChunks, mode: 'stream' }
+-        )
+-        : tailText;
+-    if (tailCssChunks.length !== segmentState.tailCssChunks.length
+-        || tailCssChunks.some((css, index) => css !== segmentState.tailCssChunks[index])) {
+-        segmentState.tailCssChunks = tailCssChunks;
+-        segmentState.scopedCssDirty = true;
++    const renderTailText = prepareStreamTail(tailText, segmentState, streamRenderOptions.scopeId, messageItem);
++    if (gate.active && isBareContainerShell(renderTailText)) {
++        if (/<\/(?:style|script)\s*>/i.test(tailText)) segmentState.shellOffset = segmentState.stableCutoff;
++        if (tailRoot.childNodes.length) {
++            cleanupChatMedia(tailRoot);
++            tailRoot.replaceChildren();
++        }
++        segmentState.openCode = null;
++        segmentState.lastRenderedTailText = null;
++        return;
+     }
+-    publishStreamScopedCss(segmentState, streamRenderOptions.scopeId, messageItem);
+     let openCode = null;
+     let patched = false;
+     const previous = segmentState.openCode;
+@@ -1593,6 +1626,19 @@ function parkPlayback(messageId, state) {
+     }
+     onFrameActivityChanged?.();
+ }
++function skipSmoothMarkup(messageId, state) {
++    const full = accumulatedStreamText.get(messageId) || '';
++    const tail = state.hostedSegments?.at(-1);
++    if (tail && (tail.receipt || tail.tool_calls || typeof tail.content !== 'string')) return;
++    const source = tail ? tail.content : full;
++    const local = state.visibleTextLength - (full.length - source.length);
++    if (local < 0) return;
++    const skip = Math.min(state.queuedChars, computeSmoothHiddenMarkupEnd(source, local, state) - local);
++    state.visibleTextLength += skip;
++    state.queuedChars -= skip;
++    return skip;
++}
++
+ function processAndRenderSmoothChunk(messageId) {
+     const queue = streamingChunkQueues.get(messageId);
+     const segmentState = getOrCreateStreamSegmentState(messageId);
+@@ -1600,7 +1646,10 @@ function processAndRenderSmoothChunk(messageId) {
+     let shouldRender = false;
+ 
+     if (queue && segmentState.queuedChars > 0) {
+-        const drainTarget = frameBudget(segmentState.queuedChars, refs.globalSettingsRef.get()?.minChunkBufferSize,
++        const jumped = skipSmoothMarkup(messageId, segmentState);
++        const minimum = refs.globalSettingsRef.get()?.minChunkBufferSize;
++        // Only the handoff from hidden markup gets a two-character starter.
++        const drainTarget = frameBudget(segmentState.queuedChars, jumped ? Math.max(2, Number(minimum) || 1) : minimum,
+             messageIsFinalized(messageId), shouldDrainWholeBacklog());
+ 
+         // SSE 可以任意合包。正文已在 accumulatedStreamText 中，只推进可见游标。
+diff --git a/modules/renderer/strictAnimationIsland.js b/modules/renderer/strictAnimationIsland.js
+index c43310da181c9a708e5707db1f71a9463386e96a..50df718d9fc471854c59278a47f7bac4a3456115 100644
+--- a/modules/renderer/strictAnimationIsland.js
++++ b/modules/renderer/strictAnimationIsland.js
+@@ -13,6 +13,16 @@ const VOID = new Set(['br', 'hr', 'img', 'input', 'wbr']);
+ const FOREIGN = new Set([
+     'path', 'circle', 'rect', 'ellipse', 'line', 'polyline', 'polygon', 'stop',
+ ]);
++// Chat only: text readouts (no form ownership) and SVG geometry definitions.
++// These are paired containers, never HTML void tags or SVG self-closing shapes.
++const READOUTS = new Set(['output', 'meter', 'progress']);
++const SVG_DEFINITIONS = new Set(['clippath', 'mask', 'pattern']);
++const SVG_CONTENT = new Set([
++    ...FOREIGN, ...SVG_DEFINITIONS, 'svg', 'g', 'defs', 'lineargradient',
++    'radialgradient', 'filter', 'text', 'tspan',
++]);
++// Do not depend on browser recovery of malformed separators or form bindings.
++const CHAT_OPEN = /^<[a-z]+(?:[\t\n\f\r ]+(?!form\b|on|(?:xlink:)?href\b)[a-z_:][\w:.-]*\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'`=<>]+))*[\t\n\f\r ]*>$/i;
+ const MAX_CHARS = 256 * 1024;
+ const MAX_DEPTH = 128;
+ 
+@@ -26,7 +36,10 @@ function tagAt(source, start) {
+     };
+ }
+ 
+-function scanIsland(source, start) {
++function scanIsland(source, start, chatReadouts) {
++    let geometryDepth = 0;
++    let extended = false;
++    let mixedSvg = false;
+     const stack = [];
+     let cursor = start;
+     let hasScript = false;
+@@ -57,8 +70,26 @@ function scanIsland(source, start) {
+             continue;
+         }
+         const tag = tagAt(source, next);
+-        if (!tag || tag.end - start > MAX_CHARS
+-            || (!CONTAINERS.has(tag.name) && !VOID.has(tag.name))) return null;
++        if (!tag || tag.end - start > MAX_CHARS) return null;
++        const extra = chatReadouts && (READOUTS.has(tag.name) || SVG_DEFINITIONS.has(tag.name));
++        if (!extra && !CONTAINERS.has(tag.name) && !VOID.has(tag.name)) return null;
++        if (chatReadouts && !tag.closing) {
++            const parent = stack.at(-1);
++            if (READOUTS.has(parent)) return null;
++            if (geometryDepth && tag.name !== 'g' && (!FOREIGN.has(tag.name) || tag.name === 'stop')) return null;
++            const inSvg = stack.includes('svg');
++            // HTML inside SVG can pop the browser's foreign-content stack.
++            mixedSvg ||= inSvg && !SVG_CONTENT.has(tag.name);
++            if (extra) {
++                if (!CHAT_OPEN.test(tag.raw) || inSvg !== SVG_DEFINITIONS.has(tag.name)) return null;
++                extended = true;
++                if (inSvg) {
++                    if (parent !== 'svg' && parent !== 'defs' && parent !== 'g') return null;
++                    geometryDepth = stack.length + 1;
++                }
++            }
++            if (extended && mixedSvg) return null;
++        }
+         if (!tag.closing && tag.name === 'button' && stack.includes('button')) return null;
+         // Inline handlers bypass managed execution; leave them to the legacy path.
+         if (/\son[a-z]+\s*=/i.test(tag.raw)) return null;
+@@ -66,6 +97,7 @@ function scanIsland(source, start) {
+         if (tag.closing) {
+             if (!/^<\/[a-z][a-z0-9:-]*\s*>$/i.test(tag.raw)
+                 || stack.at(-1) !== tag.name) return null;
++            if (stack.length === geometryDepth) geometryDepth = 0;
+             stack.pop();
+             if (!stack.length) return { start, end: cursor, hasScript, hasStyle, hasTagExample };
+             continue;
+@@ -97,7 +129,7 @@ function scanIsland(source, start) {
+  * scripts. Incomplete/ambiguous input has no execution side effects. Browser
+  * auto-closing is never evidence of source closure.
+  */
+-export function collectStrictAnimationIslands(source, { includeStyleOnly = false } = {}) {
++export function collectStrictAnimationIslands(source, { includeStyleOnly = false, chatReadouts = false } = {}) {
+     if (typeof source !== 'string' || !(includeStyleOnly ? /<(?:script|style)\b/i : /<script\b/i).test(source)) return [];
+     // These legacy domains have differing display rules. Fail conservatively
+     // rather than promoting their payloads into executable islands.
+@@ -115,7 +147,7 @@ export function collectStrictAnimationIslands(source, { includeStyleOnly = false
+         if (!outer.length && tag.name === 'div' && !tag.closing
+             && !tag.selfClosing
+             && (region.start === 0 || source[region.start - 1] === '\n')) {
+-            const island = scanIsland(source, region.start);
++            const island = scanIsland(source, region.start, chatReadouts);
+             // Never recover a nested child of an ambiguous outer island.
+             if (!island) break;
+             consumed = island.end;
+diff --git a/modules/services/agentTopicTitle.js b/modules/services/agentTopicTitle.js
+index 6be319d6093105f50c8b33d88ba5a58fbb0e1e80..df8eb5442be9b37cb2292cf5432d401990085cb0 100644
+--- a/modules/services/agentTopicTitle.js
++++ b/modules/services/agentTopicTitle.js
+@@ -42,6 +42,9 @@ function createAgentTopicTitleSaver({ agentConfigManager, pathExists = target =>
+                     if (onlyIfDefault && !isUntitledTopicTitle(existingConfig.topics[topicIndex].name, 'agent')) {
+                         return { success: false, skipped: true, topics: existingConfig.topics };
+                     }
++                    if (options.stillValid && !options.stillValid()) {
++                        return { success:false, skipped:true, topics:existingConfig.topics };
++                    }
+                     const updatedConfig = { ...existingConfig, topics: [...existingConfig.topics] };
+                     updatedConfig.topics[topicIndex] = { ...updatedConfig.topics[topicIndex], name: trimmedTitle };
+                     await agentConfigManager.writeAgentConfig(agentId, updatedConfig, { requireExisting: true });
+diff --git a/modules/services/attachmentReferenceIndex.js b/modules/services/attachmentReferenceIndex.js
+index 0bb4ec88ecc2609e116d445c194a14eeee8c05eb..73d1ce660f8d022a33dac1e7b917dfc61b75f81d 100644
+--- a/modules/services/attachmentReferenceIndex.js
++++ b/modules/services/attachmentReferenceIndex.js
+@@ -137,6 +137,7 @@ function extractAttachmentRowsFromHistory(history, { ownerType, ownerId, topicId
+                 ownerId,
+                 topicId,
+                 messageId: msg.id || null,
++                ...(msg.fromAdmissionQueue ? {fromAdmissionQueue:true} : {}),
+                 floorOrdinal: msgIdx + 1,
+                 attachmentIndex: attIdx,
+                 attachmentName: att.name || att._fileManagerData?.name || '',
+@@ -380,6 +381,7 @@ class InMemoryAttachmentIndex {
+      * 按磁盘文件校验单个话题（用于尚未走队列的外部修改或首次局部预热）。
+      */
+     async syncSingleTopicFromDisk(ownerType, ownerId, topicId) {
++        if (this.fold?.classify({ownerType,ownerId,topicId}) === 'pilot') return false;
+         if (this.disposed || !ownerId || !topicId) return false;
+         const effectiveType = this.resolveOwnerType(ownerId, ownerType);
+         const topicKey = scopeKey(effectiveType, ownerId, topicId);
+@@ -453,6 +455,7 @@ class InMemoryAttachmentIndex {
+ 
+             for (const topic of discovered.topics) {
+                 if (this.disposed) break;
++                if (this.fold?.classify(topic) === 'pilot') continue;
+                 diskKeys.add(topic.topicKey);
+                 const prev = this.topicsByKey.get(topic.topicKey);
+                 if (!forceFull && prev && prev.mtimeMs === topic.mtimeMs && prev.fileSize === topic.fileSize) {
+@@ -491,13 +494,33 @@ class InMemoryAttachmentIndex {
+         return this.warmupPromise;
+     }
+ 
++    // Fold has no legacy history file. Index projected metadata only, not bodies.
++    async foldReferences(refType,refKey,force) {
++        if (!this.fold) return [];
++        const matches=[];
++        for (const topic of this.fold.pilotTopics()) {
++            const {ownerType,ownerId,topicId}=topic;
++            const key=scopeKey(ownerType,ownerId,topicId);
++            const generation=this.fold.generation(topic);
++            let cached=this.foldCache.get(key);
++            if (force || !cached || cached.generation!==generation) {
++                const rows=await this.fold.inspectRows({itemType:ownerType,itemId:ownerId,topicId},true);
++                cached={generation,rows:extractAttachmentRowsFromHistory(rows,topic)};
++                if (this.fold.generation(topic)!==generation) throw Error('FOLD_INDEX_CHANGED');
++                this.foldCache.set(key,cached);
++            }
++            for (const row of cached.rows) if (row.refType===refType && row.refKey===refKey) matches.push(row);
++        }
++        return matches;
++    }
++
+     queryBuckets(refType, refKey) {
+         const bucketMap = refType === 'hash' ? this.hashBuckets : this.pathBuckets;
+         const topicMap = bucketMap.get(refKey);
+         if (!topicMap) return [];
+         const list = [];
+         for (const rows of topicMap.values()) {
+-            for (const r of rows) list.push(r);
++            for (const r of rows) if (this.fold?.classify(r)!=='pilot') list.push(r);
+         }
+         list.sort((a, b) => (b.mtimeMs - a.mtimeMs) || (a.floorOrdinal - b.floorOrdinal));
+         return list;
+@@ -766,7 +789,7 @@ async function queryAttachmentReferences({
+ 
+     const refType = normalizedHash ? 'hash' : 'path';
+     const refKey = normalizedHash || sourcePathKey;
+-    const committedRows = store.queryBuckets(refType, refKey);
++    const committedRows = store.queryBuckets(refType, refKey).concat(await store.foldReferences(refType,refKey,preferFilesystemScan));
+     const admissionRows = await collectAdmissionPendingRefs(topicAdmission, {
+         hash: normalizedHash,
+         sourcePathKey,
+@@ -933,6 +956,11 @@ async function cascadeRebindHashInBackgroundTopics({
+ }
+ 
+ module.exports = {
++    bindFold(userDataDir,host) {
++        const store=getOrCreateIndex(userDataDir);
++        store.fold=host;
++        store.foldCache=new Map();
++    },
+     normalizeHash,
+     normalizePathKey,
+     extractHashFromAttachment,
+diff --git a/modules/services/chatCoreHost.js b/modules/services/chatCoreHost.js
+index a50ab3227882a6bfcc09498c18d9df1652165216..6740e54ba441ec818e2e3eb42714604002dd35c1 100644
+--- a/modules/services/chatCoreHost.js
++++ b/modules/services/chatCoreHost.js
+@@ -19,6 +19,7 @@ const SUBMIT_RETRY_MS = [500, 1000, 2000, 5000, 10000, 15000, 30000, 30000];
+ const FATE_UNKNOWN = new Set(['TIMEOUT', 'UNAVAILABLE']);
+ 
+ function createChatCoreHost({
++    foldHost = null,
+     ipcMain, getService, getWindow, getAuxWindows = () => [], hooks, runtimeSources = null, materialSources, logger = console,
+     submitRetryMs = SUBMIT_RETRY_MS,
+ }) {
+@@ -160,6 +161,16 @@ function createChatCoreHost({
+         }
+     }
+     async function command(name, body) {
++        if (foldHost && body?.topic) {
++            const route = foldHost.classify(body.topic);
++            if (route !== 'original') {
++                // Renderer submissions terminate in foldHost.route (frame checked), never here.
++                if (!stopped && name === 'submit' && route === 'pilot' && foldHost.deliver) {
++                    return foldHost.deliver(body);
++                }
++                return { success: false, error: 'FOLD_OWNED' };
++            }
++        }
+         if (runtime && STARTS_REPLY.has(name)) await runtime.watchTopic(body?.topic?.topicId).catch(() => {});
+         if (name === 'submit') return submit(body);
+         try {
+@@ -187,13 +198,26 @@ function createChatCoreHost({
+         isMain(event) || isAux(event) ? handler(event, ...args) : { success: false, error: '仅聊天窗口可用' }
+     );
+     ipcMain.handle('chat-core:command', fromChatWindow((event, name, body) => (
+-        (isMain(event) ? COMMANDS : AUX_COMMANDS).has(name) ? command(name, body) : { success: false, error: '未知命令' }
++        name==='fold-experience' ? { success: !!(isMain(event) && foldHost?.experienceModels &&
++            foldHost.trusted(event) && body?.topic?.ownerType==='agent' && foldHost.classify(body.topic)==='pilot') } :
++        (name==='fold-review' || name==='fold-retry-save'
++            ? isMain(event) && foldHost?.classify(body?.topic)==='pilot'
++            : (isMain(event) ? COMMANDS : AUX_COMMANDS).has(name))
++            ? (foldHost && !(isAux(event) && !isMain(event) && foldHost.allowOriginalAux?.(body?.topic))
++                ? foldHost.route(event, name, body, command) : command(name, body))
++            : { success: false, error: '未知命令' }
+     )));
+     ipcMain.handle('chat-core:prepare-failed', fromWindow((topic, id, error) => prepared({ topic, id, error: String(error || '请求组装失败') })));
+     ipcMain.handle('chat-core:compacted', fromWindow((topic, id) => prepared({ topic, id, compacted: true })));
+     ipcMain.handle('chat-core:waiting', fromWindow(() => [...waiting.values()]));
+     // 窗口用只读令牌直接订阅视图，正文不经主进程转发。
+-    ipcMain.handle('chat-core:view', fromChatWindow(async () => {
++    ipcMain.handle('chat-core:view', fromChatWindow(async (event, topic, key, ack) => {
++        if (foldHost?.clearWatch && isMain(event) && !key && (!topic || foldHost.classify(topic)!=='pilot')) foldHost.clearWatch();
++        if (foldHost && (topic || key)) {
++            const type = foldHost.classify(topic);
++            if (type === 'pilot') return foldHost.view(event, key, ack, topic);
++            if (type !== 'original' || key) return { success: false, error: 'DENIED' };
++        }
+         try {
+             await client();
+             const { port, viewToken } = getService().lifecycle.handshake;
+@@ -217,6 +241,7 @@ function createChatCoreHost({
+         runtime,
+         /** 话题正在回复，或还有排队、待退回的消息。scope 是主进程通用的 { itemId, topicId }。 */
+         isBusy(scope) {
++            if (foldHost?.owned(scope)) return foldHost.isBusy(scope);
+             const key = keyOf({ ownerId: scope?.itemId, topicId: scope?.topicId });
+             return pending.has(key) || [...replying.values()].some(item => keyOf(item.topic) === key);
+         },
+@@ -225,20 +250,23 @@ function createChatCoreHost({
+          * 读的是事件流已经给到的现状，不另外询问核心；停着等用户处理的排队不算。
+          */
+         isAgentReplying(agentId, { except = null } = {}) {
++            if (foldHost?.isReplying(agentId, except)) return true;
+             const mine = topic => topic?.ownerType === 'agent' && String(topic.ownerId).toLowerCase() === String(agentId).toLowerCase();
+             for (const [id, item] of replying) if (id !== except && mine(item.topic)) return true;
+             for (const topic of starting.values()) if (mine(topic)) return true;
+             return false;
+         },
+         /** 全部进行中的回复，供诊断快照使用。 */
+-        activity: () => [...replying].map(([id, item]) => ({
++        activity: () => [...(foldHost?.activity?.() ?? []).map(({id,topic}) => ({
++            requestId:id, operation:'chat:reply', state:'streaming', ...topic,
++        })), ...[...replying].map(([id, item]) => ({
+             requestId: id, operation: 'chat:reply', state: item.phase,
+             ownerType: item.topic?.ownerType, ownerId: item.topic?.ownerId, topicId: item.topic?.topicId,
+             ...(item.speaker ? { speaker: item.speaker } : {}),
+             ageMs: Date.now() - item.since,
+-        })),
++        }))],
+         /** 有回复正在进行：退出前据此提示。停着等用户处理的排队不算。 */
+-        hasActiveWork: () => replying.size > 0,
++        hasActiveWork: () => !!foldHost?.active || replying.size > 0,
+         onFrame(listener) { listeners.add(listener); return () => listeners.delete(listener); },
+         /** 每条回复结束（或再也等不到结局）时调用一次：{ id, topic, phase, error, message, pressure, lost? }。 */
+         onFinished(listener) { finishListeners.add(listener); return () => finishListeners.delete(listener); },
+diff --git a/modules/services/chatDataService/client.js b/modules/services/chatDataService/client.js
+index 86215480219975ebbf9da5d6bef823fa1cae073c..bb5ba18d78f9801a13d3f100423997df999ec4c2 100644
+--- a/modules/services/chatDataService/client.js
++++ b/modules/services/chatDataService/client.js
+@@ -103,7 +103,7 @@ async function* decodeNdjsonBody(body, { maxLineBytes }) {
+ }
+ 
+ class ChatDataServiceClient {
+-    constructor({ port, authToken, protocolVersion = 3, timeoutMs = DEFAULT_TIMEOUT_MS }) {
++    constructor({ port, authToken, historySource, protocolVersion = 3, timeoutMs = DEFAULT_TIMEOUT_MS }) {
+         if (!Number.isInteger(port) || port <= 0 || port > 65535) {
+             throw new ChatDataServiceError('Invalid VCP-CDS port.', { code: 'INVALID_CONFIGURATION' });
+         }
+@@ -113,6 +113,7 @@ class ChatDataServiceClient {
+ 
+         this.baseUrl = `http://127.0.0.1:${port}`;
+         this.authToken = authToken;
++        this.historySource = historySource;
+         this.protocolVersion = protocolVersion;
+         this.timeoutMs = timeoutMs;
+     }
+@@ -366,15 +367,18 @@ class ChatDataServiceClient {
+     }
+ 
+     ingestHistoryPath(path, origin = 'electron', options) {
++        this.historySource?.assertLegacyPath(path);
+         return this.request('POST', '/v1/ingest/history-path', { path, origin }, options);
+     }
+ 
+     searchMessages(request, options) {
+-        return this.request('POST', '/v1/search/messages', request, options);
++        const original = () => this.request('POST', '/v1/search/messages', request, options);
++        return this.historySource && !this.foldCommittedV1 ? this.historySource.search(request,original,false) : original();
+     }
+ 
+     searchMemories(request, options) {
+-        return this.request('POST', '/v1/search/memories', request, options);
++        const original = () => this.request('POST', '/v1/search/memories', request, options);
++        return this.historySource && !this.foldCommittedV1 ? this.historySource.search(request,original,true) : original();
+     }
+ 
+     flush(options) {
+diff --git a/modules/services/chatDataService/index.js b/modules/services/chatDataService/index.js
+index 42d3ed43a61e8ae986ac99824c0face5bdc11c65..5e32190cb07e23dbbdbceda11525c74a57fd372c 100644
+--- a/modules/services/chatDataService/index.js
++++ b/modules/services/chatDataService/index.js
+@@ -9,7 +9,8 @@ const {
+ 
+ class ChatDataServiceFacade {
+     constructor(options) {
+-        this.lifecycle = new ChatDataServiceLifecycle(options);
++        this.historySource = require('../committedHistory').createCommittedHistory(options?.foldHost, options?.appDataPath);
++        this.lifecycle = new ChatDataServiceLifecycle({ ...options, historySource:this.historySource });
+         this.logger = options?.logger || console;
+         // 消费者迁移开关随 Electron 持有的共享 facade 注入插件，
+         // 不把 CDS 临时令牌或端口写入全局环境变量。
+diff --git a/modules/services/chatDataService/lifecycle.js b/modules/services/chatDataService/lifecycle.js
+index 972cccf75dd5f2bfdb67a4cc314f1895577ecbe0..bc81a58136627b587e315b410ba5983be368f7a6 100644
+--- a/modules/services/chatDataService/lifecycle.js
++++ b/modules/services/chatDataService/lifecycle.js
+@@ -50,6 +50,7 @@ class ChatDataServiceLifecycle extends EventEmitter {
+     constructor(options = {}) {
+         super();
+         this.appDataPath = options.appDataPath;
++        this.historySource = options.historySource;
+         this.binaryPath = options.binaryPath || resolveDefaultBinaryPath();
+         this.requireTopicArchive = options.requireTopicArchive === true;
+         this.notifyEnabled = options.notifyEnabled !== false;
+@@ -180,11 +181,15 @@ class ChatDataServiceLifecycle extends EventEmitter {
+                 '--tantivy-enabled', String(this.tantivyEnabled)
+             ];
+             if (this.requireTopicArchive) args.push('--require-topic-archive-v1');
++            const foldPipe=typeof this.historySource?.committedBatches==='function';
++            const env={ ...process.env, VCP_CDS_STARTUP_PROGRESS: '1' };
++            delete env.VCP_CDS_FOLD_PIPE;
++            if(foldPipe) env.VCP_CDS_FOLD_PIPE='1';
+             const child = this.spawn(this.binaryPath, args, {
+                 cwd: path.dirname(this.binaryPath),
+                 windowsHide: true,
+-                env: { ...process.env, VCP_CDS_STARTUP_PROGRESS: '1' },
+-                stdio: ['ignore', 'pipe', 'pipe']
++                env,
++                stdio: [foldPipe?'pipe':'ignore', 'pipe', 'pipe']
+             });
+             this.process = child;
+             let timeout;
+@@ -214,8 +219,24 @@ class ChatDataServiceLifecycle extends EventEmitter {
+                 'database_open', 'integrity_check', 'integrity_complete',
+                 'database_ready', 'watcher_start', 'watcher_ready'
+             ]);
++            let negotiated=false;
++            if(foldPipe) child.stdin.on('error',()=>{if(!this.stopping && this.process===child) child.kill();});
+             const stdout = readline.createInterface({ input: child.stdout });
+             stdout.on('line', async line => {
++                if(negotiated && this.process===child && line.startsWith('FOLD_READ_V1 ')) {
++                    let data, frame;
++                    try {
++                        frame=JSON.parse(line.slice('FOLD_READ_V1 '.length));
++                        if(!/^[a-f0-9-]{36}$/.test(frame.id)) throw Error('INVALID_FRAME');
++                        data=await this.historySource.committedBatches(frame);
++                    } catch (err) {
++                        const error=err.code==='FOLD_INDEX_CHANGED'?'FOLD_INDEX_CHANGED':'FOLD_SOURCE_UNAVAILABLE';
++                        data=JSON.stringify({id:frame?.id,error})+'\n';
++                        this.logger.warn?.('[VCP-CDS] Fold committed snapshot refused',error);
++                    }
++                    if(this.process===child && child.stdin.writable) child.stdin.write(data);
++                    return;
++                }
+                 if (settled || healthPending || !line.trim()) return;
+                 try {
+                     const frame = JSON.parse(line);
+@@ -251,10 +272,14 @@ class ChatDataServiceLifecycle extends EventEmitter {
+                     healthPending = true;
+                     stage = 'health';
+                     const client = new ChatDataServiceClient({
++                        historySource:this.historySource,
+                         port: frame.port,
+                         authToken: frame.authToken,
+                         protocolVersion: PROTOCOL_VERSION
+                     });
++                    negotiated=foldPipe && frame.foldCommittedV1===true;
++                    client.foldCommittedV1=negotiated;
++                    if (this.listenerCount('validated-port')) this.emit('validated-port', frame.port);
+                     await client.health();
+                     if (settled || this.stopping || this.process !== child) return;
+                     handshakeReceived = true;
+diff --git a/modules/services/composerDraftStore.js b/modules/services/composerDraftStore.js
+index f5e529f71ea1d5f9f0c6267e36e9b6bbdb4a0472..23e632aa1025f86ed663f4d41e20a4b2feefb4b4 100644
+--- a/modules/services/composerDraftStore.js
++++ b/modules/services/composerDraftStore.js
+@@ -139,6 +139,12 @@ function createComposerDraftStore({ appDataRoot, fileName = 'composer-drafts.jso
+     const filePath = path.join(resolvedRoot, fileName);
+     const tmpPath = `${filePath}.tmp`;
+     let inMemoryDrafts = {};
++    // IDs, never draft content. Keep proof next to the draft until the queue signs it.
++    const returnIds = new Set();
++    let durableIds = new Set();
++    const proof = () => returnIds.size ? { foldReturns: [...returnIds] } : {};
++    const markSaved = ids => { durableIds = new Set(ids.filter(id => returnIds.has(id))); };
++    const forgetReturns = ids => { for (const id of ids) { returnIds.delete(id); durableIds.delete(id); } };
+     let hasHydratedOrSynced = false;
+     // 草稿随改随存：程序被强行结束时，输入框里的字（含聊天核心退回的提问）不能只在内存里。
+     let fileRead = false; // 文件只在本次运行第一次取草稿时读；之后以内存为准
+@@ -156,17 +162,19 @@ function createComposerDraftStore({ appDataRoot, fileName = 'composer-drafts.jso
+         const run = async () => {
+             const startedAt = syncWrites;
+             const clean = sanitizeDraftMap(inMemoryDrafts, { validateFiles: false });
+-            if (Object.keys(clean).length === 0) {
++            const receipt = proof();
++            if (Object.keys(clean).length === 0 && !receipt.foldReturns) {
+                 await fs.promises.rm(filePath, { force: true });
+                 return;
+             }
+             await fs.promises.mkdir(resolvedRoot, { recursive: true });
+-            await fs.promises.writeFile(liveTmpPath, JSON.stringify({ version: 1, savedAt: Date.now(), drafts: clean }, null, 2), 'utf8');
++            await fs.promises.writeFile(liveTmpPath, JSON.stringify({ version: 1, savedAt: Date.now(), drafts: clean, ...receipt }, null, 2), 'utf8');
+             if (startedAt !== syncWrites) { // 这期间退出流程已经同步写下更新的一份
+                 await fs.promises.rm(liveTmpPath, { force: true });
+                 return;
+             }
+             await fs.promises.rename(liveTmpPath, filePath);
++            if (startedAt === syncWrites) markSaved(receipt.foldReturns ?? []);
+         };
+         writing = writing.then(run, run);
+         return writing;
+@@ -182,8 +190,9 @@ function createComposerDraftStore({ appDataRoot, fileName = 'composer-drafts.jso
+     }
+ 
+     /** 应用改动并等它落盘。聊天核心退回的提问要等这一步完成才签收。 */
+-    async function save(patch) {
++    async function save(patch, ids = []) {
+         applyPatch(patch);
++        for (const id of ids) returnIds.add(id);
+         await persist();
+         return { success: true };
+     }
+@@ -232,6 +241,10 @@ function createComposerDraftStore({ appDataRoot, fileName = 'composer-drafts.jso
+                     ? parsed.drafts
+                     : parsed;
+                 restored = sanitizeDraftMap(payload, { validateFiles: true });
++                if (Array.isArray(parsed?.foldReturns)) {
++                    for (const id of parsed.foldReturns) if (typeof id === 'string' && /^[0-9a-f-]{36}$/.test(id)) returnIds.add(id);
++                    markSaved([...returnIds]);
++                }
+             } catch (error) {
+                 console.warn('[ComposerDraftStore] Failed to parse persisted drafts, ignoring:', error.message);
+                 restored = {};
+@@ -261,7 +274,7 @@ function createComposerDraftStore({ appDataRoot, fileName = 'composer-drafts.jso
+         }
+         const clean = sanitizeDraftMap(inMemoryDrafts, { validateFiles: false });
+         const keys = Object.keys(clean);
+-        if (keys.length === 0) {
++        if (keys.length === 0 && !returnIds.size) {
+             removeFileIfExistsSync(filePath);
+             removeFileIfExistsSync(tmpPath);
+             return { wrote: false, count: 0, filePath };
+@@ -271,10 +284,11 @@ function createComposerDraftStore({ appDataRoot, fileName = 'composer-drafts.jso
+             const payload = JSON.stringify({
+                 version: 1,
+                 savedAt: Date.now(),
+-                drafts: clean,
++                drafts: clean, ...proof(),
+             }, null, 2);
+             fs.writeFileSync(tmpPath, payload, 'utf8');
+             fs.renameSync(tmpPath, filePath);
++            markSaved([...returnIds]);
+             return { wrote: true, count: keys.length, filePath };
+         } catch (error) {
+             removeFileIfExistsSync(tmpPath);
+@@ -291,6 +305,8 @@ function createComposerDraftStore({ appDataRoot, fileName = 'composer-drafts.jso
+         flush: () => persist(),
+         getSnapshot,
+         takePersisted,
++        didPersistReturn: id => durableIds.has(id),
++        forgetReturns,
+         persistOnExitSync,
+     };
+ }
+diff --git a/modules/services/historyMutationQueue.js b/modules/services/historyMutationQueue.js
+index 5956513d522d7b3b563b9efd66db73702587d2c1..ca75f36288981e418cefb345bd8a79ea3b182c14 100644
+--- a/modules/services/historyMutationQueue.js
++++ b/modules/services/historyMutationQueue.js
+@@ -57,11 +57,16 @@ function clone(value) {
+  * 仍由这里写文件。
+  */
+ class HistoryMutationQueue {
+-    constructor({ userDataDir, onActivity = null, onHistoryWritten = null, topicHistoryCache = null, core = null, logger = console } = {}) {
++    constructor({ foldHost = null, userDataDir, onActivity = null, onHistoryWritten = null, topicHistoryCache = null, core = null, logger = console } = {}) {
+         if (!userDataDir) throw new TypeError('HistoryMutationQueue requires userDataDir');
++        this.foldHost = foldHost;
+         this.userDataDir = userDataDir;
+         this.core = core;
+         this.onActivity = onActivity;
++        if (onActivity) foldHost?.observeActivity?.(({ownerId,topicId}, rows) => {
++            try { onActivity({itemType:'agent',itemId:ownerId,topicId,time:lastConversationTime(rows)}); }
++            catch (error) { logger.warn('Cannot notify Fold activity:',error.message); }
++        });
+         this.onHistoryWritten = typeof onHistoryWritten === 'function' ? onHistoryWritten : null;
+         this.activityCache = new Map();
+         this.topicHistoryCache = topicHistoryCache || createTopicHistoryCache({ maxEntries: 10 });
+@@ -75,6 +80,13 @@ class HistoryMutationQueue {
+         return path.resolve(this.userDataDir, validateSegment(itemId), 'topics', validateSegment(topicId), 'history.json');
+     }
+ 
++    // Only committed Fold data here: scans must not open sessions, alter grants or recover runs.
++    async inspectFold(scope) {
++        conversationKey(scope);
++        if (!this.foldHost?.owned(scope)) return null;
++        return this.foldHost.inspectRows ? this.foldHost.inspectRows(scope) : this.foldHost.readRows(scope);
++    }
++
+     async getActivityTimes(itemId, topicIds) {
+         if (!Array.isArray(topicIds)) throw new TypeError('Expected topic identifiers');
+         const files = topicIds.map(id => this.getHistoryPath(itemId, id));
+@@ -84,6 +96,13 @@ class HistoryMutationQueue {
+             while (next < files.length) {
+                 const i = next++;
+                 const file = files[i];
++                if (this.foldHost && (!this.foldHost.hasOwner || this.foldHost.hasOwner(itemId))) {
++                    const rows = await this.inspectFold({itemId, itemType:'agent', topicId:topicIds[i]});
++                    if (rows) {
++                        result[i] = [topicIds[i], lastConversationTime(rows)];
++                        continue;
++                    }
++                }
+                 let time = 0;
+                 try {
+                     const stat = await fs.stat(file);
+@@ -147,6 +166,7 @@ class HistoryMutationQueue {
+     }
+ 
+     async readCached(descriptor, { clone: shouldClone = true } = {}) {
++        if (this.foldHost?.owned(descriptor)) return this.foldHost.readRows(descriptor);
+         conversationKey(descriptor);
+         const historyPath = this.getHistoryPath(descriptor.itemId, descriptor.topicId);
+         const history = await this.topicHistoryCache.read(historyPath, { clone: shouldClone });
+@@ -163,6 +183,7 @@ class HistoryMutationQueue {
+     }
+ 
+     async read(descriptor) {
++        if (this.foldHost?.owned(descriptor)) return this.foldHost.readRows(descriptor);
+         conversationKey(descriptor);
+         const historyPath = this.getHistoryPath(descriptor.itemId, descriptor.topicId);
+         if (!await fs.pathExists(historyPath)) return [];
+@@ -172,6 +193,7 @@ class HistoryMutationQueue {
+     }
+ 
+     async write(descriptor, history, { requireExisting = false } = {}) {
++        if (this.foldHost?.owned(descriptor)) throw Error('FOLD_OWNED');
+         if (!Array.isArray(history)) throw new TypeError('History must be an array');
+         conversationKey(descriptor);
+         const historyPath = this.getHistoryPath(descriptor.itemId, descriptor.topicId);
+@@ -254,6 +276,7 @@ class HistoryMutationQueue {
+     }
+ 
+     async commitToCore(descriptor, commit) {
++        if (this.foldHost?.owned(descriptor)) throw Error('FOLD_OWNED');
+         const historyPath = this.getHistoryPath(descriptor.itemId, descriptor.topicId);
+         const history = await commit(historyPath);
+         await this.published(descriptor, history, historyPath);
+@@ -261,6 +284,7 @@ class HistoryMutationQueue {
+     }
+ 
+     replace(descriptor, history, { requireExisting = false, expectedHistory } = {}) {
++        if (this.foldHost?.owned(descriptor)) throw Error('FOLD_OWNED');
+         descriptor = { ...descriptor };
+         if (!Array.isArray(history)) throw new TypeError('History must be an array');
+         const snapshot = clone(history);
+@@ -290,6 +314,7 @@ class HistoryMutationQueue {
+     }
+ 
+     mutate(descriptor, transform, { requireExisting = false } = {}) {
++        if (this.foldHost?.owned(descriptor)) throw Error('FOLD_OWNED');
+         descriptor = { ...descriptor };
+         if (typeof transform !== 'function') {
+             throw new TypeError('History mutation requires a transform');
+diff --git a/modules/services/topicArchiveHost.js b/modules/services/topicArchiveHost.js
+index 66d79fa920623ae812deaf9862e15e919b8bf94e..cca03fd5e645096c7c769e4c4d1d02d20d8f6d32 100644
+--- a/modules/services/topicArchiveHost.js
++++ b/modules/services/topicArchiveHost.js
+@@ -47,7 +47,11 @@ function createTopicArchiveHost({ agentDir, groupDir, agentConfigManager, runGro
+                 USER_DATA_DIR: userDataDir, agentId: itemId, parentTopicId: topicId, strict: true,
+             });
+         },
+-        withArchiveGate: (scope, operation) => withExclusiveSync(scope, () => admission.withIdleTopic(scope, operation)),
++        withArchiveGate: (scope, operation) => {
++            const host = historyQueue.foldHost;
++            if (host && !host.allowArchive?.(scope)) throw conflict('Fold 话题不可用原版归档事务搬移');
++            return withExclusiveSync(scope, () => admission.withIdleTopic(scope, operation));
++        },
+     });
+     async function recoverPending() {
+         const recovered = [];
+diff --git a/modules/services/topicLibraryQuery.js b/modules/services/topicLibraryQuery.js
+index f06bd8e3cfd2ac5fef6688d6a0c802a2ae973a49..43464eb2d0940eb0275ec471eeb82aae9c36575b 100644
+--- a/modules/services/topicLibraryQuery.js
++++ b/modules/services/topicLibraryQuery.js
+@@ -77,6 +77,9 @@ function createTopicLibraryQuery({ agentDir, groupDir, historyQueue, inspect = o
+     }
+ 
+     async function historyPathFor(scope, config, location) {
++        if (location==='archive' && historyQueue.foldHost && !historyQueue.foldHost.allowArchive?.(scope)) {
++            throw Object.assign(new Error('Archive conflicts with active ownership'),{code:'TOPIC_LOCATION_CONFLICT'});
++        }
+         conversationKey(scope);
+         return location === 'archive'
+             ? (await locateTopic({ userDataDir: historyQueue.userDataDir, scope, config })).historyPath
+@@ -85,6 +88,12 @@ function createTopicLibraryQuery({ agentDir, groupDir, historyQueue, inspect = o
+ 
+     async function inspectTopic(scope, config, location, full = false) {
+         try {
++            const history = location === 'active' && await historyQueue.inspectFold?.(scope);
++            if (history) {
++                const rows = outline.project(history);
++                return { status: rows.some(r=>r.text.trim()) ? (full?'preview':'ready') : 'empty',
++                    rows: full ? rows.map(publicRow) : cardRows(rows) };
++            }
+             const { status, doc } = await inspect(await historyPathFor(scope, config, location));
+             return { status, rows: full ? (doc?.rows ?? []).map(publicRow) : cardRows(doc?.rows ?? []) };
+         } catch {
+@@ -157,6 +166,8 @@ function createTopicLibraryQuery({ agentDir, groupDir, historyQueue, inspect = o
+         else {
+             const matches = await mapBounded(candidates, async row => {
+                 if (matchesTitle(row)) return true;
++                const rows = location === 'active' && await historyQueue.inspectFold?.(topicScope(row));
++                if (rows) return rows.some(m=>containsText(m.content,needle));
+                 const file = await historyPathFor(topicScope(row), config, location);
+                 const content = await fs.readFile(file, 'utf8').catch(error => {
+                     if (error.code === 'ENOENT') return null;
+diff --git a/modules/services/topicSubmission.js b/modules/services/topicSubmission.js
+index 12928f15fc25e91fd5a6e12844e9f43cb0c30970..369df006b3553636fc8da7afa57360b86ec1812e 100644
+--- a/modules/services/topicSubmission.js
++++ b/modules/services/topicSubmission.js
+@@ -9,7 +9,7 @@ const coreTopic = scope => ({
+ function createTopicSubmission({ getChatCore }) {
+     if (typeof getChatCore !== 'function') throw new TypeError('话题投递缺少聊天核心');
+     async function submitToCore({ scope, message, triggerPolicy = 'none', invitePrompt = '', pinnedSpeakerId, turnInstruction, dispatch = null }) {
+-        if (!scope?.itemId || !scope.topicId) throw new TypeError('投递目标无效');
++        if (!scope?.itemId || !scope.topicId || (scope.itemType!==undefined && !['agent','group'].includes(scope.itemType))) throw new TypeError('投递目标无效');
+         if (!message?.id || !['user', 'assistant'].includes(message.role)) {
+             throw new TypeError('Message id and role required');
+         }
+diff --git a/package-lock.json b/package-lock.json
+index 74422b1748561967c967b8bec6c172b430f06bc4..5f56922bdc8f63e3801b6b9c32102bc2b61cb8a8 100644
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -9,70 +9,1142 @@
+       "version": "1.0.0",
+       "hasInstallScript": true,
+       "license": "CC BY-NC-SA 4.0",
++      "workspaces": [
++        "modules/fold"
++      ],
++      "dependencies": {
++        "@3d-dice/dice-box": "^1.1.4",
++        "@babel/parser": "^7.29.9",
++        "@chenglou/pretext": "^0.0.8",
++        "@xterm/headless": "^6.0.0",
++        "axios": "^1.10.0",
++        "better-sqlite3": "^13.0.3",
++        "cheerio": "^1.1.2",
++        "child_process": "^1.0.2",
++        "chokidar": "^4.0.3",
++        "codemirror": "^5.65.19",
++        "css-tree": "^3.2.1",
++        "diff-match-patch": "^1.0.5",
++        "dotenv": "^17.2.3",
++        "eslint": "^9.39.1",
++        "exceljs": "^4.4.0",
++        "express": "^5.1.0",
++        "flexsearch": "^0.8.212",
++        "fs-extra": "^11.3.2",
++        "glob": "^10.0.0",
++        "iconv-lite": "^0.6.3",
++        "ignore": "7.0.5",
++        "js-yaml": "^5.4.2",
++        "jsdom": "^27.0.1",
++        "jszip": "^3.10.1",
++        "lucide": "^1.25.0",
++        "mammoth": "^1.9.1",
++        "marked": "^12.0.0",
++        "minimatch": "^9.0.0",
++        "morphdom": "^2.7.7",
++        "music-metadata": "^11.4.0",
++        "node-fetch": "^3.3.2",
++        "node-pty": "^1.1.0-beta37",
++        "node-schedule": "^2.1.1",
++        "os": "^0.1.2",
++        "pdf-parse": "^1.1.1",
++        "pdf-poppler": "^0.2.1",
++        "pinyin-pro": "^3.29.5",
++        "pixi.js": "^8.20.1",
++        "puppeteer": "^25.9.0",
++        "sharp": "^0.35.3",
++        "sherpa-onnx-node": "^1.13.8",
++        "smol-toml": "^1.9.0",
++        "stylelint": "^16.25.0",
++        "stylelint-config-standard": "39.0.1",
++        "tmp": "^0.2.5",
++        "trash": "^9.0.0",
++        "turndown": "^7.2.1",
++        "undici": "7.30.1",
++        "ws": "^8.17.0",
++        "xterm": "^5.3.0",
++        "xterm-addon-fit": "^0.8.0"
++      },
++      "devDependencies": {
++        "@awesome.me/webawesome": "3.11.0",
++        "@electron/rebuild": "^4.0.3",
++        "electron": "^44.0.0",
++        "electron-builder": "^26.0.12",
++        "node-abi": "^4.35.0",
++        "node-addon-api": "^8.3.1",
++        "node-gyp": "^11.4.2"
++      },
++      "optionalDependencies": {
++        "electron-edge-js": "^44.0.0"
++      }
++    },
++    "modules/fold": {
++      "name": "vchat-fold-backend",
++      "version": "0.0.1",
++      "dependencies": {
++        "@earendil-works/pi-agent-core": "1.12.0",
++        "@earendil-works/pi-ai": "1.12.0",
++        "@earendil-works/pi-schema": "1.12.0",
++        "undici": "7.30.5"
++      }
++    },
++    "modules/fold/node_modules/@anthropic-ai/sdk": {
++      "version": "0.129.0",
++      "integrity": "sha512-MH7LB20kNpGLUpPTe2OG5XvL/KhX8HUO9XyBaFjgFk6TLS4Xjt0VPIuMKywe7POKKPslX+QxSlVok9e+8kG5Nw==",
++      "license": "MIT",
++      "dependencies": {
++        "json-schema-to-ts": "^3.1.1",
++        "standardwebhooks": "^1.0.0"
++      },
++      "bin": {
++        "anthropic-ai-sdk": "bin/cli"
++      },
++      "peerDependencies": {
++        "zod": "^3.25.0 || ^4.0.0"
++      },
++      "peerDependenciesMeta": {
++        "zod": {
++          "optional": true
++        }
++      }
++    },
++    "modules/fold/node_modules/@aws-sdk/client-bedrock-runtime": {
++      "version": "3.1127.0",
++      "integrity": "sha512-IDl/lrPb90aH+pZFHGNDmgH9nAUQj5PlZH1sJ3w7RikctyjHSnY3oNjZhrLoaBoQn/rNK0zsP6OHEqEhj2tdLA==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@aws-sdk/core": "^3.977.9",
++        "@aws-sdk/credential-provider-node": "^3.972.82",
++        "@aws-sdk/eventstream-handler-node": "^3.972.34",
++        "@aws-sdk/middleware-eventstream": "^3.972.29",
++        "@aws-sdk/middleware-websocket": "^3.972.52",
++        "@aws-sdk/token-providers": "3.1127.0",
++        "@aws-sdk/types": "^3.974.5",
++        "@smithy/core": "^3.33.3",
++        "@smithy/fetch-http-handler": "^5.7.2",
++        "@smithy/node-http-handler": "^4.11.3",
++        "@smithy/types": "^4.17.2",
++        "tslib": "^2.6.2"
++      },
++      "engines": {
++        "node": ">=20.0.0"
++      }
++    },
++    "modules/fold/node_modules/@aws-sdk/core": {
++      "version": "3.982.2",
++      "integrity": "sha512-HfR8wRRXRAXC1/baKX3oLhTd9oky9ZRaDLSRFx8wufNH0eiOgLBbiaaJ6cInbNePQ5Udl4dlP8KqX7f4wScFQg==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@aws-sdk/types": "^3.975.2",
++        "@aws-sdk/xml-builder": "^3.972.45",
++        "@aws/lambda-invoke-store": "^0.3.0",
++        "@smithy/core": "^3.43.2",
++        "@smithy/signature-v4": "^5.7.6",
++        "@smithy/types": "^4.21.0",
++        "bowser": "^2.11.0",
++        "tslib": "^2.6.2"
++      },
++      "engines": {
++        "node": ">=20.0.0"
++      }
++    },
++    "modules/fold/node_modules/@aws-sdk/credential-provider-env": {
++      "version": "3.972.91",
++      "integrity": "sha512-GgRdYPoGrkkcNMs7PNdLuHpDsavV2MCk8EsVItNBIfjokkHVt1fQxNlXky+DvqRCJRUFwn4czcIqyLlbyKHBVA==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@aws-sdk/core": "^3.982.2",
++        "@aws-sdk/types": "^3.975.2",
++        "@smithy/core": "^3.43.2",
++        "@smithy/types": "^4.21.0",
++        "tslib": "^2.6.2"
++      },
++      "engines": {
++        "node": ">=20.0.0"
++      }
++    },
++    "modules/fold/node_modules/@aws-sdk/credential-provider-http": {
++      "version": "3.973.2",
++      "integrity": "sha512-6JhXZoHPcwtdS8e6F9Khlh+TIR/ZsqYLNUmlzXSNOTSHO5azJrn122OynhsDHHAdKT4tItU8MCmBygqDXzMTpA==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@aws-sdk/core": "^3.982.2",
++        "@aws-sdk/types": "^3.975.2",
++        "@smithy/core": "^3.43.2",
++        "@smithy/fetch-http-handler": "^5.8.1",
++        "@smithy/node-http-handler": "^4.14.2",
++        "@smithy/types": "^4.21.0",
++        "tslib": "^2.6.2"
++      },
++      "engines": {
++        "node": ">=20.0.0"
++      }
++    },
++    "modules/fold/node_modules/@aws-sdk/credential-provider-http/node_modules/@smithy/node-http-handler": {
++      "version": "4.14.2",
++      "integrity": "sha512-i1uORV1v3qBqP43ayRKzIdm1q5x14tf8N4Dd06/QUX1Szm6VxHMrTsu20X5E63UFsaNZCRjI4SXG0jDmqYa+3w==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@smithy/core": "^3.39.0",
++        "@smithy/types": "^4.20.0",
++        "tslib": "^2.6.2"
++      },
++      "engines": {
++        "node": ">=18.0.0"
++      }
++    },
++    "modules/fold/node_modules/@aws-sdk/credential-provider-ini": {
++      "version": "3.974.2",
++      "integrity": "sha512-3henlKD5rbOFFUR9S1ziuFHWMWm/S5uqm+cgfq6QBl2K0fOwdGRzjmQX/Kc1tExF/KZS+8Fw7jK/aWJfnuZmSw==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@aws-sdk/core": "^3.982.2",
++        "@aws-sdk/credential-provider-env": "^3.972.91",
++        "@aws-sdk/credential-provider-http": "^3.973.2",
++        "@aws-sdk/credential-provider-login": "^3.973.2",
++        "@aws-sdk/credential-provider-process": "^3.972.91",
++        "@aws-sdk/credential-provider-sso": "^3.974.2",
++        "@aws-sdk/credential-provider-web-identity": "^3.973.2",
++        "@aws-sdk/nested-clients": "^3.998.10",
++        "@aws-sdk/types": "^3.975.2",
++        "@smithy/core": "^3.43.2",
++        "@smithy/credential-provider-imds": "^4.6.0",
++        "@smithy/types": "^4.21.0",
++        "tslib": "^2.6.2"
++      },
++      "engines": {
++        "node": ">=20.0.0"
++      }
++    },
++    "modules/fold/node_modules/@aws-sdk/credential-provider-login": {
++      "version": "3.973.2",
++      "integrity": "sha512-Ly90DZaPvokalBRksHvd14g+ZXzAOUV7q/aUEpKdtkhEWtr8v7N2wXy9RV1lGoiPirDui7H1BPp75sEN/O+VNA==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@aws-sdk/core": "^3.982.2",
++        "@aws-sdk/nested-clients": "^3.998.10",
++        "@aws-sdk/types": "^3.975.2",
++        "@smithy/core": "^3.43.2",
++        "@smithy/types": "^4.21.0",
++        "tslib": "^2.6.2"
++      },
++      "engines": {
++        "node": ">=20.0.0"
++      }
++    },
++    "modules/fold/node_modules/@aws-sdk/credential-provider-node": {
++      "version": "3.972.82",
++      "integrity": "sha512-znDkEOGXB8W3kG1LJUKP3foBZY/9qLM0eil/DxWXSp37XsdsRLQHE/d/OaCGGVgKpA6znR38h/+INk8do1FjiA==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@aws-sdk/credential-provider-env": "^3.972.70",
++        "@aws-sdk/credential-provider-http": "^3.972.72",
++        "@aws-sdk/credential-provider-ini": "^3.973.15",
++        "@aws-sdk/credential-provider-process": "^3.972.70",
++        "@aws-sdk/credential-provider-sso": "^3.973.14",
++        "@aws-sdk/credential-provider-web-identity": "^3.972.76",
++        "@aws-sdk/types": "^3.974.5",
++        "@smithy/core": "^3.33.3",
++        "@smithy/credential-provider-imds": "^4.4.16",
++        "@smithy/types": "^4.17.2",
++        "tslib": "^2.6.2"
++      },
++      "engines": {
++        "node": ">=20.0.0"
++      }
++    },
++    "modules/fold/node_modules/@aws-sdk/credential-provider-process": {
++      "version": "3.972.91",
++      "integrity": "sha512-vfehOZfYOy2w5u/YMaYUQQ685As9UBHSU34h3eksK7WBxdKvDQaqLpvzFt48GUK7RkJ/5454eDetJZcQ5sMR/Q==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@aws-sdk/core": "^3.982.2",
++        "@aws-sdk/types": "^3.975.2",
++        "@smithy/core": "^3.43.2",
++        "@smithy/types": "^4.21.0",
++        "tslib": "^2.6.2"
++      },
++      "engines": {
++        "node": ">=20.0.0"
++      }
++    },
++    "modules/fold/node_modules/@aws-sdk/credential-provider-sso": {
++      "version": "3.974.2",
++      "integrity": "sha512-Fb10YytbqRnzhVVdpEMoojbcuoKpg479fxLrh97Tv84PdEyLtvkJZ5nhvI7VruKxra7sMknJIXMSabY/+YGF6g==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@aws-sdk/core": "^3.982.2",
++        "@aws-sdk/nested-clients": "^3.998.10",
++        "@aws-sdk/token-providers": "^3.1193.0",
++        "@aws-sdk/types": "^3.975.2",
++        "@smithy/core": "^3.43.2",
++        "@smithy/types": "^4.21.0",
++        "tslib": "^2.6.2"
++      },
++      "engines": {
++        "node": ">=20.0.0"
++      }
++    },
++    "modules/fold/node_modules/@aws-sdk/credential-provider-sso/node_modules/@aws-sdk/token-providers": {
++      "version": "3.1197.0",
++      "integrity": "sha512-EpY4tCwWVPuP5f+w25TsKDt6UvewB/1PBbhb3KJp2+euNXkbW6OvcpBvwZfO5KYJnp5nYX4yc7u6oMCg+LsoZA==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@aws-sdk/core": "^3.982.2",
++        "@aws-sdk/nested-clients": "^3.998.10",
++        "@aws-sdk/types": "^3.975.2",
++        "@smithy/core": "^3.43.2",
++        "@smithy/types": "^4.21.0",
++        "tslib": "^2.6.2"
++      },
++      "engines": {
++        "node": ">=20.0.0"
++      }
++    },
++    "modules/fold/node_modules/@aws-sdk/credential-provider-web-identity": {
++      "version": "3.973.2",
++      "integrity": "sha512-bZLZZxkuDh0hmBQPKl+1PQTCMV+FhAo7zKt3VNQ1aJuKb6NN5kZUJMVK/LQgo9KEtBbRj7b4ISky3PGqPcd6bA==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@aws-sdk/core": "^3.982.2",
++        "@aws-sdk/nested-clients": "^3.998.10",
++        "@aws-sdk/types": "^3.975.2",
++        "@smithy/core": "^3.43.2",
++        "@smithy/types": "^4.21.0",
++        "tslib": "^2.6.2"
++      },
++      "engines": {
++        "node": ">=20.0.0"
++      }
++    },
++    "modules/fold/node_modules/@aws-sdk/eventstream-handler-node": {
++      "version": "3.972.46",
++      "integrity": "sha512-sV5uTbwvjuzQ2AKkreb6Pg1WUlAZhpl9h9nWEUNfk8qTKmCaIw0hFfTHu7HC1wwz7xmWwNy7na366CrZtWDryw==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@aws-sdk/types": "^3.975.2",
++        "@smithy/core": "^3.43.2",
++        "@smithy/types": "^4.21.0",
++        "tslib": "^2.6.2"
++      },
++      "engines": {
++        "node": ">=20.0.0"
++      }
++    },
++    "modules/fold/node_modules/@aws-sdk/middleware-eventstream": {
++      "version": "3.972.42",
++      "integrity": "sha512-j/nqd0qOWubeBC5JZgvWoLHXYWcuQuKyZSbWVuHhkZsgTnNsCm9c7A9YimiyojWhl4IwugGaZ4PWSn8DMGW9SQ==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@aws-sdk/types": "^3.975.2",
++        "@smithy/core": "^3.43.2",
++        "@smithy/types": "^4.21.0",
++        "tslib": "^2.6.2"
++      },
++      "engines": {
++        "node": ">=20.0.0"
++      }
++    },
++    "modules/fold/node_modules/@aws-sdk/middleware-websocket": {
++      "version": "3.972.73",
++      "integrity": "sha512-FVCX6boTzcf7RuXbjDphzVhjQXsDbl1Ap81DBI3aEt/BBZ/3SWAJo8pIaeOxtnRaBY6WYQriAwi7Hwo4OEHNXw==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@aws-sdk/core": "^3.982.2",
++        "@aws-sdk/types": "^3.975.2",
++        "@smithy/core": "^3.43.2",
++        "@smithy/fetch-http-handler": "^5.8.1",
++        "@smithy/signature-v4": "^5.7.6",
++        "@smithy/types": "^4.21.0",
++        "tslib": "^2.6.2"
++      },
++      "engines": {
++        "node": ">= 14.0.0"
++      }
++    },
++    "modules/fold/node_modules/@aws-sdk/nested-clients": {
++      "version": "3.998.10",
++      "integrity": "sha512-WMKqcts+bR+F6tWUuQD7k/B1W5swrHzB2sB0zrq+CqweUd6yLYsAPVHXXAeDZ43/yir0pJiWmmSZAb384JZ55g==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@aws-sdk/core": "^3.982.2",
++        "@aws-sdk/signature-v4-multi-region": "^3.996.53",
++        "@aws-sdk/types": "^3.975.2",
++        "@smithy/core": "^3.43.2",
++        "@smithy/fetch-http-handler": "^5.8.1",
++        "@smithy/node-http-handler": "^4.14.2",
++        "@smithy/types": "^4.21.0",
++        "tslib": "^2.6.2"
++      },
++      "engines": {
++        "node": ">=20.0.0"
++      }
++    },
++    "modules/fold/node_modules/@aws-sdk/nested-clients/node_modules/@smithy/node-http-handler": {
++      "version": "4.14.2",
++      "integrity": "sha512-i1uORV1v3qBqP43ayRKzIdm1q5x14tf8N4Dd06/QUX1Szm6VxHMrTsu20X5E63UFsaNZCRjI4SXG0jDmqYa+3w==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@smithy/core": "^3.39.0",
++        "@smithy/types": "^4.20.0",
++        "tslib": "^2.6.2"
++      },
++      "engines": {
++        "node": ">=18.0.0"
++      }
++    },
++    "modules/fold/node_modules/@aws-sdk/signature-v4-multi-region": {
++      "version": "3.996.53",
++      "integrity": "sha512-Qsy2NibCVCoacZk3thQzWJ9OIsec64cCRhH+6vO/ugqty71Km/w+vnqX4dcJzj6ExaTmE4C1t6qei8Xg6I0W7w==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@aws-sdk/types": "^3.975.2",
++        "@smithy/signature-v4": "^5.7.6",
++        "@smithy/types": "^4.21.0",
++        "tslib": "^2.6.2"
++      },
++      "engines": {
++        "node": ">=20.0.0"
++      }
++    },
++    "modules/fold/node_modules/@aws-sdk/token-providers": {
++      "version": "3.1127.0",
++      "integrity": "sha512-Dv2TMWBshJ+tF6ahs2Sy5bh4Iabsd4GAQqVvE9XZmYmnoaVbpS2QKIKE/HRacc7bTtbjEEvP+laGzHvHlf1CiQ==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@aws-sdk/core": "^3.977.9",
++        "@aws-sdk/nested-clients": "^3.997.44",
++        "@aws-sdk/types": "^3.974.5",
++        "@smithy/core": "^3.33.3",
++        "@smithy/types": "^4.17.2",
++        "tslib": "^2.6.2"
++      },
++      "engines": {
++        "node": ">=20.0.0"
++      }
++    },
++    "modules/fold/node_modules/@aws-sdk/types": {
++      "version": "3.975.2",
++      "integrity": "sha512-i5x3rnVFwM3ILVRDwCYDEFME/ij1peaqXyS0QiQprTMlUSkjIDp/YQ54KvUkKSjowovJstHVkqafog25RzfTTg==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@smithy/types": "^4.21.0",
++        "tslib": "^2.6.2"
++      },
++      "engines": {
++        "node": ">=20.0.0"
++      }
++    },
++    "modules/fold/node_modules/@aws-sdk/xml-builder": {
++      "version": "3.972.45",
++      "integrity": "sha512-sUQoJdm6x7UTNYZmHFG+gBiV7A66T+e4Olc1FupTmigT0wbARd/nmLZk0/KkC4qi9YXHE6RaALGiSZf0iETinQ==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@smithy/types": "^4.21.0",
++        "tslib": "^2.6.2"
++      },
++      "engines": {
++        "node": ">=20.0.0"
++      }
++    },
++    "modules/fold/node_modules/@aws/lambda-invoke-store": {
++      "version": "0.3.0",
++      "integrity": "sha512-sl4Bm6yiMNYrZKkqqDFWN0UfnWhlS8ivKxrYl+6t0gCLrqr8y3B2IqZZbFRkfaVVp7C/baApyh71P+LeE1A2sQ==",
++      "license": "Apache-2.0",
++      "engines": {
++        "node": ">=18.0.0"
++      }
++    },
++    "modules/fold/node_modules/@babel/runtime": {
++      "version": "7.29.20",
++      "integrity": "sha512-Q7uQeXR2XfuvErVZpkPQR71QDIuQ7jNCDgERD8JWLWyREcNj3MGHnt8DMstJPlCnwx5SwNcDsg7ZB/5GqcW+LQ==",
++      "license": "MIT",
++      "engines": {
++        "node": ">=6.9.0"
++      }
++    },
++    "modules/fold/node_modules/@earendil-works/pi-agent-core": {
++      "version": "1.12.0",
++      "integrity": "sha512-lOE6giImdk6Wi4WIPCSqBVJMtSuUhl7ws+eJRfskunHcZQ0bbWCXqRYEdMj0e01iJNZ+4O/pSUa3MLXSdug9ow==",
++      "license": "MIT",
++      "dependencies": {
++        "@earendil-works/pi-ai": "1.12.0",
++        "@earendil-works/pi-schema": "1.12.0"
++      },
++      "engines": {
++        "node": ">=22.19.0"
++      }
++    },
++    "modules/fold/node_modules/@earendil-works/pi-ai": {
++      "version": "1.12.0",
++      "integrity": "sha512-JaQvaX24cTrreTFmMI9MvU2ISXCHlUe+S5NYRLhdjXkwpUEwUF8JWhNig3bqcZmQqWVj5Mvx+hMqkeWL28zSMw==",
++      "license": "MIT",
++      "dependencies": {
++        "@anthropic-ai/sdk": "0.129.0",
++        "@aws-sdk/client-bedrock-runtime": "3.1127.0",
++        "@aws-sdk/credential-provider-node": "3.972.82",
++        "@earendil-works/pi-schema": "1.12.0",
++        "@earendil-works/pi-telemetry": "1.12.0",
++        "@google/genai": "3.6.1",
++        "@smithy/node-http-handler": "4.12.1",
++        "http-proxy-agent": "9.1.0",
++        "https-proxy-agent": "9.1.0",
++        "openai": "7.59.0",
++        "partial-json": "0.1.7"
++      },
++      "bin": {
++        "pi-ai": "dist/cli.js"
++      },
++      "engines": {
++        "node": ">=22.19.0"
++      }
++    },
++    "modules/fold/node_modules/@earendil-works/pi-schema": {
++      "version": "1.12.0",
++      "integrity": "sha512-S2EtyTUr3yatxbGNEOebOCQz7hY9UaRK7xps6Zmn00J2RYrkjejaqGWOxQRTMYOBWvn4HU0DGuT2JlPrS9IN6g==",
++      "license": "MIT",
++      "engines": {
++        "node": ">=22.19.0"
++      }
++    },
++    "modules/fold/node_modules/@earendil-works/pi-telemetry": {
++      "version": "1.12.0",
++      "integrity": "sha512-URzs3Soo/BSWxmqT4A+TsrLGwnI7IzD6PQaNinovlsdeHbtrWq904gLtaEQkhqG1z0QSpBTa0lPUfuFhFjPEFw==",
++      "license": "MIT",
++      "engines": {
++        "node": ">=22.19.0"
++      }
++    },
++    "modules/fold/node_modules/@google/genai": {
++      "version": "3.6.1",
++      "integrity": "sha512-DQIkZkl+VoZc+RUSaJ41vRuywjQDpP0t/oUf5/ddQhNW6JsPjVULW2EgHmuJ1mrr6ACtrmUdPlqtNXF1yfKySg==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "google-auth-library": "^10.3.0",
++        "p-retry": "^4.6.2",
++        "protobufjs": "^7.6.5",
++        "ws": "^8.21.0"
++      },
++      "engines": {
++        "node": ">=22.0.0"
++      },
++      "peerDependencies": {
++        "@modelcontextprotocol/sdk": "^1.25.2"
++      },
++      "peerDependenciesMeta": {
++        "@modelcontextprotocol/sdk": {
++          "optional": true
++        }
++      }
++    },
++    "modules/fold/node_modules/@protobufjs/aspromise": {
++      "version": "1.1.2",
++      "integrity": "sha512-j+gKExEuLmKwvz3OgROXtrJ2UG2x8Ch2YZUxahh+s1F2HZ+wAceUNLkvy6zKCPVRkU++ZWQrdxsUeQXmcg4uoQ==",
++      "license": "BSD-3-Clause"
++    },
++    "modules/fold/node_modules/@protobufjs/base64": {
++      "version": "1.1.2",
++      "integrity": "sha512-AZkcAA5vnN/v4PDqKyMR5lx7hZttPDgClv83E//FMNhR2TMcLUhfRUBHCmSl0oi9zMgDDqRUJkSxO3wm85+XLg==",
++      "license": "BSD-3-Clause"
++    },
++    "modules/fold/node_modules/@protobufjs/codegen": {
++      "version": "2.0.5",
++      "integrity": "sha512-zgXFLzW3Ap33e6d0Wlj4MGIm6Ce8O89n/apUaGNB/jx+hw+ruWEp7EwGUshdLKVRCxZW12fp9r40E1mQrf/34g==",
++      "license": "BSD-3-Clause"
++    },
++    "modules/fold/node_modules/@protobufjs/eventemitter": {
++      "version": "1.1.1",
++      "integrity": "sha512-vW1GmwMZNnL+gMRaovlh9yZX74kc+TTU3FObkkurpMaRtBfLP3ldjS9KQWlwZgraRE0+dheEEoAxdzcJQ8eXZg==",
++      "license": "BSD-3-Clause"
++    },
++    "modules/fold/node_modules/@protobufjs/fetch": {
++      "version": "1.1.1",
++      "integrity": "sha512-GpptLrs57adMSuHi3VNj0mAF8dwh36LMaYF6XyJ6JMWlVsc+t42tm1HSEDmOs3A8fC9yyeisgLhsTVQokOZ0zw==",
++      "license": "BSD-3-Clause",
++      "dependencies": {
++        "@protobufjs/aspromise": "^1.1.1"
++      }
++    },
++    "modules/fold/node_modules/@protobufjs/float": {
++      "version": "1.0.2",
++      "integrity": "sha512-Ddb+kVXlXst9d+R9PfTIxh1EdNkgoRe5tOX6t01f1lYWOvJnSPDBlG241QLzcyPdoNTsblLUdujGSE4RzrTZGQ==",
++      "license": "BSD-3-Clause"
++    },
++    "modules/fold/node_modules/@protobufjs/path": {
++      "version": "1.1.2",
++      "integrity": "sha512-6JOcJ5Tm08dOHAbdR3GrvP+yUUfkjG5ePsHYczMFLq3ZmMkAD98cDgcT2iA1lJ9NVwFd4tH/iSSoe44YWkltEA==",
++      "license": "BSD-3-Clause"
++    },
++    "modules/fold/node_modules/@protobufjs/pool": {
++      "version": "1.1.0",
++      "integrity": "sha512-0kELaGSIDBKvcgS4zkjz1PeddatrjYcmMWOlAuAPwAeccUrPHdUqo/J6LiymHHEiJT5NrF1UVwxY14f+fy4WQw==",
++      "license": "BSD-3-Clause"
++    },
++    "modules/fold/node_modules/@protobufjs/utf8": {
++      "version": "1.1.2",
++      "integrity": "sha512-b1UQwcEZ4yCnMCD8DAL1VlbvBJE9/IX4FTIp7BG1xYpf29SLazLSrqUkj4w7Y5y7cCVP6E5tcqqcI0xemPkHug==",
++      "license": "BSD-3-Clause"
++    },
++    "modules/fold/node_modules/@smithy/core": {
++      "version": "3.43.3",
++      "integrity": "sha512-rCI4izVySauHo8TDsINIL/iaNoobsAG3jDJC+7+vDv7z1m5RCDaVR7kD5LbACVAG6f2Q62O6D5YOPYQsIUputw==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@smithy/types": "^4.21.0",
++        "tslib": "^2.6.2"
++      },
++      "engines": {
++        "node": ">=18.0.0"
++      }
++    },
++    "modules/fold/node_modules/@smithy/credential-provider-imds": {
++      "version": "4.6.0",
++      "integrity": "sha512-cqIzl6UkKl2O/KvGhO0Ebgq72POAsYp6n65n5Zh2CtCCcCaMsaG0D8f58j0uI/M7YlYn9Lplc6e/jtQzCc/bOA==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@smithy/core": "^3.42.0",
++        "@smithy/types": "^4.21.0",
++        "tslib": "^2.6.2"
++      },
++      "engines": {
++        "node": ">=18.0.0"
++      }
++    },
++    "modules/fold/node_modules/@smithy/fetch-http-handler": {
++      "version": "5.8.1",
++      "integrity": "sha512-h8BdMUrUBhMhMaeK7QqAdINRZezCGuYOCpcOZZ1ewxbHST9rdTd09xwNpvLTYfzDRehxQiReK4SKbdYZxBA+ew==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@smithy/core": "^3.39.0",
++        "@smithy/types": "^4.20.0",
++        "tslib": "^2.6.2"
++      },
++      "engines": {
++        "node": ">=18.0.0"
++      }
++    },
++    "modules/fold/node_modules/@smithy/node-http-handler": {
++      "version": "4.12.1",
++      "integrity": "sha512-ThMkboGeONWXAelq9FvGsuJC4rOi+qyC4/zhUF58xYpxUg5sQKx2VXZYJmtNjr4dSuBJ1HeJXETQILCz3wOHvw==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@smithy/core": "^3.33.3",
++        "@smithy/types": "^4.18.0",
++        "tslib": "^2.6.2"
++      },
++      "engines": {
++        "node": ">=18.0.0"
++      }
++    },
++    "modules/fold/node_modules/@smithy/signature-v4": {
++      "version": "5.7.6",
++      "integrity": "sha512-pUD4rYByPT0JzealoFbIO5XkyeJxYjrXCjMAdKL16pOKH4aVIY3PnD3RUfWrHv0/NLxQDV4r/uS6RVDdB3sANw==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@smithy/core": "^3.42.0",
++        "@smithy/types": "^4.21.0",
++        "tslib": "^2.6.2"
++      },
++      "engines": {
++        "node": ">=18.0.0"
++      }
++    },
++    "modules/fold/node_modules/@smithy/types": {
++      "version": "4.21.0",
++      "integrity": "sha512-4zXqqxCPZFUQ5ByaqaCrMCiaKo2aJ7df05sVEy+hdWMtDzNXIkPoy8S0ZpgYZSrBAii/3YtLAAkfq92lNeEd0g==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "tslib": "^2.6.2"
++      },
++      "engines": {
++        "node": ">=18.0.0"
++      }
++    },
++    "modules/fold/node_modules/@types/node": {
++      "version": "24.19.4",
++      "integrity": "sha512-s04odlR3ksJrLu7QLi+pddkWLD0RmSbcP9KuWn2/ozQKAp/YgwBC/6x9kJj8yAzZnGPfxePm7zm7nysVPCRagw==",
++      "license": "MIT",
++      "dependencies": {
++        "undici-types": ">=7.24.0 <7.24.7"
++      }
++    },
++    "modules/fold/node_modules/@types/retry": {
++      "version": "0.12.0",
++      "integrity": "sha512-wWKOClTTiizcZhXnPY4wikVAwmdYHp8q6DmC+EJUzAMsycb7HB32Kh9RN4+0gExjmPmZSAQjgURXIGATPegAvA==",
++      "license": "MIT"
++    },
++    "modules/fold/node_modules/agent-base": {
++      "version": "9.0.0",
++      "integrity": "sha512-TQf59BsZnytt8GdJKLPfUZ54g/iaUL2OWDSFCCvMOhsHduDQxO8xC4PNeyIkVcA5KwL2phPSv0douC0fgWzmnA==",
++      "license": "MIT",
++      "engines": {
++        "node": ">= 20"
++      }
++    },
++    "modules/fold/node_modules/base64-js": {
++      "version": "1.5.1",
++      "integrity": "sha512-AKpaYlHn8t4SVbOHCy+b5+KKgvR4vrsD8vbvrbiQJps7fKDTkjkDry6ji0rUJjC0kzbNePLwzxq8iypo41qeWA==",
++      "funding": [
++        {
++          "type": "github",
++          "url": "https://github.com/sponsors/feross"
++        },
++        {
++          "type": "patreon",
++          "url": "https://www.patreon.com/feross"
++        },
++        {
++          "type": "consulting",
++          "url": "https://feross.org/support"
++        }
++      ],
++      "license": "MIT"
++    },
++    "modules/fold/node_modules/bignumber.js": {
++      "version": "9.3.1",
++      "integrity": "sha512-Ko0uX15oIUS7wJ3Rb30Fs6SkVbLmPBAKdlm7q9+ak9bbIeFf0MwuBsQV6z7+X768/cHsfg+WlysDWJcmthjsjQ==",
++      "license": "MIT",
++      "engines": {
++        "node": "*"
++      }
++    },
++    "modules/fold/node_modules/bowser": {
++      "version": "2.15.1",
++      "integrity": "sha512-ma47ABeUiTsmG4McKDtGCgQSiTCatM97Mlbn13K42N1kPSFE14oN3WFMjtyL4KubhGvQTqYheKl4Qx2bJtMXLQ==",
++      "license": "MIT"
++    },
++    "modules/fold/node_modules/buffer-equal-constant-time": {
++      "version": "1.0.1",
++      "integrity": "sha512-zRpUiDwd/xk6ADqPMATG8vc9VPrkck7T07OIx0gnjmJAnHnTVXNQG3vfvWNuiZIkwu9KrKdA1iJKfsfTVxE6NA==",
++      "license": "BSD-3-Clause"
++    },
++    "modules/fold/node_modules/data-uri-to-buffer": {
++      "version": "4.0.1",
++      "integrity": "sha512-0R9ikRb668HB7QDxT1vkpuUBtqc53YyAwMwGeUFKRojY/NWKvdZ+9UYtRfGmhqNbRkTSVpMbmyhXipFFv2cb/A==",
++      "license": "MIT",
++      "engines": {
++        "node": ">= 12"
++      }
++    },
++    "modules/fold/node_modules/debug": {
++      "version": "4.4.3",
++      "integrity": "sha512-RGwwWnwQvkVfavKVt22FGLw+xYSdzARwm0ru6DhTVA3umU5hZc28V3kO4stgYryrTlLpuvgI9GiijltAjNbcqA==",
++      "license": "MIT",
++      "dependencies": {
++        "ms": "^2.1.3"
++      },
++      "engines": {
++        "node": ">=6.0"
++      },
++      "peerDependenciesMeta": {
++        "supports-color": {
++          "optional": true
++        }
++      }
++    },
++    "modules/fold/node_modules/ecdsa-sig-formatter": {
++      "version": "1.0.11",
++      "integrity": "sha512-nagl3RYrbNv6kQkeJIpt6NJZy8twLB/2vtz6yN9Z4vRKHN4/QZJIEbqohALSgwKdnksuY3k5Addp5lg8sVoVcQ==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "safe-buffer": "^5.0.1"
++      }
++    },
++    "modules/fold/node_modules/extend": {
++      "version": "3.0.2",
++      "integrity": "sha512-fjquC59cD7CyW6urNXK0FBufkZcoiGG80wTuPujX590cB5Ttln20E2UB4S/WARVqhXffZl2LNgS+gQdPIIim/g==",
++      "license": "MIT"
++    },
++    "modules/fold/node_modules/fetch-blob": {
++      "version": "3.2.0",
++      "integrity": "sha512-7yAQpD2UMJzLi1Dqv7qFYnPbaPx7ZfFK6PiIxQ4PfkGPyNyl2Ugx+a/umUonmKqjhM4DnfbMvdX6otXq83soQQ==",
++      "funding": [
++        {
++          "type": "github",
++          "url": "https://github.com/sponsors/jimmywarting"
++        },
++        {
++          "type": "paypal",
++          "url": "https://paypal.me/jimmywarting"
++        }
++      ],
++      "license": "MIT",
++      "dependencies": {
++        "node-domexception": "^1.0.0",
++        "web-streams-polyfill": "^3.0.3"
++      },
++      "engines": {
++        "node": "^12.20 || >= 14.13"
++      }
++    },
++    "modules/fold/node_modules/formdata-polyfill": {
++      "version": "4.0.10",
++      "integrity": "sha512-buewHzMvYL29jdeQTVILecSaZKnt/RJWjoZCF5OW60Z67/GmSLBkOFM7qh1PI3zFNtJbaZL5eQu1vLfazOwj4g==",
++      "license": "MIT",
++      "dependencies": {
++        "fetch-blob": "^3.1.2"
++      },
++      "engines": {
++        "node": ">=12.20.0"
++      }
++    },
++    "modules/fold/node_modules/gaxios": {
++      "version": "7.3.1",
++      "integrity": "sha512-kB3rzJV7d9juLZh8/56QTXCwQfxyhdOMdyYk1HdQKFtF8TJTDTZQJtixWIwXdE9Jji91mC41DUNpjleo4L4eAQ==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "extend": "^3.0.2",
++        "https-proxy-agent": "^7.0.1",
++        "node-fetch": "^3.3.2"
++      },
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "modules/fold/node_modules/gaxios/node_modules/agent-base": {
++      "version": "7.1.4",
++      "integrity": "sha512-MnA+YT8fwfJPgBx3m60MNqakm30XOkyIoH1y6huTQvC0PwZG7ki8NacLBcrPbNoo8vEZy7Jpuk7+jMO+CUovTQ==",
++      "license": "MIT",
++      "engines": {
++        "node": ">= 14"
++      }
++    },
++    "modules/fold/node_modules/gaxios/node_modules/https-proxy-agent": {
++      "version": "7.0.6",
++      "integrity": "sha512-vK9P5/iUfdl95AI+JVyUuIcVtd4ofvtrOr3HNtM2yxC9bnMbEdp3x01OhQNnjb8IJYi38VlTE3mBXwcfvywuSw==",
++      "license": "MIT",
++      "dependencies": {
++        "agent-base": "^7.1.2",
++        "debug": "4"
++      },
++      "engines": {
++        "node": ">= 14"
++      }
++    },
++    "modules/fold/node_modules/gcp-metadata": {
++      "version": "8.1.2",
++      "integrity": "sha512-zV/5HKTfCeKWnxG0Dmrw51hEWFGfcF2xiXqcA3+J90WDuP0SvoiSO5ORvcBsifmx/FoIjgQN3oNOGaQ5PhLFkg==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "gaxios": "^7.0.0",
++        "google-logging-utils": "^1.0.0",
++        "json-bigint": "^1.0.0"
++      },
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "modules/fold/node_modules/google-auth-library": {
++      "version": "10.9.1",
++      "integrity": "sha512-i1ydyHrqcIxXkWh/uBmVkzCvIuq5yiK2ATndIe5XxKholrG/MTYP9xGYka4sQhrbIAgGjL2B6NOE7rFaiF3fXw==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "base64-js": "^1.3.0",
++        "ecdsa-sig-formatter": "^1.0.11",
++        "gaxios": "^7.1.4",
++        "gcp-metadata": "8.1.2",
++        "google-logging-utils": "1.1.3",
++        "jws": "^4.0.0"
++      },
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "modules/fold/node_modules/google-logging-utils": {
++      "version": "1.1.3",
++      "integrity": "sha512-eAmLkjDjAFCVXg7A1unxHsLf961m6y17QFqXqAXGj/gVkKFrEICfStRfwUlGNfeCEjNRa32JEWOUTlYXPyyKvA==",
++      "license": "Apache-2.0",
++      "engines": {
++        "node": ">=14"
++      }
++    },
++    "modules/fold/node_modules/http-proxy-agent": {
++      "version": "9.1.0",
++      "integrity": "sha512-2NxoveTT58mjYT4n3RPTEfCZGLMbidoO8XEieXfpSYxu+PQJ1qpx4ypwH6N+uF9twBPIvRRgvkvW5HUTYWENig==",
++      "license": "MIT",
+       "dependencies": {
+-        "@3d-dice/dice-box": "^1.1.4",
+-        "@babel/parser": "^7.29.9",
+-        "@chenglou/pretext": "^0.0.8",
+-        "@xterm/headless": "^6.0.0",
+-        "axios": "^1.10.0",
+-        "better-sqlite3": "^13.0.3",
+-        "cheerio": "^1.1.2",
+-        "child_process": "^1.0.2",
+-        "chokidar": "^4.0.3",
+-        "codemirror": "^5.65.19",
+-        "css-tree": "^3.2.1",
+-        "diff-match-patch": "^1.0.5",
+-        "dotenv": "^17.2.3",
+-        "eslint": "^9.39.1",
+-        "exceljs": "^4.4.0",
+-        "express": "^5.1.0",
+-        "flexsearch": "^0.8.212",
+-        "fs-extra": "^11.3.2",
+-        "glob": "^10.0.0",
+-        "iconv-lite": "^0.6.3",
+-        "ignore": "7.0.5",
+-        "js-yaml": "^5.4.2",
+-        "jsdom": "^27.0.1",
+-        "jszip": "^3.10.1",
+-        "lucide": "^1.25.0",
+-        "mammoth": "^1.9.1",
+-        "marked": "^12.0.0",
+-        "minimatch": "^9.0.0",
+-        "morphdom": "^2.7.7",
+-        "music-metadata": "^11.4.0",
+-        "node-fetch": "^3.3.2",
+-        "node-pty": "^1.1.0-beta37",
+-        "node-schedule": "^2.1.1",
+-        "os": "^0.1.2",
+-        "pdf-parse": "^1.1.1",
+-        "pdf-poppler": "^0.2.1",
+-        "pinyin-pro": "^3.29.5",
+-        "pixi.js": "^8.20.1",
+-        "puppeteer": "^25.9.0",
+-        "sharp": "^0.35.3",
+-        "sherpa-onnx-node": "^1.13.8",
+-        "smol-toml": "^1.9.0",
+-        "stylelint": "^16.25.0",
+-        "stylelint-config-standard": "39.0.1",
+-        "tmp": "^0.2.5",
+-        "trash": "^9.0.0",
+-        "turndown": "^7.2.1",
+-        "undici": "7.30.1",
+-        "ws": "^8.17.0",
+-        "xterm": "^5.3.0",
+-        "xterm-addon-fit": "^0.8.0"
++        "agent-base": "9.0.0",
++        "debug": "^4.3.4",
++        "proxy-agent-negotiate": "1.1.0"
+       },
+-      "devDependencies": {
+-        "@awesome.me/webawesome": "3.11.0",
+-        "@electron/rebuild": "^4.0.3",
+-        "electron": "^44.0.0",
+-        "electron-builder": "^26.0.12",
+-        "node-abi": "^4.35.0",
+-        "node-addon-api": "^8.3.1",
+-        "node-gyp": "^11.4.2"
++      "engines": {
++        "node": ">= 20"
++      }
++    },
++    "modules/fold/node_modules/https-proxy-agent": {
++      "version": "9.1.0",
++      "integrity": "sha512-ag87y7cJJ9/3+GxFr8Oy4O5faDsGRGnBGsJj/YjOSsSx/5eadKLYTMPlzuR6obgoCDDm0abAAZitXXQkMOPSpA==",
++      "license": "MIT",
++      "dependencies": {
++        "agent-base": "9.0.0",
++        "debug": "^4.3.4",
++        "proxy-agent-negotiate": "1.1.0"
+       },
+-      "optionalDependencies": {
+-        "electron-edge-js": "^44.0.0"
++      "engines": {
++        "node": ">= 20"
++      }
++    },
++    "modules/fold/node_modules/json-bigint": {
++      "version": "1.0.0",
++      "integrity": "sha512-SiPv/8VpZuWbvLSMtTDU8hEfrZWg/mH/nV/b4o0CYbSxu1UIQPLdwKOCIyLQX+VIPO5vrLX3i8qtqFyhdPSUSQ==",
++      "license": "MIT",
++      "dependencies": {
++        "bignumber.js": "^9.0.0"
++      }
++    },
++    "modules/fold/node_modules/json-schema-to-ts": {
++      "version": "3.1.1",
++      "integrity": "sha512-+DWg8jCJG2TEnpy7kOm/7/AxaYoaRbjVB4LFZLySZlWn8exGs3A4OLJR966cVvU26N7X9TWxl+Jsw7dzAqKT6g==",
++      "license": "MIT",
++      "dependencies": {
++        "@babel/runtime": "^7.18.3",
++        "ts-algebra": "^2.0.0"
++      },
++      "engines": {
++        "node": ">=16"
++      }
++    },
++    "modules/fold/node_modules/jwa": {
++      "version": "2.0.2",
++      "integrity": "sha512-mDU7wIfQ2BLa8FpQfK96Kj+yzTGklqQSVMv8lE4xxffUPtPU/IDPIAgvl+x8alQ0+/mqKmQYaQOHSB7WQO3HMg==",
++      "license": "MIT",
++      "dependencies": {
++        "buffer-equal-constant-time": "^1.0.1",
++        "ecdsa-sig-formatter": "1.0.11",
++        "safe-buffer": "^5.0.1"
++      }
++    },
++    "modules/fold/node_modules/jws": {
++      "version": "4.0.1",
++      "integrity": "sha512-EKI/M/yqPncGUUh44xz0PxSidXFr/+r0pA70+gIYhjv+et7yxM+s29Y+VGDkovRofQem0fs7Uvf4+YmAdyRduA==",
++      "license": "MIT",
++      "dependencies": {
++        "jwa": "^2.0.1",
++        "safe-buffer": "^5.0.1"
++      }
++    },
++    "modules/fold/node_modules/long": {
++      "version": "5.3.2",
++      "integrity": "sha512-mNAgZ1GmyNhD7AuqnTG3/VQ26o760+ZYBPKjPvugO8+nLbYfX6TVpJPseBvopbdY+qpZ/lKUnmEc1LeZYS3QAA==",
++      "license": "Apache-2.0"
++    },
++    "modules/fold/node_modules/ms": {
++      "version": "2.1.3",
++      "integrity": "sha512-6FlzubTLZG3J2a/NVCAleEhjzq5oxgHyaCU9yYXvcLsvoVaHJq/s5xXI6/XXP6tz7R9xAOtHnSO/tXtF3WRTlA==",
++      "license": "MIT"
++    },
++    "modules/fold/node_modules/node-domexception": {
++      "version": "1.0.0",
++      "integrity": "sha512-/jKZoMpw0F8GRwl4/eLROPA3cfcXtLApP0QzLmUT/HuPCZWyB7IY9ZrMeKw2O/nFIqPQB3PVM9aYm0F312AXDQ==",
++      "deprecated": "Use your platform's native DOMException instead",
++      "funding": [
++        {
++          "type": "github",
++          "url": "https://github.com/sponsors/jimmywarting"
++        },
++        {
++          "type": "github",
++          "url": "https://paypal.me/jimmywarting"
++        }
++      ],
++      "license": "MIT",
++      "engines": {
++        "node": ">=10.5.0"
++      }
++    },
++    "modules/fold/node_modules/node-fetch": {
++      "version": "3.3.2",
++      "integrity": "sha512-dRB78srN/l6gqWulah9SrxeYnxeddIG30+GOqK/9OlLVyLg3HPnr6SqOWTWOXKRwC2eGYCkZ59NNuSgvSrpgOA==",
++      "license": "MIT",
++      "dependencies": {
++        "data-uri-to-buffer": "^4.0.0",
++        "fetch-blob": "^3.1.4",
++        "formdata-polyfill": "^4.0.10"
++      },
++      "engines": {
++        "node": "^12.20.0 || ^14.13.1 || >=16.0.0"
++      },
++      "funding": {
++        "type": "opencollective",
++        "url": "https://opencollective.com/node-fetch"
++      }
++    },
++    "modules/fold/node_modules/openai": {
++      "version": "7.59.0",
++      "integrity": "sha512-wPYKJkLPFEdNJ2tThSg4jE1Ptsv4X3u8g8LIvu0Qz/UIhsKeCzl73rl48PtQsDVrJL/ku0liXOsbyd2TsRsPJw==",
++      "license": "Apache-2.0",
++      "engines": {
++        "node": ">=22.0.0"
++      },
++      "peerDependencies": {
++        "@aws-sdk/credential-provider-node": ">=3.972.0 <4",
++        "@smithy/hash-node": ">=4.3.0 <5",
++        "@smithy/signature-v4": ">=5.4.0 <6",
++        "google-auth-library": ">=9.15.1 <12",
++        "undici": ">=5 <9",
++        "ws": "^8.21.0",
++        "zod": "^3.25 || ^4.0"
++      },
++      "peerDependenciesMeta": {
++        "@aws-sdk/credential-provider-node": {
++          "optional": true
++        },
++        "@smithy/hash-node": {
++          "optional": true
++        },
++        "@smithy/signature-v4": {
++          "optional": true
++        },
++        "google-auth-library": {
++          "optional": true
++        },
++        "undici": {
++          "optional": true
++        },
++        "ws": {
++          "optional": true
++        },
++        "zod": {
++          "optional": true
++        }
++      }
++    },
++    "modules/fold/node_modules/p-retry": {
++      "version": "4.6.2",
++      "integrity": "sha512-312Id396EbJdvRONlngUx0NydfrIQ5lsYu0znKVUzVvArzEIt08V1qhtyESbGVd1FGX7UKtiFp5uwKZdM8wIuQ==",
++      "license": "MIT",
++      "dependencies": {
++        "@types/retry": "0.12.0",
++        "retry": "^0.13.1"
++      },
++      "engines": {
++        "node": ">=8"
++      }
++    },
++    "modules/fold/node_modules/partial-json": {
++      "version": "0.1.7",
++      "integrity": "sha512-Njv/59hHaokb/hRUjce3Hdv12wd60MtM9Z5Olmn+nehe0QDAsRtRbJPvJ0Z91TusF0SuZRIvnM+S4l6EIP8leA==",
++      "license": "MIT"
++    },
++    "modules/fold/node_modules/protobufjs": {
++      "version": "7.6.6",
++      "integrity": "sha512-dYDWdjSl5RNb7SgPxGQcRU+GtvP7s2fpkrY0r432PcOIaZ0/rBcxEZnQN67iJhFuQiVw754JDoPruPCNdGsbjg==",
++      "hasInstallScript": true,
++      "license": "BSD-3-Clause",
++      "dependencies": {
++        "@protobufjs/aspromise": "^1.1.2",
++        "@protobufjs/base64": "^1.1.2",
++        "@protobufjs/codegen": "^2.0.5",
++        "@protobufjs/eventemitter": "^1.1.1",
++        "@protobufjs/fetch": "^1.1.1",
++        "@protobufjs/float": "^1.0.2",
++        "@protobufjs/path": "^1.1.2",
++        "@protobufjs/pool": "^1.1.0",
++        "@protobufjs/utf8": "^1.1.1",
++        "@types/node": ">=13.7.0",
++        "long": "^5.3.2"
++      },
++      "engines": {
++        "node": ">=12.0.0"
++      }
++    },
++    "modules/fold/node_modules/proxy-agent-negotiate": {
++      "version": "1.1.0",
++      "integrity": "sha512-N8IBcM3UgCVzz2L2Lqv8DVntDnnC8/hiV4nEDUPkqq72TPUgYWjQc+bdZlBPZK9LzPAvOY//gAt0S0DApoOXWQ==",
++      "license": "MIT",
++      "engines": {
++        "node": ">= 20"
++      },
++      "peerDependencies": {
++        "kerberos": "^2.0.0"
++      },
++      "peerDependenciesMeta": {
++        "kerberos": {
++          "optional": true
++        }
++      }
++    },
++    "modules/fold/node_modules/retry": {
++      "version": "0.13.1",
++      "integrity": "sha512-XQBQ3I8W1Cge0Seh+6gjj03LbmRFWuoszgK9ooCpwYIrhhoO80pfq4cUkU5DkknwfOfFteRwlZ56PYOGYyFWdg==",
++      "license": "MIT",
++      "engines": {
++        "node": ">= 4"
++      }
++    },
++    "modules/fold/node_modules/safe-buffer": {
++      "version": "5.2.1",
++      "integrity": "sha512-rp3So07KcdmmKbGvgaNxQSJr7bGVSVk5S9Eq1F+ppbRo70+YeaDxkw5Dd8NPN+GD6bjnYm2VuPuCXmpuYvmCXQ==",
++      "funding": [
++        {
++          "type": "github",
++          "url": "https://github.com/sponsors/feross"
++        },
++        {
++          "type": "patreon",
++          "url": "https://www.patreon.com/feross"
++        },
++        {
++          "type": "consulting",
++          "url": "https://feross.org/support"
++        }
++      ],
++      "license": "MIT"
++    },
++    "modules/fold/node_modules/standardwebhooks": {
++      "version": "1.4.2",
++      "integrity": "sha512-o+vfJtMhDfyEYh9d8qdPcr4OWN7uhru7CARM+sGaGtvc4c8+Sc/tCCFIsixuZK+lGFexM1TRXY4rAKUe7QUHbA==",
++      "license": "MIT"
++    },
++    "modules/fold/node_modules/ts-algebra": {
++      "version": "2.0.0",
++      "integrity": "sha512-FPAhNPFMrkwz76P7cdjdmiShwMynZYN6SgOujD1urY4oNm80Ou9oMdmbR45LotcKOXoy7wSmHkRFE6Mxbrhefw==",
++      "license": "MIT"
++    },
++    "modules/fold/node_modules/tslib": {
++      "version": "2.9.1",
++      "integrity": "sha512-a4Ux9VKuIMHsOS7ENbEq6hK2ZGYIT27Rtl0E4eD9KqwxhKiQeMZE/9xb3IdYwWaSOyIBQLExhQgXDTYoiCxnWA==",
++      "license": "0BSD"
++    },
++    "modules/fold/node_modules/undici": {
++      "version": "7.30.5",
++      "integrity": "sha512-i3Q7zyqV+qOwVSWUtILr0mXTQt0oUevFobbyCKiQ2MZKgYufbel4+RtdTcfvFt89g0kIaLkTzuYsNZNrUNnwHA==",
++      "license": "MIT",
++      "engines": {
++        "node": ">=20.18.1"
++      }
++    },
++    "modules/fold/node_modules/undici-types": {
++      "version": "7.24.6",
++      "integrity": "sha512-WRNW+sJgj5OBN4/0JpHFqtqzhpbnV0GuB+OozA9gCL7a993SmU+1JBZCzLNxYsbMfIeDL+lTsphD5jN5N+n0zg==",
++      "license": "MIT"
++    },
++    "modules/fold/node_modules/web-streams-polyfill": {
++      "version": "3.3.3",
++      "integrity": "sha512-d2JWLCivmZYTSIoge9MsgFCZrt571BikcWGYkjC1khllbTeDlGqZ2D8vD8E/lJa8WGWbb7Plm8/XJYV7IJHZZw==",
++      "license": "MIT",
++      "engines": {
++        "node": ">= 8"
++      }
++    },
++    "modules/fold/node_modules/ws": {
++      "version": "8.23.0",
++      "integrity": "sha512-wCkmX8QMOrKjgO8HW2WyDbTSGeqkocxgDzS9iR79rEAexty6/2qzilx3Ag8Tqf9ykop3irLKle0MtVn5qjVnoQ==",
++      "license": "MIT",
++      "engines": {
++        "node": ">=10.0.0"
++      },
++      "peerDependencies": {
++        "bufferutil": "^4.0.1",
++        "utf-8-validate": ">=5.0.2"
++      },
++      "peerDependenciesMeta": {
++        "bufferutil": {
++          "optional": true
++        },
++        "utf-8-validate": {
++          "optional": true
++        }
+       }
+     },
+     "node_modules/@3d-dice/dice-box": {
+@@ -10861,6 +11933,10 @@
+         "node": ">= 0.8"
+       }
+     },
++    "node_modules/vchat-fold-backend": {
++      "resolved": "modules/fold",
++      "link": true
++    },
+     "node_modules/w3c-xmlserializer": {
+       "version": "5.0.0",
+       "resolved": "https://registry.npmjs.org/w3c-xmlserializer/-/w3c-xmlserializer-5.0.0.tgz",
+diff --git a/package.json b/package.json
+index 8a9387c36fd3096043b09f2a19a73c49b95a7268..359a61c495972f8ee6679ebdd7bbfb655777b3d0 100644
+--- a/package.json
++++ b/package.json
+@@ -3,8 +3,12 @@
+   "version": "1.0.0",
+   "description": "一个为VCP服务器打造的AI聊天桌面客户端",
+   "main": "main.js",
++  "workspaces": [
++    "modules/fold"
++  ],
+   "scripts": {
+     "postinstall": "node scripts/app-features.cjs install",
++    "verify:fold": "node modules/fold/verify-workspace.mjs",
+     "start": "electron .",
+     "sovits5cppmanager": "node sovits5cppmanager/server.js",
+     "doctor": "node scripts/vcpchat-doctor.mjs",
+diff --git a/preloads/api/chat.js b/preloads/api/chat.js
+index fd2c83bfeaf8befd1ac17f327c9a19c30cc20df3..ea2613c0d4f2383ce9f301ca28a15482757e8756 100644
+--- a/preloads/api/chat.js
++++ b/preloads/api/chat.js
+@@ -44,7 +44,7 @@ module.exports = {
+         getOriginalMessageContent: invoke('get-original-message-content', 'itemId', 'itemType', 'topicId', 'messageId'),
+         // 聊天核心：意图交给 Rust，正文由窗口直接订阅视图
+         chatCoreCommand: invoke('chat-core:command', 'name', 'body'),
+-        chatCoreView: invoke('chat-core:view'),
++        chatCoreView: invoke('chat-core:view', 'topic', 'key', 'ack'),
+         chatCoreWaiting: invoke('chat-core:waiting'),
+         chatCoreCompacted: invoke('chat-core:compacted', 'topic', 'id'),
+         chatCorePrepareFailed: invoke('chat-core:prepare-failed', 'topic', 'id', 'error'),
+@@ -70,6 +70,6 @@ module.exports = {
+         onAddFileToInput: on('add-file-to-input'),
+         takeComposerDrafts: invoke('composer-drafts:take'),
+         patchComposerDrafts: send('composer-drafts:patch', 'patch'),
+-        saveComposerDrafts: invoke('composer-drafts:save', 'patch'),
++        saveComposerDrafts: invoke('composer-drafts:save', 'patch', 'receipt'),
+     },
+ };
+\ No newline at end of file
+diff --git a/rust_chat_data_service/src/core/history.rs b/rust_chat_data_service/src/core/history.rs
+index 4da1c9dd4260741cd62f235b5ba6362bdd26b896..d2bc1f04e95cf77c0afb1794ab5a03b4f5cbecc7 100644
+--- a/rust_chat_data_service/src/core/history.rs
++++ b/rust_chat_data_service/src/core/history.rs
+@@ -150,6 +150,9 @@ impl History {
+ 
+     pub async fn exists(&self, topic: &TopicKey) -> Result<bool, ServiceError> {
+         Self::check(topic)?;
++        if crate::fold::reserved(self.reconciler.config(), &topic.owner_id, &topic.topic_id).map_err(ServiceError::internal)? {
++            return Ok(false);
++        }
+         tokio::fs::try_exists(self.path(topic)).await.map_err(ServiceError::internal)
+     }
+ 
+@@ -178,6 +181,9 @@ impl History {
+         Self::check(topic)?;
+         let owner = self.reconciler.config().user_data_dir.join(&topic.owner_id);
+         let topic_id = topic.topic_id.clone();
++        if crate::fold::reserved(self.reconciler.config(), &topic.owner_id, &topic.topic_id).map_err(ServiceError::internal)? {
++            return Err(ServiceError::InvalidRequest("FOLD_OWNED".into()));
++        }
+         let path = self.path(topic);
+         let change = Arc::new(change);
+         let began = Instant::now();
+diff --git a/rust_chat_data_service/src/core/tests/review.rs b/rust_chat_data_service/src/core/tests/review.rs
+index a1ebaf57e4763dfc51fa5dc88412854c8289eb65..da09bc7cf0413b295b73c323ffe15c30f6f464a2 100644
+--- a/rust_chat_data_service/src/core/tests/review.rs
++++ b/rust_chat_data_service/src/core/tests/review.rs
+@@ -262,8 +262,10 @@ fn the_ready_handshake_lists_what_the_core_can_do() {
+         auth_token: "a".into(),
+         view_token: "v".into(),
+         topic_archive_v1: true,
++        fold_committed_v1: true,
+         capabilities: crate::core::CAPABILITIES,
+     })
+     .unwrap();
++    assert_eq!(handshake["foldCommittedV1"], true);
+     assert_eq!(handshake["capabilities"], json!(["view", "view.origin", "withdraw.returned", "group.pin", "attachments", "attachments.text", "stop.reply", "stop.round", "materials.ask", "submit.receipt", "history.expect"]));
+ }
+diff --git a/rust_chat_data_service/src/ingest.rs b/rust_chat_data_service/src/ingest.rs
+index 1c49a152e38b07cdda223261e6e10bf538df942c..01faa5733973a6b8d1584c4b05e5a15e6d547d39 100644
+--- a/rust_chat_data_service/src/ingest.rs
++++ b/rust_chat_data_service/src/ingest.rs
+@@ -117,6 +117,11 @@ impl Reconciler {
+             }
+         }
+ 
++        // Missing native metadata is not proof of a deletion for a Fold-owned topic.
++        for t in crate::fold::catalog(&self.config)? {
++            anyhow::ensure!(active_owner_keys.contains(&OwnerKey {owner_type:t.owner_type,owner_id:t.owner_id}),
++                "missing Fold owner during reconciliation");
++        }
+         stats.owners_deleted = self.database.reconcile_missing_owners(&active_owner_keys)?;
+         let avatar_stats = self.reconcile_avatars(&live_owner_keys)?;
+         stats.avatars_seen = avatar_stats.seen;
+@@ -153,9 +158,15 @@ impl Reconciler {
+         )? {
+             return Ok(None);
+         }
++        let reserved = crate::fold::catalog(&self.config)?;
+         for topic in &owner.topics {
+             let source = self.topic_source(&owner, topic);
+             stats.topics_seen += 1;
++            if reserved.contains(&source.key) {
++                // No legacy file to read, mark missing or repair. Refreshed at the read barrier.
++                stats.files_skipped += 1;
++                continue;
++            }
+             stats.files_checked += 1;
+ 
+             match self
+@@ -213,6 +224,8 @@ impl Reconciler {
+                 self.reconcile_owner_record(owner, &mut stats).await?;
+             }
+             None => {
++                anyhow::ensure!(!crate::fold::catalog(&self.config)?.iter().any(|t|
++                    t.owner_type==key.owner_type && t.owner_id==key.owner_id), "missing Fold owner");
+                 stats.owners_deleted = usize::from(self.database.reconcile_missing_owner(key)?);
+             }
+         }
+@@ -234,6 +247,8 @@ impl Reconciler {
+                     .await?;
+             }
+             None => {
++                anyhow::ensure!(!crate::fold::catalog(&self.config)?.iter().any(|t|
++                    t.owner_type==key.owner_type && t.owner_id==key.owner_id), "missing Fold owner");
+                 stats.owners_deleted = usize::from(self.database.reconcile_missing_owner(key)?);
+             }
+         }
+@@ -408,6 +423,7 @@ impl Reconciler {
+         else {
+             return Ok(None);
+         };
++        anyhow::ensure!(!crate::fold::reserved(&self.config, &owner_id, &topic_id)?, "Fold history is read-only");
+         if !path.is_file() || self.topic_blocks_active_projection(&owner_id, &topic_id)? {
+             return Ok(None);
+         }
+@@ -495,7 +511,20 @@ impl Reconciler {
+                 physical_topic_ids.push(topic_id);
+             }
+         }
+-        let physical_topic_set = physical_topic_ids.iter().cloned().collect::<HashSet<_>>();
++        let mut physical_topic_set = physical_topic_ids.iter().cloned().collect::<HashSet<_>>();
++        for key in crate::fold::catalog(&self.config)? {
++            if key.owner_id.eq_ignore_ascii_case(owner_id) {
++                anyhow::ensure!(key.owner_id == *owner_id && configured_owner.key.owner_type == OwnerType::Agent,
++                    "Fold owner alias");
++                anyhow::ensure!(!self.topic_blocks_active_projection(owner_id, &key.topic_id)?, "Fold archive conflict");
++                anyhow::ensure!(configured_owner.topics.iter().any(|t| t.topic_id == key.topic_id),
++                    "missing configured Fold topic");
++                anyhow::ensure!(!physical_topic_ids.iter().any(|id| id != &key.topic_id
++                    && id.trim_end_matches([' ', '.']).eq_ignore_ascii_case(&key.topic_id)),
++                    "Fold topic alias");
++                physical_topic_set.insert(key.topic_id);
++            }
++        }
+         let mut recovered_topics = Vec::new();
+         let mut configured_topics = Vec::new();
+         let mut active_topic_ids = HashSet::new();
+@@ -841,6 +870,46 @@ impl Reconciler {
+         }))
+     }
+ 
++    /// Only the authenticated parent supplies message bodies. The path below is
++    /// the logical CDS identity, never a writable legacy history file.
++    pub(crate) async fn refresh_fold(&self) -> Result<()> {
++        let mut owners = HashMap::new();
++        let catalog = crate::fold::catalog(&self.config)?;
++        if catalog.is_empty() {
++            crate::fold::read(None, 0, None).await?;
++        }
++        let mut prepared = Vec::new();
++        for key in &catalog {
++            let owner_key = OwnerKey { owner_type: key.owner_type, owner_id: key.owner_id.clone() };
++            if !owners.contains_key(&owner_key) {
++                let owner = self.configured_owner_for_key(&owner_key)?.context("missing Fold owner")?;
++                owners.insert(owner_key.clone(), self.effective_owner(owner)?);
++            }
++            let owner = &owners[&owner_key];
++            let topic = owner.topics.iter().find(|t| t.topic_id == key.topic_id).context("invalid Fold topic")?;
++            let source = self.topic_source(owner, topic);
++            anyhow::ensure!(matches!(fs::symlink_metadata(&source.source_path), Err(e) if e.kind()==ErrorKind::NotFound), "duplicate Fold history");
++            let known = self.database.source_metadata(&source.source_path)?
++                .filter(|v| v.matches_topic(key) && v.status=="ready" && v.last_error.is_none() && v.mtime_ns==0)
++                .and_then(|v| v.source_hash);
++            anyhow::ensure!(!self.database.topic_is_tombstoned(key)?, "Fold tombstone conflict");
++            let Some((rows, size, digest)) = crate::fold::read(Some(key), catalog.len(), known.as_deref()).await? else { continue };
++            let messages = normalize_history_values(rows, key.owner_type, &key.topic_id)?;
++            let deleted = self.database.message_tombstone_ids(key)?;
++            anyhow::ensure!(!messages.iter().any(|m| deleted.contains(&m.msg_id)), "conflicting deleted message");
++            prepared.push((source,messages,size,digest));
++        }
++        anyhow::ensure!(catalog == crate::fold::catalog(&self.config)?, "Fold catalog changed");
++        for owner in owners.values() {
++            anyhow::ensure!(self.database.upsert_owner(owner, OwnerHashMode::Deferred)?, "inactive Fold owner");
++        }
++        for (source, messages, size, hash) in prepared {
++            self.database.ingest_topic(&source, &messages, 0, size, &hash, OwnerHashMode::Deferred)?;
++        }
++        for key in owners.keys() { self.database.refresh_owner_content_hash(key)?; }
++        Ok(())
++    }
++
+     fn topic_source(&self, owner: &OwnerRecord, topic: &TopicDefinition) -> TopicSource {
+         TopicSource {
+             key: TopicKey {
+diff --git a/rust_chat_data_service/src/main.rs b/rust_chat_data_service/src/main.rs
+index a3f0dc600c29bdbdb308260fd5563d34a2dba6c0..d00a317c96b6ec1d4de2a85c28904a5ad9f99025 100644
+--- a/rust_chat_data_service/src/main.rs
++++ b/rust_chat_data_service/src/main.rs
+@@ -4,6 +4,7 @@ mod domain;
+ mod error;
+ mod identity;
+ mod ingest;
++mod fold;
+ mod protocol;
+ mod search;
+ mod startup;
+@@ -96,6 +97,11 @@ async fn run() -> Result<()> {
+     let startup_started = Instant::now();
+     let cli = Cli::parse();
+     let config = Arc::new(ServiceConfig::from_cli(cli)?);
++    if fold::enabled(&config) {
++        anyhow::ensure!(std::env::var("VCP_CDS_FOLD_PIPE").as_deref() == Ok("1"),
++            "a Fold profile requires its host");
++        fold::catalog(&config)?;
++    }
+     fs::create_dir_all(&config.agents_dir)?;
+     fs::create_dir_all(&config.groups_dir)?;
+     fs::create_dir_all(&config.user_data_dir)?;
+@@ -188,12 +194,22 @@ async fn run() -> Result<()> {
+         anyhow::bail!("refusing to bind VCP-CDS to a non-loopback address");
+     }
+ 
+-    let listener = TcpListener::bind((bind_ip, config.port))
+-        .await
+-        .context("failed to bind local HTTP listener")?;
++    let mut attempts = 0;
++    let listener = loop {
++        let candidate = TcpListener::bind((bind_ip, config.port))
++            .await
++            .context("failed to bind local HTTP listener")?;
++        if config.port != 0 || usable_ephemeral(candidate.local_addr()?.port()) {
++            break candidate;
++        }
++        attempts += 1;
++        if attempts >= 8 {
++            anyhow::bail!("no fetch-compatible ephemeral port");
++        }
++    };
+     let address = listener.local_addr()?;
+ 
+-    // stdout is reserved for the one-time machine-readable handshake.
++    // After readiness only the negotiated Fold channel may request committed rows.
+     println!(
+         "{}",
+         serde_json::to_string(&ReadyHandshake {
+@@ -205,6 +221,7 @@ async fn run() -> Result<()> {
+             auth_token,
+             view_token,
+             topic_archive_v1: true,
++            fold_committed_v1: fold::enabled(&config),
+             capabilities: core::CAPABILITIES,
+         })?
+     );
+@@ -329,3 +346,19 @@ fn generate_auth_token() -> String {
+     rand::rng().fill_bytes(&mut bytes);
+     URL_SAFE_NO_PAD.encode(bytes)
+ }
++
++// The host health probe uses Fetch. Reject bad auto-assignments before publishing
++// readiness; do not override an explicit operator-selected port.
++fn usable_ephemeral(port: u16) -> bool {
++    !matches!(port, 0..=1023 | 1719 | 1720 | 1723 | 2049 | 3659 | 4045 | 4190 | 5060 | 5061 | 6000 | 6566 | 6665..=6669 | 6679 | 6697 | 10080)
++}
++
++#[test]
++fn auto_port_excludes_fetch_blocklist() {
++    for port in [0, 80, 6000, 6665, 6667, 6669, 6679, 6697, 10080] {
++        assert!(!usable_ephemeral(port));
++    }
++    for port in [6664, 6670, 6784, 49152, 65535] {
++        assert!(usable_ephemeral(port));
++    }
++}
+diff --git a/rust_chat_data_service/src/protocol.rs b/rust_chat_data_service/src/protocol.rs
+index 48149266f9a3aa454a89615cb0f0fa61334471f5..8312cd2c682dc00b26dc2d1baf7825c11e3e347a 100644
+--- a/rust_chat_data_service/src/protocol.rs
++++ b/rust_chat_data_service/src/protocol.rs
+@@ -74,6 +74,7 @@ pub struct ReadyHandshake {
+     pub auth_token: String,
+     pub view_token: String,
+     pub topic_archive_v1: bool,
++    pub fold_committed_v1: bool,
+     /// 聊天核心会做的事，见 `core::CAPABILITIES`。
+     pub capabilities: &'static [&'static str],
+ }
+@@ -351,6 +352,22 @@ async fn authenticate(
+     if !valid {
+         return Err(ServiceError::Unauthorized);
+     }
++    let cfg = state.reconciler.config();
++    if crate::fold::enabled(cfg) {
++        let path = request.uri().path();
++        let sync_read = matches!(path, "/v3/sync/manifest" | "/v3/sync/topic-diff" |
++            "/v3/sync/message-diff" | "/v3/sync/messages/pull" | "/v3/sync/entities/pull");
++        if path.starts_with("/v3/sync/") && !sync_read && !matches!(path, "/v3/sync/version" | "/v3/sync/avatars/state") {
++            return Err(ServiceError::InvalidRequest("FOLD_SYNC_READ_ONLY".into()));
++        }
++        if sync_read || path.starts_with("/v1/search/") || path == "/v1/rebuild-search-index" {
++            let _lock = state.reconcile_lock.lock().await;
++            state.reconciler.refresh_fold().await.map_err(ServiceError::internal)?;
++            if let Some(search) = &state.search {
++                search.reconcile_revisions_if_initialized().map_err(ServiceError::internal)?;
++            }
++        }
++    }
+     Ok(next.run(request).await)
+ }
+ 
+@@ -418,6 +435,9 @@ async fn reconcile(State(state): State<AppState>) -> ServiceResult<Json<Reconcil
+     }
+     let result = async {
+         let stats = state.reconciler.reconcile().await?;
++        if crate::fold::enabled(state.reconciler.config()) {
++            state.reconciler.refresh_fold().await?;
++        }
+         let indexed_topics = state
+             .search
+             .as_ref()
+diff --git a/styles/messageRenderer.css b/styles/messageRenderer.css
+index 3b7b93f2e61da683a22db5ac1ddc4f2bcea31a27..e86602b206215f03ed3c1636d1dee6f56a21d104 100755
+--- a/styles/messageRenderer.css
++++ b/styles/messageRenderer.css
+@@ -1442,6 +1442,27 @@ body[data-vcp-theme="light"] {
+     overflow-wrap: anywhere;
+ }
+ 
++/* Reserve the main scrollport gutter before streamed content starts to overflow. */
++.main-content > .chat-messages-container {
++    scrollbar-gutter: stable;
++}
++
++/* Stream wrappers (including tool continuations) disappear on history replay.
++ * Size by the island itself, keeping chat.css's responsive max-width. */
++.message-item.assistant .md-content:has(div[id="vcp-root"]) {
++    width: 100%;
++    box-sizing: border-box;
++}
++
++/* Legacy model markup can include a fixed inline cap and side margins. */
++.message-item.assistant .md-content div[id="vcp-root"] {
++    width: 100% !important;
++    max-width: 100% !important;
++    margin-left: 0 !important;
++    margin-right: 0 !important;
++    box-sizing: border-box !important;
++}
++
+ .message-item .md-content.contains-vcp-tool-result {
+     width: var(--chat-bubble-max-width, 82%);
+     max-width: var(--chat-bubble-max-width, 82%);
+diff --git a/tests/agent-unread-badge.test.cjs b/tests/agent-unread-badge.test.cjs
+index 080f7beaffd5489e824c5a943c258e52a7d0055d..e90e539008b282984cdc6d69c6cb14789ea15d3f 100644
+--- a/tests/agent-unread-badge.test.cjs
++++ b/tests/agent-unread-badge.test.cjs
+@@ -10,7 +10,7 @@ const AgentConfigManager = require('../modules/utils/agentConfigManager');
+ 
+ test('badge clear preserves bookmarks, skips empty writes and respects queued unread updates', async t => {
+     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-badge-'));
+-    t.after(() => fs.remove(root));
++    t.after(() => require('node:fs/promises').rm(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }));
+     const manager = new AgentConfigManager(root);
+     const handlers = new Map();
+     const ipcMain = { handle: (name, fn) => handlers.set(name, fn), on() {} };
+diff --git a/tests/chat-core-host-aux.test.js b/tests/chat-core-host-aux.test.js
+index 62be2967703cc52ae0dd6224ceb3dc2805a7c6dc..78c88c79ae4b8cf1480528c0c510e9f2dc24d165 100644
+--- a/tests/chat-core-host-aux.test.js
++++ b/tests/chat-core-host-aux.test.js
+@@ -20,7 +20,7 @@ function fakeWindow() {
+     return win;
+ }
+ 
+-function harness(t) {
++function harness(t, foldHost = null) {
+     const handlers = new Map();
+     const commands = [];
+     const streams = [];
+@@ -29,6 +29,7 @@ function harness(t) {
+     const assistant = fakeWindow();
+     const aux = [voice, assistant];
+     const host = createChatCoreHost({
++        foldHost,
+         ipcMain: { handle: (channel, handler) => handlers.set(channel, handler) },
+         getService: () => ({
+             client: {
+@@ -118,3 +119,27 @@ test('辅助窗口话题的 prepare 仍只交给主窗口，并留在 waiting 
+     // 主窗口刷新后重新取
+     assert.deepEqual(await h.handlers.get('chat-core:waiting')(h.main.event()), [request]);
+ });
++
++test('S11-B 只有主窗口的顶层框架可给试点话题提交模拟审批，不交原版核心', async t => {
++    let routed=0;
++    const h=harness(t,{classify:target=>target?.topicId===topic.topicId?'pilot':'original',
++        route(){routed++;return {success:true};}});
++    const review=(e,target=topic)=>h.handlers.get('chat-core:command')(e,'fold-review',{topic:target});
++    for(const event of [h.voice.event(),h.assistant.event(),h.main.event({}),fakeWindow().event()]) {
++        assert.equal((await review(event)).success,false);
++    }
++    assert.equal((await review(h.main.event(),{...topic,topicId:'legacy'})).success,false);
++    assert.equal(routed,0);assert.equal((await review(h.main.event())).success,true);
++    assert.equal(routed,1);assert.equal(h.commands.length,0);
++});
++
++test('E1 address-free preflight only discloses a boolean to the trusted Fold main frame',async t=>{
++    const h=harness(t,{experienceModels:['sky'],trusted:e=>e.senderFrame===h.main.webContents.mainFrame,
++        classify:t=>t.topicId===topic.topicId?'pilot':'original'});
++    const ask=(e,target=topic)=>h.handlers.get('chat-core:command')(e,'fold-experience',{topic:target});
++    assert.deepEqual(await ask(h.main.event()),{success:true});
++    for (const event of [h.main.event({}),h.voice.event(),h.assistant.event()]) assert.equal((await ask(event)).success,false);
++    assert.equal((await ask(h.main.event(),{...topic,ownerType:'group'})).success,false);
++    assert.equal((await ask(h.main.event(),{...topic,topicId:'original'})).success,false);
++    assert.deepEqual(h.commands,[]);
++});
+diff --git a/tests/chat-reply-finish.test.cjs b/tests/chat-reply-finish.test.cjs
+index d9adb2773bd0d4d387c6dbb00b790f1d0b61c1b6..0b1047dda41d3d078d9fdd4ab8cd39b8d8989c0e 100644
+--- a/tests/chat-reply-finish.test.cjs
++++ b/tests/chat-reply-finish.test.cjs
+@@ -20,7 +20,7 @@ const saved = (id, content = '做完了', finishReason = 'completed') => ({ id,
+ 
+ async function ledgerFile(t) {
+     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'vcp-reply-finish-'));
+-    t.after(() => fs.rm(dir, { recursive: true, force: true }));
++    t.after(() => fs.rm(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }));
+     return path.join(dir, 'ChatCoreEffects', 'ledger.json');
+ }
+ 
+diff --git a/tests/history-mutation-queue.test.cjs b/tests/history-mutation-queue.test.cjs
+index 1ff79488539964f0ded1c28e0dab5582209769de..05d9e086e6f2c0de1205b5621245c987e3a7caf6 100644
+--- a/tests/history-mutation-queue.test.cjs
++++ b/tests/history-mutation-queue.test.cjs
+@@ -10,7 +10,11 @@ async function fixture(t) {
+     const queue = new HistoryMutationQueue({ userDataDir: root });
+     t.after(async () => {
+         await queue.dispose();
+-        await fs.remove(root);
++        // Windows may still hold a just-renamed entry after dispose. Retry only
++        // removal of this isolated fixture; a persistent error must fail the hook.
++        await require('node:fs/promises').rm(root, {
++            recursive: true, force: true, maxRetries: 4, retryDelay: 100
++        });
+     });
+     return queue;
+ }
+diff --git a/tests/message-renderer-animation-island.test.mjs b/tests/message-renderer-animation-island.test.mjs
+index f7e1ce62529cf697d9f2c20c4b7aa0cc1f881e2e..f8721bcced5d102e6d68ec538ade4466b0c9b50e 100644
+--- a/tests/message-renderer-animation-island.test.mjs
++++ b/tests/message-renderer-animation-island.test.mjs
+@@ -1476,6 +1476,29 @@ test('closed stable JS island starts early and retains node, timer and initializ
+     } finally { await disposeFixture(fixture); }
+ });
+ 
++test('chat readouts and SVG definitions start only after source closure and survive finish', async () => {
++    const fixture = await createRendererFixture('', null, true);
++    try {
++        const message = await startIslandStream(fixture);
++        const source = '<div class="orbit-card"><svg><defs><clipPath id="edge"><circle r="2"/></clipPath>'
++            + '<pattern id="dots"><rect width="1" height="1"/></pattern><mask id="spot"><path d="M0 1"/></mask>'
++            + '</defs></svg><meter value=".1"></meter><progress value=".3"></progress><output>init</output>'
++            + '<script>window.orbitRuns = (window.orbitRuns || 0) + 1;'
++            + 'container.querySelector("output").textContent = "live";</script></div>';
++        await appendIslandChunk(fixture, message, source.slice(0, -6));
++        assert.equal(fixture.dom.window.orbitRuns, undefined);
++        await appendIslandChunk(fixture, message, source.slice(-6));
++        assert.equal(fixture.dom.window.orbitRuns, 1, 'still streaming');
++        const card = fixture.messageItem.querySelector('.vcp-stream-stable-root .orbit-card');
++        assert.equal(card.querySelector('output').textContent, 'live');
++        assert.equal(card.querySelector('meter').value, 0.1);
++        assert.equal(card.querySelector('progress').value, 0.3);
++        assert.deepEqual([...card.querySelector('defs').children].map(n => n.localName), ['clipPath', 'pattern', 'mask']);
++        await finishIslandStream(fixture, message, source);
++        assert.equal(fixture.messageItem.querySelector('.orbit-card'), card);
++        assert.equal(fixture.dom.window.orbitRuns, 1);
++    } finally { await disposeFixture(fixture); }
++});
+ test('split tag example remains text and does not disrupt animation island adoption', async () => {
+     const fixture = await createRendererFixture('', null, true);
+     try {
+diff --git a/tests/topic-archive-transaction.test.cjs b/tests/topic-archive-transaction.test.cjs
+index b4b0e1d6a394ceda5523578e0c16f27e52c12d92..74137866d6e10dcd7de6b42850d9d54a28adc9bb 100644
+--- a/tests/topic-archive-transaction.test.cjs
++++ b/tests/topic-archive-transaction.test.cjs
+@@ -10,7 +10,7 @@ const { topicPaths } = require('../modules/services/topicArchiveLocation');
+ const scope = { itemType: 'agent', itemId: 'a', topicId: 'b' };
+ async function fixture(t) {
+     const userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'vchat-archive-transaction-'));
+-    t.after(() => fs.rm(userDataDir, { recursive: true, force: true }));
++    t.after(() => fs.rm(userDataDir, { recursive: true, force: true, maxRetries: 4, retryDelay: 75 }));
+     const dirs = topicPaths(userDataDir, scope);
+     const ownerDir = path.join(userDataDir, 'a');
+     const journal = path.join(ownerDir, 'topic-archive-intents', 'b.json');
+@@ -120,7 +120,11 @@ for (const phase of ['before', 'after']) {
+         const userDataDir = path.dirname(path.dirname(path.dirname(f.dirs.active)));
+         const { HistoryMutationQueue } = require('../modules/services/historyMutationQueue');
+         const queue = new HistoryMutationQueue({ userDataDir });
+-        await assert.rejects(queue.replace(scope, []), { code: 'HISTORY_DELETED' });
+-        await absent(f.dirs.active);
++        try {
++            await assert.rejects(queue.replace(scope, []), { code: 'HISTORY_DELETED' });
++            await absent(f.dirs.active);
++        } finally {
++            await queue.dispose();
++        }
+     });
+ }
+diff --git a/tests/topic-auto-summary-background.test.mjs b/tests/topic-auto-summary-background.test.mjs
+index 4c1eca7242df31670264491615ca5c01f3776314..59059c871fdb8fd7f8e57ee2a4d53cfb89234786 100644
+--- a/tests/topic-auto-summary-background.test.mjs
++++ b/tests/topic-auto-summary-background.test.mjs
+@@ -389,6 +389,6 @@ test('Windows uppercase _Agent_* directory emits canonical casing and refreshes
+         onChanged({ itemType: 'agent', itemId: canonicalId.toLowerCase(), topics: [{ id: 't1', name: '大小写对齐标题' }] });
+         assert.equal(loadCalls, 1);
+     } finally {
+-        await fsp.rm(tmpRoot, { recursive: true, force: true });
++        await fsp.rm(tmpRoot, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+     }
+ });
+diff --git a/tests/topic-unread-unified.test.js b/tests/topic-unread-unified.test.js
+index 304f64b76048bdecaebcf8ec43393da477a3ec1a..22f0c7a72d41aa10769858b020580d4411dbcf63 100644
+--- a/tests/topic-unread-unified.test.js
++++ b/tests/topic-unread-unified.test.js
+@@ -70,13 +70,18 @@ test('topicUnread uses topic.unread === true as the single persistent authority
+ 
+ test('TopicSponsor, MobileSync, and DeskPet idleChat stamp authoritative unreadSource metadata consistently', async (t) => {
+     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'vcp-unread-unified-'));
+-    t.after(async () => { await fs.remove(root); });
++    // Stop the history writer before removing its isolated Windows test tree.
++    let disposeHistory;
++    t.after(async () => {
++        try { await disposeHistory?.(); }
++        finally { await require('node:fs/promises').rm(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }); }
++    });
+ 
+     const agentDir = path.join(root, 'Agents');
+     const userDataDir = path.join(root, 'UserData');
+     const manager = new AgentConfigManager(agentDir);
+     const historyQueue = new HistoryMutationQueue({ userDataDir });
+-    t.after(async () => { await historyQueue.dispose(); });
++    disposeHistory = () => historyQueue.dispose();
+ 
+     await manager.writeAgentConfig('hana', {
+         name: 'HANNA',

@@ -1,0 +1,173 @@
+'use strict';
+const {app,dialog,BrowserWindow,session,screen,globalShortcut,shell,Notification}=require('electron');
+const fs=require('node:fs');
+const path=require('node:path');
+const {pathToFileURL}=require('node:url');
+const desktop=require('./helium-desktop.cjs');
+const {project,check,fixed}=desktop;
+const root=process.env.VCPCHAT_APP_DATA_DIR;
+const step=s=>process.stdout.write('HELIUM_CHECK:'+s+'\n');
+function stop(reason='denied'){
+  step(reason);
+  app.exit(78);
+  throw Error('HELIUM_PREFLIGHT_STOP');
+}
+module.exports=function boot(interactive){
+  check(typeof interactive==='boolean');
+  const {TLSSocket}=require('node:tls');
+  check(process.type==='browser' && !app.isPackaged && !app.isReady() && process.platform==='win32');
+  const {file,args}=(interactive?desktop.interactivePlan:desktop.plan)(root,process.env,[]);
+  check(process.execPath.toLowerCase()===file.toLowerCase() && process.cwd()===project &&
+    JSON.stringify(process.argv.slice(1))===JSON.stringify(args));
+  check(!Object.keys(process.env).some(k=>/^VCPCHAT_(?!APP_DATA_DIR$)|^NODE_OPTIONS$|^ELECTRON_RUN_AS_NODE$/i.test(k)));
+  app.setAppPath(project);
+  for(const key of ['userData','sessionData','logs','crashDumps'])app.setPath(key,root);
+  check(!app.commandLine.hasSwitch('remote-debugging-port') && !app.commandLine.hasSwitch('remote-debugging-pipe'));
+  app.commandLine.appendSwitch('host-resolver-rules','MAP * ~NOTFOUND');
+  app.commandLine.appendSwitch('disable-component-update');
+  check(!['Agents','UserData','settings.json','fold-runtime.json','fold-routes','fold-profile'].some(n=>fs.existsSync(path.join(root,n))));
+  const policy=desktop.prepare(root);
+  const deny=()=>stop();
+  let screenId,windows=0,closed=0,cdsPort,service,rendered,quitting=false;
+  const target=()=>{
+    const d=desktop.secondary(screen.getAllDisplays(),screen.getPrimaryDisplay().id);
+    check(screenId===undefined || d.id===screenId);
+    return d;
+  };
+  const revealed=new WeakSet();
+  let active=false,deadline;
+  function checkIn(ms){clearTimeout(deadline);deadline=setTimeout(()=>stop('timeout'),ms).unref();}
+  const verify=win=>{
+    const shown=revealed.has(win);
+    if((!shown && (win.isVisible()||win.isFocused()||win.isFocusable())) || !win.webContents.isAudioMuted() ||
+      !desktop.inside(target().workArea,win.getBounds()))stop('window');
+  };
+  function present(win,phase){
+    check(interactive && !quitting && !revealed.has(win));
+    verify(win);
+    win.setMenu(null);
+    if(phase==='input'){win.setContentProtection(true);win.setSkipTaskbar(false);}
+    revealed.add(win);
+    win.setFocusable(true);
+    win.showInactive();
+    verify(win);
+    check(win.isVisible() && win.isFocusable());
+    step(phase);
+  }
+  // CDS is private to this launch; model TLS additionally requires an active interactive session.
+  const socket=require('node:net').Socket.prototype;
+  const connect=socket.connect;
+  socket.connect=function(...args){
+    const a=Array.isArray(args[0])?args[0][0]:args[0];
+    const opts=typeof a==='object'?a:{port:a,host:args[1]};
+    if(!desktop.canConnect(opts,this instanceof TLSSocket,cdsPort,interactive && active && !quitting))stop('network');
+    return connect.apply(this,args);
+  };
+  globalShortcut.register=()=>false;
+  app.focus=shell.openExternal=Notification.prototype.show=deny;
+  if(interactive){
+    app.once('before-quit',()=>{quitting=true;active=false;checkIn(30000);});
+    app.on('session-created',s=>s.on('will-download',event=>event.preventDefault()));
+  }
+  for(const method of ['showErrorBox','showMessageBox','showMessageBoxSync','showOpenDialog','showSaveDialog'])dialog[method]=deny;
+  app.on('web-contents-created',(_,wc)=>{
+    wc.setAudioMuted(true);
+    wc.on('devtools-opened',deny);
+    wc.__vcpOwnWindowOpenHandler=true;
+    wc.setWindowOpenHandler(()=>({action:'deny'}));
+    wc.on('will-attach-webview',event=>event.preventDefault());
+    wc.on('will-navigate',event=>event.preventDefault());
+  });
+  app.once('ready',()=>{
+    screenId=target().id;
+    for(const name of ['display-added','display-removed','display-metrics-changed'])screen.on(name,deny);
+    const ses=session.defaultSession;
+    ses.webRequest.onBeforeRequest({urls:['http://*/*','https://*/*','ws://*/*','wss://*/*']},(_,reply)=>reply({cancel:true}));
+    ses.setPermissionRequestHandler((_,__,reply)=>reply(false));
+    ses.setPermissionCheckHandler(()=>false);
+    step('guard');
+  });
+  app.on('browser-window-created',(_,win)=>{
+    if(++windows>2 || (win.webContents.session===session.defaultSession)!==(windows===2))stop('window');
+    if(!interactive)win.show=win.focus=win.showInactive=()=>stop('window');
+    else {
+      win.on('will-move',event=>event.preventDefault());
+      win.on('will-resize',event=>event.preventDefault());
+      win.webContents.on('render-process-gone',deny);
+      win.webContents.on('before-input-event',(event,input)=>{
+        if(input.key==='F11'||input.key==='F12'||input.key==='F5'||(input.control && input.key.toLowerCase()==='r'))event.preventDefault();
+      });
+    }
+    const visible=()=>{if(!revealed.has(win)){win.hide();stop('window');}verify(win);};
+    win.on('show',visible);
+    win.on('focus',visible);
+    win.once('closed',()=>{if(++closed===2)step('closed');});
+    win.on('move',()=>verify(win));
+    win.on('resize',()=>verify(win));
+    verify(win);
+  });
+  function done(){
+    if(!rendered||!service||quitting||active)return;
+    check(service.isReady && windows===2 && closed===1 && BrowserWindow.getAllWindows().length===1);
+    const wc=rendered.webContents,prefs=wc.getLastWebPreferences();
+    // Electron 44 omits devTools in the returned subset. Enforce it at construction too.
+    check(rendered===authorizedMain && !wc.isDevToolsOpened() && !wc.devToolsWebContents &&
+      (!Object.hasOwn(prefs,'devTools') || prefs.devTools===false));
+    if(interactive){
+      clearTimeout(deadline);
+      present(rendered,'chat');
+      active=true;
+      return;
+    }
+    quitting=true;
+    setImmediate(()=>{
+      check(service.isReady && windows===2 && BrowserWindow.getAllWindows().length===1);
+      verify(rendered);
+      app.quit();
+    });
+  }
+  let authorizedMain;
+  const sessionGuard=Object.freeze({
+    createMain(options){
+      check(!authorizedMain && windows===1 && closed===1);
+      authorizedMain=desktop.createMain(BrowserWindow,options);
+      return authorizedMain;
+    },
+    interactive,
+    presentEntry(win){check(windows===1 && !closed);present(win,'input');},
+    page(wc,p,origin,model){
+      const prefs=wc.getLastWebPreferences();
+      check(windows===1 && !wc.session.isPersistent() && prefs.sandbox && !prefs.devTools && prefs.contextIsolation && !prefs.nodeIntegration);
+      check(wc.getURL()===pathToFileURL(path.join(__dirname,'helium-entry.html')).href);
+      check(origin===fixed.origin && model===fixed.model && ['maxInput','maxOutput','maxRequests'].every(k=>p[k]===fixed[k]));
+      step('page');
+    },
+    sealed(){check(windows===1 && BrowserWindow.getAllWindows().length===0);checkIn(35000);step('sealed');},
+    async provision(dir,host,manager){check(dir===root);await desktop.provision(dir,host,manager);step('agent');},
+    windowOptions(){
+      const a=target().workArea;
+
+      const width=Math.min(1860,a.width-96),height=Math.min(1180,a.height-96);
+      return {x:a.x+Math.floor((a.width-width)/2),y:a.y+Math.floor((a.height-height)/2),width,height,
+        focusable:false,skipTaskbar:!interactive,movable:false,resizable:false,maximizable:false,minimizable:false,fullscreenable:false};
+    },
+    bindService(lifecycle){
+      lifecycle.once('validated-port',p=>{check(Number.isInteger(p)&&p>0&&p<=65535);cdsPort=p;});
+      lifecycle.once('ready',()=>{check(cdsPort===lifecycle.handshake.port);service=lifecycle;step('cds');done();});
+      lifecycle.on('exit',()=>{cdsPort=undefined;if(!quitting)deny();});
+    },
+    renderer(event,win){
+      check(event.senderFrame===win.webContents.mainFrame && event.senderFrame.url===pathToFileURL(path.join(project,'main.html')).href);
+      verify(win);rendered=win;step('renderer');done();
+    },
+    drained(){check(quitting);step('drained');}
+  });
+  checkIn(interactive?325000:35000);
+  require('./helium-bootstrap.cjs').start(policy,sessionGuard);
+}
+function failed(error){
+  const line=String(error?.stack||'').match(/helium-session\.cjs:(\d+):/);
+  step('denied'+(line?.[1]||''));app.exit(78);
+}
+process.once('uncaughtException',failed);
+process.once('unhandledRejection',failed);
