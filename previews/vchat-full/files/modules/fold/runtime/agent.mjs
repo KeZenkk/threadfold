@@ -120,7 +120,7 @@ async function run({ signal, delta, activity, reasoning, inbox, ink, beginTool, 
     },
   }, event => {
     if (event.type === 'tool_execution_start' && !signal.aborted) {
-      beginTool?.({name:event.toolName, id:event.toolCallId, arguments:event.args, serviceLimit:toolRun?.callLimit, helium});
+      beginTool?.({pi:toolRun?.isPiReader?.(event.toolName), name:event.toolName, id:event.toolCallId, arguments:event.args, serviceLimit:toolRun?.callLimit, helium});
       activity('正在调用工具');
     }
     if (event.type === 'tool_execution_end') activity(event.isError ? '工具调用失败' : '工具调用完成');

@@ -1,0 +1,46 @@
+import {Agent} from '@earendil-works/pi-agent-core';
+import {createAssistantMessageEventStream} from '@earendil-works/pi-ai';
+import assert from 'node:assert/strict';
+import {mkdtempSync,writeFileSync as write,copyFileSync,mkdirSync,rmSync,appendFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {installPlugin,enablePlugin,disablePlugin} from './cli.mjs';
+import {preparePi} from '../files/modules/fold/native/local-plugins.mjs';
+import {createModelProfile} from '../files/modules/fold/runtime/model-profile.mjs';
+import {bindAbilities} from '../files/modules/fold/runtime/run-tools.mjs';
+const root=mkdtempSync(join(tmpdir(),'pi-test-'));
+try {
+const src=join(root,'src');mkdirSync(src);
+write(join(src,'package.json'),JSON.stringify({name:'pi',version:'1.0.0',pi:{extensions:['./index.ts']}}));
+const sdk=fileURLToPath(import.meta.resolve('@earendil-works/pi-coding-agent'));
+copyFileSync(join(sdk,'../../examples/extensions/hello.ts'),join(src,'index.ts'));
+await installPlugin(root,src);
+assert.deepEqual(await preparePi(root,'Nova'),[]);
+await enablePlugin(root,'pi','Nova');
+assert.deepEqual(await preparePi(root,'Other'),[]);
+const readers=await preparePi(root,'Nova');
+assert.equal(readers[0]?.name,'plugin_pi_hello');
+const profile=createModelProfile({modelId:'fold-s12',contextWindow:8192,baseUrl:'http://127.0.0.1:23456/v1'},'synthetic-only');
+const tool=bindAbilities([{id:'pi',version:'1',manual:'',loaded:true,readers}],profile).get('pi').tools[0];
+const signal=new AbortController().signal;
+const seen=[];
+const agent=new Agent({initialState:{tools:[tool]},streamFn(model,ctx){
+ const stream=createAssistantMessageEventStream(); const first=!seen.length;seen.push(structuredClone(ctx.messages));
+ const message={role:'assistant',api:model.api,provider:model.provider,model:model.id,timestamp:Date.now(),stopReason:first?'toolUse':'stop',content:first?[{type:'toolCall',id:'pi_42',name:'plugin_pi_hello',arguments:{name:'Sam'}}]:[{type:'text',text:'done'}]};
+ stream.push({type:'done',reason:message.stopReason,message});stream.end();return stream;
+}});
+await agent.prompt('test');assert.equal(seen.length,2,agent.state.error);const receipt=seen[1].at(-1);console.log(receipt);assert.equal(receipt.role,'toolResult');assert.equal(receipt.toolCallId,'pi_42');assert.equal(receipt.content[0].text,'Hello, Sam!');
+assert.deepEqual(receipt.details,{greeted:'Sam'});
+await enablePlugin(root,'pi','Other');
+await disablePlugin(root,'pi','Nova');
+assert.equal((await preparePi(root,'Other'))[0]?.name,'plugin_pi_hello');
+assert.deepEqual(await preparePi(root,'Nova'),[]);
+await assert.rejects(tool.execute('again',{name:'Sam'},signal),/PLUGIN_REVOKED/);
+assert.deepEqual(await preparePi(root,'Nova'),[]);
+await enablePlugin(root,'pi','Nova');
+appendFileSync(join(root,'plugins/pi/index.ts'),'\n// changed');
+assert.deepEqual(await preparePi(root,'Nova'),[]);
+await assert.rejects(tool.execute('changed',{name:'Sam'},signal),/PLUGIN_CHANGED/);
+console.log('PASS two-turn, revoke, changed');
+} finally {rmSync(root,{recursive:true,force:true});}

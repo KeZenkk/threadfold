@@ -8,8 +8,8 @@ function question(t, identity) {
   return { id, role: 'user', ...delivery?.source, name, timestamp, content: t.user, attachments,
     ...(t.userUpdatedAt ? { updatedAt:t.userUpdatedAt } : {}) };
 }
-function nativeCall({ id, name, key, state, value, outcome, service, args }) {
-  return { id, type:'function', function:{ name, arguments:JSON.stringify(cardArguments({name,key,service,args})) }, foldStatus:state,
+function nativeCall({ id, name, key, state, value, outcome, service, args, pi }) {
+  return { id, type:'function', function:{ name, arguments:pi ? '{}' : JSON.stringify(cardArguments({name,key,service,args})) }, foldStatus:state, ...(pi ? {foldPi:true} : {}),
     ...(outcome ? {foldOutcome:outcome} : {}), ...(value === undefined ? {} : {foldValue:value}) };
 }
 function answer(t, topic) {

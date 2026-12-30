@@ -16,7 +16,8 @@ const DESKTOP_TOOL_NAMES = new Set([
   'memory_search',
 ]);
 
-export const isDesktopTool = name => DESKTOP_TOOL_NAMES.has(name);
+export const isDesktopTool = name => DESKTOP_TOOL_NAMES.has(name) ||
+  (typeof name === 'string' && /^plugin_[a-z][a-z0-9_]{1,56}$/.test(name));
 
 function downloadHttps(url, ip, signal) {
   return new Promise((accept, reject) => {
@@ -413,7 +414,7 @@ export function buildDesktopToolReaders({ braveKey, getNotePaths, defaultNotesDi
 }
 
 export function validDesktopToolCard(c) {
-  if (!c || !DESKTOP_TOOL_NAMES.has(c.name) || typeof c.key !== 'string' || c.key.length > 512) return false;
+  if (!c || !isDesktopTool(c.name) || typeof c.key !== 'string' || c.key.length > 512) return false;
   let args;
   try { args = JSON.parse(c.key); } catch { return false; }
   if (!args || typeof args !== 'object' || Array.isArray(args)) return false;

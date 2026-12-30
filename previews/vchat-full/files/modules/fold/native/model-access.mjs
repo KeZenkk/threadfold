@@ -85,7 +85,7 @@ export function modelAccess(root,issue) {
         ...(dedicated ? {claimRequest:scope.claimRequest,fixedTools:true,helium:scope.helium===true} : {}),
         ...(scope.desktop ? {fixedTools:true,desktop:true} : {}),
         ...(tools ? {checkAbility:checkSelection,evidence:tools.evidence} : {})});
-      return {displayName:(scope.helium || scope.desktop) ? name : undefined,profile,preset,binding,...(tools ? tools.bind(profile,prompt) : {prompt})};
+      return {displayName:(scope.helium || scope.desktop) ? name : undefined,profile,preset,binding,...(tools ? tools.bind(profile,prompt,await tools.prepare?.()) : {prompt})};
     }
     return {policy,resolve,media,review,async register(record) {if(scope.privateEndpoint) return false;return media.register(record,(await read()).binding);}};
   };

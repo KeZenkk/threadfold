@@ -9,6 +9,8 @@ import { createModelKeyStore } from './model-keys.mjs';
 import {archiveGrant} from '../archive-grant.mjs';
 import {loadForge} from './forge-client.mjs';
 import {openForgeRun} from './forge-run.mjs';
+import {preparePackages} from './pi-packages.mjs';
+import { localReaders, preparePi } from './local-plugins.mjs';
 import { buildDesktopToolReaders } from './desktop-tools.mjs';
 import { loadRiver } from './river.mjs';
 
@@ -60,7 +62,9 @@ export async function desktopProvider(root, options = {}) {
     keyStore,
     issue(topic, owner, id, generation) {
       if (id !== serviceId || generation !== epoch || topic.ownerType !== 'agent') deny();
-      const policy = digest([stamp, topic.ownerId, topic.topicId, owner.agentId, owner.topicId]);
+      // Grants use the desktop role key, never the internal Fold directory UUID.
+      const pluginRole = topic.ownerId;
+      const policy = digest([stamp, pluginRole, topic.topicId, owner.agentId, owner.topicId]);
       let activeBraveKey = null;
       return {
         policy,
@@ -93,7 +97,12 @@ export async function desktopProvider(root, options = {}) {
         },
         capabilities(_config, _system, river, forge, archive) {
           return {
-            bind(_profile, basePrompt) {
+            async prepare() {
+              const pi = await preparePi(root, pluginRole);
+              const packages = await preparePackages(root, pluginRole).catch(() => []);
+              return { pi, packages };
+            },
+            bind(_profile, basePrompt, { pi = [], packages = [] } = {}) {
               const { readers, recallOptional } = buildDesktopToolReaders({
                 braveKey: activeBraveKey,
                 getNotePaths,
@@ -101,7 +110,12 @@ export async function desktopProvider(root, options = {}) {
                 urlFetchOptions: options.urlFetchOptions,
                 webSearchOptions: options.webSearchOptions,
               });
+              const allReaders = [...readers, ...pi, ...localReaders(root, pluginRole, [...readers, ...pi])];
+              const reserved = new Set(allReaders.map(r => r.name));
+              const blocked = new Set(packages.filter(r => reserved.has(r.name)).map(r => r.pluginDigest));
+              allReaders.push(...packages.filter(r => !blocked.has(r.pluginDigest)));
               return {
+                toolStamp: digest(allReaders.map(r => [r.name, r.pluginDigest, r.description, r.parameters])),
                 prompt: {
                   signal: basePrompt?.signal,
                   project: basePrompt?.project,
@@ -128,7 +142,7 @@ export async function desktopProvider(root, options = {}) {
                   version: '1',
                   manual: '折页原生日常工具：calculator（四则运算）、current_time（宿主当前 UTC 时间）、web_fetch（读取公网 HTTPS 网页）、web_search（公网搜索，配置密钥后可用）、read_note（列出/读取授权本地笔记）、memory_search（关键词检索授权本地笔记）。均走原生 FC，不要输出文本工具标记。',
                   loaded: true,
-                  readers,
+                  readers: allReaders,
                 }],
               };
             },

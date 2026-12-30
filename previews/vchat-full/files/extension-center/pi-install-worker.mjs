@@ -1,0 +1,16 @@
+import {installPi} from './pi-store.mjs';
+import {createRequire} from 'node:module';
+import {readFileSync,existsSync} from 'node:fs';
+import path from 'node:path';
+import {pathToFileURL} from 'node:url';
+const [root,host,name,version]=process.argv.slice(2);
+if (!path.isAbsolute(root)||!path.isAbsolute(host)) throw Error('INVALID_ROOT');
+const pkg='@earendil-works/pi-coding-agent';
+const dirs=createRequire(path.join(host,'modules/fold/native/local-plugins.mjs')).resolve.paths(pkg);
+const base=dirs.map(d=>path.join(d,pkg)).find(d=>existsSync(path.join(d,'package.json')));
+if(!base||JSON.parse(readFileSync(path.join(base,'package.json'),'utf8')).version!=='1.12.0') throw Error('SDK_REQUIRED');
+process.env.npm_config_ignore_scripts='true';
+process.env.npm_config_registry='https://registry.npmjs.org/';
+const sdk=await import(pathToFileURL(path.join(base,'dist/index.js')).href);
+const record=await installPi(root,{name,version,sdk});
+console.log('INSTALLED',record.name,record.version,record.id);
