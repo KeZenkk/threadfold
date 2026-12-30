@@ -5,6 +5,13 @@ import { promisify } from 'node:util';
 const pack=promisify(deflate);
 const PAGE=128, MAX=32*1024*1024;
 const invalid=()=>{throw Error('INVALID_HISTORY');};
+const seededCaches = new WeakMap();
+
+export function takeSeededPageCache(doc) {
+  const cached = doc ? seededCaches.get(doc) : null;
+  if (cached) seededCaches.delete(doc);
+  return cached ?? [];
+}
 
 // v3 is a storage envelope only. All edit/permission checks still see the same
 // v2 document. Old readers reject v3 rather than expose just the tail.
@@ -17,6 +24,7 @@ export function unpack(doc) {
   if(!Array.isArray(pages)||!pages.length||pages.length>MAX/256||!Array.isArray(turns)||!turns.length||turns.length>PAGE) invalid();
   if(!pages.every(x=>typeof x==='string')||checksum!==seal(pages)) invalid();
   const all=[];
+  const seeded=[];
   let left=MAX;
   for(const page of pages){
     if(typeof page!=='string'||page.length>MAX*2||!left) invalid();
@@ -27,9 +35,12 @@ export function unpack(doc) {
     left-=buffer.length;
     const rows=JSON.parse(new TextDecoder('utf8',{fatal:true}).decode(buffer));
     if(!Array.isArray(rows)||rows.length!==PAGE) invalid();
+    seeded.push({size:buffer.length,data:page});
     all.push(...rows);
   }
-  return {...rest,version:2,turns:all.concat(turns)};
+  const unpacked={...rest,version:2,turns:all.concat(turns)};
+  seededCaches.set(unpacked,seeded);
+  return unpacked;
 }
 
 // Only complete pages strictly before the latest turn qualify. A replacement,

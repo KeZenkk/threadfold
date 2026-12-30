@@ -90,7 +90,7 @@ export function createSession(history, notify = () => {}, executor = respond, de
     if (run.replacing && type === 'settled' && run.status !== 'completed') event.restored = true;
     try { notify(event); } catch { /* A disposed window is not a failed run. */ }
   }
-  function snapshot(known) {
+  function buildLive() {
     const run = active;
     const live = run && run.phase !== 'starting' ? {
       runId: run.runId, seq: run.seq, phase: run.phase, text: run.text,
@@ -99,6 +99,29 @@ export function createSession(history, notify = () => {}, executor = respond, de
     if (live && run.activity) live.activity = run.activity;
     if (live && run.cards) live.cards = structuredClone(run.cards);
     if (live && run.reasoning) live.reasoning = run.reasoning;
+    return live;
+  }
+  function peekSnapshot(known) {
+    const live = buildLive();
+    if (known !== undefined && known === history.revision) return { revision: known, live };
+    if (!history.peek) return snapshot(known);
+    const doc = history.peek();
+    if (traces.size === 0 && failures.size === 0) return { ...doc, live };
+    const turns = doc.turns.map(turn => {
+      const hasTrace = traces.has(turn.runId);
+      const hasFail = turn.status === 'failed' && failures.has(turn.runId);
+      if (!hasTrace && !hasFail && turn.failure === undefined && turn.reasoning === undefined) return turn;
+      const copy = { ...turn };
+      delete copy.failure;
+      delete copy.reasoning;
+      if (hasTrace) copy.reasoning = traces.get(turn.runId);
+      if (hasFail) copy.failure = failures.get(turn.runId);
+      return copy;
+    });
+    return { ...doc, turns, live };
+  }
+  function snapshot(known) {
+    const live = buildLive();
     if (known !== undefined && known === history.revision) return { revision: known, live };
     const doc = history.read();
     for (const turn of doc.turns) {
@@ -310,7 +333,7 @@ export function createSession(history, notify = () => {}, executor = respond, de
     if (!turn || turn.status !== 'completed' || turn.userRemoved || turn.images) return { error: 'INVALID' };
     return dispatch({ requestId: turn.requestId, user: turn.user, files:turn.files, revision }, target);
   }
-  return { snapshot, send: input => dispatch(input), revise, regenerate, steer, requestContinuation, stop, stopNative, retry, close, resume,
+  return { snapshot, peekSnapshot, send: input => dispatch(input), revise, regenerate, steer, requestContinuation, stop, stopNative, retry, close, resume,
     mailbox: history.mailbox, updateMailbox: history.updateMailbox,
     questionAge(id) { return active?.runId === id && !active.replacing ? Math.max(0, Math.floor(performance.now()-active.admittedAt)) : 30001; },
     get activeRunId() { return active?.runId; } };
