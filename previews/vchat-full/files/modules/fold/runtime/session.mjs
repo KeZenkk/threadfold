@@ -6,7 +6,7 @@ import { createInk } from './ink.mjs';
 
 // Never forward raw exceptions, response bodies or provider diagnostics.
 const publicFailures = new Set(['SERVICE_PROTOCOL','SERVICE_TIMEOUT','SERVICE_UNAVAILABLE','TOOL_LIMIT','TIMEOUT','INVALID_RESPONSE','RESPONSE_LIMIT','STALE_EVIDENCE', 'OUTPUT_LIMIT', 'CONTEXT_LIMIT', 'INVALID_STREAM',
-  'GATEWAY_ERROR', 'FORBIDDEN', 'INCOMPLETE', 'EMPTY_REPLY', 'PROMPT_TIMEOUT', 'PROMPT_UNAVAILABLE',
+  'GATEWAY_ERROR', 'FORBIDDEN', 'INCOMPLETE', 'EMPTY_REPLY', 'INVALID_TOOL_RUN', 'TOOL_EXECUTION_FAILED', 'PROMPT_TIMEOUT', 'PROMPT_UNAVAILABLE',
   'INVALID_AGENT', 'INVALID_PROMPT', 'PROMPT_LIMIT', 'PROMPT_CYCLE',
   'HTTP_400', 'HTTP_401', 'HTTP_403', 'HTTP_404', 'HTTP_408', 'HTTP_413', 'HTTP_422', 'HTTP_429']);
 
@@ -67,7 +67,7 @@ export function createSession(history, notify = () => {}, executor = respond, de
   // Ephemeral display only. Bound both the per-frame IPC payload and the topic cache.
   const traces = new Map();
   const traceLimit = 65536;
-  let active;
+  let active, lastPressure;
   let closing = false;
   let revising;
   async function revise(revision, turns, admitted, queued) {
@@ -76,6 +76,7 @@ export function createSession(history, notify = () => {}, executor = respond, de
     try {
       await revising;
       executor.retainReplay?.(history.retainedIds({replayOnly:true}));
+      lastPressure=undefined;
       traces.clear(); failures.clear(); ink?.clear(); ink = undefined;
       notify({ type: 'revised' });
     } finally { revising = undefined; }
@@ -84,6 +85,7 @@ export function createSession(history, notify = () => {}, executor = respond, de
     const event = { type, runId: run.runId, seq: ++run.seq };
     if (type === 'settled') {
       event.status = run.status;
+      if (run.status === 'failed' && failures.has(run.runId)) event.failure = failures.get(run.runId);
       if (run.stopMode === 'retract') event.retracted = run.requestId;
     }
     if (run.replacing && type === 'started') event.replacing = true;
@@ -134,8 +136,12 @@ export function createSession(history, notify = () => {}, executor = respond, de
   }
   async function commit(run) {
     run.phase = 'saving';
+    run.compact=undefined;
+    if(run.pressure)lastPressure={...run.pressure,active:false,canRequest:false,
+      manual:run.pressure.manual==='queued'?'expired':run.pressure.manual};
     try {
-      await history.finish(run.runId, run.revision, run.status, run.text, run.stopMode, run.cards);
+      await history.finish(run.runId, run.revision, run.status, run.text, run.stopMode, run.cards,run.archivePacket);
+      run.archivePacket=undefined;
 
     } catch (error) {
       const code = error.code ?? error.message;
@@ -205,6 +211,15 @@ export function createSession(history, notify = () => {}, executor = respond, de
       signal.throwIfAborted();
       const input = { history: history.read(), runId: run.runId, signal, delta, activity, reasoning, meterScope };
       if (run.modelText!==undefined) input.history.turns.at(-1).user=run.modelText;
+      else if(history.archive) {
+        input.observePressure=(state,request)=>{
+          if(!running(run.runId))return;
+          run.pressure={...state,runId:run.runId,active:true};run.compact=request;
+          try{notify({type:'pressure',runId:run.runId});}catch{/* disposed view */}
+        };
+        input.archive=history.archive;
+        input.stageArchive=packet=>{if(!signal.aborted && active===run)run.archivePacket=packet;};
+      }
       input.beginTool = call => { if (running(run.runId)) beginCard(run, call); };
       input.endTool = (id, state, receipt) => {
         if (running(run.runId) && endCard(run,id,state,receipt)) publish(run,'receipt');
@@ -262,6 +277,7 @@ export function createSession(history, notify = () => {}, executor = respond, de
     run.modelText=input.modelText;
     run.replacing = !!target;
     if (run.modelText === undefined && !images) run.commitReplay = binding.commitReplay;
+    lastPressure=undefined;
     active = run;
     const begin = target ? history.regenerate(revision, target, run.runId)
       : history.begin({ requestId, user, files, background:run.modelText!==undefined, ...(images ? { images } : {}), revision }, run.runId);
@@ -336,5 +352,7 @@ export function createSession(history, notify = () => {}, executor = respond, de
   return { snapshot, peekSnapshot, send: input => dispatch(input), revise, regenerate, steer, requestContinuation, stop, stopNative, retry, close, resume,
     mailbox: history.mailbox, updateMailbox: history.updateMailbox,
     questionAge(id) { return active?.runId === id && !active.replacing ? Math.max(0, Math.floor(performance.now()-active.admittedAt)) : 30001; },
+    get pressure(){return lastPressure??active?.pressure;},
+    compact(id,hop){return !closing&&running(id)&&active.compact?.(hop)===true;},
     get activeRunId() { return active?.runId; } };
 }

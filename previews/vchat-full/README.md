@@ -4,9 +4,9 @@
 
 ## 结构与规模
 
-- `manifest.json` + `prepare.mjs`：离线校验并物理移除 **3,409 个非核心外围文件**，应用 **94 个宿主文件补丁**与 **117 个新增源码文件**（共 **211** 处有效变更），还原为 **2,094 个文件**的极简树 `5946e4e6b702b5809fc4e976362de84cef43503f`。
+- `manifest.json` + `prepare.mjs`：离线校验并物理移除 **3,409 个非核心外围文件**，应用 **95 个宿主文件补丁**与 **133 个新增源码文件**（共 **228** 处有效变更），还原为 **2,110 个文件**的极简树 `f2148e084b2bd2ac4b6627a2c4754834f15ff3a1`。
 - `host.patch`：保留宿主界面、零环境变量原生桌面直启、设置面板、`#vcp-root` 分层增量锁定流式渲染、3,000 楼长话题按需尾窗分页、重型引擎流式后台预热、毛玻璃排版隔离、SVG 自动渲染、未读观看同步、窗口尺寸持久化与 Fold/Pi 路由接线补丁。
-- `files/`：`modules/fold/` 单一 Pi 循环、桌面系统级 `safeStorage` 密钥钥匙扣、仓库原生工具集（`web_fetch`、`web_search`、`read_note`、`memory_search` 等）、`vcpRootIncrementalStream` 与 `heavyEnginePreloader`、可选 `winHistory` 共享读者原子替换源码及配套回归测试。
+- `files/`：`modules/fold/` 单一 Pi 循环、桌面系统级 `safeStorage` 密钥钥匙扣、仓库原生工具集（`web_fetch`、`web_search`、`read_note`、`memory_search` 等）、VCP 浪潮日记/Todo 增量召回、可逆原文归档与压缩、全工作区独立 `ProjectForge` 桥接、`vcpRootIncrementalStream` 与 `heavyEnginePreloader`、可选 `winHistory` 共享读者原子替换源码及配套回归测试。
 
 ## 本次新增：四大带保护锁极限性能提速、零环境变量直启与流式零空框体验
 
@@ -14,6 +14,60 @@
 2. **3,000 楼长话题按需尾窗分页 + 50 楼宽裕热缓冲 + 全局单观察器 + 增量同步**：切题首屏仅 **5.81 ms**（空闲微帧补齐最近 50 楼缓冲共 **7.05 ms**，50 楼内上下翻动画不重播，上滚距顶按需无跳屏续载）；3,000 个独立 `MutationObserver` 合并为容器级唯一 **1 个**；Fold 密封页缓存预热与行投影增量复用使单轮同步降至 **0.68 ms**。
 3. **重型图形引擎移出首屏阻塞并流式预热 + 毛玻璃安全排版隔离**：`Three.js / Pixi.js / Pele` 移出 `<head>` 同步阻塞（立减 **2.16 MB / 87.6%** 阻塞脚本，保留 17KB `anime.min.js` 常驻并在流式期后台预热）；`.md-content` 与 `.chat-input-card` 施加 `contain: layout style`（禁加 `paint` 且避开父层 Backdrop Root，100% 保留出血阴影与深浅主题毛玻璃）。
 4. **零环境变量原生直启、快捷按钮默认激活与流式画布实时编织进度**：裸跑 `electron .` / `npm start` 原生直入极简桌面档案（无需外部注入环境变量）；补齐 `enableAiMessageButtons` 默认开启防止保存设置时误关 `data-send` 交互按钮；根治首包残缺标签 `<d` 提前清空思考提示导致的空白胶囊框，前置样式生成期实时显示 `✦ 正在编织视觉画布 (X.X KB)...` 并在可见元素到达时 0ms 破壳展开。
+5. **桌面模型自由切换、全工作区独立 V工程与可逆归档**：同服务地址下自由切换聊天模型并保留历史与配对；全工作区免审批直连独立 `ProjectForge`（覆盖预检拒绝、`EvalSymbol` `returned`、`EditCode` 校准参数、`RegisterWorkTopic` `topicId` 与 `Bash` 失败收据）；支持档案级可逆原文归档与 `archive_recall`、过渡文字与关键参数摘要展示。
+
+## 可选：复用 VCP 角色与浪潮日记（desktop，文本）
+
+1. 使用包含 `routes/threadfoldContext.js` 的本机 VCPToolBox，启用并配置原 `RAGDiaryPlugin`。模型仍由折页直连，不要把本接口地址填进模型地址。无需分布式工具权限。
+2. 在折页保存模型地址、模型 ID 和 Agent 系统提示词。可直接填 `{{agent:溟月}}`（别名须存在于 VCP 的 Agent 映射）或使用原模板，例如 `{{agent:示例}} 今天 {{Date}}，[[航线|灯塔日记本:1.5::Group::time::RiverMemo::Associate::Jev3+0.80:0.40]]`。原卡已有日记声明时不用再粘一遍。`{{AgentName}}` 先按折页规则替换。
+3. 关闭折页，在**还原目录**使用与启动时相同的 `VCPCHAT_DESKTOP_ROOT`（默认 `%LOCALAPPDATA%/Threadfold-Desktop-v1`），用已安装的 Electron 执行下列 Git Bash 命令。`agentId` 是 `Agents/` 下的目录名，不是显示名。端口取本机 VCP 主服务实际端口，6005 仅举例。
+
+```bash
+node_modules/.bin/electron modules/fold/river-grant.cjs <agentId> 6005
+```
+
+4. 将输出的 `THREADFOLD_CONTEXT_GRANTS=...` 写入 VCP 的 `config.env`，多角色合并为同一 JSON 对象。重启 VCP 后再开折页。配对只输出摘要，随机令牌由 Electron `safeStorage` 在本机加密保存。修改模板、模型、模型地址或授权范围需重新配对，移除服务端旧摘要。要关闭，关掉折页后执行 `node_modules/.bin/electron modules/fold/river-grant.cjs <agentId> --forget`，同时撤下 VCP 中该项并重启。未配对时沿用本地笔记自动召回；不要保留想交由 VCP 展开的敏感模板给未配对的模型。
+
+**授权与范围**：配对覆盖该角色所有话题，信任模板和它引用的服务端动态角色文件、变量与库；模板摘要不锁定引用文件的内容。每次正常聊天执行仅向 `127.0.0.1:<port>/v1/threadfold/context` 发送模板、模型 ID 和当前问题一次，替代本地自动召回；本地手动工具不变。额外传末尾数字 `1` 至 `8` 才允许附带同授权最近 N 对完整问答文本（默认 0；RoleValve 和历史相关性据此变化）。不传聊天密钥、工具轨迹或附件。VCP 可能调用配置的外部嵌入、重排、AIMemo 等服务。模型会看到展开后的角色和本轮预算允许的参考资料。
+
+**兼容面**：由 VCPContextBridge 展开 Agent、Toolbox、Var/Tar、Sar、日期、表情和白名单静态宏。`[[…日记本…]]`、`{{…日记本…}}`、`<<…日记本…>>`、`《《…日记本…》》` 连同参数交给原插件；不翻译另一套检索参数。日记和静态输出作为本轮非指令资料，非原地 system 替换，工具续跳复用，下一轮不携带旧资料块。不接管 VCP 工具、Tavern、聊天预处理全链或媒体转写/附件回传。仅文本问题，后台投递不借用授权。请求 256 KiB、响应 512 KiB、最多 64 个声明；接口拒绝、断连或超时不向模型发送未展开模板。插件自身空命中或降级仍遵循其原生行为。
+
+## 可选：单话题 V 工程与 Todo 日记增量（仅后端）
+
+独立 Node 24 终端加载可信 ProjectForgeService.js 及其匹配 Rust 二进制和依赖（例如 VCPChat/VCPDistributedServer/Plugin/ProjectForge）。**不启动 VChat 服务，不复用其在用数据库**。折页需先有已保存的 desktop 模型、角色和话题。只给允许接收该仓库内容的模型绑定。所有路径为绝对路径，项目与状态目录、档案、服务源码不能相互包含。状态目录须专用，保护其与档案的系统访问权限。
+
+还原目录下，PowerShell 示例（按实际路径、角色目录名及话题 ID 修改）：
+
+```powershell
+$profileDir = Join-Path $env:LOCALAPPDATA 'Threadfold-Desktop-v1' # 自定义时替换为 VCPCHAT_DESKTOP_ROOT
+# 仅需 Todo 召回时，关折页并重新配对，替换旧摘要、重启 VCP；0 不附带聊天历史。
+.\node_modules\.bin\electron.cmd modules/fold/river-grant.cjs A1 6005 0 --todo
+# 独立终端保持前台；与浪潮是否启用无关。Bash 按需设置 BASH_EXECUTABLE 为可信 Git Bash 路径。
+node modules/fold/forge-host.mjs 'C:\Apps\VCPChat\VCPDistributedServer\Plugin\ProjectForge' 'D:\src\demo' 'D:\FoldPrivate\demo' $profileDir A1 topic_demo
+```
+
+- 启动即为该角色、话题、模板和模型目标授权该工程的 GetProject / ReadCode；从空状态目录建项目，再次启动恢复同一项目。折页按 Run 暴露原生 `vability`；先 list/get、load ref=project，下一跳才声明 `forge_get_project`、`forge_update_todos`、`forge_read_code`、`forge_query`、`forge_edit_code`、`forge_eval_symbol`、`forge_bash`、`forge_action`（固定单工程命令枚举）。禁止同批偷用，不允许模型注册新工作区、替换项目或切换身份。默认不跨 Run 重放原生 FC；另行开启归档后可主动调阅当时的回执文本。终稿可能引用其中内容。
+- 除上述两项读取外，默认逐次核对终端参数并输入本次随机确认码。**Query 可写，Bash/EvalSymbol 等能以当前用户权限运行，不是沙箱，命令可越出项目目录**。不审清不批准。工程启动命令可另加 `--todos` 授权自动变更本工程 Todo（含删除），与记忆授权 `--todo` 无关。主机 210 秒期限含审批。未决动作在 operations.sqlite 留 pending，阻止后续非只读命令；核对文件、批次、外部效果和操作标识后，重启按提示人工确认，不自动重发。并非所有命令都有服务端幂等保证。
+- Ctrl+C 关闭独立服务、撤销临时绑定。异常退出须确认原进程已退出并人工核对专库、host.lock 与档案 fold-keys 下对应 forge-*.json，勿直接重试写入。临时绑定含本机会话密钥，不可复制或提交；重新启动会改变授权世代，旧问答仍可本地查看，不保证自动出站。
+- 同时配对 `--todo` 且有有效 `[[…日记本::RiverMemo…]]` 时，仅采信 UpdateTodos 成功回执的单项新进入 doing 与最终标题；整批 FC 配齐后，序号和标题合并发到 VCP 的 /v1/threadfold/context/todo，不传代码、工具正文、项目路径或模型凭据。沿用本轮角色获准库和 RoleValve，直接召回 k=6、关闭联想；增量在本批末个工具结果后以非指令参考出现，不占新用户轮、不另买续跳、不跨轮。票据最多 10 分钟；超时、无命中、重复或预算不足可无增量，不重做工程。旧配对不扩权。
+- 自测：将 FOLD_PF_MODULE 和 FOLD_VCP_ROOT 设为可信 ProjectForge 模块与 VCPToolBox 根目录，执行 `node --test --test-force-exit modules/fold/test/integration/forge-real.mjs modules/fold/test/integration/forge-river.mjs`。仅用临时工程和合成模型/向量，集成测试会实际编辑临时文件、回滚及执行固定 Bash 命令。
+
+## 可选：按话题启用可逆工具折叠（desktop 后端）
+
+默认关闭。关掉折页，在还原目录用 Node 24 运行（PowerShell，替换实际档案绝对路径、角色目录名及已有话题 ID）：
+
+```powershell
+$profileDir = Join-Path $env:LOCALAPPDATA 'Threadfold-Desktop-v1' # 自定义时使用 VCPCHAT_DESKTOP_ROOT
+node modules/fold/archive-grant.mjs $profileDir A1 topic_demo on
+# 撤销时先关闭折页，再单独运行下一行（删除该话题的工具原文及摘要侧档，不删除聊天或终稿引用）：
+# node modules/fold/archive-grant.mjs $profileDir A1 topic_demo off
+```
+
+- **授权含义**：从启用后开始，在本地保留该话题前台文本 Run 的实际工具返回文本（含没有被折叠的批次，可能含源码、笔记或命令输出），并允许模型主动调阅同一有效回放范围内的内容。按 Run 写入话题历史目录下 `fold-original-*.gz`，gzip 不是加密。保护好目录和备份。移除原笔记或修改源文件不会改写历史证据；需要清除副本时用 off，清理报错请在排除文件占用后重试。
+- **输入栏压力环**：点开原有「上下文压力」浮卡，查看当前话题本次或最近一次请求的输入量（出站估算 / 上游实报，不含草稿）、已折叠工具批次与 T1/T2 次数。已授权的活动轮有可申请的旧批次时可点「申请压缩」。请求只在下一次自然工具续跳前尝试，不增加模型请求；没有续跳则过期，受保护或无收益时跳过。切换话题不沿用旧读数，未启用归档时不能从浮卡授权，不改写聊天历史。
+- **触发与保护**：已知活跃 Todo 真实转入 done，或无 Todo 时也可由输入压力触发 T1。结合上跳 usage（缺失则本地估算）、本批回执体积及缓存命中率；收益不足不折。T2 对同轮邻接检查点按结构化事实递归归并，不读回执首行生成事实。仅在完整原生批次边界替换模型投影，保护最新批、混合正文、换装、回读、已识别签名链，保留插话及 Todo 资料边界；退出码不代表验收。没有新模型循环、自动续跑或增购跳数。
+- **原生 FC**：`archive_recall`：`{"action":"blocks"}` 枚举块；`{"action":"search","query":"字面量"}` 查原文；`{"action":"user_messages"}` 只列真实提问；`{"action":"read","blockId":"sb:<runId>:<序号>"}` 返回摘要与 sources，沿来源对 b: 块使用 read 读原文。沿用动作和参数，把 nextOffset 传作 offset 直到 null；NOT_AVAILABLE 表示不可用。只读当时交给 Pi 的文本，不能还原上游已截断内容、二进制或工具参数，不能证明当前文件仍一致。
+- **隔离**：归档不复制系统提示、自动召回和 Todo 增量、模型协议签名、私有推理、VAbility 或回读结果。用户原文及终稿取自获准历史；成功提交才发布，取消、失败或撤权不扩大可见范围。改写问答后原回执失效，删除、重生成替换及回放资格丧失时清退相关侧档。重新绑定工程或模型可能改变回放范围。摘要不会自动常驻下一轮，也不会替代真实聊天。仅迁移确定性回执折叠与可逆查读，不是完整 DSH 事件存储或语义摘要服务。
 
 ## 还原与离线验证
 
@@ -25,5 +79,6 @@ npm ci --offline --ignore-scripts --no-audit --no-fund --no-update-notifier
 bash "$P/test-node.sh"
 ```
 
-- 空目录还原后定向 Node 测试：**870/871**（0 失败；唯一 1 项跳过为 `--ignore-scripts` 未编译可选 `winHistory` C++ 扩展时的原生替换用例）。
+- 合并树离线还原与定向 Node 全套回归（`test-node.sh`，含 `native-river.test.mjs`、`forge-host.test.mjs`、`archive.test.mjs`、`compact.test.mjs` 与 PR #36 性能锁定套件）：**900/900**（0 失败、0 取消、0 跳过，`exit 0`，49.6s）。说明：因本地离线 npm 缓存缺 `ws-8.23.0.tgz`，该次实跑复用既有 `.local-ui-check/v2-36a4e1c` 的 `node_modules` 与已编译 `shared_history.node` 跳过 `verify-workspace.mjs` 执行测试本体。
+- VCPToolBox / `ProjectForge` 可选接入步骤见 [`docs/vcp-integration.md`](../../docs/vcp-integration.md)。
 - Threadfold 根自测：`node --test --test-reporter=tap --test-timeout=20000 --test-concurrency=2 test/*.test.mjs` **324/324**（0 失败）。

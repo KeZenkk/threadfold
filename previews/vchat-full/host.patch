@@ -3030,7 +3030,7 @@ index b7e31ef3941fe38b8104020ebd9e6970b097aa36..f76133b974b2af2d9bbdb268d9ca926c
          .catch(error => {
              if (controller.isCurrent()) failExecution(error);
 diff --git a/modules/renderer/chatCoreClient.js b/modules/renderer/chatCoreClient.js
-index 9d1418d89b7730a69771ee6dcabf0560d243a742..b2e694056e0bdc8b1c897969e559884a8c193a46 100644
+index 9d1418d89b7730a69771ee6dcabf0560d243a742..f7882f5ca3741c75f2e7a9f80e2fdaa73d7604db 100644
 --- a/modules/renderer/chatCoreClient.js
 +++ b/modules/renderer/chatCoreClient.js
 @@ -13,6 +13,63 @@ const sameScope = (a, b) => (!a && !b) || (a && b && kindOf(a.itemType) === kind
@@ -3097,7 +3097,29 @@ index 9d1418d89b7730a69771ee6dcabf0560d243a742..b2e694056e0bdc8b1c897969e559884a
  async function* readFrames(body) {
      let buffer = '';
      for await (const chunk of body.pipeThrough(new TextDecoderStream())) {
-@@ -113,6 +170,7 @@ export function createChatCoreClient({
+@@ -26,7 +83,7 @@ async function* readFrames(body) {
+ }
+ 
+ export function createChatCoreClient({
+-    api, getScope, describe, stream, history, queue, returned, preview, onActivity, onChange, onRound, reportError = console.error,
++    api, getScope, describe, stream, history, queue, returned, preview, onActivity, onChange, onRound, onPressure, reportError = console.error,
+ }) {
+     const turns = new Map(); // 回复标识 -> { topic, speaker, context, started, terminal }
+     const restored = new Set();
+@@ -45,6 +102,12 @@ export function createChatCoreClient({
+     const turnListeners = new Set();
+ 
+     const command = (name, body) => api.chatCoreCommand(name, body);
++    let pressure;
++    function updatePressure(value) {
++        if (pressure === value) return;
++        pressure = value;
++        try { onPressure?.(); } catch (error) { reportError('[Fold] pressure view', error); }
++    }
+ 
+     // 回复属于谁：单聊是话题的 Agent；群聊是这一条的发言成员，名字与头像由窗口从成员表取（可以是异步的）。
+     async function speakerContext(topic, speaker) {
+@@ -113,6 +176,7 @@ export function createChatCoreClient({
              const message = {
                  id, role: 'assistant', ...author, agentId: context.agentId, topicId: context.topicId,
                  content: '', isThinking: true, timestamp: Date.now(), context, streamOperationId: id,
@@ -3105,7 +3127,7 @@ index 9d1418d89b7730a69771ee6dcabf0560d243a742..b2e694056e0bdc8b1c897969e559884a
              };
              if (!context.isGroupMessage) preview?.start(turn, message);
              await stream.startStreamingMessage(message);
-@@ -218,16 +276,17 @@ export function createChatCoreClient({
+@@ -218,16 +282,17 @@ export function createChatCoreClient({
              if (fresh.length) returned.restore(fresh.map(entry => entry.message).filter(Boolean), scope);
              // 放回过、核心却还列着的（上次草稿没存成，或签收没送到）：不再放回，只重新签收。
              const unsigned = item.returned.map(entry => entry.id).filter(id => !signing.has(id));
@@ -3126,7 +3148,7 @@ index 9d1418d89b7730a69771ee6dcabf0560d243a742..b2e694056e0bdc8b1c897969e559884a
              const result = await command('confirm-returned', { topic, ids });
              if (!result?.success) throw new Error(result?.error || '签收失败');
          } catch (error) {
-@@ -308,7 +367,50 @@ export function createChatCoreClient({
+@@ -308,7 +373,64 @@ export function createChatCoreClient({
          const live = () => mine === generation && !disposed;
          for (let attempt = 0; mine === generation && !disposed;) {
              try {
@@ -3136,8 +3158,21 @@ index 9d1418d89b7730a69771ee6dcabf0560d243a742..b2e694056e0bdc8b1c897969e559884a
 +                if (!live() || signal.aborted || endpoint?.closed) return;
 +                if (endpoint?.success && endpoint.pilot) {
 +                    let ack = 0, nonce, unmount, saveRun, unmountSave;
++                    let last;
++                    const refresh = state => {
++                        const key = JSON.stringify(state);
++                        if (last === key) return;
++                        last = key;
++                        const {runId, hop} = state || {};
++                        const entry = { state, request: () => {
++                            if (!live() || signal.aborted || pressure !== entry || !sameScope(scope, getScope()) || !state?.canRequest) return false;
++                            return command('fold-compact', { topic: target, cursor: endpoint.pilot, runId, hop });
++                        }};
++                        updatePressure(entry);
++                    };
++                    refresh(null);
 +                    const clear = () => { unmount?.(); unmount=nonce=undefined; };
-+                    const clean = () => { clear(); unmountSave?.(); unmountSave=saveRun=undefined; };
++                    const clean = () => { if (mine === generation) updatePressure(undefined); clear(); unmountSave?.(); unmountSave=saveRun=undefined; };
 +                    signal.addEventListener('abort',clean,{once:true});
 +                    try {
 +                        while (live() && !signal.aborted) {
@@ -3145,6 +3180,7 @@ index 9d1418d89b7730a69771ee6dcabf0560d243a742..b2e694056e0bdc8b1c897969e559884a
 +                            if (!live() || signal.aborted || result?.closed) return;
 +                            if (!result?.success) throw Error('Fold view lost');
 +                            if (!result.frame) continue;
++                            refresh(result.frame.foldPressure ?? null);
 +                            const ticket=result.frame.foldReview;
 +                            if (ticket?.nonce!==nonce) {
 +                                clear();
@@ -3178,6 +3214,122 @@ index 9d1418d89b7730a69771ee6dcabf0560d243a742..b2e694056e0bdc8b1c897969e559884a
                  if (!endpoint?.success) throw new Error(endpoint?.error || '聊天核心未启动');
                  const response = await fetch(endpoint.url, {
                      method: 'POST', signal,
+@@ -357,6 +479,7 @@ export function createChatCoreClient({
+     return {
+         watch,
+         command,
++        foldPressure: scope => sameScope(scope, watched) && !disposed ? pressure : undefined,
+         /** 订阅当前话题回复的实时事件，返回退订函数。别的话题的结局走主进程的 chat-core:finished。 */
+         onTurn(listener) {
+             turnListeners.add(listener);
+diff --git a/modules/renderer/composerContextPressure.js b/modules/renderer/composerContextPressure.js
+index e7256889799bc3ed3a7a982e3636bd7069a037ae..2dce9a2f96f8c801404f7df975cdf156e8c94ef1 100644
+--- a/modules/renderer/composerContextPressure.js
++++ b/modules/renderer/composerContextPressure.js
+@@ -393,7 +393,33 @@ export function computeContextPressureSnapshot({
+     };
+ }
+ 
++// Fold publishes one dispatched model input, not transcript size, draft or cumulative usage.
++function foldSnapshot(entry, item, topicId, pending) {
++    const p = entry?.state;
++    const totalTokens = p?.actual ?? p?.estimate ?? 0;
++    const limit = p?.limit ?? null;
++    const windowRatio = limit ? totalTokens / limit : null;
++    const compactionEnabled = Boolean(p?.enabled);
++    const remindTokens = limit ? Math.floor(limit * REMIND_RATIO) : null;
++    const autoCompactTokens = limit && compactionEnabled ? Math.floor(limit * AUTO_COMPACT_RATIO) : null;
++    const level = p ? resolvePressureLevel({hasConversation:true,totalTokens,limit,remindTokens,autoCompactTokens,compactionEnabled}) : 'idle';
++    const reason = !p ? '等待本话题的模型请求；不会改写聊天记录'
++        : !p.enabled ? '本轮未启用可逆归档，无法折叠工具回执'
++        : !p.active ? '本轮已结束，没有待整理的工具批次'
++        : p.manual === 'queued' ? '已申请，等待下次工具批次完成'
++        : pending ? '正在提交请求'
++        : !p.canRequest ? '暂无可折叠批次或已到续跳上限' : '';
++    return {fold:true, itemType:item.type, itemId:item.id, topicId, hasConversation:true,
++        totalTokens, limit, windowRatio, fillRatio:Math.min(1,windowRatio ?? 0), level,
++        levelLabel: p ? LEVEL_META[level].label : '待命', badgeText:p ? formatPressurePercent(windowRatio) : '--',
++        source: !p ? 'fold_idle' : p.actual == null ? 'fold_estimate' : 'provider_usage',
++        compactionEnabled, remindTokens, autoCompactTokens, isCompacting:p?.manual==='queued',
++        isStreaming:Boolean(p?.active), canCompact:!reason, compactDisabledReason:reason,
++        checkpointCount:p ? p.t1+p.t2 : 0, pressure:p, report:null};
++}
++
+ function buildButtonSummary(snapshot) {
++    if (snapshot.fold && !snapshot.pressure) return '上下文压力：折页待命（点击查看详情）';
+     if (!snapshot.hasConversation) {
+         return '上下文压力：未选择对话（点击查看详情）';
+     }
+@@ -519,6 +545,7 @@ export function mountComposerContextPressure({
+     getAttachments = () => [],
+     isCompactionBusy = () => false,
+     getCompactionBlockReason = () => '',
++    getFoldPressure = null,
+     onCompact = null,
+     watchConversationCurrent = null,
+     followConversationSelection = null,
+@@ -641,6 +668,24 @@ export function mountComposerContextPressure({
+             popover.autoTick.hidden = true;
+         }
+ 
++        popover.fixedVal.previousElementSibling.textContent = snapshot.fold ? '已折叠工具批次' : '固定底噪';
++        popover.historyVal.previousElementSibling.textContent = snapshot.fold ? '本轮 T1 / T2' : '有效历史';
++        if (snapshot.fold) {
++            const p = snapshot.pressure;
++            const status = {applied:'上次申请已生效', skipped:'未找到可安全缩短的旧批次', expired:'未再续跳，申请已结束'};
++            popover.budget.textContent = p ? (p.active ? '当前' : '最近') + '输入 · 第 ' + p.hop + ' 跳（不含草稿）' : '尚无请求读数';
++            if (!p) { popover.tokensEl.textContent = '—'; popover.percentEl.textContent = ''; }
++            popover.sourceVal.textContent = !p ? '待命' : p.actual == null ? '出站估算' : '上游实报';
++            popover.fixedVal.textContent = p ? String(p.folded) : '—';
++            popover.historyVal.textContent = p ? p.t1 + ' / ' + p.t2 : '—';
++            popover.thresholdVal.textContent = !p ? '—' : p.enabled ? formatTokenCount(snapshot.autoCompactTokens) : '未启用';
++            popover.extraNote.textContent = [status[p?.manual], snapshot.compactDisabledReason || '在下一次工具续跳前整理旧批次，保留最新回执'].filter(Boolean).join(' · ');
++            popover.extraNote.hidden = false;
++            popover.compactBtn.disabled = !snapshot.canCompact;
++            popover.compactBtn.title = snapshot.compactDisabledReason || '仅整理本轮旧工具批次，不额外请求模型';
++            popover.compactBtn.textContent = snapshot.isCompacting ? '等待续跳' : '申请压缩';
++            return;
++        }
+         popover.sourceVal.textContent = snapshot.source === 'checkpoint' ? '存档后估算'
+             : snapshot.source === 'provider_usage' ? '上游实报锚定' : '本地算法估算';
+         const cpHint = snapshot.checkpointCount > 0 ? ` · ${snapshot.checkpointCount} 压缩点` : '';
+@@ -704,7 +749,9 @@ export function mountComposerContextPressure({
+         for (const stream of liveStreams.values()) {
+             if (matchesLiveConversation(stream, selectedItem, topicId)) liveStream = stream;
+         }
+-        const snapshot = computeContextPressureSnapshot({
++        const entry = getFoldPressure?.();
++        const fold = selectedItem?.type === 'agent' && topicId && (entry || doc?.documentElement?.dataset?.vcpFoldMinimal === 'true');
++        const snapshot = fold ? foldSnapshot(entry, selectedItem, topicId, manualCompactRunning) : computeContextPressureSnapshot({
+             selectedItem,
+             topicId,
+             history: getHistory?.() || [],
+@@ -799,8 +846,12 @@ export function mountComposerContextPressure({
+     };
+ 
+     const onCompactClick = async () => {
+-        if (disposed || manualCompactRunning || typeof onCompact !== 'function') return;
++        if (disposed || manualCompactRunning) return;
++        const displayed = currentSnapshot;
++        const entry = getFoldPressure?.();
+         const snap = render();
++        if (displayed?.fold !== snap?.fold || (snap?.fold && displayed.pressure !== entry?.state)) return;
++        if (!snap?.fold && typeof onCompact !== 'function') return;
+         if (!snap?.canCompact) {
+             if (snap?.compactDisabledReason) notify?.(snap.compactDisabledReason, 'info');
+             return;
+@@ -808,7 +859,10 @@ export function mountComposerContextPressure({
+         manualCompactRunning = true;
+         render();
+         try {
+-            await onCompact();
++            if (snap.fold) {
++                const result = await entry.request();
++                if (!disposed && !result?.success && entry === getFoldPressure?.()) notify?.('当前批次已变化，请查看最新状态', 'info');
++            } else await onCompact();
+         } catch (error) {
+             const detail = error?.message || '未知错误';
+             notify?.(detail.startsWith('上下文压缩失败') ? detail : `上下文压缩失败：${detail}`, 'error');
 diff --git a/modules/renderer/chatCoreFinishEffects.js b/modules/renderer/chatCoreFinishEffects.js
 index 49b7b57699f711d744cb9150dc1ec9e33ba6986d..4e359c00937336963713cad57dd358994907539d 100644
 --- a/modules/renderer/chatCoreFinishEffects.js
@@ -4985,7 +5137,7 @@ index 4f5879965fc982e08519e60a7ab5118645b186df..c912f6e516750c893835d15a131a74cd
  
  /** 群成员的一次请求只进调用记录（旧行为）：不观察心情，参数只记这三项。 */
 diff --git a/modules/services/chatCoreHost.js b/modules/services/chatCoreHost.js
-index a50ab3227882a6bfcc09498c18d9df1652165216..dbfde80b1b1e0bf708df9d1cf6f8c9f951c0f998 100644
+index a50ab3227882a6bfcc09498c18d9df1652165216..7f0dd651a42ec96a7ad65079fe8fa7aff2066828 100644
 --- a/modules/services/chatCoreHost.js
 +++ b/modules/services/chatCoreHost.js
 @@ -19,6 +19,7 @@ const SUBMIT_RETRY_MS = [500, 1000, 2000, 5000, 10000, 15000, 30000, 30000];
@@ -5042,7 +5194,7 @@ index a50ab3227882a6bfcc09498c18d9df1652165216..dbfde80b1b1e0bf708df9d1cf6f8c9f9
 -        (isMain(event) ? COMMANDS : AUX_COMMANDS).has(name) ? command(name, body) : { success: false, error: '未知命令' }
 +        name==='fold-experience' ? { success: !!(isMain(event) && foldHost?.experienceModels &&
 +            foldHost.trusted(event) && body?.topic?.ownerType==='agent' && foldHost.classify(body.topic)==='pilot') } :
-+        (name==='fold-review' || name==='fold-retry-save'
++        (name==='fold-compact' || name==='fold-review' || name==='fold-retry-save'
 +            ? isMain(event) && foldHost?.classify(body?.topic)==='pilot'
 +            : (isMain(event) ? COMMANDS : AUX_COMMANDS).has(name))
 +            ? (foldHost && !(isAux(event) && !isMain(event) && foldHost.allowOriginalAux?.(body?.topic))
@@ -7970,7 +8122,7 @@ index 2d02422724f00474402706a3439311a778c2447e..13048ad4af9d57458904f7bdd28c0c25
 +
  console.log('[Preload][chat] loaded');
 diff --git a/renderer.js b/renderer.js
-index 44baf10c121b2343fd6580373ef182ff36c47ca3..d639573df61c18c2a94172917d3e34330e26c3e5 100755
+index 44baf10c121b2343fd6580373ef182ff36c47ca3..4fe2230817988cf4e35ec4f38af717b6006f4ee2 100755
 --- a/renderer.js
 +++ b/renderer.js
 @@ -9,7 +9,6 @@ import { createOwnedPreloadSubscription } from './modules/renderer/ownedPreloadS
@@ -7990,7 +8142,15 @@ index 44baf10c121b2343fd6580373ef182ff36c47ca3..d639573df61c18c2a94172917d3e3433
  import { createChatCoreFinishEffects } from './modules/renderer/chatCoreFinishEffects.js';
  import { isSideChatChildTopicId } from './modules/chat/sideChatSessionService.js';
  import { createConversationTurnNavigator } from './modules/ui-system/conversation-turn-navigator.js';
-@@ -1913,7 +1912,7 @@ mainChatSettingsPresentationOwner.configureStartup({
+@@ -1470,6 +1469,7 @@ mainChatSettingsPresentationOwner.configureStartup({
+         getAttachments: mainChatAttachmentOwner.get,
+         isCompactionBusy: () => chatManager?.isContextCompacting?.() === true,
+         getCompactionBlockReason: () => chatManager?.getContextCompactionBlockReason?.(),
++        getFoldPressure: () => chatCoreClient?.foldPressure?.(currentChatScope()),
+         onCompact: () => chatManager?.compactContext?.(),
+         watchConversationCurrent,
+         followConversationSelection: callback => followConversationSelection(chatManager, callback),
+@@ -1913,7 +1913,7 @@ mainChatSettingsPresentationOwner.configureStartup({
              onChange: state => {
                  const notice = describeCoreNotice(state);
                  admissionQueueView.setNotice(notice && { ...notice, onAction: () => chatCoreStatus.retry() });
@@ -7999,7 +8159,15 @@ index 44baf10c121b2343fd6580373ef182ff36c47ca3..d639573df61c18c2a94172917d3e3433
              },
          });
          chatManager.setSendGate(chatCoreStatus.sendRefusal);
-@@ -2270,31 +2269,7 @@ mainChatSettingsPresentationOwner.configureStartup({
+@@ -1971,6 +1971,7 @@ mainChatSettingsPresentationOwner.configureStartup({
+                 if (!isSideChatChildTopicId(event.context?.topicId)) window.itemListManager?.consumeStreamActivityEvent?.(event);
+             },
+             onChange: () => mainChatSendOwner.update(),
++            onPressure: () => composerContextPressureController?.refresh?.(),
+             onRound: (scope, round) => window.GroupRenderer?.showRound?.(scope, round),
+         });
+         // 回复结束后窗口只刷新显示：表情、话题条数与上下文读数。命名、通知、心流锁在主进程。
+@@ -2270,31 +2271,7 @@ mainChatSettingsPresentationOwner.configureStartup({
      // 到这里侧栏页签、话题列表等都已接好才公开：外部（验收脚本、插件）把它当作“窗口启动完成”的标志。
      window.chatCoreClient = chatCoreClient;
  

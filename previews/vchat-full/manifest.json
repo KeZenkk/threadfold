@@ -1,8 +1,8 @@
 {
   "vcpchat": "41464eb6f93c362f196367b6f45b69873e896d40",
   "threadfold": "fde31ef977d9ccbcc0d69db8e29f451afd8137cc",
-  "tree": "5946e4e6b702b5809fc4e976362de84cef43503f",
-  "patchSha256": "1728ef046c3cde109f3164790bed484cd2624d80d9a76378c5b61c4b9de03a60",
+  "tree": "f2148e084b2bd2ac4b6627a2c4754834f15ff3a1",
+  "patchSha256": "5427ed9296b915179243dcb31a8a961dce1bb701c1e288eee25f187ff9cb9977",
   "removed": [
     "Agenttaskmodules/task.css",
     "Agenttaskmodules/task.html",
@@ -93,7 +93,7 @@
     "DeskPetmodules/wake-capture.js",
     "DeskPetmodules/wake-preload.js",
     "Desktopmodules/README.md",
-    "Desktopmodules/VCPdesktop\u4ecb\u7ecd\u6587\u6863.md",
+    "Desktopmodules/VCPdesktop介绍文档.md",
     "Desktopmodules/api/desktopMetrics.js",
     "Desktopmodules/api/ipcBridge.js",
     "Desktopmodules/api/vcpProxy.js",
@@ -140,9 +140,9 @@
     "Desktopmodules/ui/livingIcons.js",
     "Desktopmodules/ui/saveModal.js",
     "Desktopmodules/ui/sidebar.js",
-    "Desktopmodules/\u6302\u4ef6\u8fd0\u884c\u65f6\u4e0e\u8fdc\u63a7\u53c2\u8003.md",
-    "Desktopmodules/\u63d0\u793a\u8bcd\u793a\u4f8b.md",
-    "Desktopmodules/\u684c\u9762\u56fe\u6807\u4e0e\u542f\u52a8API\u6307\u5357.md",
+    "Desktopmodules/挂件运行时与远控参考.md",
+    "Desktopmodules/提示词示例.md",
+    "Desktopmodules/桌面图标与启动API指南.md",
     "Dicemodules/assets/dice-box/ammo/ammo.wasm.wasm",
     "Dicemodules/assets/dice-box/sounds/dicehit/dicehit_coin1.mp3",
     "Dicemodules/assets/dice-box/sounds/dicehit/dicehit_coin2.mp3",
@@ -1154,7 +1154,7 @@
     "VCPHumanToolBox/renderer_modules/workflow-lens.js",
     "VCPHumanToolBox/renderer_modules/workflow-panel.js",
     "VCPHumanToolBox/style.css",
-    "VCP\u540c\u6b65\u5f02\u6b65\u63d2\u4ef6\u5f00\u53d1\u624b\u518c.md",
+    "VCP同步异步插件开发手册.md",
     "VchatManager/CONSISTENCY_CHECK_README.md",
     "VchatManager/FEATURE_SUMMARY.md",
     "VchatManager/consistency-checker.js",
@@ -1203,14 +1203,14 @@
     "apps/bootstrap-installer/tsconfig.node.json",
     "apps/bootstrap-installer/vite.config.ts",
     "audio_engine/.env",
-    "audio_engine/IRPreset/ADX5000\u9884\u8bbe.wav",
-    "audio_engine/IRPreset/\u97f3\u9891IR\u8109\u51b2\u9884\u8bbe\u653e\u5728\u8fd9.txt",
+    "audio_engine/IRPreset/ADX5000预设.wav",
+    "audio_engine/IRPreset/音频IR脉冲预设放在这.txt",
     "audio_engine/audio_server",
     "audio_engine/audio_server.exe",
     "audio_engine/audio_server.old.soxR.exe",
     "audio_engine/audio_server_rubato.exe",
     "audio_engine/audio_server_rubato_dsp.exe",
-    "audio_engine/audio_server_x86\u517c\u5bb9\u7248.exe",
+    "audio_engine/audio_server_x86兼容版.exe",
     "bootstrap/recovery-main.cjs",
     "bootstrap/recovery-preload.cjs",
     "bootstrap/recovery-renderer.js",
@@ -1218,8 +1218,8 @@
     "bootstrap/recovery.html",
     "check_theme_wallpapers.bat",
     "docs/CDS_STARTUP_RECOVERY_PLAN.md",
-    "docs/HTML-JS-CSS-EXE\u6587\u4ef6\u5206\u5e03.md",
-    "docs/JEV\u667a\u80fd\u7fa4\u804a\u65bd\u5de5\u56fe.md",
+    "docs/HTML-JS-CSS-EXE文件分布.md",
+    "docs/JEV智能群聊施工图.md",
     "docs/MAIN_CHAT_VOICE_COMPOSER_ARCHITECTURE.md",
     "docs/PROJECTFORGE_RUST_SERVICE_PLAN.md",
     "docs/SIDE_PANE_ARCHITECTURE.md",
@@ -1267,7 +1267,7 @@
     "docs/deskpet/hover-session-card-20261009.md",
     "docs/deskpet/integration-20261011.md",
     "docs/global-settings-section-ownership.md",
-    "docs/jev\u8c03\u7528\u6587\u6863.md",
+    "docs/jev调用文档.md",
     "docs/katex-history-rendering.md",
     "docs/local-sovits-tts-server-compatibility.md",
     "docs/main-chat-operation-sequence-testing.md",
@@ -1329,7 +1329,7 @@
     "launchers/VCPChat-Launcher.vbs",
     "launchers/VCPChat-Setup.command",
     "migration/migrateAvatars.js",
-    "migration/\u5934\u50cf\u8fc1\u79fb\u811a\u672creadme.md",
+    "migration/头像迁移脚本readme.md",
     "modules/SovitsTTS.js",
     "modules/agentMood.js",
     "modules/assistant/assistant-rust-adapter.js",
@@ -1587,7 +1587,7 @@
     "rust_assistant_engine/ui/assistant.js",
     "rust_audio_engine/Cargo.lock",
     "rust_audio_engine/Cargo.toml",
-    "rust_audio_engine/README - \u526f\u672c.md",
+    "rust_audio_engine/README - 副本.md",
     "rust_audio_engine/build-runtime.js",
     "rust_audio_engine/build.rs",
     "rust_audio_engine/examples/gapless_probe.rs",
@@ -1887,7 +1887,7 @@
     "scripts/vcpui-production-consumers.json",
     "scripts/verify-cds-startup.cjs",
     "scripts/write-chat-evidence-manifest.mjs",
-    "scripts/\u68c0\u67e5\u4e3b\u9898\u58c1\u7eb8.ps1",
+    "scripts/检查主题壁纸.ps1",
     "sovits5cppmanager/README.md",
     "sovits5cppmanager/app.js",
     "sovits5cppmanager/index.html",
@@ -3409,10 +3409,10 @@
     "vendor/live2d/untitled-pixi-live2d-engine.LICENSE",
     "vendor/live2d/untitled-pixi-live2d-engine.cubism.min.js",
     "vendor/three.module.js",
-    "\u542f\u52a8\u5168\u90e8.vbs",
-    "\u6253\u5f00indextts\u7ba1\u7406\u9875_\u542f\u52a8\u670d\u52a1\u5668.bat",
-    "\u751f\u6210\u7a0b\u5e8f\u76ee\u5f55.bat",
-    "\u7f16\u8bd1\u5e76\u90e8\u7f72\u97f3\u9891\u5f15\u64ce.bat"
+    "启动全部.vbs",
+    "打开indextts管理页_启动服务器.bat",
+    "生成程序目录.bat",
+    "编译并部署音频引擎.bat"
   ],
   "changes": [
     {
@@ -3461,9 +3461,19 @@
       "sha256": "cdb78c96c6c9382a7365538e92f11fb8b07c349f0af9f5084116a27e51e17ad6"
     },
     {
+      "path": "modules/fold/archive-grant.mjs",
+      "baseBlob": null,
+      "sha256": "286680341ab7f9ef622cb62facf0ccfd9b7d7a6279c94c3f9ced9fb2972287b8"
+    },
+    {
       "path": "modules/fold/fold-desktop.cjs",
       "baseBlob": null,
       "sha256": "7ce2dbad4067ae189afe6de8e63ab5465733d65675fb751b2385cde3605aa92b"
+    },
+    {
+      "path": "modules/fold/forge-host.mjs",
+      "baseBlob": null,
+      "sha256": "5e53c53c7e1c312f97c7fa3627146377bb434639423411df9f50f612978817b7"
     },
     {
       "path": "modules/fold/helium-chat.cjs",
@@ -3533,7 +3543,7 @@
     {
       "path": "modules/fold/native/desktop-provider.mjs",
       "baseBlob": null,
-      "sha256": "bf6bc89bd0072ebbd922a4057020653a1db78a2a7aa7d8d1f92ded6c181442ae"
+      "sha256": "6f55981dfe371a0380f2173ac06d33fc1bc15785a6c56eac1c7572007d4d2013"
     },
     {
       "path": "modules/fold/native/desktop-tools.mjs",
@@ -3553,7 +3563,7 @@
     {
       "path": "modules/fold/native/finish.mjs",
       "baseBlob": null,
-      "sha256": "94c57942e892c6a4e7fd2a92abb879a5dfb7cea376704c7e59c0c0c7aedc5db8"
+      "sha256": "9164d81cef21f6309a7bd37f422ab2bb9535e7dcb2c402d834e46780e2398827"
     },
     {
       "path": "modules/fold/native/fixture-abilities.mjs",
@@ -3569,6 +3579,26 @@
       "path": "modules/fold/native/fixture-evidence.mjs",
       "baseBlob": null,
       "sha256": "74d52f00c05f60674675e6f5bda07f39068e11b784e5464a9d6e570c35e45273"
+    },
+    {
+      "path": "modules/fold/native/forge-client.mjs",
+      "baseBlob": null,
+      "sha256": "2c8129e06d1b76ed316c4f2f7f647bbbaa7ab9455f8252a132ee6c81ab956503"
+    },
+    {
+      "path": "modules/fold/native/forge-contract.mjs",
+      "baseBlob": null,
+      "sha256": "a11b87537e039c60d4ab008a622964a07e78f0b10465cc120c1dd003add1c771"
+    },
+    {
+      "path": "modules/fold/native/forge-dispatch.mjs",
+      "baseBlob": null,
+      "sha256": "49db9e40fd05a77a6418836240254961ed917fcc656afb484dd7c421e2a71470"
+    },
+    {
+      "path": "modules/fold/native/forge-run.mjs",
+      "baseBlob": null,
+      "sha256": "b1e5f8eace10ba4579b330c93e6c8cf0066fd1173131ee24e56b0a6e768ce994"
     },
     {
       "path": "modules/fold/native/helium-bootstrap.cjs",
@@ -3628,12 +3658,12 @@
     {
       "path": "modules/fold/native/model-access.mjs",
       "baseBlob": null,
-      "sha256": "73962e4c30819f11e4fd6aa033cb7113e77fcebb8b88d487ae23eb663f650675"
+      "sha256": "7c898edb5a972b40063419a9aa1e08a72e5e8c8786c4ac6551ca06e1af55dd82"
     },
     {
       "path": "modules/fold/native/model-keys.mjs",
       "baseBlob": null,
-      "sha256": "4ec0c3765daa0ccd7ba2c6c8cb0b156f5f82b3030e1696661c9b2b8b9c10b81c"
+      "sha256": "b923d42f56c753ad378fb845f78605688addc91a246452c350b52d4407869d99"
     },
     {
       "path": "modules/fold/native/model-settings.mjs",
@@ -3653,7 +3683,7 @@
     {
       "path": "modules/fold/native/project-view.mjs",
       "baseBlob": null,
-      "sha256": "a320732f8145607cb4c32ab7498b6935622948c8209d61d887f4795024d1a25a"
+      "sha256": "2aba8a26a2604d39ac967189ad7e8c80dd5478e19d6d4959f7067ae258b0b413"
     },
     {
       "path": "modules/fold/native/restore-watch.cjs",
@@ -3661,9 +3691,14 @@
       "sha256": "968f118d0fb7d28a8b78342686af88fe3dca80b4c4e28f51a90e20aad6cda5bb"
     },
     {
+      "path": "modules/fold/native/river.mjs",
+      "baseBlob": null,
+      "sha256": "34351d3b2aef8906a5792e5fdfa35afd4240fc527db6035fa8496d0e581403f9"
+    },
+    {
       "path": "modules/fold/native/router.mjs",
       "baseBlob": null,
-      "sha256": "4a2ce580e5db864dac4a61f0687e2dbc3cd1d8210b1a9075028e071f12e3afcc"
+      "sha256": "81e15ff784f9f5c54a4b8b0ce0b85ded454f0753b9790db54413ef937785e5c4"
     },
     {
       "path": "modules/fold/native/sample-reader.mjs",
@@ -3683,7 +3718,7 @@
     {
       "path": "modules/fold/native/session-port.mjs",
       "baseBlob": null,
-      "sha256": "2db2d4cd833264bec72c060d0e4b329d706dc111839a3797b881649cb2ef5265"
+      "sha256": "a754eb9206e085bd2151313203776a2896cbed37a57f3b0642c991847d9e5f2e"
     },
     {
       "path": "modules/fold/native/start.mjs",
@@ -3701,19 +3736,34 @@
       "sha256": "ab22998e7c9a6a0d3773e4fb4b379b2d0fd94aa642604a9a58b29fa81659b419"
     },
     {
+      "path": "modules/fold/river-grant.cjs",
+      "baseBlob": null,
+      "sha256": "7fa3e78157fd037f6f38253ef8f254d61550e584fa921530027620e795ba2320"
+    },
+    {
       "path": "modules/fold/runtime/agent.mjs",
       "baseBlob": null,
-      "sha256": "20a451aac01af3ab766808f38f800283ccfa53dfa7216dee4692a4d55fb52918"
+      "sha256": "2d470d68e2759cff6a2965afb094dfbe4a0ea4ed4a6fcdc30a9b5b2d480d3f92"
+    },
+    {
+      "path": "modules/fold/runtime/archive.mjs",
+      "baseBlob": null,
+      "sha256": "19fcf6993e95d11c9cf469999cf5a96c90ba8c5d1f90b995479ca6526e783a92"
     },
     {
       "path": "modules/fold/runtime/chat-provider.mjs",
       "baseBlob": null,
-      "sha256": "107579e7cc833da0cf111e5e2e0644c29021b6b0f3d7cce942943dbf81dfbac0"
+      "sha256": "7893aabe8b52518d582384f9ad4b79a69cd3a574df312b7145e47d1b9c92785a"
+    },
+    {
+      "path": "modules/fold/runtime/compact.mjs",
+      "baseBlob": null,
+      "sha256": "e0fffd6e4c6ae0242090381e2595079353131626a1dd111e57e891fa382a2c12"
     },
     {
       "path": "modules/fold/runtime/context.mjs",
       "baseBlob": null,
-      "sha256": "ed44e031973d4fc6b895d16ea5713955cba60f2d8956f46402966c7e5550bd4a"
+      "sha256": "ed71ee6e08b18c265db622368a6076235b76f85e0ceaa33013fe58e4403b3c64"
     },
     {
       "path": "modules/fold/runtime/experience-tools.mjs",
@@ -3733,7 +3783,7 @@
     {
       "path": "modules/fold/runtime/history.mjs",
       "baseBlob": null,
-      "sha256": "9ffc34f1edd7ddaaa7d6a77f51c2e1840dddbec2444aabe1d7b507a15d0d93a7"
+      "sha256": "22b330c251d437b3f6b7879fab8c708dd15ee92982f763a279afc4b2878cf3c0"
     },
     {
       "path": "modules/fold/runtime/ink.mjs",
@@ -3773,22 +3823,32 @@
     {
       "path": "modules/fold/runtime/run-tools.mjs",
       "baseBlob": null,
-      "sha256": "1fc8d486811184cc0c95e21c3b2428437a30d3e20204a58ebb742aac0c12a434"
+      "sha256": "62e85cddeee719b9a236d73dd0dbd09778e7e9400994c2462d8cb03a9fa125bc"
     },
     {
       "path": "modules/fold/runtime/session.mjs",
       "baseBlob": null,
-      "sha256": "f2098964477b4642be79a31f42b778a6bd292f11f08e1593af365b50b51587db"
+      "sha256": "f8c5f126499eb7e06c256d4b0fe14687825e590ca543dfedb0079f9ca2535708"
     },
     {
       "path": "modules/fold/runtime/tool-cards.mjs",
       "baseBlob": null,
-      "sha256": "e50f9a82cf11bec43fa5cdb228a6dea52e77eb1f040b590cd941713809d384c3"
+      "sha256": "8a1f6719208844bb3f9ed8cba607f746ce09bf3c981e0a7bc8015db4f1c91530"
     },
     {
       "path": "modules/fold/runtime/topic-sessions.mjs",
       "baseBlob": null,
       "sha256": "5af78374f193e04854631a6881579d192cb6f97764b76b7d029e0558c93b3299"
+    },
+    {
+      "path": "modules/fold/test/archive.test.mjs",
+      "baseBlob": null,
+      "sha256": "bbbd728fa39bfc0dba0b93d56405057c9f50fa83b2639632f30627bbcc3280d1"
+    },
+    {
+      "path": "modules/fold/test/compact.test.mjs",
+      "baseBlob": null,
+      "sha256": "a0d64fa4f132f79164cdbf8d47c59ce04536ef35723acc3f2e627e079f505aea"
     },
     {
       "path": "modules/fold/test/fixtures/helium.mjs",
@@ -3806,9 +3866,24 @@
       "sha256": "bdfbc905ef819fa27fafce81ec0f6a7b6b29456a7c3127d78c4d067ae7c575bf"
     },
     {
+      "path": "modules/fold/test/forge-host.test.mjs",
+      "baseBlob": null,
+      "sha256": "ccc8f3336865ece47c9296ea6386862def2ac45414a1ba05265775bbcc1df910"
+    },
+    {
       "path": "modules/fold/test/integration/daily-index.mjs",
       "baseBlob": null,
       "sha256": "b12c88e01a06e1ca9715f73dc2d26d54518cee7642f77ec311cda2cb85e855fd"
+    },
+    {
+      "path": "modules/fold/test/integration/forge-real.mjs",
+      "baseBlob": null,
+      "sha256": "9a5c6cbf6197e43d93e2c8f41512bcdbcb4ef865f9fa00e367645ed9dbf83305"
+    },
+    {
+      "path": "modules/fold/test/integration/forge-river.mjs",
+      "baseBlob": null,
+      "sha256": "9d9500e4d4049c36a178c3d8bce6e01b178f9b9f34f7201fb83934e7ffa09c7b"
     },
     {
       "path": "modules/fold/test/integration/helium-electron.cjs",
@@ -3936,6 +4011,11 @@
       "sha256": "dd0f698557de76b6cf3e75890fa7ae6ec76923a82ce5363b2e310eca66fa8750"
     },
     {
+      "path": "modules/fold/test/native-river.test.mjs",
+      "baseBlob": null,
+      "sha256": "457f692be8ce07b8d5b1436f51b3685b2964c60cd0be4d6a24b16708dccd5caf"
+    },
+    {
       "path": "modules/fold/test/native-router.test.mjs",
       "baseBlob": null,
       "sha256": "bb4a03cb4dd56e1b6be78bb7578c8cd26e95b053d010a26647290e33c8d47acb"
@@ -4003,7 +4083,7 @@
     {
       "path": "modules/renderer/chatCoreClient.js",
       "baseBlob": "9d1418d89b7730a69771ee6dcabf0560d243a742",
-      "sha256": "f30326174db50266dbaf132e87ae27de86fce67c5c2c28ed47dc056865d75221"
+      "sha256": "ea531bebf03e67595486032f9b55b28da603ea5b4743b54eb93491b29269488f"
     },
     {
       "path": "modules/renderer/chatCoreFinishEffects.js",
@@ -4014,6 +4094,11 @@
       "path": "modules/renderer/chatCoreStatus.js",
       "baseBlob": "672cea9bdba054beebb95cbdfc28d44bc39005b0",
       "sha256": "6ff8ae74f381d1ec69f6fc0cdfbfdaa2e149b8ae3dd69cb9084c6426d6cfbc7c"
+    },
+    {
+      "path": "modules/renderer/composerContextPressure.js",
+      "baseBlob": "e7256889799bc3ed3a7a982e3636bd7069a037ae",
+      "sha256": "b312efa81543c305188af84f9001c671dc2fd4e9835bffa9b82346027e35eccc"
     },
     {
       "path": "modules/renderer/contentProcessor.js",
@@ -4118,7 +4203,7 @@
     {
       "path": "modules/services/chatCoreHost.js",
       "baseBlob": "a50ab3227882a6bfcc09498c18d9df1652165216",
-      "sha256": "d7cbc2f2460c87751c11e5f7ab51e524d6573f5c7a1ab83bbabe7b4e9c5429b1"
+      "sha256": "f7e184265494c20b18d49a199ba16b25c8603f63ff890d42485518bdfc982193"
     },
     {
       "path": "modules/services/chatCoreMaterials.js",
@@ -4298,7 +4383,7 @@
     {
       "path": "renderer.js",
       "baseBlob": "44baf10c121b2343fd6580373ef182ff36c47ca3",
-      "sha256": "ca2b126ac148812a9e2604d9912339bf0ebbc5247b8a018aa5132fbe1e395ac8"
+      "sha256": "4e5c4059795c0b87ebe6608557c32e7e1801078032ca28795d83fce28713b597"
     },
     {
       "path": "rust_chat_data_service/src/config.rs",

@@ -6,7 +6,11 @@ import { isModelId } from '../runtime/model-profile.mjs';
 import { requestPolicy } from '../runtime/request-adapter.mjs';
 import { deny, digest } from './model-access.mjs';
 import { createModelKeyStore } from './model-keys.mjs';
+import {archiveGrant} from '../archive-grant.mjs';
+import {loadForge} from './forge-client.mjs';
+import {openForgeRun} from './forge-run.mjs';
 import { buildDesktopToolReaders } from './desktop-tools.mjs';
+import { loadRiver } from './river.mjs';
 
 const require = createRequire(import.meta.url);
 
@@ -17,32 +21,6 @@ function resolveSafeStorage(override) {
   } catch {
     return null;
   }
-}
-
-function createDesktopFoldEvidence() {
-  return Object.freeze({
-    begin(runId) {
-      const summaries = new Map();
-      return {
-        thresholdBytes: 1200,
-        observe(call, text) {
-          const raw = typeof text === 'string' ? text : '';
-          const firstLine = raw.split(/\r?\n/)[0]?.slice(0, 120) || 'ok';
-          summaries.set(call.id, `${call.name}: ${firstLine} (${Buffer.byteLength(raw)}B)`);
-        },
-        resolve(group) {
-          if (group?.runId !== runId || !Array.isArray(group?.callIds) || !group.callIds.length) return undefined;
-          const parts = group.callIds.map(id => summaries.get(id)).filter(Boolean);
-          if (parts.length !== group.callIds.length) return undefined;
-          return {
-            version: 'desktop-fold-v1',
-            settled: false,
-            summary: `[前序工具结果已折叠: ${parts.join(' | ')}]`,
-          };
-        },
-      };
-    },
-  });
 }
 
 export async function desktopProvider(root, options = {}) {
@@ -91,9 +69,12 @@ export async function desktopProvider(root, options = {}) {
         async select({ address, model, system }) {
           const baseUrl = keyStore.normalizeOriginToBaseUrl(address);
           if (!baseUrl || !isModelId(model)) deny();
-          const [storedKey, braveKey] = await Promise.all([
+          const [storedKey, braveKey, river, forge, archive] = await Promise.all([
             keyStore.loadByBaseUrl(baseUrl),
             keyStore.loadToolKey('brave-search'),
+            loadRiver(root, safeStorage, topic.ownerId, {baseUrl, model, system}),
+            loadForge(root,topic,{baseUrl,model,system}),
+            archiveGrant(root,topic),
           ]);
           activeBraveKey = braveKey;
           if (!storedKey || model.includes(storedKey) || (typeof system === 'string' && system.includes(storedKey))) {
@@ -104,14 +85,14 @@ export async function desktopProvider(root, options = {}) {
             origin,
             key: storedKey,
             models: [model],
-            keyStamp: digest([origin, storedKey]),
+            river,
+            forge, archive,
+            keyStamp: digest([origin, storedKey, ...(river ? [river.stamp] : []), ...(forge?['forge',forge.stamp]:[])]),
             protocol,
           };
         },
-        capabilities() {
-          const evidence = createDesktopFoldEvidence();
+        capabilities(_config, _system, river, forge, archive) {
           return {
-            evidence,
             bind(_profile, basePrompt) {
               const { readers, recallOptional } = buildDesktopToolReaders({
                 braveKey: activeBraveKey,
@@ -124,7 +105,16 @@ export async function desktopProvider(root, options = {}) {
                 prompt: {
                   signal: basePrompt?.signal,
                   project: basePrompt?.project,
-                  async snapshot(signal, user, activity) {
+                  archive,
+                  historyPairs: river?.historyPairs,
+                  openProject: forge ? (runId,signal,todo)=>openForgeRun(forge,_profile,runId,signal,todo) : undefined,
+                  async snapshot(signal, user, activity, history) {
+                    if (river) {
+                      await _profile.checkSelection();
+                      signal.throwIfAborted();
+                      activity?.('正在读取角色与浪潮记忆');
+                      return river.snapshot(signal, user, history, !!forge);
+                    }
                     const base = (await basePrompt?.snapshot?.(signal, user, activity)) ?? {};
                     const recalled = await recallOptional(user, signal).catch(() => '');
                     signal.throwIfAborted();
@@ -136,7 +126,7 @@ export async function desktopProvider(root, options = {}) {
                 packs: [{
                   id: 'desktop-native',
                   version: '1',
-                  manual: 'Threadfold standalone native tools.',
+                  manual: '折页原生日常工具：calculator（四则运算）、current_time（宿主当前 UTC 时间）、web_fetch（读取公网 HTTPS 网页）、web_search（公网搜索，配置密钥后可用）、read_note（列出/读取授权本地笔记）、memory_search（关键词检索授权本地笔记）。均走原生 FC，不要输出文本工具标记。',
                   loaded: true,
                   readers,
                 }],

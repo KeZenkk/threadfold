@@ -194,6 +194,10 @@ export async function openPilotPort(root, loopbackPort, { historyFactory = openH
         if(!await prepare(owner.hasIntent(parsed.message.id)||session.mailbox().queue.length>0) || closing || revoked) return reject('FORBIDDEN');
         return admit(parsed);
       }
+      if(name==='fold-compact'){
+        if(revoked||Object.keys(body).length!==4||!view.isCurrent(body.cursor)||!isId(body.runId)||!Number.isSafeInteger(body.hop))return reject('STALE_VIEW');
+        return session.compact(body.runId,body.hop)?{success:true}:reject('NOT_AVAILABLE');
+      }
       if (name==='fold-retry-save') {
         if (Object.keys(body).length!==3 || !isId(body.runId) || !view.isCurrent(body.cursor) || session.activeRunId!==body.runId) return reject('STALE_VIEW');
         return await session.retry(body.runId) ? {success:true} : reject('NOT_SAVED');
@@ -317,6 +321,7 @@ export async function openPilotPort(root, loopbackPort, { historyFactory = openH
     return { command, deliver:body=>command('submit',body,true), registerFile:record=>serialize(()=>registerFile(record)), drain, classify, revokeContinuity, attachFinish, activityChanged:()=>view.dirty(), replaceRows: (...args) => serialize(()=>replaceRows(...args)), subscribe: view.subscribe,
       async pull(key,ack) {
         const frame=await view.pull(key,ack);
+        if(frame&&!closing)frame.foldPressure=revoked?null:session.pressure??null;
         const ticket=selection?.review?.ticket;
         if (frame && ticket && !closing && !revoked && ticket.runId===session.activeRunId) frame.foldReview=structuredClone(ticket);
         return frame;

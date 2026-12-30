@@ -114,7 +114,7 @@ async function installOne({host,router,dataRoot,dir,agentConfigManager,recorder,
           if (total?.input!=null && total.output!=null) call.chunk({usage:{prompt_tokens:total.input,
             completion_tokens:total.output,...(total.cacheRead==null?{}:{prompt_tokens_details:{cached_tokens:total.cacheRead}})}});
           call.finish({aborted:phase==='cancelled'||phase==='retracted',
-            error:phase==='failed'?{name:'Error',message:'FOLD_FAILED'}:null});
+            error:phase==='failed'?{name:'Error',message:event.failure ?? 'FOLD_FAILED'}:null});
         } catch(error) { report('trajectory',error); }
       }
       finish.setViewing(viewing());

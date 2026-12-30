@@ -1,3 +1,5 @@
+import {openJournal} from './archive.mjs';
+import {compactor,pressureMeter} from './compact.mjs';
 import { runAgentLoop } from '@earendil-works/pi-agent-core';
 import { pendingTurn, project } from './context.mjs';
 import { offlineProvider } from './provider.mjs';
@@ -36,23 +38,50 @@ export function createResponder(profile, prompt, onReport, abilities = [], fold,
       }
     }
     signal.addEventListener('abort', clear, { once: true });
-    let transport, projection, meter, toolRun;
+    let transport, projection, meter, toolRun, todo;
     let outcome = 'failed';
     try {
-      const user=pendingTurn(input.history,input.runId).user;
-      let snapshot = await prompt?.snapshot(signal,user,activity);
+      const pending=pendingTurn(input.history,input.runId);
+      const user=pending.user;
+      let pairs;
+      if (prompt?.historyPairs !== undefined) {
+        // TopicModel has already filtered out runs outside the current grant.
+        const count=prompt.historyPairs;
+        if (pending.background || !Number.isInteger(count) || count<0 || count>8) throw Error('FORBIDDEN');
+        pairs=[];
+        for (let i=input.history.turns.length-2; i>=0 && pairs.length<count; i--) {
+          const turn=input.history.turns[i];
+          if (turn.status==='completed' && !turn.background && !turn.userRemoved && turn.user?.trim() && turn.assistant?.trim()) {
+            pairs.unshift({user:turn.user, assistant:turn.assistant});
+          }
+        }
+      }
+      if (pending.background && prompt?.openProject) throw Error('FORBIDDEN');
+      let snapshot = await prompt?.snapshot(signal,user,activity,pairs);
+      todo=snapshot?.todo;
+      const extension=prompt?.openProject?.(input.runId,signal,todo);
       const discovered=await prompt?.discover?.(signal,user,input.runId,activity);
       if(discovered?.optional) snapshot={...snapshot,optional:discovered.optional};
       if (signal.aborted) throw new Error(input.signal.aborted ? 'ABORTED' : 'FORBIDDEN');
-      const allowed=discovered ? bindAbilities(discovered.packs,profile) : catalog;
+      const journal=prompt?.archive && input.archive && !pending.background && !pending.images
+        ? openJournal(input.archive,prompt.archive,input.history.turns) : null;
+      const packs=extension?[...abilities,extension.pack]:abilities;
+      const allowed=journal||extension ? bindAbilities(journal ? [...packs,{id:'archive',version:'1',manual:journal.reader.description,loaded:true,readers:[journal.reader]}] : packs,profile) : discovered ? bindAbilities(discovered.packs,profile) : catalog;
       const policy=discovered?.fold ?? (fold?.begin ? fold.begin(input.runId) : fold);
-      toolRun = allowed.size ? createToolRun(allowed,profile,input.runId,policy,fixedTools,prompt?.services?.limits) : null;
+      const compact=journal && compactor(journal,profile.config.contextWindow);
+      const pressure=profile.desktop && input.observePressure && pressureMeter(profile.config.contextWindow,compact,input.observePressure);
+      toolRun = allowed.size ? createToolRun(allowed,profile,input.runId,policy,extension ? false : fixedTools,prompt?.services?.limits,extension,compact) : null;
       const history=prompt?.project ? await prompt.project(input.history,signal) : input.history;
       signal.throwIfAborted();
       projection = project(history, input.runId, profile.config, snapshot, toolRun?.tools, input.ink);
       meter = measure?.(input.meterScope, input.runId, projection.cuts);
-      transport = provider.transport(signal, meter, toolRun, projection, activity);
+      transport = provider.transport(signal, meter, toolRun, projection, activity,pressure);
       const text = await run({ ...input, signal, activity, helium:profile.helium===true || profile.desktop===true, reasoning:(profile.helium || profile.desktop) ? undefined : input.reasoning }, projection, { model: provider.model, stream: transport.stream }, toolRun, transport.turns);
+      if(journal?.rows.length){
+        await profile.checkSelection();
+        signal.throwIfAborted();
+        input.stageArchive(journal.packet());
+      }
       outcome = 'completed';
       return text;
     } catch (error) {
@@ -64,12 +93,13 @@ export function createResponder(profile, prompt, onReport, abilities = [], fold,
         input.delta(error.message, 'replace');
         return error.message;
       }
-      const reason = ['TOOL_LIMIT','STALE_EVIDENCE', 'OUTPUT_LIMIT', 'EMPTY_REPLY'].includes(error?.message) ? error.message : 'INCOMPLETE';
+      const reason = ['TOOL_LIMIT','STALE_EVIDENCE', 'OUTPUT_LIMIT', 'EMPTY_REPLY', 'INVALID_TOOL_RUN', 'TOOL_EXECUTION_FAILED'].includes(error?.message) ? error.message : 'INCOMPLETE';
       throw new Error(projection.failure ?? transport.failure() ?? reason);
     } finally {
       signal.removeEventListener('abort', clear);
       clear();
       toolRun?.clear();
+      if(todo)await todo.close();
       meter?.finish(signal.aborted ? 'aborted' : outcome);
     }
   };
@@ -82,9 +112,10 @@ async function run({ signal, delta, activity, reasoning, inbox, ink, beginTool, 
     convertToLlm: items => items, toolExecution: 'sequential',
     finishTurn: turns && (turn => turns.finish(turn, inbox)),
     getSteeringMessages: inbox && turns?.steering,
-    prepareNextTurn: ({ context }) => {
+    prepareNextTurn: async ({ context }) => {
       visible = thinking = false;
       delta('', 'replace');
+      await toolRun?.afterBatch?.();
       return toolRun?.prepare(context);
     },
   }, event => {
@@ -101,11 +132,14 @@ async function run({ signal, delta, activity, reasoning, inbox, ink, beginTool, 
           throw new Error('INCOMPLETE');
         }
       }
-      // Pi converts thrown reader errors to tool messages. Never forward diagnostics.
+      // A failed desktop call is still a result: Pi pairs it and asks the model to recover.
       if (message.role === 'toolResult') {
         if (message.isError) {
           endTool?.(message.toolCallId,'failed');
-          throw new Error('INCOMPLETE');
+          signal.throwIfAborted();
+          if (!toolRun?.desktop || message.details?.unresolved) throw new Error(helium ? 'TOOL_EXECUTION_FAILED' : 'INCOMPLETE');
+          toolRun.result(message);
+          return;
         }
         if (message.details instanceof ReaderStop) throw message.details;
         const proof = toolRun.observe(message);

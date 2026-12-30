@@ -8,12 +8,13 @@ function question(t, identity) {
   return { id, role: 'user', ...delivery?.source, name, timestamp, content: t.user, attachments,
     ...(t.userUpdatedAt ? { updatedAt:t.userUpdatedAt } : {}) };
 }
-function nativeCall({ id, name, key, state, value, outcome, service }) {
-  return { id, type:'function', function:{ name, arguments:JSON.stringify(cardArguments({name,key,service})) }, foldStatus:state,
+function nativeCall({ id, name, key, state, value, outcome, service, args }) {
+  return { id, type:'function', function:{ name, arguments:JSON.stringify(cardArguments({name,key,service,args})) }, foldStatus:state,
     ...(outcome ? {foldOutcome:outcome} : {}), ...(value === undefined ? {} : {foldValue:value}) };
 }
 function answer(t, topic) {
-  const content = t.assistant ?? t.partial ?? '';
+  const failure=t.status==='failed' && t.cards?.length ? (t.cards.at(-1).state==='ok' ? '工具已返回，但后续回复失败。' : '工具调用未完成。') : '';
+  const content = [t.assistant ?? t.partial, failure].filter(Boolean).join('\n\n');
   const segments = t.cards?.flatMap(c=>[
     ...(cardProgress(c)?[{content:cardProgress(c)}]:[]),{tool_calls:[nativeCall(c)]}]);
   if (segments && content) segments.push({content});

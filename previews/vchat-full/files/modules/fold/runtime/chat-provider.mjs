@@ -1,3 +1,4 @@
+import {readUsage} from './request-meter.mjs';
 import { wireEstimate } from './context.mjs';
 import { createModels, createProvider } from '@earendil-works/pi-ai';
 import * as completions from '@earendil-works/pi-ai/api/openai-completions';
@@ -39,10 +40,10 @@ export function chatProvider(profile) {
   if (!model) throw new Error('INVALID_PROFILE');
 
   // One transport closure per run: the same profile may serve concurrent topics.
-  function transport(signal, meter, toolRun, projection, activity) {
+  function transport(signal, meter, toolRun, projection, activity, pressure) {
     // A transport belongs to one bound Run and authorization signal. A tool
     // batch, correction and explicit request can buy only ONE next POST.
-    let remaining = toolRun?.hopLimit ?? 9;
+    let remaining = toolRun?.hopLimit ?? (profile.desktop ? Infinity : 9);
     let permit = { reason: 'initial' };
     const turns = {
       get canContinue() { return remaining > 0; },
@@ -74,11 +75,14 @@ export function chatProvider(profile) {
         if (projection?.dropOptional) body = projection.dropOptional(body, limit);
         if ((toolRun?.verifyEvidence || profile.claimRequest) && projection?.trimHistory) body = projection.trimHistory(body,limit);
         if (projection?.attachInk) body = projection.attachInk(body, limit);
+        if(toolRun?.projectLeaves)body=toolRun.projectLeaves(body,limit,projection.cuts);
       } catch { failure = 'INVALID_PREFIX'; throw new Error(failure); }
       // Bound evidence and experience requests after tool expansion. Never
       // truncate the newest receipt, a signature or the user's question.
-      const estimated = (toolRun?.verifyEvidence || profile.claimRequest) ? wireEstimate(body) : undefined;
-      if (estimated > limit) { failure = 'CONTEXT_LIMIT'; throw Error(failure); }
+      const enforce=toolRun?.verifyEvidence || profile.claimRequest;
+      const estimated = (enforce || toolRun?.observeBudget) ? wireEstimate(body) : undefined;
+      toolRun?.observeBudget?.(estimated);
+      if (enforce && estimated > limit) { failure = 'CONTEXT_LIMIT'; throw Error(failure); }
       const { batch, reason } = permit;
       permit = undefined;
       remaining--;
@@ -101,6 +105,7 @@ export function chatProvider(profile) {
             throw error;
           }
           if (attempt === 1) {
+            if(pressure)pressure.sent(estimated??wireEstimate(body),remaining);
             meter?.request(body, toolRun?.foldedGroups, estimated);
             batch?.dispatched();
           } else meter?.retry();
@@ -146,6 +151,11 @@ export function chatProvider(profile) {
           }
           finish ??= reason;
           toolRun?.capture(chunk);
+          if(chunk.usage!=null){
+            const usage=readUsage(chunk.usage);
+            toolRun?.observeBudget?.(undefined,usage);
+            if(pressure)pressure.usage(usage);
+          }
           meter?.event(chunk);
         },
         temperature,

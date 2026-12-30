@@ -3,6 +3,7 @@ import {join} from 'node:path';
 import {lstat,readFile} from 'node:fs/promises';
 import {createModelProfile,normalizeBaseUrl,isModelId} from '../runtime/model-profile.mjs';
 import {attachments} from './attachments.mjs';
+import {agentTemplate} from './river.mjs';
 
 export const deny=()=>{throw Error('FOLD_MODEL_DENIED');};
 export const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -35,9 +36,7 @@ export function modelAccess(root,issue) {
           !Array.isArray(a.topics) || a.topics.filter(t=>t?.id===topic.topicId).length!==1) deny();
       const stream=a.streamOutput!==false && a.streamOutput!=='false';
       const raw=a.systemPrompt ?? '',name=a.name || topic.ownerId;
-      if (typeof raw!=='string' || typeof name!=='string' || raw.length>65536 || name.length>180) deny();
-      const system=raw.trim().replaceAll('{{AgentName}}',()=>name);
-      if (system.length>65536) deny();
+      const system=agentTemplate(raw,name);
       if ((scope.helium || scope.desktop) && (s.enableDistributedServer || s.assistantEnabled)) deny();
       const grant=await scope.select({address:s.vcpServerUrl,key:s.vcpApiKey,model:a.model,system});
       if (!grant || !grant.protocol || (!stream && grant.protocol.json!==true) ||
@@ -62,15 +61,18 @@ export function modelAccess(root,issue) {
         delete params.contextTokenLimit;
       }
       if (dedicated) params.max_tokens=Math.min(params.max_tokens??scope.maxOutput,scope.maxOutput);
-      const baseBinding=[policy,origin,a.model,...(grant.keyStamp?[grant.keyStamp]:[])];
+      // Paired desktop sessions keep their v1 replay identity when switching chat models.
+      // The actual model remains in config/preset for the full lifetime of a Run.
+      const replayScope=scope.desktop ? (grant.river?.templateModel ?? 'desktop-endpoint-v1') : a.model;
+      const baseBinding=[policy,origin,replayScope,...(grant.keyStamp?[grant.keyStamp]:[])];
       const binding=digest(system?[...baseBinding,system]:baseBinding);
       // Keep existing stream-only queue stamps stable. Credentials and protocol
       // grants are covered by the issuer's policy, mode by the selected preset.
-      const preset=digest([binding,config,params,...(stream?[]:['json'])]);
-      return {name,binding,preset,config,params,system,key,transport:Object.freeze({...protocol,stream})};
+      const preset=digest([binding,config,params,...(stream?[]:['json']),...(grant.archive?['archive',grant.archive]:[])]);
+      return {name,binding,preset,config,params,system,key,river:grant.river,forge:grant.forge,archive:grant.archive,transport:Object.freeze({...protocol,stream})};
     }
     async function resolve() {
-      const {name,preset,binding,config,params,system,key,transport}=await read();
+      const {name,preset,binding,config,params,system,key,transport,river,forge,archive}=await read();
       const base=createModelProfile(config,key,{interrupt:transport.interrupt});
       const fingerprint=digest([key,transport]);
       async function checkSelection() {
@@ -78,7 +80,7 @@ export function modelAccess(root,issue) {
         if (now.preset!==preset || digest([now.key,now.transport])!==fingerprint) deny();
       }
       const prompt={snapshot:()=>({system:system || undefined}),project:media.project};
-      const tools=scope.capabilities?.(config,system);
+      const tools=scope.capabilities?.(config,system,river,forge,archive);
       const profile=Object.freeze({...base,transport,nativeParams:Object.freeze(params),checkSelection,
         ...(dedicated ? {claimRequest:scope.claimRequest,fixedTools:true,helium:scope.helium===true} : {}),
         ...(scope.desktop ? {fixedTools:true,desktop:true} : {}),

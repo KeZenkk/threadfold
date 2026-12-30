@@ -5,7 +5,7 @@ import { normalizeBaseUrl, validateApiKey } from '../runtime/model-profile.mjs';
 
 export const SAVED_KEY_MASK = '__FOLD_SAVED_KEY__';
 
-function normalizeOriginToBaseUrl(rawUrl) {
+export function normalizeOriginToBaseUrl(rawUrl) {
   const trimmed = typeof rawUrl === 'string' ? rawUrl.trim() : '';
   if (!trimmed) return null;
   const candidate = /\/v1\/?$/i.test(trimmed) ? trimmed : `${trimmed.replace(/\/+$/, '')}/v1`;

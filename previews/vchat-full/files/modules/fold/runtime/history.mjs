@@ -1,4 +1,6 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+const textVersion=(user,assistant)=>createHash('sha256').update(JSON.stringify([user,assistant])).digest('hex');
+import {archiveStore} from './archive.mjs';
 import { encode, unpack, takeSeededPageCache } from './history-blocks.mjs';
 import {validFiles,sameFiles} from './file-refs.mjs';
 import { validCards } from './tool-cards.mjs';
@@ -66,7 +68,7 @@ function validateDocument(doc) {
       if (t.files!==undefined && (doc.version!==2 || t.userRemoved)) return false;
       if (t.cards !== undefined && (doc.version !== 2 || !validCards(t.cards) ||
           !['completed','failed','cancelled'].includes(t.status) ||
-          (t.status === 'completed' && t.cards.some(c=>c.state !== 'ok')))) return false;
+          (t.status === 'completed' && t.cards.some(c=>c.state === 'cancelled')))) return false;
       if (t.sourceHash !== undefined && !/^[a-f0-9]{64}$/.test(t.sourceHash)) return false;
       if (t.userRemoved !== undefined) {
         if (t.userRemoved !== true || t.user !== '' || t.images || !t.sourceHash || !(t.assistant || t.partial || t.cards)) return false;
@@ -148,6 +150,17 @@ export async function openHistory(dir, io = fs, {compact=false, assistantName, d
   };
   // No restored permissions unless the trusted host explicitly opens this binding.
   let bound = false;
+  const originals=daily && io===fs ? archiveStore(dir) : null;
+  if(originals)await originals.prune(doc.replay?.runs??[]);
+  const archive=originals && {
+    load:async(id,grant)=>{
+      const allowed=()=>bound && doc.replay.runs.includes(id);
+      if(!allowed())return [];
+      const turn=doc.turns.find(t=>t.runId===id);
+      const rows=await originals.load(id,grant,textVersion(turn.user,turn.assistant));
+      return allowed()&&turn===doc.turns.find(t=>t.runId===id)?rows:[];
+    },
+  };
   function retain(turns, box, addedRun, addedQueue) {
     const prior = doc.replay;
     if (!prior || prior.revoked) return prior;
@@ -203,8 +216,12 @@ export async function openHistory(dir, io = fs, {compact=false, assistantName, d
           await new Promise(resolve => setTimeout(resolve, delay));
         }
       }
+      // Retain only removes IDs, except for one new completion (including regeneration).
+      const prune=originals && doc.replay?.runs.length && (change.edited?.size || replay.runs.length < doc.replay.runs.length + Number(!!change.completed));
       raw = data;
       doc = next;
+      // Publication cannot be rolled back by a failed unlink. Retry cleanup on open.
+      if(prune)await originals.prune(replay.runs.filter(id=>!change.edited?.has(id))).catch(()=>console.warn('[Fold] original cleanup pending'));
       pageCache=packed?.cache ?? [];
       if (daily && waited && change.starting) return { delayedAdmission: true };
     } finally {
@@ -213,6 +230,7 @@ export async function openHistory(dir, io = fs, {compact=false, assistantName, d
     }
   }
   const history = {
+    archive,
     get revision() { return doc.revision; },
     get admission() { return doc.admission ?? null; },
     // A deletion filter only. Never grant access to IDs by enumerating this set.
@@ -315,7 +333,15 @@ export async function openHistory(dir, io = fs, {compact=false, assistantName, d
         if(!isId(admitted)||turns.at(-1)?.requestId!==admitted||turns.at(-1)?.status!=='unanswered'||!!box.queue.length!==queued) throw Error('INVALID');
         if(queued && (box.paused||box.queue[0]?.requestId!==admitted||!box.queue[0].background||box.queue.shift().user!==turns.at(-1).user))throw Error('QUEUE_ORDER');
       }
-      await commit(turns,undefined,queued?box:doc.mailbox,doc.revision+1,{admitted:queued?undefined:admitted});
+      const edited=new Set();
+      if(originals && admitted===undefined){
+        const old=new Map(doc.turns.map(t=>[t.runId,t]));
+        for(const t of turns){
+          const prior=old.get(t.runId);
+          if(prior && (t.user!==prior.user || t.assistant!==prior.assistant))edited.add(t.runId);
+        }
+      }
+      await commit(turns,undefined,queued?box:doc.mailbox,doc.revision+1,{admitted:queued?undefined:admitted,edited});
     },
     async regenerate(revision, target, runId) {
       const index = doc.turns.findIndex(t => t.runId === target);
@@ -348,7 +374,12 @@ export async function openHistory(dir, io = fs, {compact=false, assistantName, d
       return commit([...doc.turns, turn], undefined, box, doc.revision+1,
         {starting:true, admitted:doc.mailbox?.queue.length ? undefined : requestId});
     },
-    async finish(runId, revision, status, assistant, stopMode, cards) {
+    async finish(runId, revision, status, assistant, stopMode, cards, packet) {
+      if(packet && status==='completed' && bound && originals && doc.revision===revision &&
+         (doc.replacement?.runId??doc.turns.at(-1)?.runId)===runId){
+        const turn=doc.replacement?doc.turns[doc.replacement.index]:doc.turns.at(-1);
+        await originals.save(runId,{...packet,textVersion:textVersion(turn.user,assistant)});
+      }
       const box = mailbox();
       if (stopMode) {
         if (status !== 'cancelled') throw Error('INVALID_STOP');

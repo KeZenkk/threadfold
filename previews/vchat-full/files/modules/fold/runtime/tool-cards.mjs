@@ -4,15 +4,80 @@ import {isDesktopTool,validDesktopToolCard,summarizeDesktopToolReceipt} from '..
 export const serviceFile=s=>typeof s==='string' && /^[a-zA-Z0-9_-]{1,40}\.txt$/.test(s);
 export const serviceTerm=s=>typeof s==='string' && /^[a-z]{1,24}$/.test(s);
 export const serviceProject=s=>typeof s==='string' && /^[a-zA-Z0-9_-]{1,40}$/.test(s);
+import {profileTools} from '../native/forge-contract.mjs';
 const keys = new Map([
+  ...Object.keys(profileTools).map(name=>[name,new Set(['project'])]),
+  ['archive_recall',new Set(['blocks','search','read','user_messages'])],
   ['fold_sample',new Set(['blue','amber','missing','slow'])],
-  ['vability',new Set(['list',...['get','load','unload'].flatMap(a=>['project','memory','proposal'].map(ref=>a+':'+ref))])],
+  ['vability',new Set(['list',...['get','load','unload'].flatMap(a=>['project','memory','proposal','desktop-native','archive'].map(ref=>a+':'+ref))])],
   ['projectforge',new Set(['north.txt','south.txt'])],
   ['rag_lookup',new Set(['tide','wind'])],
   ['demo_write',new Set(['north.txt:blue','north.txt:amber','south.txt:blue','south.txt:amber'])],
 ]);
-export function cardArguments({name,key,service}) {
+function cleanDisplayValue(v) {
+  if (typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v))) return v;
+  if (typeof v !== 'string') return undefined;
+  const one = v.replace(/\s+/g, ' ').trim();
+  if (!one) return undefined;
+  return (one.length > 64 ? one.slice(0, 61) + '...' : one).toWellFormed();
+}
+const FORGE_ARG_KEYS = ['command','workspace','workspaceAlias','projectId','name','dir','directory','path','from','to','doing','done','pending','blocked','remove','seq','title','scope','todo','reason','workdir','symbol','query','search','status','limit','commit','batch','toNode','capsuleId','draftRevision','alias'];
+const FORGE_PARAM_KEYS = ['workspace','projectId','name','dir','path','from','to','query','search','limit','batch','toNode','after','before','alias','status'];
+function summarizeForgeArgs(name, a) {
+  if (!a || typeof a !== 'object' || Array.isArray(a)) return undefined;
+  const out = {};
+  for (const k of FORGE_ARG_KEYS) {
+    const val = cleanDisplayValue(a[k]);
+    if (val !== undefined) out[k] = val;
+  }
+  if (a.params && typeof a.params === 'object' && !Array.isArray(a.params)) {
+    for (const k of FORGE_PARAM_KEYS) {
+      if (Object.hasOwn(out, k)) continue;
+      const val = cleanDisplayValue(a.params[k]);
+      if (val !== undefined) out[k] = val;
+    }
+  }
+  if (name === 'forge_query' && typeof a.code === 'string') {
+    const line = a.code.split(/\r?\n/).map(s => s.trim()).find(Boolean);
+    if (line) out.code = cleanDisplayValue(line);
+  }
+  if (name === 'forge_bash' && typeof a.script === 'string') {
+    const line = a.script.split(/\r?\n/).map(s => s.trim()).find(Boolean);
+    if (line) out.script = cleanDisplayValue(line);
+  }
+  if (name === 'forge_update_todos' && typeof a.add === 'string') {
+    const val = cleanDisplayValue(a.add);
+    if (val !== undefined) out.add = val;
+  }
+  const keys = Object.keys(out);
+  if (!keys.length) return undefined;
+  let json = JSON.stringify(out);
+  while (json.length > 360 && keys.length > 1) {
+    delete out[keys.pop()];
+    json = JSON.stringify(out);
+  }
+  if (json.length > 360) {
+    const k = keys[0];
+    if (typeof out[k] === 'string') out[k] = out[k].slice(0, 120) + '...';
+    json = JSON.stringify(out);
+  }
+  return json.length <= 360 ? json : undefined;
+}
+function validDisplayArgs(raw) {
+  if (typeof raw !== 'string' || !raw.isWellFormed() || raw.length > 360) return false;
+  try {
+    const obj = JSON.parse(raw);
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return false;
+    return Object.values(obj).every(v => typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v)) || (typeof v === 'string' && v.isWellFormed() && v.length <= 128));
+  } catch { return false; }
+}
+export function cardArguments({name,key,service,args}) {
   if (isExperienceTool(name) || isDesktopTool(name)) return JSON.parse(key);
+  if (Object.hasOwn(profileTools,name)) {
+    if (typeof args === 'string' && validDisplayArgs(args)) return JSON.parse(args);
+    return {};
+  }
+  if (name==='archive_recall') return {action:key};
   if (name==='vability') {
     const [action,ref]=key.split(':');
     return ref ? {action,ref} : {action};
@@ -29,10 +94,15 @@ const outcomes=new Set(['simulated','denied','expired']);
 const states = new Set(['ok','failed','cancelled']);
 const code = /^[a-zA-Z0-9_-]{1,64}$/;
 // Service receipts store only the approved display identity, never the raw result.
-const progressText=s=>typeof s==='string' && /^[\p{L}\p{N} ，。！？、：.,:!?()（）-]{1,240}$/u.test(s) && !!s.trim();
+const progressText=s=>typeof s==='string' && s.isWellFormed() && s.length<=240 && !!s.trim() && !/[<>\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(s);
 // Display-only. Never put progress into t.assistant or the next prompt.
 export const cardProgress = c => c.service?.progress ?? c.progress;
-const labelFor = text => progressText(text) ? text : '正在处理本批工具';
+const labelFor = text => {
+  if (typeof text !== 'string') return '正在处理本批工具';
+  const trimmed = text.trim();
+  const bounded = trimmed.length > 240 ? trimmed.slice(0, 237).toWellFormed() + '...' : trimmed;
+  return progressText(bounded) ? bounded : '正在处理本批工具';
+};
 function validService(c) {
   const s=c.service;
   if(!s || typeof s!=='object' || Array.isArray(s) || typeof c.key!=='string' ||
@@ -46,10 +116,10 @@ function validService(c) {
 }
 export function validCards(cards) {
   const ids = new Set();
-  return Array.isArray(cards) && cards.length > 0 && cards.length <= (cards[0]?.service?64:16) && cards.every(c => {
+  return Array.isArray(cards) && cards.length > 0 && (!cards[0]?.service || cards.length<=64) && cards.every(c => {
     if (isExperienceTool(c?.name) || isDesktopTool(c?.name)) {
       if (!states.has(c.state) || typeof c.id!=='string' || !code.test(c.id) || ids.has(c.id) ||
-          cards.length>16 || cards[0]?.service ||
+          cards[0]?.service ||
           (Object.hasOwn(c,'progress') && !progressText(c.progress)) ||
           Object.keys(c).length!==(c.state==='ok'?5:4)+Number(Object.hasOwn(c,'progress')) ||
           !(isExperienceTool(c.name) ? validExperienceCard(c) : validDesktopToolCard(c))) return false;
@@ -59,9 +129,15 @@ export function validCards(cards) {
     const scoped=!!c && Object.hasOwn(c,'service');
     if(scoped!==!!cards[0]?.service) return false;
     const hasValue = c && Object.hasOwn(c, 'value');
+    const hasProgress = !!c && !scoped && Object.hasOwn(c, 'progress');
+    const hasArgs = !!c && !scoped && Object.hasOwn(c, 'args');
+    const allowsProgress = c && (Object.hasOwn(profileTools, c.name) || c.name === 'archive_recall' || c.name === 'vability');
+    const allowsArgs = c && Object.hasOwn(profileTools, c.name);
     const reviewed=c?.name==='demo_write' && c.state==='ok';
     if (!c || (reviewed ? !outcomes.has(c.outcome) : Object.hasOwn(c,'outcome')) ||
-        Object.keys(c).length !== (hasValue || reviewed ? 5 : 4)+Number(scoped) || (scoped?!validService(c):!keys.get(c.name)?.has(c.key)) ||
+        (hasProgress && (!allowsProgress || !progressText(c.progress))) ||
+        (hasArgs && (!allowsArgs || !validDisplayArgs(c.args))) ||
+        Object.keys(c).length !== (hasValue || reviewed ? 5 : 4)+Number(scoped)+Number(hasProgress)+Number(hasArgs) || (scoped?!validService(c):!keys.get(c.name)?.has(c.key)) ||
         (hasValue && !['fold_sample','projectforge'].includes(c.name)) ||
         (hasValue && (c.state !== 'ok' || !Number.isInteger(c.value) || c.value < 0 || c.value > 99)) ||
         typeof c.id !== 'string' || !code.test(c.id) || ids.has(c.id) || !states.has(c.state)) return false;
@@ -70,21 +146,29 @@ export function validCards(cards) {
   });
 }
 
-// Only use a receipt after Pi checked the entire call batch. No raw results or exceptions.
+// Pi emits tool_execution_start before argument validation. An unrenderable
+// request must not prevent Pi from returning its validation result.
 export function beginCard(run, call) {
   const {name,arguments:a}=call;
+  if (!a || typeof a !== 'object') return;
   if (!keys.has(name) && !isExperienceTool(name) && !isDesktopTool(name)) return;
-  const key=(isExperienceTool(name) || isDesktopTool(name)) ? JSON.stringify(a) : name==='vability' ? (a.ref ? a.action+':'+a.ref : a.action) :
+  const key=Object.hasOwn(profileTools,name) ? 'project' : name==='archive_recall' ? a.action :
+    (isExperienceTool(name) || isDesktopTool(name)) ? JSON.stringify(a) : name==='vability' ? (a.ref ? a.action+':'+a.ref : a.action) :
     name==='demo_write' ? a.path+':'+a.value : name==='projectforge' ? a.path : name==='rag_lookup' ? a.query : a.key;
   const card = { id:call.id, name, key, state:'cancelled' };
+  if (Object.hasOwn(profileTools, name)) {
+    const summary = summarizeForgeArgs(name, a);
+    if (summary) card.args = summary;
+  }
   if(call.serviceLimit) {
     card.service={};
     if(name==='projectforge'||name==='demo_write') card.service.projectId=a.projectId;
     if(run.text?.trim()) card.service.progress=labelFor(run.text.trim());
-  } else if(call.helium && (isExperienceTool(name) || isDesktopTool(name)) && run.text?.trim()) {
+  } else if(call.helium && (isExperienceTool(name) || isDesktopTool(name) || Object.hasOwn(profileTools,name) || name==='archive_recall' || name==='vability') && run.text?.trim()) {
     card.progress=labelFor(run.text.trim());
   }
-  if (!validCards([card]) || run.openCard || (run.cards?.length ?? 0) >= (call.serviceLimit??16)) throw Error('INVALID_TOOL_RUN');
+  if (!validCards([card])) return;
+  if (run.openCard || (call.serviceLimit !== undefined && (run.cards?.length ?? 0) >= call.serviceLimit)) throw Error('INVALID_TOOL_RUN');
   run.openCard = card;
 }
 export function endCard(run, id, state, receipt) {

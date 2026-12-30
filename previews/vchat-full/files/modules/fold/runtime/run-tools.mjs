@@ -27,13 +27,15 @@ function bindReaders(readers, profile) {
     const { name, description, parameters, read } = reader ?? {};
     if (!identifier(name) || names.has(name) || typeof description !== 'string' ||
         !parameters || typeof read !== 'function') invalid();
-    if (reader.effect!==undefined && reader.effect!=='review') invalid();
+    const forge=reader.effect==='forge';
+    if (forge && (!profile.desktop||!name.startsWith('forge_'))) invalid();
+    if (!forge && reader.effect!==undefined && reader.effect!=='review') invalid();
     const review=reader.effect==='review';
     if (review !== (name==='demo_write')) invalid();
     names.add(name);
-    return { name, review, label: name, description, parameters, check: compile(parameters, { formats }).check,
+    return { name, review, label: name, description, parameters, check: profile.desktop ? undefined : compile(parameters, { formats }).check,
       async execute(_id, args, parent) {
-        const signal = AbortSignal.any([parent, profileRevocation(profile), AbortSignal.timeout(30000)]);
+        const signal = AbortSignal.any([parent, profileRevocation(profile), AbortSignal.timeout(forge?215000:30000)]);
         signal.throwIfAborted();
         const cancelled = Promise.withResolvers();
         const abort = () => cancelled.reject(new Error('ABORTED'));
@@ -43,9 +45,10 @@ function bindReaders(readers, profile) {
             if (profile.checkAbility) await profile.checkAbility();
             signal.throwIfAborted();
             profile.authorize(`${profile.config.baseUrl}/chat/completions`);
-            return review ? read(args,signal,_id) : read(args,signal);
+            return review || forge ? read(args,signal,_id) : read(args,signal);
           })]);
           signal.throwIfAborted();
+          if (forge && text?.isError) return text;
           if (text instanceof ReaderStop) return { content: [], details: text };
           if (typeof text !== 'string' || !text.trim() || Buffer.byteLength(text) > 65536) invalid();
           return { content: [{ type: 'text', text }], details: {} };
@@ -64,7 +67,7 @@ const checkEntry = compile(entryParameters).check;
 
 // Pi owns the transcript. This Run alone owns accepted wire calls and the
 // current/next capability sets; the binding's catalog is never mutated.
-export function createToolRun(catalog, profile, runId, fold, fixedTools = false, limits) {
+export function createToolRun(catalog, profile, runId, fold, fixedTools = false, limits, extension, compact) {
   if(limits && (!Number.isInteger(limits.hops)||limits.hops<1||limits.hops>32||!Number.isInteger(limits.calls)||limits.calls<1||limits.calls>64)) invalid();
   const revoked = profileRevocation(profile);
   const seen = new Set();
@@ -82,8 +85,18 @@ export function createToolRun(catalog, profile, runId, fold, fixedTools = false,
       profile.authorize(`${profile.config.baseUrl}/chat/completions`);
       const describe = ({ id, version }) => ({ ref: id, version, loaded: loaded.has(id) });
       const pack = catalog.get(ref);
+      if (action !== 'list' && !pack) throw Error('Unknown capability. Use vability list to see available refs.');
+      const wasLoaded = !!pack && loaded.has(ref);
+      let isLoaded = wasLoaded;
+      if (action === 'load' || action === 'unload') {
+        const ids = new Set(next?.loaded ?? loaded);
+        if (action === 'load') ids.add(ref); else ids.delete(ref);
+        isLoaded = ids.has(ref);
+        next = { loaded: ids, tools: snapshot(ids) };
+      }
       const value = action === 'list' ? [...catalog.values()].map(describe) : action === 'get'
-        ? { ...describe(pack), manual: pack.manual } : { ref, version: pack.version, next: action };
+        ? { ...describe(pack), manual: pack.manual }
+        : { ref, version: pack.version, loaded: isLoaded, ...(wasLoaded && action === 'load' ? { alreadyLoaded: true } : {}), next: action };
       return { content: [{ type: 'text', text: JSON.stringify(value) }], details: {} };
     },
   };
@@ -101,7 +114,7 @@ export function createToolRun(catalog, profile, runId, fold, fixedTools = false,
   }
   function snapshot(ids) {
     const tools = [...catalog.values()].flatMap(pack => ids.has(pack.id) ? pack.tools : []);
-    if (tools.length > 16 || new Set(tools.map(tool => tool.name)).size !== tools.length) invalid();
+    if ((!profile.desktop && tools.length > 16) || new Set(tools.map(tool => tool.name)).size !== tools.length) invalid();
     return fixedTools ? tools.map(guard) : [...tools.map(guard), entry];
   }
   let tools = snapshot(loaded);
@@ -120,7 +133,7 @@ export function createToolRun(catalog, profile, runId, fold, fixedTools = false,
     if (typeof delta.reasoning_opaque === 'string') fields.reasoning_opaque = delta.reasoning_opaque;
     for (const part of delta.tool_calls ?? []) {
       const { index, id, type, function: fn } = part;
-      if (!Number.isInteger(index) || index < 0 || index >= 16 || (type && type !== 'function')) invalid();
+      if (!Number.isSafeInteger(index) || index < 0 || (!profile.desktop && index >= 16) || (type && type !== 'function')) invalid();
       const call = pending.get(index) ?? { args: '', signatures: {} };
       if (id && call.id && id !== call.id) invalid();
       if (fn?.name && call.name && fn.name !== call.name) invalid();
@@ -155,42 +168,43 @@ export function createToolRun(catalog, profile, runId, fold, fixedTools = false,
     }
     if (!blocks.length || message.rawStopReason !== 'tool_calls' || message.stopReason !== 'toolUse' ||
         blocks.length !== pending.size) invalid();
-    if(!canContinue || seen.size+blocks.length>(limits?.calls ?? 16)) {
+    if(!canContinue || seen.size+blocks.length>(limits?.calls ?? (profile.desktop ? Infinity : 16))) {
       if(limits) throw Error('TOOL_LIMIT');
       invalid();
     }
     revoked.throwIfAborted();
+    const byId = new Map();
+    for (const candidate of pending.values()) {
+      if (!identifier(candidate.id) || byId.has(candidate.id)) invalid();
+      byId.set(candidate.id, candidate);
+    }
+    if (byId.size !== blocks.length) invalid();
     const calls = [];
-    let changes;
-    for (const [index, block] of blocks.entries()) {
-      const call = pending.get(index);
+    for (const block of blocks) {
+      const call = byId.get(block.id);
       const tool = tools.find(item => item.name === block.name);
-      if (!call || !identifier(call.id) || seen.has(call.id) || call.id !== block.id ||
-          call.name !== block.name || !tool || !isDeepStrictEqual(JSON.parse(call.args), block.arguments)) invalid();
-      // Pi coerces arguments one call at a time. Authorize only the exact
-      // wire types and the complete batch, before the first reader runs.
-      if (block.argumentsError || !tool.check(block.arguments)) invalid();
-      if (tool.review) {
+      if (!call || seen.has(call.id) || call.name !== block.name) invalid();
+      byId.delete(block.id);
+      // Desktop Pi owns argument validation and missing-tool results. Keep
+      // the original wire bytes for signed replay, not a second parser.
+      if (!profile.desktop && (!tool || block.argumentsError || !tool.check(block.arguments) ||
+          !isDeepStrictEqual(JSON.parse(call.args), block.arguments))) invalid();
+      if (tool?.review) {
         if (issued || blocks.length!==1) invalid();
         issued=true;
         proposal={id:call.id,args:Object.freeze({...block.arguments})};
       }
-      if (tool === entry) {
+      if (!profile.desktop && tool === entry) {
         const { action, ref } = block.arguments;
-        if (action === 'list' ? ref !== undefined : !catalog.has(ref)) invalid();
-        if (action === 'load' || action === 'unload') {
-          changes ??= new Set(loaded);
-          if (action === 'load') changes.add(ref);
-          else changes.delete(ref);
-        }
+        if (action === 'list' ? (ref !== undefined && ref !== '') : !catalog.has(ref)) invalid();
       }
       seen.add(call.id);
       calls.push(call);
     }
     signed ||= calls.some(call => call.signature) || Object.keys(fields).length > 0;
     groups.push({ message, calls, fields, results: [], bytes: 0,
-      keep: message.content.length !== blocks.length || calls.some(call => call.name === entry.name) });
-    if (changes) next = { loaded: changes, tools: snapshot(changes) };
+      keep: message.content.length !== blocks.length || calls.some(call => call.name === entry.name || call.name === 'archive_recall') });
+
     pending.clear();
     fields = {};
   }
@@ -198,7 +212,7 @@ export function createToolRun(catalog, profile, runId, fold, fixedTools = false,
     const group = groups.at(-1);
     const call = group?.calls[group.results.length];
     if (!call || message.toolCallId !== call.id || message.toolName !== call.name) invalid();
-    group.keep ||= !!marked || call.name === 'demo_write';
+    group.keep ||= message.isError || !!marked || call.name === 'demo_write';
     group.results.push(message);
     if (fold) group.bytes += Buffer.byteLength(message.content[0].text);
   }
@@ -213,7 +227,28 @@ export function createToolRun(catalog, profile, runId, fold, fixedTools = false,
       const at = items.indexOf(group.message, cursor);
       if (at < 0 || (!group.summary && group.results.length !== group.calls.length) ||
           group.results.some((row, i) => row !== items[at + 1 + i])) invalid();
+      if (compact && !group.archived) {
+        revoked.throwIfAborted();
+        compact.close(group,group.results.map(m=>extension?.proof?.(m.toolCallId)??{}),{
+          signed,seam:extension?.hasLeaf?.(group.results.at(-1).toolCallId),
+          gap:cursor>0 && at!==cursor,
+        });
+        group.archived=true;
+      }
       cursor = at + 1 + group.results.length;
+    }
+    cursor=0;
+    for(const group of groups){
+      const at=items.indexOf(group.message,cursor);
+      cursor=at+1+group.results.length;
+      const replacement=compact?.replacement(group);
+      if(replacement!==undefined){
+        output??=[];
+        for(let i=start;i<at;i++)output.push(items[i]);
+        if(replacement!==null)output.push({role:'assistant',content:[{type:'text',text:replacement}],stopReason:'stop',timestamp:group.message.timestamp});
+        start=cursor;
+        continue;
+      }
       if (group.summary) {
         // A changed or deleted source must not resurrect either projection.
         const current = fold.resolve({ runId, callIds: group.ids });
@@ -246,7 +281,7 @@ export function createToolRun(catalog, profile, runId, fold, fixedTools = false,
     return output ? output.concat(items.slice(start)) : items;
   }
   function restore(payload) {
-    const active = groups.filter(group => !group.summary);
+    const active = groups.filter(group => !group.summary && compact?.replacement(group)===undefined);
     let index = 0;
     const rows = payload.messages;
     for (let i = 0; i < rows.length; i++) {
@@ -267,16 +302,24 @@ export function createToolRun(catalog, profile, runId, fold, fixedTools = false,
     }
     if (index !== active.length) invalid();
   }
-  return { get tools() { return tools; }, capture, accept, result, project, restore,
+  return { desktop:profile.desktop, get tools() { return tools; }, capture, accept, result, project, restore,
+    observeBudget:compact?.observe,
+    projectLeaves:extension && ((body,limit,cuts)=>extension.project(body,limit,cuts,compact?.anchor)),
+    afterBatch:extension && (async()=>{
+      const group=groups.at(-1);
+      if(!group)return;
+      if(!group.calls || group.calls.length!==group.results.length)invalid();
+      await extension.afterBatch(group.results);
+    }),
     observe(message) {
-      if (!fold?.observe) return;
+      if (!fold?.observe || (extension && message.toolName.startsWith('forge_'))) return;
       const group = groups.at(-1);
       const call = group?.calls[group.results.length];
       if (!call || message.toolCallId !== call.id || message.toolName !== call.name) invalid();
       return fold.observe(call,message.content[0].text);
     },
     verifyEvidence: fold?.check, verifyService:fold?.verify, hopLimit:limits?.hops, callLimit:limits?.calls,
-    get foldedGroups() { return fold ? folded : undefined; },
+    get foldedGroups() { return compact ? compact.folded : fold ? folded : undefined; },
     get revokedDuringBatch() { return seen.size > 0 && revoked.aborted; },
     prepare(context) {
       if (!next) return;

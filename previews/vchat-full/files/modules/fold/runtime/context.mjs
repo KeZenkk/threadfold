@@ -12,7 +12,7 @@ function unitsOf(text) {
   return units;
 }
 
-const estimate = text => Math.ceil(unitsOf(text) / 4);
+export const estimate = text => Math.ceil(unitsOf(text) / 4);
 export const wireEstimate = body => Math.ceil(wireUnits(body) / 4);
 function wireUnits(body) {
   if (!body.includes('image_url')) return unitsOf(body);

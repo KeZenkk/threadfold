@@ -1,0 +1,231 @@
+// Node 24. Independent ProjectForge service (profile-wide multi-workspace by default; no VChat DB conflict).
+import {createRequire} from 'node:module';
+import {createServer} from 'node:http';
+import {randomBytes} from 'node:crypto';
+import {join,resolve,relative,isAbsolute,sep} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {mkdir,readFile,writeFile,realpath,rm,stat,rename} from 'node:fs/promises';
+import {createInterface} from 'node:readline/promises';
+import {createDispatch} from './native/forge-dispatch.mjs';
+import {linkFile,profileLinkFile,hash,sign,validId} from './native/forge-contract.mjs';
+import {agentTemplate} from './native/river.mjs';
+import {normalizeOriginToBaseUrl} from './native/model-keys.mjs';
+const read=async path=>JSON.parse(await readFile(path,'utf8'));
+const save=async(path,data)=>{const tmp=path+'.'+randomBytes(6).toString('hex')+'.tmp';try{await writeFile(tmp,JSON.stringify(data),{flag:'wx',mode:0o600,flush:true});await rename(tmp,path);}finally{await rm(tmp,{force:true}).catch(()=>{});}};
+const saveNew=(path,data)=>writeFile(path,JSON.stringify(data),{flag:'wx',mode:0o600,flush:true});
+const fail=()=>{throw Error('Invalid Forge host configuration or busy state');};
+const inside=(a,b)=>{const r=relative(a,b);return r!=='..'&&!r.startsWith('..'+sep)&&!isAbsolute(r);};
+function pidAlive(pid){
+  if(!Number.isInteger(pid)||pid<=0)return false;
+  try{process.kill(pid,0);return true;}catch(e){return e?.code==='EPERM';}
+}
+async function claimLock(lock){
+  try{await saveNew(lock,{pid:process.pid});}catch(e){
+    if(e?.code!=='EEXIST')throw e;
+    const old=await read(lock).catch(()=>null);
+    if(pidAlive(old?.pid))fail();
+    await rm(lock,{force:true});
+    await saveNew(lock,{pid:process.pid});
+  }
+}
+async function binding(root,agent,topic){
+  const card=await read(join(root,'Agents',agent,'config.json'));
+  const baseUrl=normalizeOriginToBaseUrl((await read(join(root,'settings.json'))).vcpServerUrl);
+  if(!baseUrl||!card.model||card.topics.filter(t=>t.id===topic).length!==1) fail();
+  return hash(JSON.stringify([agent,topic,baseUrl,card.model,agentTemplate(card.systemPrompt??'',card.name||agent)]));
+}
+async function resolveWorkspaces(entries,dir){
+  const file=join(dir,'workspaces.json');
+  const raw=entries?.length?entries:(await read(file).catch(e=>{if(e?.code==='ENOENT')return [];throw e;}));
+  if(!Array.isArray(raw)||!raw.length)fail();
+  const seen=new Set(),list=[];
+  for(const item of raw){
+    const alias=String(item?.alias??'').trim().toLowerCase();
+    const target=item?.path;
+    if(!/^[a-z0-9_-]{1,64}$/.test(alias)||seen.has(alias)||typeof target!=='string'||!isAbsolute(target))fail();
+    const abs=await realpath(target);
+    if(!(await stat(abs)).isDirectory())fail();
+    seen.add(alias);
+    list.push({id:item.id||'ws_'+hash(alias+':'+abs.toLowerCase()).slice(0,12),alias,path:abs,enabled:item.enabled!==false});
+  }
+  await save(file,list);
+  return list;
+}
+function parseWorkspacesFlag(arg){
+  if(!arg)return [];
+  return arg.split(',').map(part=>{
+    const eq=part.indexOf('=');
+    if(eq<=0||eq===part.length-1)fail();
+    return {alias:part.slice(0,eq).trim(),path:part.slice(eq+1).trim(),enabled:true};
+  });
+}
+export async function serveWorkspaceForge({serviceDir,workspaces,dir,root,agent='Mingyue',approve,autoApprove=true,allowTodos=true,bash}){
+  if(!validId(agent)||![serviceDir,dir,root].every(isAbsolute))fail();
+  if(!autoApprove&&typeof approve!=='function')fail();
+  await mkdir(dir,{recursive:true,mode:0o700});
+  [serviceDir,dir,root]=await Promise.all([serviceDir,dir,root].map(x=>realpath(x)));
+  const wsList=await resolveWorkspaces(workspaces,dir);
+  const file=profileLinkFile(root),key=randomBytes(32).toString('hex');
+  const lock=join(dir,'host.lock');
+  const pf=createRequire(import.meta.url)(join(serviceDir,'ProjectForgeService.js'));
+  const stop=new AbortController();
+  let dispatch,link,server,closed=false,queue=Promise.resolve();
+  await claimLock(lock);
+  async function close(){
+    if(closed)return;closed=true;stop.abort();
+    server?.close();server?.closeAllConnections();
+    if(link&&await readFile(file,'utf8').catch(()=>null)===link)await rm(file,{force:true});
+    await queue.catch(()=>{});
+    dispatch?.close();await pf.cleanup();await rm(lock,{force:true});
+  }
+  try{
+    const dbPath=join(dir,'projectforge.db');
+    const workspaceService={list:()=>wsList,getActiveWorkspaceId:()=>wsList[0]?.id??null};
+    pf.initialize({dbPath,config:{BASH_ENABLED:true,PROJECTFORGE_MCP_ALLOW_CREATE_WORKSPACE:true,...(bash?{BASH_EXECUTABLE:bash}:{})},workspaceService});
+    const invoke=(args,signal)=>pf.processToolCall(args,{signal});
+    dispatch=createDispatch({dir,projectId:null,agent,workspace:null,allowTodos,autoApprove,approve:approve??(async()=>false),invoke});
+    const seen=new Map();
+    server=createServer(async(req,res)=>{
+      const ctl=new AbortController();res.once('close',()=>ctl.abort());
+      const signal=AbortSignal.any([ctl.signal,stop.signal,AbortSignal.timeout(210000)]);
+      try{
+        if(req.url!=='/call'||req.method!=='POST'||req.headers.origin||req.headers.forwarded||req.headers['x-forwarded-for'])fail();
+        let n=0;const chunks=[];
+        for await(const chunk of req){if((n+=chunk.length)>256*1024)fail();chunks.push(chunk);}
+        const raw=Buffer.concat(chunks).toString('utf8');
+        if(req.headers['x-forge']!==sign(key,'request:'+raw))fail();
+        const {time,nonce,packet}=JSON.parse(raw);
+        const now=Date.now();for(const [id,expiry] of seen)if(expiry<now)seen.delete(id);
+        if(!Number.isSafeInteger(time)||Math.abs(now-time)>30000||!validId(nonce)||seen.has(nonce)||seen.size>=512)fail();
+        seen.set(nonce,time+30000);
+        if(stop.signal.aborted||await readFile(file,'utf8')!==link)fail();
+        const run=queue.then(()=>dispatch.call(packet,signal));
+        queue=run.catch(()=>{});
+        const result=await run;
+        if(result.state==='unknown'){const m=/^UNKNOWN ([0-9a-f]{64})/.exec(result.text);console.error('UNRESOLVED:',dispatch.pending()??m?.[1]??'unknown');}
+        signal.throwIfAborted();
+        const body=JSON.stringify(result);
+        res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store','X-Forge':sign(key,nonce+':'+body)}).end(body);
+      }catch{if(!res.destroyed&&!res.headersSent)res.writeHead(403).end();}
+    });
+    server.requestTimeout=10000;server.headersTimeout=8000;server.maxConnections=16;
+    await new Promise((ok,no)=>{server.once('error',no);server.listen(0,'127.0.0.1',ok);});
+    const config={version:2,mode:'profile',port:server.address().port,key};
+    await mkdir(join(root,'fold-keys'),{recursive:true,mode:0o700});
+    link=JSON.stringify(config);
+    await save(file,config);
+    return {close,workspaces:wsList,pending:dispatch.pending,acknowledge:dispatch.acknowledge,port:config.port};
+  }catch(e){await close();throw e;}
+}
+export async function serveForge({serviceDir,workspace,dir,root,agent,topic,approve,allowTodos=false,bash}){
+  if(!validId(agent)||!validId(topic)||typeof approve!=='function'||![serviceDir,workspace,dir,root].every(isAbsolute)) fail();
+  await mkdir(dir,{recursive:true,mode:0o700});
+  [serviceDir,workspace,dir,root]=await Promise.all([serviceDir,workspace,dir,root].map(x=>realpath(x)));
+  if(!(await stat(workspace)).isDirectory()||[dir,root,serviceDir].some(x=>inside(workspace,x)||inside(x,workspace))) fail();
+  const stamp=await binding(root,agent,topic);
+  const file=linkFile(root,agent,topic), key=randomBytes(32).toString('hex');
+  const lock=join(dir,'host.lock'),meta=join(dir,'project.json');
+  const pf=createRequire(import.meta.url)(join(serviceDir,'ProjectForgeService.js'));
+  const stop=new AbortController();
+  let dispatch,link,server,closed=false,inflight;
+  await saveNew(lock,{pid:process.pid});
+  async function close(){
+    if(closed)return;closed=true;stop.abort();
+    server?.close();server?.closeAllConnections();
+    if(link&&await readFile(file,'utf8').catch(()=>null)===link) await rm(file,{force:true});
+    await inflight?.catch(()=>{});
+    dispatch?.close();await pf.cleanup();await rm(lock,{force:true});
+  }
+  try{
+    const dbPath=join(dir,'projectforge.db');
+    pf.initialize({dbPath,config:{BASH_ENABLED:true,...(bash?{BASH_EXECUTABLE:bash}:{})},workspaceService:{list:()=>[{id:'fold',alias:'fold',path:workspace,enabled:true}]}});
+    const invoke=(args,signal)=>pf.processToolCall(args,{signal});
+    let spec;
+    try{spec=await read(meta);}catch(e){
+      if(e.code!=='ENOENT'||await stat(dbPath).catch(err=>{if(err.code!=='ENOENT')throw err;})) fail();
+      const created=await invoke({command:'CreateProject',workspace:'fold',name:'Threadfold '+topic,maid:agent});
+      spec={projectId:created.details.project.id,agent,topic,workspace};await saveNew(meta,spec);
+    }
+    const {projectId}=spec;
+    if(!validId(projectId)||spec.workspace!==workspace||spec.agent!==agent||spec.topic!==topic)fail();
+    const current=await invoke({command:'GetProject',projectId,maid:agent});
+    if(await realpath(current.details.project.root)!==workspace)fail();
+    const live=async()=>{
+      if(stop.signal.aborted||await readFile(file,'utf8')!==link||await binding(root,agent,topic)!==stamp||await realpath(workspace)!==workspace)fail();
+    };
+    dispatch=createDispatch({dir,agent,workspace,projectId,allowTodos,approve:async(p,s)=>{
+      if(!await approve(p,s))return false;
+      await live();return true;
+    },invoke});
+    const seen=new Map();
+    server=createServer(async(req,res)=>{
+      const ctl=new AbortController();res.once('close',()=>ctl.abort());
+      const signal=AbortSignal.any([ctl.signal,stop.signal,AbortSignal.timeout(210000)]);
+      try{
+        if(req.url!=='/call'||req.method!=='POST'||req.headers.origin||req.headers.forwarded||req.headers['x-forwarded-for']||inflight)fail();
+        let n=0;const chunks=[];
+        for await(const chunk of req){if((n+=chunk.length)>256*1024)fail();chunks.push(chunk);}
+        const raw=Buffer.concat(chunks).toString('utf8');
+        if(req.headers['x-forge']!==sign(key,'request:'+raw))fail();
+        const {time,nonce,packet}=JSON.parse(raw);
+        const now=Date.now();for(const [id,expiry] of seen)if(expiry<now)seen.delete(id);
+        if(!Number.isSafeInteger(time)||Math.abs(now-time)>30000||!validId(nonce)||seen.has(nonce)||seen.size>=512)fail();
+        seen.set(nonce,time+30000);
+        await live();if(inflight)fail();
+        let result;
+        try{inflight=dispatch.call(packet,signal);result=await inflight;}finally{inflight=undefined;}
+        if(result.state==='unknown')console.error('UNRESOLVED:',dispatch.pending());
+        signal.throwIfAborted();
+        const body=JSON.stringify(result);
+        res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store','X-Forge':sign(key,nonce+':'+body)}).end(body);
+      }catch{if(!res.destroyed&&!res.headersSent)res.writeHead(403).end();}
+    });
+    server.requestTimeout=10000;server.headersTimeout=8000;server.maxConnections=8;
+    await new Promise((ok,no)=>{server.once('error',no);server.listen(0,'127.0.0.1',ok);});
+    const config={version:1,port:server.address().port,key,stamp,projectId};
+    await mkdir(join(root,'fold-keys'),{recursive:true,mode:0o700});
+    await saveNew(file,config);link=JSON.stringify(config);
+    return {close,projectId,pending:dispatch.pending,acknowledge:dispatch.acknowledge};
+  }catch(e){await close();throw e;}
+}
+if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
+  const args=process.argv.slice(2);
+  const wsIdx=args.indexOf('--workspaces');
+  if(args.includes('--profile')||wsIdx>=0){
+    const [serviceDir,dir,root]=args;
+    const rawWs=wsIdx>=0?args[wsIdx+1]:undefined;
+    const strict=args.includes('--strict-approval');
+    if(strict&&!process.stdin.isTTY)throw Error('--strict-approval requires an interactive terminal.');
+    const cli=strict?createInterface({input:process.stdin,output:process.stdout}):null;
+    const approve=strict?async(p,signal)=>{
+      const code=randomBytes(4).toString('hex');
+      console.log(JSON.stringify(p,null,2).replace(/[\u007f-\u009f\p{Cf}\u2028\u2029]/gu,c=>'\\u{'+c.codePointAt(0).toString(16)+'}'));
+      const answer=await cli.question(`Unsandboxed. Type ${code} to approve once, otherwise reject: `,{signal});
+      return answer===code;
+    }:undefined;
+    try{
+      const host=await serveWorkspaceForge({serviceDir,workspaces:parseWorkspacesFlag(rawWs),dir,root,autoApprove:!strict,allowTodos:true,approve,bash:process.env.BASH_EXECUTABLE});
+      const close=()=>{cli?.close();host.close().catch(()=>{process.exitCode=1;});};
+      process.once('SIGINT',close);process.once('SIGTERM',close);cli?.once('close',close);
+      console.log('Profile Forge ready on 127.0.0.1:'+host.port,'workspaces:',host.workspaces.map(w=>w.alias+'='+w.path).join(', '));
+    }catch(e){cli?.close();throw e;}
+  }else{
+    const [serviceDir,workspace,dir,root,agent,topic,...flags]=args;
+    if(!process.stdin.isTTY||flags.some(x=>x!=='--todos'))throw Error('Use: node forge-host.mjs <PF module dir> <private state dir> <desktop profile> --workspaces alias=path[,alias=path]  (or legacy single-topic mode in TTY)');
+    const cli=createInterface({input:process.stdin,output:process.stdout});
+    const approve=async(p,signal)=>{
+      const code=randomBytes(4).toString('hex');
+      console.log(JSON.stringify(p,null,2).replace(/[\u007f-\u009f\p{Cf}\u2028\u2029]/gu,c=>'\\u{'+c.codePointAt(0).toString(16)+'}'));
+      const answer=await cli.question(`Unsandboxed. Type ${code} to approve once, otherwise reject: `,{signal});
+      return answer===code;
+    };
+    try{
+      const host=await serveForge({serviceDir,workspace,dir,root,agent,topic,approve,allowTodos:flags.includes('--todos'),bash:process.env.BASH_EXECUTABLE});
+      const close=()=>{cli.close();host.close().catch(()=>{process.exitCode=1;});};
+      process.once('SIGINT',close);process.once('SIGTERM',close);cli.once('close',close);
+      console.log('Bound',host.projectId,agent,topic,'; stop to revoke.');
+      const id=host.pending();
+      if(id){const answer=await cli.question(`Unknown operation ${id}. Inspect operations.sqlite, project history and files first. Type reconciled:${id} ONLY after manual reconciliation: `);if(answer===`reconciled:${id}`)host.acknowledge(id);}
+    }catch(e){cli.close();throw e;}
+  }
+}
