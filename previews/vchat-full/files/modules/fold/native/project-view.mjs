@@ -23,8 +23,89 @@ function answer(t, topic) {
     topicId: topic.topicId, content, finishReason: t.status === 'completed' ? 'completed' : t.status === 'cancelled' ? 'cancelled' : 'failed',
     ...(t.assistantUpdatedAt ? { updatedAt:t.assistantUpdatedAt } : {}) } : null;
 }
+const rowCacheByIdentity = new WeakMap();
+const prefixMemoByIdentity = new WeakMap();
+
+function getTurnRowCache(identity) {
+  if (typeof identity !== 'function') return null;
+  let cache = rowCacheByIdentity.get(identity);
+  if (!cache) {
+    cache = new WeakMap();
+    rowCacheByIdentity.set(identity, cache);
+  }
+  return cache;
+}
+
+function cloneCachedRow(row) {
+  return row.attachments ? { ...row, attachments: [...row.attachments] } : { ...row };
+}
+
 export function toRows(turns, identity, binding = topic) {
-  return turns.flatMap(t => [question(t, identity), answer(t, binding)].filter(Boolean));
+  const turnCache = getTurnRowCache(identity);
+  const bindingOwner = binding?.ownerId;
+  const bindingTopic = binding?.topicId;
+  const prev = turnCache ? prefixMemoByIdentity.get(identity) : null;
+  let out = [];
+  let startIdx = 0;
+  if (
+    prev
+    && prev.ownerId === bindingOwner
+    && prev.topicId === bindingTopic
+    && prev.len > 0
+    && turns.length >= prev.len
+    && turns.length - prev.len <= 8
+    && turns[0] === prev.first
+    && turns[prev.len - 1] === prev.last
+    && prev.last?.status !== 'pending'
+  ) {
+    let samePrefix = true;
+    for (let i = 0; i < prev.len; i++) {
+      if (turns[i] !== prev.turns[i]) {
+        samePrefix = false;
+        break;
+      }
+    }
+    if (samePrefix) {
+      out = prev.rows.slice();
+      startIdx = prev.len;
+    }
+  }
+
+  for (let i = startIdx; i < turns.length; i++) {
+    const t = turns[i];
+    const cacheable = Boolean(turnCache && t && typeof t === 'object' && t.status !== 'pending');
+    if (cacheable) {
+      const hit = turnCache.get(t);
+      if (hit && hit.ownerId === bindingOwner && hit.topicId === bindingTopic) {
+        for (let j = 0; j < hit.rows.length; j++) out.push(cloneCachedRow(hit.rows[j]));
+        continue;
+      }
+    }
+    const q = question(t, identity);
+    const a = answer(t, binding);
+    const rows = [];
+    if (q) rows.push(q);
+    if (a) rows.push(a);
+    if (cacheable) {
+      turnCache.set(t, { ownerId: bindingOwner, topicId: bindingTopic, rows });
+      for (let j = 0; j < rows.length; j++) out.push(cloneCachedRow(rows[j]));
+    } else {
+      for (let j = 0; j < rows.length; j++) out.push(rows[j]);
+    }
+  }
+
+  if (turnCache && turns.length > 0 && turns[turns.length - 1]?.status !== 'pending') {
+    prefixMemoByIdentity.set(identity, {
+      ownerId: bindingOwner,
+      topicId: bindingTopic,
+      turns,
+      len: turns.length,
+      first: turns[0],
+      last: turns[turns.length - 1],
+      rows: out.slice(),
+    });
+  }
+  return out;
 }
 
 // The renderer acknowledges only after accept(). A missed notification cannot

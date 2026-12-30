@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { JSDOM } from 'jsdom';
 import { Marked } from 'marked';
-import { isBareContainerShell, computeSmoothHiddenMarkupEnd } from '../modules/renderer/streamIslandGate.js';
+import { isBareContainerShell, isIncompleteLeadingHtmlTag, computeSmoothHiddenMarkupEnd } from '../modules/renderer/streamIslandGate.js';
 import { tokenizeVcpDocument } from '../modules/renderer/vcpDocumentScanner.js';
 
 const moduleUrl = new URL('../modules/renderer/streamManager.js', import.meta.url);
@@ -310,4 +310,44 @@ test('long script followed by heading in queued network fragments does not spend
         f.stepSmooth();
         assert.match(f.root.querySelector('h2')?.textContent || '', /^晨光/);
     } finally { await f.dispose(); }
+});
+
+test('split opening <div id="vcp-root"> tag + 5KB <style> never flashes an empty bubble and updates canvas progress live', async t => {
+    assert.equal(isIncompleteLeadingHtmlTag('<'), true);
+    assert.equal(isIncompleteLeadingHtmlTag('<d'), true);
+    assert.equal(isIncompleteLeadingHtmlTag('<div id="vcp-root" class="calder'), true);
+    assert.equal(isIncompleteLeadingHtmlTag('<div id="vcp-root">'), false);
+
+    const f = await createWhiteboxFixture(t, { smooth: true, isThinking: true });
+    try {
+        // Simulate real Gemini SSE chunking where opening tag arrives in tiny fragments
+        for (const frag of ['<', 'di', 'v id="vcp-', 'root" class="calder-04" style="width:100%">\n', '<sty', 'le>\n']) {
+            f.append(frag);
+            f.stepSmooth();
+            const ind = f.root.querySelector('.thinking-indicator');
+            assert.ok(ind, `thinking indicator must NOT vanish into empty box on fragment: ${JSON.stringify(frag)}`);
+            assert.ok(f.root.querySelector('.md-content').textContent.trim().length > 0, 'bubble must never be empty');
+        }
+
+        // Stream 5KB of CSS rules across chunks and verify live KB stage label ticks up
+        for (let i = 0; i < 25; i++) {
+            f.setNow(1100 + i * 30);
+            f.append('.calder-04 .arm-' + i + ' { transform: rotate(' + i + 'deg); color: #111; background: #f4f1e8; }\n'.repeat(3));
+            f.stepSmooth();
+            const ind = f.root.querySelector('.thinking-indicator');
+            assert.ok(ind, 'thinking indicator stays visible throughout 5KB <style> generation');
+            assert.match(ind.textContent, /正在编织视觉画布/, 'shows live canvas building stage');
+        }
+
+        // Close </style> and stream first visible title -> 0ms atomic swap!
+        f.setNow(2200);
+        f.append('</style>\n<div class="cm-poster"><h2>秩序/怪念 配重平衡仪</h2></div></div>');
+        f.stepSmooth();
+        assert.equal(f.root.querySelector('.thinking-indicator'), null);
+        assert.match(f.root.querySelector('#vcp-root h2')?.textContent || '', /^秩序/);
+        for (let i = 0; f.state().queuedChars > 0 && i < 30; i++) f.stepSmooth();
+        assert.match(f.root.querySelector('#vcp-root h2')?.textContent || '', /配重平衡仪/);
+    } finally {
+        await f.dispose();
+    }
 });

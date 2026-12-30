@@ -142,7 +142,7 @@ index e12d30b01b680ea812b0983d12beedafd1b79401..d85278b0d8b60454a5d370ce629dfaf9
      input("\n按回车键退出...")
  
 diff --git a/main.html b/main.html
-index 3a879a9980b1a4a07dc7919a51fe406a29ace474..2ea4e3d358668ef97b76e1c9d59e84ea5c501683 100644
+index 3a879a9980b1a4a07dc7919a51fe406a29ace474..952af6481012dd41788efa798d863817b273117e 100644
 --- a/main.html
 +++ b/main.html
 @@ -64,8 +64,6 @@
@@ -162,7 +162,19 @@ index 3a879a9980b1a4a07dc7919a51fe406a29ace474..2ea4e3d358668ef97b76e1c9d59e84ea
      <link rel="stylesheet" href="Promptmodules/prompt-modules.css">
      <link rel="stylesheet" href="Tavernmodules/tavern.css">
      <link rel="stylesheet" href="styles/components/text-zoom-modal.css">
-@@ -274,10 +271,10 @@
+@@ -93,10 +90,7 @@
+     <script src="vendor/highlight.min.js"></script>
+     <script src="modules/renderer/hljsMarkdownLanguage.js"></script>
+     <script src="vendor/anime.min.js"></script>
+-    <script src="vendor/pele.global.js"></script>
+-    <script src="vendor/three.min.js"></script> <!-- 全局引入 three.js -->
+-    <script src="vendor/pixi.min.js"></script> <!-- 全局引入 Pixi.js，供消息动画岛与音乐舞台复用 -->
+-    <script src="vendor/pixi-unsafe-eval.min.js"></script> <!-- Pixi 官方 CSP polyfill：以无 eval 实现替换动态编译路径 -->
++    <!-- Three.js / Pixi.js / Pele 三大重型引擎已移出首屏同步阻塞，由 heavyEnginePreloader 在流式期提前后台预热并按需加载 -->
+     <script src="vendor/morphdom.min.js"></script>
+     <link rel="stylesheet" href="styles/ui-system/status-tokens.css">
+ </head>
+@@ -274,10 +268,10 @@
                      <div class="next-ui-agent-tools">
                          <button id="nextUiCreateItemBtn" class="next-ui-create-item-trigger" type="button">
                              <span class="vcp-ui-icon" aria-hidden="true">plus</span>
@@ -175,7 +187,7 @@ index 3a879a9980b1a4a07dc7919a51fe406a29ace474..2ea4e3d358668ef97b76e1c9d59e84ea
                              aria-expanded="false">
                              <span class="vcp-ui-icon" aria-hidden="true">search</span>
                          </button>
-@@ -824,7 +821,7 @@
+@@ -824,7 +818,7 @@
  
                  <div class="vcp-settings-source-layout">
                      <!-- 左侧导航菜单 -->
@@ -184,7 +196,7 @@ index 3a879a9980b1a4a07dc7919a51fe406a29ace474..2ea4e3d358668ef97b76e1c9d59e84ea
                          <template class="vcp-settings-source-list">
                              <li class="vcp-settings-source-item active" data-section="user-identity">
                                  <span class="vcp-ui-icon settings-nav-icon" aria-hidden="true">user</span>
-@@ -842,22 +839,10 @@
+@@ -842,22 +836,10 @@
                                  <span class="vcp-ui-icon settings-nav-icon" aria-hidden="true">settings</span>
                                  <span>消息渲染</span>
                              </li>
@@ -207,7 +219,7 @@ index 3a879a9980b1a4a07dc7919a51fe406a29ace474..2ea4e3d358668ef97b76e1c9d59e84ea
                              <li class="vcp-settings-source-item" data-section="quick-actions">
                                  <span class="vcp-ui-icon settings-nav-icon" aria-hidden="true">zap</span>
                                  <span>快捷操作</span>
-@@ -885,13 +870,9 @@
+@@ -885,13 +867,9 @@
                                   section-ownership 定位。 -->
                              <div class="settings-section active" id="section-user-identity" data-settings-section-key="user-identity"></div>
                              <div class="settings-section" id="section-server-connection" data-settings-section-key="server-connection"></div>
@@ -221,7 +233,7 @@ index 3a879a9980b1a4a07dc7919a51fe406a29ace474..2ea4e3d358668ef97b76e1c9d59e84ea
                              <div class="settings-section" id="section-quick-actions" data-settings-section-key="quick-actions"></div>
  
                          </form>
-@@ -1402,15 +1383,6 @@
+@@ -1402,15 +1380,6 @@
      <script src="modules/shared/topicTitleInput.js"></script>
      <script src="modules/notificationRenderer.js"></script>
      <script src="modules/notificationCenter.js"></script>
@@ -237,7 +249,7 @@ index 3a879a9980b1a4a07dc7919a51fe406a29ace474..2ea4e3d358668ef97b76e1c9d59e84ea
      <script src="modules/renderer/composerModelSelect.js"></script>
      <script src="modules/shared/brace-path-mentions.js"></script>
      <script src="modules/shared/oversize-file-modal.js"></script>
-@@ -1443,7 +1415,6 @@
+@@ -1443,7 +1412,6 @@
      <script type="module" src="modules/ui-system/agent-portrait-settings.js"></script>
      <script type="module" src="modules/ui-system/next-ui-apps.js"></script>
      <script type="module" src="modules/ui-system/ask-nova-modal.js"></script>
@@ -245,7 +257,7 @@ index 3a879a9980b1a4a07dc7919a51fe406a29ace474..2ea4e3d358668ef97b76e1c9d59e84ea
      <script type="module" src="modules/ui-system/standalone-chat-app.js"></script>
      <script type="module" src="modules/ui-system/interactive-chat-app.js"></script>
      <script src="modules/mainChatCommands.js"></script>
-@@ -1472,7 +1443,6 @@
+@@ -1472,7 +1440,6 @@
      <script src="vendor/Sortable.min.js"></script>
      <script src="modules/tavernRulesEngine.js"></script>
      <script src="Tavernmodules/tavern-manager.js"></script>
@@ -253,7 +265,7 @@ index 3a879a9980b1a4a07dc7919a51fe406a29ace474..2ea4e3d358668ef97b76e1c9d59e84ea
      <script src="modules/renderer/messenger-presentation.js"></script>
      <script src="modules/renderer/chat-header-style.js"></script>
      <script type="module" src="modules/renderer/colorUtils.js"></script>
-@@ -1481,11 +1451,7 @@
+@@ -1481,11 +1448,7 @@
      <script type="module" src="modules/renderer/contentProcessor.js"></script>
      <script type="module" src="modules/renderer/messageContextMenu.js"></script>
      <script type="module" src="modules/event-listeners.js"></script>
@@ -266,7 +278,7 @@ index 3a879a9980b1a4a07dc7919a51fe406a29ace474..2ea4e3d358668ef97b76e1c9d59e84ea
      <!-- User Emoticon Panel -->
      <div id="emoticonPanel" class="emoticon-panel"></div>
 diff --git a/main.js b/main.js
-index 1ace50beaf1cb2bff9c996ac901156f9af815b92..08b611404a358fca089cb55456b821fb2ca6068a 100644
+index 1ace50beaf1cb2bff9c996ac901156f9af815b92..9fb1e2b0ef6e6c29f85dffabed679c69f793ae1f 100644
 --- a/main.js
 +++ b/main.js
 @@ -1,5 +1,11 @@
@@ -281,7 +293,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..08b611404a358fca089cb55456b821fb
  // Bootstrap-only fatal evidence. The monitor does not consume the exception,
  // so Electron keeps its existing crash behavior while managed/packed launches
  // receive a machine-readable cause instead of a silent ready timeout.
-@@ -52,9 +58,24 @@ const { app, BrowserWindow, webContents, ipcMain, nativeTheme, globalShortcut, s
+@@ -52,9 +58,39 @@ const { app, BrowserWindow, webContents, ipcMain, nativeTheme, globalShortcut, s
  bootProfile.install(ipcMain);
  const { registerChartEmbedScheme, installChartEmbedProtocol } = require('./modules/services/chartEmbedProtocol');
  registerChartEmbedScheme(protocol);
@@ -290,6 +302,21 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..08b611404a358fca089cb55456b821fb
 -protocol.registerSchemesAsPrivileged([scriptoriumPages.PRIVILEGE]);
 +const _initPath = require('path');
 +const _initFs = require('fs');
++if (
++    !process.env.VCPCHAT_APP_DATA_DIR?.trim()
++    && !heliumTrialPolicy
++    && process.env.VCPCHAT_E2E_TEST !== '1'
++    && process.env.VCPCHAT_FOLD_PILOT !== '1'
++    && !Object.keys(process.env).some((k) => k.toUpperCase().startsWith('VCPCHAT_FOLD_'))
++) {
++    try {
++        const { resolveDataRoot, prepareDesktopProfile } = require('./modules/fold/fold-desktop.cjs');
++        const { root: _defaultDesktopRoot } = prepareDesktopProfile(resolveDataRoot(process.env));
++        process.env.VCPCHAT_APP_DATA_DIR = _defaultDesktopRoot;
++    } catch (err) {
++        console.error('[Main] Failed to prepare default Threadfold Desktop profile:', err);
++    }
++}
 +const _earlyIsolatedRoot = process.env.VCPCHAT_APP_DATA_DIR?.trim();
 +const _earlyAppDataRoot = _earlyIsolatedRoot ? _initPath.resolve(_earlyIsolatedRoot) : _initPath.join(__dirname, 'AppData');
 +const isFoldProductLaunch = Boolean(heliumTrialPolicy) || (() => {
@@ -309,7 +336,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..08b611404a358fca089cb55456b821fb
  
  // 不再对整个应用关闭 Chromium 的后台节流（background-timer-throttling / renderer-backgrounding /
  // backgrounding-occluded-windows）和挂起监视器：那组开关让所有窗口、所有 <webview> 和 GPU 进程在后台
-@@ -68,140 +89,39 @@ const { spawn } = require('child_process'); // For executing local python
+@@ -68,140 +104,39 @@ const { spawn } = require('child_process'); // For executing local python
  const { Worker } = require('worker_threads');
  const bootstrapLaunchProtocol = require('./modules/bootstrap/launch-protocol');
  const fileManager = require('./modules/fileManager'); // Import the new file manager
@@ -473,7 +500,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..08b611404a358fca089cb55456b821fb
  const { createEmbeddedAppSessionManager } = require('./modules/services/embeddedAppSessionManager');
  const { SenderTaskRegistry } = require('./modules/services/senderTaskRegistry');
  const { ChatDataServiceFacade } = require('./modules/services/chatDataService');
-@@ -213,19 +133,36 @@ let embeddedAppTasks = null;
+@@ -213,19 +148,36 @@ let embeddedAppTasks = null;
  // Data storage will be within the project's 'AppData' directory
  const PROJECT_ROOT = __dirname; // __dirname is the directory of main.js
  const isolatedAppDataRoot = process.env.VCPCHAT_APP_DATA_DIR?.trim();
@@ -513,7 +540,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..08b611404a358fca089cb55456b821fb
  const USER_DATA_DIR = path.join(APP_DATA_ROOT_IN_PROJECT, 'UserData'); // For chat histories and attachments
  const SETTINGS_FILE = path.join(APP_DATA_ROOT_IN_PROJECT, 'settings.json');
  // Which GPU a two-GPU laptop renders with. Chromium picks the integrated one
-@@ -243,8 +180,7 @@ try {
+@@ -243,8 +195,7 @@ try {
      console.warn('[Main] GPU preference not applied:', error.message);
  }
  // 诊断只观察缓存，不加载执行器；Windows 与非 Windows 的后端都必须计入。
@@ -523,7 +550,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..08b611404a358fca089cb55456b821fb
  const USER_AVATAR_FILE = path.join(USER_DATA_DIR, 'user_avatar.png'); // Standardized user avatar file
  const MUSIC_PLAYLIST_FILE = path.join(APP_DATA_ROOT_IN_PROJECT, 'songlist.json');
  const MUSIC_COVER_CACHE_DIR = path.join(APP_DATA_ROOT_IN_PROJECT, 'MusicCoverCache');
-@@ -270,6 +206,9 @@ let topicArchiveStartup = Promise.resolve();
+@@ -270,6 +221,9 @@ let topicArchiveStartup = Promise.resolve();
  let historyMutationQueue = null;
  let topicSubmission = null;
  let chatCoreHost = null;
@@ -533,7 +560,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..08b611404a358fca089cb55456b821fb
  let topicConversationResolver = null;
  let pluginAgentOperationService = null;
  let chartService = null;
-@@ -451,72 +390,8 @@ function scheduleMainRendererRecovery(details = {}) {
+@@ -451,72 +405,8 @@ function scheduleMainRendererRecovery(details = {}) {
  }
  
  function startDistributedServerAfterRenderer() {
@@ -608,7 +635,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..08b611404a358fca089cb55456b821fb
  }
  
  function toggleDevToolsForWindow(focusedWindow) {
-@@ -526,183 +401,8 @@ function toggleDevToolsForWindow(focusedWindow) {
+@@ -526,183 +416,8 @@ function toggleDevToolsForWindow(focusedWindow) {
      if (contents && !contents.isDestroyed()) contents.toggleDevTools();
  }
  
@@ -794,7 +821,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..08b611404a358fca089cb55456b821fb
  
  async function performQuitCleanup() {
      if (appQuitCleanupPromise) {
-@@ -728,16 +428,8 @@ async function performQuitCleanup() {
+@@ -728,16 +443,8 @@ async function performQuitCleanup() {
          }
          composerDraftStore.persistOnExitSync();
  
@@ -811,7 +838,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..08b611404a358fca089cb55456b821fb
          if (distributedServer) {
              console.log('[Main] Stopping distributed server...');
              try {
-@@ -771,13 +463,6 @@ async function performQuitCleanup() {
+@@ -771,13 +478,6 @@ async function performQuitCleanup() {
          await historyMutationQueue?.dispose?.();
          historyMutationQueue = null;
          pluginAgentOperationService = null;
@@ -825,7 +852,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..08b611404a358fca089cb55456b821fb
          await stopAudioEngine();
      })();
  
-@@ -842,16 +527,133 @@ function recordMainWindowResponsiveness(responsive, source) {
+@@ -842,16 +542,133 @@ function recordMainWindowResponsiveness(responsive, source) {
      mainWindowResponsiveness.unresponsive = true;
  }
  
@@ -962,7 +989,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..08b611404a358fca089cb55456b821fb
              sandbox: false, // preloads/* 需要 require 本地模块，沙箱内不可用，见 preloads/README.md
              contextIsolation: true,    // 恢复: 开启上下文隔离
              nodeIntegration: false,  // 恢复: 关闭Node.js集成在渲染进程
-@@ -863,7 +665,9 @@ function createWindow({ deferLoad = false } = {}) {
+@@ -863,7 +680,9 @@ function createWindow({ deferLoad = false } = {}) {
          icon: path.join(__dirname, 'assets', 'icon.png'), // Add an icon
          title: 'VCP AI 聊天客户端',
          show: false, // Don't show until ready
@@ -973,7 +1000,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..08b611404a358fca089cb55456b821fb
      browserHandlers.attachToWindow(mainWindow);
  
      if (!deferLoad) {
-@@ -883,6 +687,15 @@ function createWindow({ deferLoad = false } = {}) {
+@@ -883,6 +702,15 @@ function createWindow({ deferLoad = false } = {}) {
      // 2. 当桌面窗口存在时，隐藏到托盘而非退出（偷天换日！）
      // 3. 其他情况正常退出
      mainWindow.on('close', (event) => {
@@ -989,7 +1016,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..08b611404a358fca089cb55456b821fb
          if (app.isQuitting) {
              // 应用正在退出，允许关闭
              return;
-@@ -895,13 +708,6 @@ function createWindow({ deferLoad = false } = {}) {
+@@ -895,13 +723,6 @@ function createWindow({ deferLoad = false } = {}) {
              return;
          }
  
@@ -1003,7 +1030,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..08b611404a358fca089cb55456b821fb
          // 否则允许正常关闭（触发 closed 事件）
      });
  
-@@ -917,6 +723,9 @@ function createWindow({ deferLoad = false } = {}) {
+@@ -917,6 +738,9 @@ function createWindow({ deferLoad = false } = {}) {
          }
      });
  
@@ -1013,7 +1040,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..08b611404a358fca089cb55456b821fb
      mainWindow.webContents.on('did-fail-load', (event, errorCode, errorDescription, validatedURL) => {
          console.error('[Main] Main window did-fail-load', errorCode, errorDescription, validatedURL);
      });
-@@ -952,11 +761,13 @@ function createWindow({ deferLoad = false } = {}) {
+@@ -952,11 +776,13 @@ function createWindow({ deferLoad = false } = {}) {
  
      // Listen for window events to notify renderer
      mainWindow.on('maximize', () => {
@@ -1027,7 +1054,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..08b611404a358fca089cb55456b821fb
          if (mainWindow && mainWindow.webContents && !mainWindow.webContents.isDestroyed()) {
              mainWindow.webContents.send('window-unmaximized');
          }
-@@ -966,6 +777,13 @@ function createWindow({ deferLoad = false } = {}) {
+@@ -966,6 +792,13 @@ function createWindow({ deferLoad = false } = {}) {
  }
  
  function loadMainWindow() {
@@ -1041,7 +1068,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..08b611404a358fca089cb55456b821fb
      mainWindow.webContents.once('did-finish-load', () => {
          launchMarks.mark('main-window-loaded');
          const readyFile = NATIVE_SPLASH_READY_FILE;
-@@ -977,7 +795,17 @@ function loadMainWindow() {
+@@ -977,7 +810,17 @@ function loadMainWindow() {
              }
          }, 3000);
  
@@ -1060,7 +1087,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..08b611404a358fca089cb55456b821fb
      });
  
      return mainWindow.loadFile('main.html');
-@@ -1013,30 +841,8 @@ function createTray() {
+@@ -1013,30 +856,8 @@ function createTray() {
          return false;
      };
  
@@ -1092,7 +1119,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..08b611404a358fca089cb55456b821fb
      };
  
      // 挂钩的菜单项会随功能状态变化：收到 tray:refresh 时刷新（见下面）
-@@ -1047,18 +853,6 @@ function createTray() {
+@@ -1047,18 +868,6 @@ function createTray() {
                  toggleMainWindowVisibility();
              }
          },
@@ -1111,7 +1138,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..08b611404a358fca089cb55456b821fb
          ...hostHooks.collect('tray:menu-items'),
          { type: 'separator' },
          {
-@@ -1153,26 +947,6 @@ if (!gotTheLock) {
+@@ -1153,26 +962,6 @@ if (!gotTheLock) {
              }
          }, 1500);
  
@@ -1138,7 +1165,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..08b611404a358fca089cb55456b821fb
          // 默认聚焦主窗口
          if (mainWindow && !mainWindow.isDestroyed()) {
              if (mainWindow.isMinimized()) mainWindow.restore();
-@@ -1185,12 +959,6 @@ if (!gotTheLock) {
+@@ -1185,12 +974,6 @@ if (!gotTheLock) {
              return;
          }
  
@@ -1151,7 +1178,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..08b611404a358fca089cb55456b821fb
      });
  
  
-@@ -1232,7 +1000,7 @@ if (!gotTheLock) {
+@@ -1232,7 +1015,7 @@ if (!gotTheLock) {
          // The native splash screen is started by the batch file, so no action is needed here.
  
          // Pre-warm the audio engine in the background. This doesn't block the main window.
@@ -1160,7 +1187,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..08b611404a358fca089cb55456b821fb
              console.error('[Main] Failed to pre-warm audio engine on startup:', err);
              // We don't need to show a dialog here, as it will be handled when the
              // music window is actually opened.
-@@ -1244,10 +1012,8 @@ if (!gotTheLock) {
+@@ -1244,10 +1027,8 @@ if (!gotTheLock) {
          fs.ensureDirSync(MUSIC_COVER_CACHE_DIR);
          fs.ensureDirSync(WALLPAPER_THUMBNAIL_CACHE_DIR); // Ensure the thumbnail cache directory exists
          fs.ensureDirSync(RESAMPLE_CACHE_DIR); // Ensure the resample cache directory exists
@@ -1171,7 +1198,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..08b611404a358fca089cb55456b821fb
  
          const AppSettingsManager = require('./modules/utils/appSettingsManager');
          const AgentConfigManager = require('./modules/utils/agentConfigManager');
-@@ -1290,7 +1056,66 @@ if (!gotTheLock) {
+@@ -1290,7 +1071,66 @@ if (!gotTheLock) {
          const coreHistoryWriter = createCoreHistoryWriter({
              command: (name, body) => chatCoreHost.command(name, body),
          });
@@ -1238,7 +1265,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..08b611404a358fca089cb55456b821fb
              userDataDir: USER_DATA_DIR,
              onActivity: activity => {
                  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('topic-activity-changed', activity);
-@@ -1315,35 +1140,29 @@ if (!gotTheLock) {
+@@ -1315,35 +1155,29 @@ if (!gotTheLock) {
              userDataDir: USER_DATA_DIR,
          });
          chatCoreHost = require('./modules/services/chatCoreHost').createChatCoreHost({
@@ -1279,7 +1306,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..08b611404a358fca089cb55456b821fb
          // 删辅助对话的子话题（单独删、随父话题删、随归档清除）之前，先让核心丢掉它的事务。
          require('./modules/ipc/sideChatHandlers').useChatCore(() => chatCoreHost);
          // 单聊与群聊的投递（窗口、来信、派工、桌宠）一律交给聊天核心。
-@@ -1351,11 +1170,6 @@ if (!gotTheLock) {
+@@ -1351,11 +1185,6 @@ if (!gotTheLock) {
          topicSubmission = createTopicSubmission({ getChatCore: () => chatCoreHost });
          // 旧版本留在 TopicMessageQueue/pending.json 里的排队（单聊与群聊）交给聊天核心，接收成功的才从日志去掉；
          // 核心按消息标识认，重复交不会多出一份。没交成的留在日志里，下次启动再交。
@@ -1291,7 +1318,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..08b611404a358fca089cb55456b821fb
          const { createTopicSponsorDelivery } = require('./modules/services/topicSponsorDelivery');
          const topicDelivery = createTopicSponsorDelivery({
              submission: topicSubmission,
-@@ -1374,16 +1188,26 @@ if (!gotTheLock) {
+@@ -1374,16 +1203,26 @@ if (!gotTheLock) {
              logger: console
          });
  
@@ -1321,7 +1348,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..08b611404a358fca089cb55456b821fb
          const archiveGroupDir = path.join(APP_DATA_ROOT_IN_PROJECT, 'AgentGroups');
          const archiveSingleInstance = !process.argv.includes('--allow-multiple-instances');
          // A verified child holds the root's native CDS lock; a disabled setting does not.
-@@ -1392,14 +1216,14 @@ if (!gotTheLock) {
+@@ -1392,14 +1231,14 @@ if (!gotTheLock) {
          const archiveHost = createTopicArchiveHost({ agentDir: AGENT_DIR, groupDir: archiveGroupDir,
              historyQueue: historyMutationQueue, agentConfigManager,
              admission: createTopicIdleGate({ getChatCore: () => chatCoreHost }),
@@ -1338,7 +1365,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..08b611404a358fca089cb55456b821fb
          // 启动放在后台，数据库恢复不拖住窗口；停着、重启、起不来的现状经 chatCoreHost 告诉窗口。
          {
              const cdsSettings = await appSettingsManager.readSettings().catch(error => {
-@@ -1414,13 +1238,15 @@ if (!gotTheLock) {
+@@ -1414,13 +1253,15 @@ if (!gotTheLock) {
                  } catch (error) { console.error('[TopicArchive] Could not scan pending operations:', error); }
              };
              chatDataService = new ChatDataServiceFacade({
@@ -1355,7 +1382,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..08b611404a358fca089cb55456b821fb
              chatDataService.lifecycle.on('ready', () => {
                  topicArchiveStartup = topicArchiveStartup.then(recoverArchives);
              });
-@@ -1432,7 +1258,22 @@ if (!gotTheLock) {
+@@ -1432,7 +1273,22 @@ if (!gotTheLock) {
          appSettingsManager.startAutoBackup(USER_DATA_DIR); // Start auto backup
          agentConfigManager.startCleanupTimer(); // Start agent config cleanup
  
@@ -1379,7 +1406,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..08b611404a358fca089cb55456b821fb
          for (const channel of ['jev:get-status', 'jev:decide']) {
              ipcMain.removeHandler(channel);
          }
-@@ -1467,34 +1308,22 @@ if (!gotTheLock) {
+@@ -1467,34 +1323,22 @@ if (!gotTheLock) {
                  };
              }
          });
@@ -1419,7 +1446,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..08b611404a358fca089cb55456b821fb
  
                  if (!vcpServerUrl) {
                      console.warn('[Main] VCP Server URL is not configured. Cannot fetch models.');
-@@ -1504,11 +1333,8 @@ if (!gotTheLock) {
+@@ -1504,11 +1348,8 @@ if (!gotTheLock) {
                  const modelsUrl = vcpServerEndpoint(vcpServerUrl, 'models');
  
                  console.log(`[Main] Fetching models from: ${modelsUrl}`);
@@ -1433,7 +1460,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..08b611404a358fca089cb55456b821fb
                  if (!response.ok) {
                      throw new Error(`HTTP error! status: ${response.status}`);
                  }
-@@ -1523,7 +1349,7 @@ if (!gotTheLock) {
+@@ -1523,7 +1364,7 @@ if (!gotTheLock) {
  
          // Create the native window first, but load the renderer only after IPC registration.
          createWindow({ deferLoad: true });
@@ -1442,7 +1469,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..08b611404a358fca089cb55456b821fb
          reportLauncherProgress('window-created', 0.38, '主窗口骨架已创建');
          // --- Application Menu ---
          const isMac = process.platform === 'darwin';
-@@ -1723,17 +1549,11 @@ if (!gotTheLock) {
+@@ -1723,17 +1564,11 @@ if (!gotTheLock) {
  
  
          // Group Chat IPC Handlers are now in modules/ipc/groupChatHandlers.js
@@ -1460,7 +1487,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..08b611404a358fca089cb55456b821fb
          // Git 也进领域表，但登记时就激活：模块只有 execFile 调用，没什么可省的，
          // 而状态面板首帧就会读工作区列表；仓库监听仍然等到第一个窗口订阅才开始
          domainActivator.register('git', {
-@@ -1755,12 +1575,6 @@ if (!gotTheLock) {
+@@ -1755,12 +1590,6 @@ if (!gotTheLock) {
              dispose: mod => mod.disposeAll(),
          });
          // 助手的长期心情（Agents/<id>/mood.json）：聊天请求经 chatHandlers 喂进来，变化广播给所有窗口（侧栏立绘和其他显示助手形象的界面）
@@ -1473,7 +1500,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..08b611404a358fca089cb55456b821fb
          domainActivator.register('modelTrajectory', {
              allowSender: sidePaneGuard('modelTrajectory'),
              channels: channelsForDomain(preloadApis, 'modelTrajectory'),
-@@ -1778,28 +1592,33 @@ if (!gotTheLock) {
+@@ -1778,28 +1607,33 @@ if (!gotTheLock) {
              eager: true,
          });
  
@@ -1518,7 +1545,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..08b611404a358fca089cb55456b821fb
  
          // ⚠️ agentHandlers 必须在 assistantHandlers 之前初始化
          // 因为 assistantHandlers 依赖 getAgentConfigById 函数，该函数需要 AGENT_DIR_CACHE 已被初始化
-@@ -1808,15 +1627,14 @@ if (!gotTheLock) {
+@@ -1808,15 +1642,14 @@ if (!gotTheLock) {
              USER_DATA_DIR,
              SETTINGS_FILE,
              USER_AVATAR_FILE,
@@ -1537,7 +1564,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..08b611404a358fca089cb55456b821fb
          reportLauncherProgress('assistant-ready', 0.56, '小助手已经醒来');
          fileDialogHandlers.initialize(mainWindow, {
              USER_DATA_DIR,
-@@ -1826,9 +1644,9 @@ if (!gotTheLock) {
+@@ -1826,9 +1659,9 @@ if (!gotTheLock) {
              historyMutationQueue,
              // 附件编辑要找的在途消息：单聊与群聊的都在聊天核心里
              topicAdmission: createQueuedMessageSource({ core: coreHistoryWriter }),
@@ -1550,7 +1577,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..08b611404a358fca089cb55456b821fb
              openChildWindows,
              getMainWindow: () => mainWindow,
              getHistoryMutationQueue: () => historyMutationQueue,
-@@ -1837,44 +1655,21 @@ if (!gotTheLock) {
+@@ -1837,44 +1670,21 @@ if (!gotTheLock) {
              settingsManager: appSettingsManager,
              agentConfigManager,
          });
@@ -1598,7 +1625,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..08b611404a358fca089cb55456b821fb
          require('./modules/ipc/topicLibraryHandlers').initializeTopicLibrary({
              getMainWindow: () => mainWindow, agentDir: AGENT_DIR, groupDir: path.join(APP_DATA_ROOT_IN_PROJECT, 'AgentGroups'),
              userAvatarFile: USER_AVATAR_FILE, openChildWindows,
-@@ -1912,48 +1707,23 @@ if (!gotTheLock) {
+@@ -1912,48 +1722,23 @@ if (!gotTheLock) {
              }
          });
  
@@ -1654,7 +1681,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..08b611404a358fca089cb55456b821fb
          });
          [
              'embedded-vchat-app:create',
-@@ -2045,6 +1815,7 @@ if (!gotTheLock) {
+@@ -2045,6 +1830,7 @@ if (!gotTheLock) {
          ipcMain.on('lifecycle:renderer-ready', event => {
              if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) return;
              if (launchMarks.mark('renderer-ready')) stabilityLog.note('launch', launchMarks.summary());
@@ -1662,7 +1689,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..08b611404a358fca089cb55456b821fb
              // 兜底：即使启动耗时超过 20s 轮询死线或窗口处于后台不可见，收到就绪信号仍确保拉起分布式服务器
              setImmediate(() => {
                  void startDistributedServerAfterRenderer();
-@@ -2087,16 +1858,15 @@ if (!gotTheLock) {
+@@ -2087,16 +1873,15 @@ if (!gotTheLock) {
              mainWindow,
              openChildWindows
          });
@@ -1681,7 +1708,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..08b611404a358fca089cb55456b821fb
              workspace: () => ({
                  workspaces: workspaceHandlers.workspaceService.list(),
                  activeWorkspaceId: workspaceHandlers.getActiveWorkspaceId(),
-@@ -2105,13 +1875,11 @@ if (!gotTheLock) {
+@@ -2105,13 +1890,11 @@ if (!gotTheLock) {
              rules: () => tavernHandlers.readStore(),
          });
          tavernHandlers.initialize({ APP_DATA_ROOT_IN_PROJECT });
@@ -1697,7 +1724,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..08b611404a358fca089cb55456b821fb
              mainWindow,
              projectRoot: PROJECT_ROOT,
              appDataRoot: APP_DATA_ROOT_IN_PROJECT,
-@@ -2124,6 +1892,7 @@ if (!gotTheLock) {
+@@ -2124,6 +1907,7 @@ if (!gotTheLock) {
          });
  
          ipcMain.on('minimize-to-tray', () => {
@@ -1705,7 +1732,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..08b611404a358fca089cb55456b821fb
              if (mainWindow) {
                  mainWindow.hide();
              }
-@@ -2146,16 +1915,10 @@ if (!gotTheLock) {
+@@ -2146,16 +1930,10 @@ if (!gotTheLock) {
              }
          });
  
@@ -1723,7 +1750,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..08b611404a358fca089cb55456b821fb
  
          // 移除全局 Command+Q 快捷键，改用标准的应用程序菜单
  
-@@ -2183,14 +1946,6 @@ if (!gotTheLock) {
+@@ -2183,14 +1961,6 @@ if (!gotTheLock) {
  
          // --- 自动打开桌面窗口 ---
          // 当使用 --desktop-only 参数启动时，在所有 IPC 初始化完成后自动打开桌面窗口
@@ -1738,7 +1765,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..08b611404a358fca089cb55456b821fb
      });
  
      // --- Python Execution IPC Handler ---
-@@ -2233,6 +1988,9 @@ if (!gotTheLock) {
+@@ -2233,6 +2003,9 @@ if (!gotTheLock) {
      });
  
      app.on('window-all-closed', () => {
@@ -1748,7 +1775,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..08b611404a358fca089cb55456b821fb
          if (process.platform !== 'darwin') {
              app.quit();
          }
-@@ -2258,6 +2016,31 @@ if (!gotTheLock) {
+@@ -2258,6 +2031,31 @@ if (!gotTheLock) {
              return;
          }
  
@@ -1780,7 +1807,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..08b611404a358fca089cb55456b821fb
          // 优化：立即隐藏所有窗口提供即时反馈，因为主进程清理（如音频引擎、分布式服务器）可能耗时数秒
          BrowserWindow.getAllWindows().forEach(w => {
              if (!w.isDestroyed()) w.hide();
-@@ -2287,16 +2070,12 @@ if (!gotTheLock) {
+@@ -2287,16 +2085,12 @@ if (!gotTheLock) {
  
          // 1. 停止所有底层监听器
          console.log('[Main] App is quitting. Stopping all listeners...');
@@ -1798,7 +1825,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..08b611404a358fca089cb55456b821fb
  
          // 4. 关闭WebSocket连接
          if (vcpLogWebSocket) {
-@@ -2309,7 +2088,6 @@ if (!gotTheLock) {
+@@ -2309,7 +2103,6 @@ if (!gotTheLock) {
          // 5. Distributed server cleanup is handled in before-quit.
  
          // 6. Stop the dice server & synchronously clean temporary attachment edit sessions
@@ -1806,7 +1833,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..08b611404a358fca089cb55456b821fb
          fileDialogHandlers.disposeAttachmentEditSessionsSync?.();
  
          // 7. Audio engine cleanup is handled in before-quit.
-@@ -2384,7 +2162,6 @@ if (!gotTheLock) {
+@@ -2384,7 +2177,6 @@ if (!gotTheLock) {
              console.log('VCPLog 收到消息:', event.data);
              try {
                  const data = JSON.parse(event.data.toString());
@@ -1814,7 +1841,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..08b611404a358fca089cb55456b821fb
                  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('vcp-log-message', data);
              } catch (e) {
                  console.error('VCPLog 解析消息失败:', e);
-@@ -2441,7 +2218,6 @@ if (!gotTheLock) {
+@@ -2441,7 +2233,6 @@ if (!gotTheLock) {
          if (vcpLogWebSocket && vcpLogWebSocket.readyState === 1) { // 1 is WebSocket.OPEN
              console.log('VCPLog 发送消息:', data);
              vcpLogWebSocket.send(JSON.stringify(data));
@@ -2682,10 +2709,10 @@ index 0f25f022de1de9e68999c76b4c10d6eb716bbbf8..f893db5063951fd01bc9417bc1d1d7a8
          return {
              success: true,
 diff --git a/modules/messageRenderer.js b/modules/messageRenderer.js
-index 8ef98e99bce00bb3ddd0cf52559e2978541270fa..f04d5909cd272377883f81afb22661ae0a7133bc 100644
+index 8ef98e99bce00bb3ddd0cf52559e2978541270fa..790d22c079084d4d0185838e95071b7cea498cc1 100644
 --- a/modules/messageRenderer.js
 +++ b/modules/messageRenderer.js
-@@ -10,7 +10,7 @@ import { stripToolBatches, collectToolBatchRanges } from './renderer/toolBatchRe
+@@ -10,12 +10,13 @@ import { stripToolBatches, collectToolBatchRanges } from './renderer/toolBatchRe
  import { splitToolBatchDomains, transformToolBatchText, composeToolBatchHtml } from './renderer/toolBatchDomains.js';
  import { isContextCheckpoint } from './chat/contextCompactionState.js';
  import { createProjectForgeTopicSurface } from './renderer/projectForgeTopicSurface.js';
@@ -2694,7 +2721,13 @@ index 8ef98e99bce00bb3ddd0cf52559e2978541270fa..f04d5909cd272377883f81afb22661ae
  import { createMessageSummaryViewer } from './renderer/messageSummaryViewer.js';
  import { avatarColorCache, getDominantAvatarColor } from './renderer/colorUtils.js';
  import { createImageHandler } from './renderer/imageHandler.js';
-@@ -144,7 +144,7 @@ function prepareAnimationIslands(source, messageItem, { terminal = false } = {})
+ import { prepareChatMediaHtml, cleanupChatMedia } from './renderer/mediaLifecycle.js';
+ import { processAnimationsInContent as processOwnedAnimations, cleanupAnimationsInContent as cleanupOwnedAnimations } from './renderer/animation.js';
++import { ensurePeleEngine } from './renderer/heavyEnginePreloader.js';
+ import { createVisibilityOptimizer } from './renderer/visibilityOptimizer.js';
+ 
+ import { createMessageSkeleton, formatMessageTimestamp } from './renderer/domBuilder.js';
+@@ -144,7 +145,7 @@ function prepareAnimationIslands(source, messageItem, { terminal = false } = {})
      const used = new Set();
      let output = '';
      let cursor = 0;
@@ -2703,7 +2736,37 @@ index 8ef98e99bce00bb3ddd0cf52559e2978541270fa..f04d5909cd272377883f81afb22661ae
          const raw = source.slice(range.start, range.end);
          let record = terminal && [...records.values()].find(entry =>
              !used.has(entry.key) && entry.source === raw && entry.node?.isConnected
-@@ -4851,7 +4851,9 @@ async function renderMessage(message, isInitialLoad = false, appendToDom = true,
+@@ -703,6 +704,13 @@ async function renderMermaidDiagrams(container, diagramOptions = {}) {
+ 
+     // Get the list of actual .mermaid elements to render
+     const elementsToRender = placeholders.filter(el => el.classList.contains('mermaid'));
++    const diagramWin = container.ownerDocument?.defaultView || (typeof window !== 'undefined' ? window : null);
++    if (elementsToRender.length > 0 && diagramWin && (typeof diagramWin.pele === 'undefined' || typeof diagramWin.pele.render !== 'function')) {
++        const isPureJsdom = Boolean(diagramWin.navigator?.userAgent && /jsdom/i.test(diagramWin.navigator.userAgent) && !diagramWin.__vcpEnableLazyScriptInJsdom);
++        if (!isPureJsdom) {
++            try { await ensurePeleEngine(diagramWin); } catch { /* 交由下方错误卡片兜底 */ }
++        }
++    }
+ 
+     for (const el of elementsToRender) {
+         el.classList.add('pele-diagram');
+@@ -2837,6 +2845,7 @@ function disposeRendererResources() {
+ async function disposeRootResources(root) {
+     if (!root?.querySelectorAll) return;
+     projectForgeTopicSurface.clear(root);
++    clearDeferredOlderPages(root);
+     invalidateRenderSession(root);
+     await renderTaskOwner.dispose(root);
+     root.querySelectorAll('.message-item').forEach(item => cleanupMessageDomResources(item, item.dataset?.messageId || null));
+@@ -2985,6 +2994,7 @@ function clearChat(root = mainRendererReferences.chatMessagesDiv) {
+     autoRepairedMermaidKeys.clear();
+     summaryViewer?.closeAll?.();
+     projectForgeTopicSurface.clear(root);
++    clearDeferredOlderPages(root);
+     invalidateRenderSession(root);
+     chartEmbedHost?.clear();
+     mainRendererReferences.uiHelper.resetChatScrollFollow?.();
+@@ -4851,7 +4861,9 @@ async function renderMessage(message, isInitialLoad = false, appendToDom = true,
      );
      applyKnownMessageHeight(messageItem, message, renderRoot, renderContext.expectedShellWidth);
      if (floorProjectionEnabled) {
@@ -2714,7 +2777,7 @@ index 8ef98e99bce00bb3ddd0cf52559e2978541270fa..f04d5909cd272377883f81afb22661ae
      }
      renderContext.batchOwned?.add(messageItem);
      // DOM 气泡拥有只用于交互解析的消息快照。JEV 的历史同步可能在右键事件
-@@ -5368,7 +5370,9 @@ async function renderMessage(message, isInitialLoad = false, appendToDom = true,
+@@ -5368,7 +5380,9 @@ async function renderMessage(message, isInitialLoad = false, appendToDom = true,
          // uiHelper 会取消该请求，不会把用户重新拉回底部。
          const shouldReengageBottomFollow = message.role === 'user' && !isInitialLoad;
          mainRendererReferences.uiHelper.scrollToBottom({
@@ -2725,6 +2788,262 @@ index 8ef98e99bce00bb3ddd0cf52559e2978541270fa..f04d5909cd272377883f81afb22661ae
          });
      }
      return messageItem;
+@@ -5671,8 +5685,141 @@ function prepareUserMessageText(text) {
+  * @param {number} options.batchSize - Size of subsequent batches (default: 10)
+  * @param {number} options.batchDelay - Delay between batches in ms (default: 100)
+  */
++const deferredOlderPagesByRoot = new WeakMap();
++
++function clearDeferredOlderPages(root = mainRendererReferences?.chatMessagesDiv) {
++    if (!root) return;
++    const existing = deferredOlderPagesByRoot.get(root);
++    if (!existing) return;
++    existing.cancelled = true;
++    if (existing.unbindScroll) {
++        try { existing.unbindScroll(); } catch { /* noop */ }
++        existing.unbindScroll = null;
++    }
++    if (existing.warmTimer && existing.ownerWindow?.clearTimeout) {
++        existing.ownerWindow.clearTimeout(existing.warmTimer);
++        existing.warmTimer = null;
++    }
++    deferredOlderPagesByRoot.delete(root);
++}
++
++async function prependDeferredSlice(renderRoot, state, slice) {
++    if (!slice.length || state.cancelled || !isRenderSessionActive(state.renderSessionId)) return [];
++    const scrollEl = state.scrollContainer || renderRoot;
++    const firstMounted = renderRoot.querySelector('.message-item');
++    const savedTop = firstMounted?.isConnected ? firstMounted.getBoundingClientRect().top : null;
++    const prevScrollHeight = scrollEl?.scrollHeight || 0;
++    const mounted = await renderMessageBatch(slice, false, state.renderSessionId, {
++        ...state.renderContext,
++        prependHistory: true,
++        deferHeavy: true,
++        warmBatch: true,
++    });
++    if (state.cancelled || !isRenderSessionActive(state.renderSessionId)) return mounted || [];
++    if (scrollEl && !renderRoot._vcpHistoryPhase?.active) {
++        if (firstMounted?.isConnected && savedTop !== null) {
++            const delta = firstMounted.getBoundingClientRect().top - savedTop;
++            if (Math.abs(delta) >= 0.5) scrollEl.scrollTop += delta;
++        } else if (prevScrollHeight > 0) {
++            const heightDelta = (scrollEl.scrollHeight || 0) - prevScrollHeight;
++            if (heightDelta > 0) scrollEl.scrollTop += heightDelta;
++        }
++    }
++    return mounted || [];
++}
++
++async function loadNextHistoryPage(renderRoot = mainRendererReferences?.chatMessagesDiv, customCount = null) {
++    const state = renderRoot ? deferredOlderPagesByRoot.get(renderRoot) : null;
++    if (!state || state.cancelled || !isRenderSessionActive(state.renderSessionId)) return 0;
++    if (state.inFlight) return state.inFlight;
++    if (state.cursor <= 0) {
++        clearDeferredOlderPages(renderRoot);
++        return 0;
++    }
++    const step = Math.max(1, Number(customCount) || state.pageSize || 30);
++    const start = Math.max(0, state.cursor - step);
++    const slice = state.messages.slice(start, state.cursor);
++    state.cursor = start;
++    const job = (async () => {
++        try {
++            const mounted = await prependDeferredSlice(renderRoot, state, slice);
++            return Array.isArray(mounted) ? mounted.length : 0;
++        } finally {
++            state.inFlight = null;
++            if (state.cursor <= 0) clearDeferredOlderPages(renderRoot);
++        }
++    })();
++    state.inFlight = job;
++    return job;
++}
++
++async function ensureHistoryMessageMounted(messageId, renderRoot = mainRendererReferences?.chatMessagesDiv) {
++    if (!messageId || !renderRoot) return false;
++    const selector = `.message-item[data-message-id="${escapeCssAttributeValue(String(messageId))}"]`;
++    if (renderRoot.querySelector(selector)) return true;
++    const state = deferredOlderPagesByRoot.get(renderRoot);
++    if (!state || state.cancelled) return false;
++    const idx = state.messages.findIndex(m => String(m?.id) === String(messageId));
++    if (idx < 0 || idx >= state.cursor) return Boolean(renderRoot.querySelector(selector));
++    const needed = state.cursor - idx;
++    await loadNextHistoryPage(renderRoot, Math.min(state.cursor, needed + 10));
++    return Boolean(renderRoot.querySelector(selector));
++}
++
++function registerDeferredOlderPages(renderRoot, {
++    olderMessages,
++    warmTargetCount,
++    pageSize,
++    renderSessionId,
++    renderContext,
++}) {
++    clearDeferredOlderPages(renderRoot);
++    if (!Array.isArray(olderMessages) || olderMessages.length === 0) return;
++    const scrollContainer = renderRoot.closest?.('.chat-messages-container') || renderRoot;
++    const ownerWindow = renderRoot.ownerDocument?.defaultView || window;
++    const state = {
++        messages: olderMessages,
++        cursor: olderMessages.length,
++        warmStopCursor: Math.max(0, olderMessages.length - Math.max(0, warmTargetCount)),
++        pageSize: Math.max(10, Number(pageSize) || 30),
++        renderSessionId,
++        renderContext,
++        scrollContainer,
++        ownerWindow,
++        inFlight: null,
++        cancelled: false,
++        warmTimer: null,
++        unbindScroll: null,
++    };
++    const onScroll = () => {
++        if (state.cancelled || state.inFlight || state.cursor <= 0) return;
++        if ((scrollContainer.scrollTop || 0) <= 900) {
++            void loadNextHistoryPage(renderRoot);
++        }
++    };
++    scrollContainer?.addEventListener?.('scroll', onScroll, { passive: true });
++    state.unbindScroll = () => scrollContainer?.removeEventListener?.('scroll', onScroll);
++    deferredOlderPagesByRoot.set(renderRoot, state);
++
++    const pumpWarmBuffer = () => {
++        if (state.cancelled || !isRenderSessionActive(renderSessionId)) return;
++        if (state.cursor <= state.warmStopCursor) return;
++        const chunkCount = Math.min(22, state.cursor - state.warmStopCursor);
++        void loadNextHistoryPage(renderRoot, chunkCount).then(() => {
++            if (state.cancelled || state.cursor <= state.warmStopCursor || !isRenderSessionActive(renderSessionId)) return;
++            if (typeof ownerWindow?.setTimeout === 'function') {
++                state.warmTimer = ownerWindow.setTimeout(pumpWarmBuffer, 16);
++            }
++        });
++    };
++    if (state.cursor > state.warmStopCursor && typeof ownerWindow?.setTimeout === 'function') {
++        state.warmTimer = ownerWindow.setTimeout(pumpWarmBuffer, 0);
++    }
++}
++
+ async function renderHistory(history, options = {}) {
+     const renderRoot = options.root || mainRendererReferences.chatMessagesDiv;
++    clearDeferredOlderPages(renderRoot);
+     cachedShellWidth = renderRoot?.clientWidth || cachedShellWidth;
+     renderRoot.setAttribute('data-vcp-projectforge-root', '');
+     projectForgeTopicSurface.replaceHistory(renderRoot, history || []);
+@@ -5693,8 +5840,12 @@ async function renderHistory(history, options = {}) {
+         const {
+             initialBatch = 5,
+             batchSize = 10,
+-            batchDelay = 100
++            batchDelay = 100,
++            tailWindowLimit = 50,
+         } = options;
++        const effectiveTailLimit = Number.isFinite(tailWindowLimit) && tailWindowLimit > 0
++            ? Math.max(initialBatch, Math.floor(tailWindowLimit))
++            : Infinity;
+         const lockHistoryPhase = renderRoot === mainRendererReferences.chatMessagesDiv
+             && history?.length > initialBatch;
+ 
+@@ -5791,21 +5942,36 @@ async function renderHistory(history, options = {}) {
+         };
+         console.debug(`[MessageRenderer] 首批 ${latestMessages.length} 条最新消息已渲染`);
+ 
+-        // 第二阶段：分批渲染历史消息（从旧到新）
++        // 第二阶段：按需尾窗分页（>50 楼仅在空闲微帧预热至最近 50 楼宽裕缓冲，更早历史按向上滚动按需加载）
+         if (olderMessages.length > 0) {
+-            const deferEvictionForWarm = (initialCacheSignal.hits > 0
+-                && initialCacheSignal.misses === 0
+-                && initialCacheSignal.skips === 0)
+-                || olderMessages.some(msg => msg?.id && knownMessageHeights.get(msg.id)?.evictable === true);
+-            if (deferEvictionForWarm) offscreenWindow?.setEvictionDeferred?.(true);
+-            try {
+-                await renderOlderMessagesInBatches(olderMessages, batchSize, batchDelay, renderSessionId, {
+-                    ...renderContext,
+-                    latestMessages,
+-                    initialCacheSignal,
++            if (history.length > effectiveTailLimit) {
++                const warmTargetCount = Math.max(0, effectiveTailLimit - latestMessages.length);
++                registerDeferredOlderPages(renderRoot, {
++                    olderMessages,
++                    warmTargetCount,
++                    pageSize: Math.max(batchSize * 3, 30),
++                    renderSessionId,
++                    renderContext: {
++                        ...renderContext,
++                        latestMessages,
++                        initialCacheSignal,
++                    },
+                 });
+-            } finally {
+-                if (deferEvictionForWarm) offscreenWindow?.setEvictionDeferred?.(false);
++            } else {
++                const deferEvictionForWarm = (initialCacheSignal.hits > 0
++                    && initialCacheSignal.misses === 0
++                    && initialCacheSignal.skips === 0)
++                    || olderMessages.some(msg => msg?.id && knownMessageHeights.get(msg.id)?.evictable === true);
++                if (deferEvictionForWarm) offscreenWindow?.setEvictionDeferred?.(true);
++                try {
++                    await renderOlderMessagesInBatches(olderMessages, batchSize, batchDelay, renderSessionId, {
++                        ...renderContext,
++                        latestMessages,
++                        initialCacheSignal,
++                    });
++                } finally {
++                    if (deferEvictionForWarm) offscreenWindow?.setEvictionDeferred?.(false);
++                }
+             }
+         }
+ 
+@@ -6125,6 +6291,12 @@ const messageRenderer = {
+         return release;
+     },
+     getOffscreenStats: () => offscreenWindow?.getStats() || null,
++    loadNextHistoryPage,
++    ensureHistoryMessageMounted,
++    getDeferredHistoryStats: (root = mainRendererReferences.chatMessagesDiv) => {
++        const s = root ? deferredOlderPagesByRoot.get(root) : null;
++        return { remainingOlderMessages: s ? s.cursor : 0, active: Boolean(s && !s.cancelled && s.cursor > 0) };
++    },
+     getRenderWorkerStats: () => renderWorkerClient?.getStats() || null,
+     getLazyToolStats: () => ({ entries: lazyToolContents.size }),
+     getMathRenderStats: () => contentProcessor.getMathRenderStats?.() || null,
+diff --git a/modules/renderer/animation.js b/modules/renderer/animation.js
+index b7e31ef3941fe38b8104020ebd9e6970b097aa36..f76133b974b2af2d9bbdb268d9ca926c4b6ba4bb 100644
+--- a/modules/renderer/animation.js
++++ b/modules/renderer/animation.js
+@@ -1,5 +1,6 @@
+ // modules/renderer/animation.js
+ import { createAnimationMountController } from './animationMountController.js';
++import { ensureThreeEngine, ensurePixiEngine, detectNeededHeavyEngines } from './heavyEnginePreloader.js';
+ 
+ // --- CDN URL Mapping ---
+ const CDN_TO_LOCAL_MAP = {
+@@ -643,8 +644,23 @@ function processScripts(containerElement, visibilityOptimizer, { strictExecution
+     };
+ 
+     const dependencies = [...threeScripts, ...otherExternalScripts];
+-    if (!dependencies.length) executeInline();
+-    else Promise.all(dependencies.map(script => loadScript(script.src, realm)))
++    const combinedInlineSource = inlineScripts.map(s => s.textContent).join('\n');
++    const neededEngines = combinedInlineSource ? detectNeededHeavyEngines(combinedInlineSource) : { three: false, pixi: false };
++    const isPureJsdomWithoutLoader = Boolean(
++        realm?.navigator?.userAgent
++        && /jsdom/i.test(realm.navigator.userAgent)
++        && !realm.__vcpEnableLazyScriptInJsdom
++    );
++    const engineWarmupTasks = [];
++    if (!isPureJsdomWithoutLoader) {
++        if (neededEngines.three && !realm.THREE) engineWarmupTasks.push(ensureThreeEngine(realm));
++        if (neededEngines.pixi && !realm.PIXI) engineWarmupTasks.push(ensurePixiEngine(realm));
++    }
++    if (!dependencies.length && !engineWarmupTasks.length) executeInline();
++    else Promise.all([
++        ...dependencies.map(script => loadScript(script.src, realm)),
++        ...engineWarmupTasks,
++    ])
+         .then(executeInline)
+         .catch(error => {
+             if (controller.isCurrent()) failExecution(error);
 diff --git a/modules/renderer/chatCoreClient.js b/modules/renderer/chatCoreClient.js
 index 9d1418d89b7730a69771ee6dcabf0560d243a742..b2e694056e0bdc8b1c897969e559884a8c193a46 100644
 --- a/modules/renderer/chatCoreClient.js
@@ -2976,7 +3295,7 @@ index 672cea9bdba054beebb95cbdfc28d44bc39005b0..e119d487f0354ea754adf0d02ff621de
      return {
          text: state.message || '聊天核心未运行，正在重新启动',
 diff --git a/modules/renderer/contentProcessor.js b/modules/renderer/contentProcessor.js
-index 078a537a695d73cb3f936eaac81fe59321dac2f5..d7a6408f27827696433598ff071d8f55dcb922a3 100644
+index 078a537a695d73cb3f936eaac81fe59321dac2f5..4b454365c3e8b1f3097ba24dba7985081ea575a2 100644
 --- a/modules/renderer/contentProcessor.js
 +++ b/modules/renderer/contentProcessor.js
 @@ -733,19 +733,23 @@ function processAllPreBlocksInContentDiv(contentDiv) {
@@ -3059,6 +3378,15 @@ index 078a537a695d73cb3f936eaac81fe59321dac2f5..d7a6408f27827696433598ff071d8f55
  }
  
  /**
+@@ -964,7 +974,7 @@ function processInteractiveButtons(contentDiv, settings = {}) {
+             button.classList.contains('vcp-tool-result-delete-btn') ||
+             button.classList.contains('code-copy-btn') ||
+             button.classList.contains('mermaid-viewer-btn') ||
+-            button.dataset.vcpSystemControl === 'true' ||
++            (button.dataset.vcpSystemControl === 'true' && !button.dataset.send) ||
+             button.closest('.vcp-tool-result-header, .code-copy-toolbar, .mermaid-viewer-toolbar')
+         ) {
+             return;
 diff --git a/modules/renderer/domBuilder.js b/modules/renderer/domBuilder.js
 index abda7ef5d4bf4c7ffdbd142ae7f29b7c276f5bc2..3523ae7ad3e1b15ed4cc31edcb395c60a5ab8b6d 100644
 --- a/modules/renderer/domBuilder.js
@@ -3086,23 +3414,127 @@ index abda7ef5d4bf4c7ffdbd142ae7f29b7c276f5bc2..3523ae7ad3e1b15ed4cc31edcb395c60
              timestampDiv.classList.add('message-timestamp');
              timestampDiv.textContent = formatMessageTimestamp(message.timestamp);
 diff --git a/modules/renderer/floorProjection.js b/modules/renderer/floorProjection.js
-index 375c7a68e35d44de70c06ee99ae471223ad7ed96..cc11fc4869f6e2f0d4fad4f618549573a6b57120 100644
+index 375c7a68e35d44de70c06ee99ae471223ad7ed96..7e6f7ab3075f7294dfe39ecd9b153a5cd8510315 100644
 --- a/modules/renderer/floorProjection.js
 +++ b/modules/renderer/floorProjection.js
-@@ -14,6 +14,7 @@ const TOOL_PAYLOAD_RE = /^\s*<!--\s*VCP_TOOL_PAYLOAD\s*-->/;
+@@ -14,6 +14,12 @@ const TOOL_PAYLOAD_RE = /^\s*<!--\s*VCP_TOOL_PAYLOAD\s*-->/;
  const INDEPENDENT_NOTICE_RE = /^[ \t]*\[系统通知\][ \t]*\r?\n[\s\S]*?^[ \t]*\[系统通知结束\][ \t]*(?=\r?\n|$)(?:\r?\n)?/gm;
  
  const floorMapCache = new WeakMap();
 +const nextFloor = new WeakMap();
++const entryCountableCache = new WeakMap();
++const senderElementCache = new WeakMap();
++const appliedFloorCache = new WeakMap();
++const rootProjectedMeta = new WeakMap();
++let lastIncrementalSnapshot = null;
  
  export function extractRawEntryContent(entry) {
      if (typeof entry?.content === 'string') return entry.content;
-@@ -78,10 +79,19 @@ export function computeFloorMap(history) {
+@@ -44,12 +50,25 @@ export function stripIndependentNoticeShell(text, role) {
+ export function isFloorCountableEntry(entry) {
+     if (!entry || typeof entry !== 'object') return false;
+     if (!entry.role || entry.isThinking === true || entry.isPendingStream === true) return false;
++    const cached = entryCountableCache.get(entry);
++    if (cached !== undefined && cached.content === entry.content && cached.attachments === entry.attachments && cached.role === entry.role) {
++        return cached.result;
++    }
+     if (entry.content === undefined && !Array.isArray(entry.attachments)) return false;
+     const raw = extractRawEntryContent(entry);
+     const hasAttachments = Array.isArray(entry.attachments) && entry.attachments.length > 0;
+-    if (TOOL_PAYLOAD_RE.test(raw) && !hasAttachments) return false;
+-    const strippedNotice = stripIndependentNoticeShell(raw, entry.role).trim();
+-    return Boolean(strippedNotice || hasAttachments);
++    let result = false;
++    if (!(TOOL_PAYLOAD_RE.test(raw) && !hasAttachments)) {
++        const strippedNotice = stripIndependentNoticeShell(raw, entry.role).trim();
++        result = Boolean(strippedNotice || hasAttachments);
++    }
++    entryCountableCache.set(entry, {
++        content: entry.content,
++        attachments: entry.attachments,
++        role: entry.role,
++        result,
++    });
++    return result;
+ }
+ 
+ function normalizeMessageIdKey(id) {
+@@ -67,6 +86,58 @@ export function computeFloorMap(history) {
+     const cached = floorMapCache.get(history);
+     if (cached) return cached;
+ 
++    // 单轮/多轮尾部追加 O(Δ) 增量快通道：当前缀元素引用完全一致时直接继承已有楼层表并仅计算尾部新增项
++    if (
++        lastIncrementalSnapshot
++        && history.length >= lastIncrementalSnapshot.length
++        && history.length - lastIncrementalSnapshot.length <= 16
++        && lastIncrementalSnapshot.length > 0
++        && history[0] === lastIncrementalSnapshot.first
++        && history[lastIncrementalSnapshot.length - 1] === lastIncrementalSnapshot.last
++        && history[lastIncrementalSnapshot.midIndex] === lastIncrementalSnapshot.mid
++    ) {
++        let prefixMatches = true;
++        const prevArr = lastIncrementalSnapshot.history;
++        const prevLen = lastIncrementalSnapshot.length;
++        const step = Math.max(1, prevLen >> 4);
++        for (let i = 0; i < prevLen; i += step) {
++            if (history[i] !== prevArr[i]) {
++                prefixMatches = false;
++                break;
++            }
++        }
++        if (prefixMatches && prevLen > 2 && history[prevLen - 2] !== prevArr[prevLen - 2]) {
++            prefixMatches = false;
++        }
++        if (prefixMatches) {
++            const map = lastIncrementalSnapshot.sharedMap;
++            let seq = lastIncrementalSnapshot.seq;
++            for (let i = lastIncrementalSnapshot.length; i < history.length; i++) {
++                const entry = history[i];
++                if (!isFloorCountableEntry(entry)) continue;
++                seq += 1;
++                const key = normalizeMessageIdKey(entry.id);
++                if (key !== '' && !map.has(key)) {
++                    map.set(key, seq);
++                }
++            }
++            nextFloor.set(map, seq + 1);
++            floorMapCache.set(history, map);
++            const midIndex = history.length >> 1;
++            lastIncrementalSnapshot = {
++                history,
++                length: history.length,
++                first: history[0],
++                midIndex,
++                mid: history[midIndex],
++                last: history[history.length - 1],
++                sharedMap: map,
++                seq,
++            };
++            return map;
++        }
++    }
++
+     const map = new Map();
+     let seq = 0;
+     for (let i = 0; i < history.length; i++) {
+@@ -78,22 +149,59 @@ export function computeFloorMap(history) {
              map.set(key, seq);
          }
      }
 +    nextFloor.set(map, seq + 1);
      floorMapCache.set(history, map);
++    const midIndex = history.length >> 1;
++    lastIncrementalSnapshot = {
++        history,
++        length: history.length,
++        first: history[0],
++        midIndex,
++        mid: history[midIndex],
++        last: history[history.length - 1],
++        sharedMap: map,
++        seq,
++    };
      return map;
  }
  
@@ -3114,19 +3546,100 @@ index 375c7a68e35d44de70c06ee99ae471223ad7ed96..cc11fc4869f6e2f0d4fad4f618549573
 +    sender.setAttribute('data-vcp-pending-floor', String(nextFloor.get(map) ?? 1));
 +}
 +
++function resolveSenderTarget(messageItem) {
++    let sender = senderElementCache.get(messageItem);
++    if (sender && messageItem.contains?.(sender)) return sender;
++    sender = messageItem.querySelector(MESSAGE_FLOOR_TARGET_SELECTOR);
++    if (sender) senderElementCache.set(messageItem, sender);
++    return sender;
++}
++
  export function applyMessageFloor(messageItem, messageId, floorMap) {
      if (!messageItem?.querySelector) return false;
-     const sender = messageItem.querySelector(MESSAGE_FLOOR_TARGET_SELECTOR);
-@@ -89,6 +99,7 @@ export function applyMessageFloor(messageItem, messageId, floorMap) {
+-    const sender = messageItem.querySelector(MESSAGE_FLOOR_TARGET_SELECTOR);
+-    if (!sender?.setAttribute || !sender?.removeAttribute) return false;
      const key = normalizeMessageIdKey(messageId);
      const floor = key !== '' && floorMap instanceof Map ? floorMap.get(key) : undefined;
++    if (Number.isInteger(floor) && floor > 0 && appliedFloorCache.get(messageItem) === floor) {
++        return false;
++    }
++    const sender = resolveSenderTarget(messageItem);
++    if (!sender?.setAttribute || !sender?.removeAttribute) return false;
      if (Number.isInteger(floor) && floor > 0) {
 +        if (sender.hasAttribute?.('data-vcp-pending-floor')) sender.removeAttribute('data-vcp-pending-floor');
          const next = String(floor);
-         if (sender.getAttribute(MESSAGE_FLOOR_ATTR) === next) return false;
+-        if (sender.getAttribute(MESSAGE_FLOOR_ATTR) === next) return false;
++        if (sender.getAttribute(MESSAGE_FLOOR_ATTR) === next) {
++            appliedFloorCache.set(messageItem, floor);
++            return false;
++        }
          sender.setAttribute(MESSAGE_FLOOR_ATTR, next);
++        appliedFloorCache.set(messageItem, floor);
+         return true;
+     }
++    appliedFloorCache.delete(messageItem);
+     if (!sender.hasAttribute?.(MESSAGE_FLOOR_ATTR)) return false;
+     sender.removeAttribute(MESSAGE_FLOOR_ATTR);
+     return true;
+@@ -102,8 +210,55 @@ export function applyMessageFloor(messageItem, messageId, floorMap) {
+ export function projectFloorNumbers(root, historyOrMap) {
+     if (!root?.querySelectorAll) return 0;
+     const floorMap = historyOrMap instanceof Map ? historyOrMap : computeFloorMap(historyOrMap);
+-    const items = root.querySelectorAll('.message-item');
++    const children = root.children;
+     let changed = 0;
++    if (children && typeof children.length === 'number') {
++        const len = children.length;
++        if (len === 0) return 0;
++        const prevMeta = rootProjectedMeta.get(root);
++        // 尾部单条/双条增量追加 O(1) 快通道：当前容器已基于同一共享 floorMap 投影过前序子节点时，仅投影末尾新增气泡
++        if (
++            prevMeta
++            && prevMeta.floorMap === floorMap
++            && len >= prevMeta.childCount
++            && len - prevMeta.childCount <= 4
++            && prevMeta.childCount > 0
++            && children[0] === prevMeta.firstChild
++            && children[prevMeta.childCount - 1] === prevMeta.lastChild
++        ) {
++            for (let i = prevMeta.childCount - 1; i < len; i++) {
++                const child = children[i];
++                if (child?.classList?.contains?.('message-item')) {
++                    if (applyMessageFloor(child, child.dataset?.messageId, floorMap)) changed += 1;
++                }
++            }
++            rootProjectedMeta.set(root, {
++                floorMap,
++                childCount: len,
++                firstChild: children[0],
++                lastChild: children[len - 1],
++            });
++            return changed;
++        }
++        let sawDirectItem = false;
++        for (let i = 0; i < len; i++) {
++            const child = children[i];
++            if (child?.classList?.contains?.('message-item')) {
++                sawDirectItem = true;
++                if (applyMessageFloor(child, child.dataset?.messageId, floorMap)) changed += 1;
++            }
++        }
++        if (sawDirectItem) {
++            rootProjectedMeta.set(root, {
++                floorMap,
++                childCount: len,
++                firstChild: children[0],
++                lastChild: children[len - 1],
++            });
++            return changed;
++        }
++    }
++    const items = root.querySelectorAll('.message-item');
+     for (let i = 0; i < items.length; i++) {
+         const item = items[i];
+         if (applyMessageFloor(item, item.dataset?.messageId, floorMap)) changed += 1;
 diff --git a/modules/renderer/hostedToolCallRendering.js b/modules/renderer/hostedToolCallRendering.js
-index 0e9b359ad90b521e0e36e2045ca679f3bb2623ab..d1083c55175568f3a1c8ed07ff438f5f89bf097d 100644
+index 0e9b359ad90b521e0e36e2045ca679f3bb2623ab..ab87e78d3951296dc2118c3054bacf0692a26a1e 100644
 --- a/modules/renderer/hostedToolCallRendering.js
 +++ b/modules/renderer/hostedToolCallRendering.js
 @@ -79,6 +79,24 @@ export function createHostedToolCallCard(document, calls) {
@@ -3359,6 +3872,64 @@ index f5f9dcaacfcfe5544691adc1029f4277e65f8d8d..cc2c4f7e5fede9553ac0c923b239006c
          const readModeOption = ownerDocument.createElement('div');
          readModeOption.classList.add('context-menu-item', 'info-item');
          readModeOption.innerHTML = `<i class="fas fa-book-reader"></i> 阅读模式`;
+diff --git a/modules/renderer/offscreenDomWindow.js b/modules/renderer/offscreenDomWindow.js
+index 2bc708edd8496eb061257ae8d00223f09e33bb2f..cc441d7b0f2d0fd09e84a8d21db6a3fa2439393a 100644
+--- a/modules/renderer/offscreenDomWindow.js
++++ b/modules/renderer/offscreenDomWindow.js
+@@ -1,7 +1,7 @@
+ import { retainMessagePreview, releaseMessagePreview } from './messagePreviewText.js';
+ 
+ /** One viewport owner. Keeps shells, never keeps detached content subtrees. */
+-export function createOffscreenDomWindow({ canEvict, evict, restore, onEvicted = null, coldMargin = 3000, warmMargin = 1500, batchSize = 3, evictBatchSize = batchSize, wakeHeightBudget = 2400 } = {}) {
++export function createOffscreenDomWindow({ canEvict, evict, restore, onEvicted = null, coldMargin = 3000, warmMargin = 1500, batchSize = 3, evictBatchSize = batchSize, wakeHeightBudget = 2400, minResidentCount = 50 } = {}) {
+     let root = null;
+     let win = null;
+     let frame = null;
+@@ -128,6 +128,17 @@ export function createOffscreenDomWindow({ canEvict, evict, restore, onEvicted =
+         const toEvictMeasure = [];
+         const knownBudget = Math.max(effectiveEvictBatchSize, 64);
+         const ahead = lead();
++        const safeMinResident = Math.max(0, Number.isFinite(minResidentCount) ? Math.floor(minResidentCount) : 0);
++        let warmEntryCount = 0;
++        if (safeMinResident > 0) {
++            for (const [item, entry] of entries) {
++                if (item.isConnected && !entry.cold) warmEntryCount++;
++            }
++        }
++        const canShrinkResidentPool = safeMinResident === 0 || warmEntryCount > safeMinResident;
++        let remainingEvictQuota = canShrinkResidentPool
++            ? (safeMinResident > 0 ? Math.max(0, warmEntryCount - safeMinResident) : Infinity)
++            : 0;
+ 
+         // Pass 1: single pure-read classification sweep (no interleaved layout invalidations).
+         for (const [item, entry] of entries) {
+@@ -145,7 +156,7 @@ export function createOffscreenDomWindow({ canEvict, evict, restore, onEvicted =
+                 }
+                 continue;
+             }
+-            if (evictionDeferred) continue;
++            if (evictionDeferred || remainingEvictQuota <= 0) continue;
+             const far = rect.bottom < bounds.top - coldMargin - ahead.up || rect.top > bounds.bottom + coldMargin + ahead.down;
+             if (!far || entry.restoring || held.has(item)) continue;
+             const knownShell = Number.parseFloat(item.dataset?.vcpKnownShellHeight);
+@@ -200,7 +211,7 @@ export function createOffscreenDomWindow({ canEvict, evict, restore, onEvicted =
+                 if (!canEvict?.(item, evictContext)) { stats.protected++; continue; }
+                 const content = item.querySelector('.md-content');
+                 if (!content) continue;
+-                if (ready.length >= knownBudget) { remaining = true; break; }
++                if (ready.length >= knownBudget || ready.length >= remainingEvictQuota) { remaining = true; break; }
+                 ready.push({
+                     item,
+                     entry,
+@@ -219,7 +230,7 @@ export function createOffscreenDomWindow({ canEvict, evict, restore, onEvicted =
+                     if (!canEvict?.(item, evictContext)) { stats.protected++; continue; }
+                     const content = item.querySelector('.md-content');
+                     if (!content) continue;
+-                    if (candidates.length >= effectiveEvictBatchSize) { remaining = true; break; }
++                    if (candidates.length >= effectiveEvictBatchSize || (ready.length + candidates.length) >= remainingEvictQuota) { remaining = true; break; }
+                     candidates.push({
+                         item,
+                         entry,
 diff --git a/modules/renderer/renderWorkerRuntime.js b/modules/renderer/renderWorkerRuntime.js
 index 1d7bb26f5d488c5eb6648b0d78b42a398de6433e..96a1c6eab3e94efd7111ba6211c73c1ab0378575 100644
 --- a/modules/renderer/renderWorkerRuntime.js
@@ -3464,16 +4035,24 @@ index 0c495230553df9efc95e8c4fc33192e3075dfd7e..98a7bc9ac739a5c4bfdb107a05080084
          const parsed = new URL(url);
          if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) throw new Error('无效新闻链接');
 diff --git a/modules/renderer/streamIslandGate.js b/modules/renderer/streamIslandGate.js
-index 66a76057ac89b672acb77a4075dbfdce08b666dc..b395a99e80431b5d88f31d627b1b988ac64f20b3 100644
+index 66a76057ac89b672acb77a4075dbfdce08b666dc..015bcaf18c5e2020ae02c6a32ea94d4814855c2b 100644
 --- a/modules/renderer/streamIslandGate.js
 +++ b/modules/renderer/streamIslandGate.js
-@@ -6,6 +6,67 @@ export const STREAM_ISLAND_COMMIT_INTERVAL_MS = 650;
+@@ -6,6 +6,75 @@ export const STREAM_ISLAND_COMMIT_INTERVAL_MS = 650;
  const MAX_ISLAND_CHARS = 256 * 1024;
  const MAX_DIV_DEPTH = 128;
  const RAW_TAGS = new Set(['script', 'style', 'pre', 'code', 'textarea', 'title', 'xmp', 'iframe', 'noembed', 'noframes']);
 +const FAST_FORWARD_REGION_KINDS = new Set(['style', 'script', 'comment', 'html-tag']);
 +const VISUAL_VOID_OR_MEDIA_TAG_RE = /<(?:img|svg|canvas|video|audio|iframe|hr|input|select|textarea|table|pre|code|progress|meter|object|embed)\b/i;
 +const CLOSED_VISIBLE_ELEMENT_RE = /<\/(?:div|p|span|h[1-6]|li|ul|ol|dl|dt|dd|a|strong|em|b|i|u|s|small|sub|sup|mark|del|ins|q|blockquote|cite|dfn|abbr|time|kbd|samp|var|button|section|article|aside|nav|header|footer|main|figure|figcaption|details|summary|label|fieldset|legend|form)\s*>/i;
++const INCOMPLETE_LEADING_HTML_TAG_RE = /^<(?:!--|[a-zA-Z][a-zA-Z0-9:-]*(?:[\s/]|$))/;
++
++export function isIncompleteLeadingHtmlTag(source) {
++    if (typeof source !== 'string') return false;
++    const trimmed = source.trim();
++    if (!trimmed || trimmed[0] !== '<' || trimmed.includes('>')) return false;
++    return trimmed === '<' || INCOMPLETE_LEADING_HTML_TAG_RE.test(trimmed);
++}
 +
 +/**
 + * True when an unclosed line-start HTML island prefix contains only opening container
@@ -3536,19 +4115,26 @@ index 66a76057ac89b672acb77a4075dbfdce08b666dc..b395a99e80431b5d88f31d627b1b988a
  function tagAt(source, start) {
      let quote = null;
 diff --git a/modules/renderer/streamManager.js b/modules/renderer/streamManager.js
-index de802fe82a683247afa9d6aa1d145108a0687f6c..86b761f147146d5dce654db6635839bf9c39846e 100644
+index de802fe82a683247afa9d6aa1d145108a0687f6c..704bd72d5c3941c25169b54619b3660f30de4915 100644
 --- a/modules/renderer/streamManager.js
 +++ b/modules/renderer/streamManager.js
-@@ -3,7 +3,7 @@ import { frameBudget, createPreviewQueue } from './streamBudget.js';
+@@ -3,8 +3,14 @@ import { frameBudget, createPreviewQueue } from './streamBudget.js';
  import { createHostedToolCallCard, renderHostedAssistantSegments } from './hostedToolCallRendering.js';
  import { appendAssistantSegmentText } from '../chat/hostedToolHistory.js';
  import { collectToolBatchRanges } from './toolBatchRegions.js';
 -import { createStreamIslandGate } from './streamIslandGate.js';
-+import { createStreamIslandGate, isBareContainerShell, computeSmoothHiddenMarkupEnd } from './streamIslandGate.js';
++import { createStreamIslandGate, isBareContainerShell, isIncompleteLeadingHtmlTag, computeSmoothHiddenMarkupEnd } from './streamIslandGate.js';
  import { findExplicitStablePrefix, createStableBoundaryState } from './streamStableBoundary.js';
++import {
++    createVcpRootIncrementalState,
++    renderVcpRootIncrementalFrame,
++    tryAdoptVcpRootTerminalInPlace,
++} from './vcpRootIncrementalStream.js';
++import { prewarmHeavyEnginesForText } from './heavyEnginePreloader.js';
  // modules/renderer/streamManager.js
  import { formatMessageTimestamp } from './domBuilder.js';
-@@ -544,7 +544,9 @@ function getOrCreateStreamSegmentState(messageId) {
+ import { prepareChatMediaHtml, cleanupChatMedia } from './mediaLifecycle.js';
+@@ -544,7 +550,9 @@ function getOrCreateStreamSegmentState(messageId) {
              // toolResultDepth 为当前未闭合工具结果的嵌套深度，0 表示不在区间内；
              // toolResultScannedTo 为已计数标记的末尾偏移，防止回看窗口重复计数同一标记。
              toolResultDepth: 0,
@@ -3559,10 +4145,60 @@ index de802fe82a683247afa9d6aa1d145108a0687f6c..86b761f147146d5dce654db6635839bf
          };
          streamSegmentStates.set(messageId, state);
      }
-@@ -1039,6 +1041,25 @@ function publishStreamScopedCss(segmentState, scopeId, messageItem) {
+@@ -568,6 +576,7 @@ function resetStableBlockState(segmentState) {
+     segmentState.stableBlocks = [];
+     segmentState.mountedBlocksRoot = null;
+     segmentState.stableBlockSeq = 0;
++    segmentState.vcpRootState?.reset?.(segmentState.sourceEpoch || null);
+ }
+ 
+ function appendStableBlockFragment(stableBlocksRoot, segmentState, sourceText, html, options = {}) {
+@@ -1039,6 +1048,67 @@ function publishStreamScopedCss(segmentState, scopeId, messageItem) {
      segmentState.scopedCssDirty = false;
  }
  
++function syncThinkingStageIndicator(contentDiv, messageItem, receivedText = '') {
++    const isCanvasBuilding = receivedText.length > 8 && /^\s*<(?:div\b|!--|style\b)/i.test(receivedText);
++    const labelText = isCanvasBuilding
++        ? `✦ 正在编织视觉画布 (${(receivedText.length / 1024).toFixed(1)} KB)`
++        : '思考中';
++    let thinkingIndicator = contentDiv.querySelector('.thinking-indicator');
++    if (!thinkingIndicator) {
++        cleanupChatMedia(contentDiv);
++        contentDiv.replaceChildren();
++        thinkingIndicator = ownerDocument().createElement('span');
++        thinkingIndicator.className = 'thinking-indicator';
++        const labelSpan = ownerDocument().createElement('span');
++        labelSpan.className = 'thinking-indicator-label';
++        labelSpan.textContent = labelText;
++        const dots = ownerDocument().createElement('span');
++        dots.className = 'thinking-indicator-dots';
++        dots.textContent = '...';
++        thinkingIndicator.append(labelSpan, dots);
++        contentDiv.appendChild(thinkingIndicator);
++    } else {
++        let labelSpan = thinkingIndicator.querySelector('.thinking-indicator-label');
++        if (!labelSpan) {
++            const dots = thinkingIndicator.querySelector('.thinking-indicator-dots');
++            const existingText = dots
++                ? (thinkingIndicator.firstChild?.nodeType === 3 ? thinkingIndicator.firstChild.nodeValue : '思考中')
++                : (thinkingIndicator.textContent || '思考中');
++            thinkingIndicator.replaceChildren();
++            labelSpan = ownerDocument().createElement('span');
++            labelSpan.className = 'thinking-indicator-label';
++            labelSpan.textContent = isCanvasBuilding ? labelText : (existingText || '思考中');
++            const nextDots = dots || ownerDocument().createElement('span');
++            nextDots.className = 'thinking-indicator-dots';
++            nextDots.textContent = '...';
++            thinkingIndicator.append(labelSpan, nextDots);
++        } else if (isCanvasBuilding && labelSpan.textContent !== labelText) {
++            labelSpan.textContent = labelText;
++        }
++    }
++    thinkingIndicator.classList.toggle('is-canvas-building', isCanvasBuilding);
++    messageItem.classList.add('streaming', 'thinking');
++}
++
 +function prepareStreamTail(tailText, segmentState, scopeId, messageItem) {
 +    const tailCssChunks = [];
 +    const renderTailText = typeof refs.processAssistantScopedHtmlContent === 'function'
@@ -3585,7 +4221,25 @@ index de802fe82a683247afa9d6aa1d145108a0687f6c..86b761f147146d5dce654db6635839bf
  /**
   * Renders a single frame of the streaming message using morphdom for efficient DOM updates.
   * This version performs minimal processing to keep it fast and avoid destroying JS state.
-@@ -1188,6 +1209,8 @@ function renderStreamFrame(messageId) {
+@@ -1080,8 +1150,17 @@ function renderStreamFrame(messageId) {
+     ensureStreamMessageAtFinalFloor(messageItem);
+     const receivedText = accumulatedStreamText.get(messageId) || "";
+     const segmentState = getOrCreateStreamSegmentState(messageId);
++    const prevPrewarmCursor = segmentState.heavyPrewarmCursor || 0;
++    if (receivedText.length > prevPrewarmCursor) {
++        const probeFrom = Math.max(0, prevPrewarmCursor - 32);
++        segmentState.heavyPrewarmCursor = receivedText.length;
++        prewarmHeavyEnginesForText(receivedText.slice(probeFrom), messageItem.ownerDocument?.defaultView);
++    }
+     let frameText = receivedText;
+     let frameOffset = 0;
++    if (!segmentState.hadThinkingOrigin && contentDiv.querySelector('.thinking-indicator')) {
++        segmentState.hadThinkingOrigin = true;
++    }
+     if (segmentState.hostedSegments) {
+         const observedAt = Date.now();
+         if (segmentState.observedMessageItem !== messageItem || segmentState.hostedObservationDirty
+@@ -1188,6 +1267,8 @@ function renderStreamFrame(messageId) {
              segmentState.tailCssChunks = [];
              segmentState.scopedCssDirty = true;
              segmentState.openCode = null;
@@ -3594,48 +4248,158 @@ index de802fe82a683247afa9d6aa1d145108a0687f6c..86b761f147146d5dce654db6635839bf
          }
      }
      const visibleTextLength = shouldEnableSmoothStreaming()
-@@ -1200,7 +1223,12 @@ function renderStreamFrame(messageId) {
+@@ -1200,7 +1281,21 @@ function renderStreamFrame(messageId) {
          owner: contentDiv,
          now: Date.now(),
      });
 -    if (gate.commit || gate.delay === null) {
 +    const safeCandidate = textForRendering.slice(0, gate.length);
++    if (!segmentState.hostedSegments && !segmentState.vcpRootState) {
++        segmentState.vcpRootState = createVcpRootIncrementalState();
++    }
++    const vcpRootProbe = (!segmentState.hostedSegments && segmentState.stableCutoff === 0 && segmentState.vcpRootState && !segmentState.vcpRootState.fallback)
++        ? /^\s*<div\b[^>]*\bid\s*=\s*(?:"vcp-root"|'vcp-root')(?=[\s/>])/i.test(safeCandidate)
++        : false;
 +    // A style/script-only commit must not make the first visible content wait 650ms.
++    // For #vcp-root incremental child-locking cards, stream smoothly token-by-token without 650ms batching once outside <style>/<script>.
 +    const offset = segmentState.shellOffset;
-+    const commit = gate.commit || (offset !== null && gate.length > offset
-+        && safeCandidate.slice(offset).trim() !== '' && !isBareContainerShell(safeCandidate.slice(offset)));
++    const commit = gate.commit
++        || (vcpRootProbe && gate.delay !== null && !isBareContainerShell(safeCandidate))
++        || (offset !== null && gate.length > offset
++            && safeCandidate.slice(offset).trim() !== '' && !isBareContainerShell(safeCandidate.slice(offset)));
 +    if (commit || gate.delay === null) {
          clearOwnedTimeout(segmentState.islandGateTimer);
          segmentState.islandGateTimer = null;
      } else if (!segmentState.islandGateTimer) {
-@@ -1213,8 +1241,9 @@ function renderStreamFrame(messageId) {
+@@ -1213,8 +1308,89 @@ function renderStreamFrame(messageId) {
              processAndRenderSmoothChunk(messageId);
          }, gate.delay);
      }
 -    if (!gate.commit) return false;
 -    textForRendering = textForRendering.slice(0, gate.length);
-+    if (!commit) return false;
++    if (!commit) {
++        if (segmentState.hadThinkingOrigin && !segmentState.hostedSegments && !segmentState.stableCutoff
++            && (safeCandidate.trim() === '' || isIncompleteLeadingHtmlTag(safeCandidate) || isBareContainerShell(safeCandidate))) {
++            syncThinkingStageIndicator(contentDiv, messageItem, receivedText);
++        }
++        return false;
++    }
 +    textForRendering = safeCandidate;
 +    segmentState.shellOffset = null;
++
++    if (!segmentState.hostedSegments && segmentState.stableCutoff === 0 && segmentState.vcpRootState && !segmentState.vcpRootState.fallback) {
++        const vcpState = segmentState.vcpRootState.advance(textForRendering, segmentState.sourceEpoch);
++        if (vcpState.eligible === true && !vcpState.fallback && vcpState.initialized) {
++            const scopeId = messageItem.id || null;
++            const vcpHelpers = {
++                scopeId,
++                messageItem,
++                morphdom: refs.morphdom,
++                prepareFragmentHtml: fragment => prepareChatMediaHtml(
++                    refs.emoticonUrlFixer?.fixEmoticonUrlsInHtml
++                        ? refs.emoticonUrlFixer.fixEmoticonUrlsInHtml(fragment)
++                        : fragment,
++                    ownerDocument()
++                ),
++                processImages: root => processStreamTailImages(root),
++                extractScopedCss: (rawStyle, sId, item, outChunks) => {
++                    refs.processAssistantScopedHtmlContent?.(rawStyle, sId, item, {
++                        injectStyles: false,
++                        cssChunks: outChunks,
++                        mode: 'stream',
++                        observeProjectForge: false,
++                    });
++                },
++                publishScopedCss: (chunks, sId, item) => {
++                    refs.updateStreamScopedCss?.([...(segmentState.hostedCss || []), ...chunks], sId, item);
++                    segmentState.scopedCssDirty = false;
++                },
++            };
++
++            if (gate.active && isBareContainerShell(textForRendering)) {
++                while (vcpState.compiledStyleCount < vcpState.extractedStyleBlocks.length) {
++                    const rawStyle = vcpState.extractedStyleBlocks[vcpState.compiledStyleCount++];
++                    vcpHelpers.extractScopedCss(rawStyle, scopeId, messageItem, vcpState.compiledCssChunks);
++                }
++                if (vcpState.compiledCssChunks.length) {
++                    vcpHelpers.publishScopedCss(vcpState.compiledCssChunks, scopeId, messageItem);
++                }
++                if (segmentState.hadThinkingOrigin) {
++                    syncThinkingStageIndicator(contentDiv, messageItem, receivedText);
++                }
++                if (/<\/(?:style|script)\s*>/i.test(textForRendering)) segmentState.shellOffset = 0;
++                return;
++            }
++
++            messageItem.classList.add('streaming');
++            messageItem.classList.remove('thinking');
++            const { tailRoot } = ensureStreamingRoots(contentDiv);
++            const streamingIndicator = contentDiv.querySelector('.streaming-indicator, .thinking-indicator');
++            if (streamingIndicator) streamingIndicator.remove();
++
++            const observationNow = Date.now();
++            if (segmentState.observedMessageItem !== messageItem
++                || observationNow - (segmentState.sourceObservedAt || 0) >= 200) {
++                segmentState.observedMessageItem = messageItem;
++                segmentState.sourceObservedAt = observationNow;
++                refs.observeStreamSource?.(textForRendering, messageItem);
++            }
++
++            if (renderVcpRootIncrementalFrame(vcpState, textForRendering, tailRoot, vcpHelpers)) {
++                segmentState.openCode = null;
++                segmentState.lastTailText = textForRendering;
++                segmentState.lastRenderedTailText = textForRendering;
++                segmentState.lastRenderedTailRoot = tailRoot;
++                segmentState.lastRenderedScopeId = scopeId;
++                return;
++            }
++        }
++        if (vcpState.fallback && vcpState.rootEl) {
++            vcpState.rootEl = null;
++            segmentState.scopedCssDirty = true;
++            segmentState.lastRenderedTailText = null;
++        }
++    }
  
      const boundary = segmentState.boundaryScanner.update(textForRendering, {
          appendEpoch: segmentState.sourceEpoch,
-@@ -1256,6 +1285,14 @@ function renderStreamFrame(messageId) {
-         return;
-     }
- 
-+    // Keep the existing thinking indicator until there is something to paint.
-+    if (gate.active && !boundary.cutoff && !segmentState.hostedSegments
-+        && contentDiv.querySelector('.thinking-indicator') && isBareContainerShell(textForRendering)) {
-+        prepareStreamTail(textForRendering, segmentState, messageItem.id || null, messageItem);
-+        if (/<\/(?:style|script)\s*>/i.test(textForRendering)) segmentState.shellOffset = 0;
+@@ -1239,20 +1415,21 @@ function renderStreamFrame(messageId) {
+     // 空 stable/tail 根而清空它。切回会话及高速切换后的 reconcile 都会
+     // 经过这里，因此必须在任何 innerHTML 替换之前短路。
+     if (textForRendering.trim() === '') {
+-        let thinkingIndicator = contentDiv.querySelector('.thinking-indicator');
+-        if (!thinkingIndicator) {
+-            cleanupChatMedia(contentDiv);
+-            contentDiv.replaceChildren();
+-            thinkingIndicator = ownerDocument().createElement('span');
+-            thinkingIndicator.className = 'thinking-indicator';
+-            thinkingIndicator.append('思考中');
+-            const dots = ownerDocument().createElement('span');
+-            dots.className = 'thinking-indicator-dots';
+-            dots.textContent = '...';
+-            thinkingIndicator.appendChild(dots);
+-            contentDiv.appendChild(thinkingIndicator);
+-        }
+-        messageItem.classList.add('streaming', 'thinking');
++        syncThinkingStageIndicator(contentDiv, messageItem, receivedText);
++        return;
++    }
++    if (segmentState.hadThinkingOrigin && !segmentState.hostedSegments && !boundary.cutoff
++        && isIncompleteLeadingHtmlTag(textForRendering)) {
++        syncThinkingStageIndicator(contentDiv, messageItem, receivedText);
 +        return;
 +    }
 +
-     messageItem.classList.add('streaming');
-     messageItem.classList.remove('thinking');
-     const { stableRoot, stableBlocksRoot, tailRoot } = ensureStreamingRoots(contentDiv);
-@@ -1321,21 +1358,17 @@ function renderStreamFrame(messageId) {
++    // Keep or restore the thinking indicator until there is real visible content to paint.
++    if (gate.active && !boundary.cutoff && !segmentState.hostedSegments
++        && segmentState.hadThinkingOrigin && isBareContainerShell(textForRendering)) {
++        syncThinkingStageIndicator(contentDiv, messageItem, receivedText);
++        prepareStreamTail(textForRendering, segmentState, messageItem.id || null, messageItem);
++        if (/<\/(?:style|script)\s*>/i.test(textForRendering)) segmentState.shellOffset = 0;
+         return;
+     }
+ 
+@@ -1321,21 +1498,17 @@ function renderStreamFrame(messageId) {
          return;
      }
  
@@ -3667,7 +4431,7 @@ index de802fe82a683247afa9d6aa1d145108a0687f6c..86b761f147146d5dce654db6635839bf
      let openCode = null;
      let patched = false;
      const previous = segmentState.openCode;
-@@ -1593,6 +1626,19 @@ function parkPlayback(messageId, state) {
+@@ -1593,6 +1766,19 @@ function parkPlayback(messageId, state) {
      }
      onFrameActivityChanged?.();
  }
@@ -3687,7 +4451,7 @@ index de802fe82a683247afa9d6aa1d145108a0687f6c..86b761f147146d5dce654db6635839bf
  function processAndRenderSmoothChunk(messageId) {
      const queue = streamingChunkQueues.get(messageId);
      const segmentState = getOrCreateStreamSegmentState(messageId);
-@@ -1600,7 +1646,10 @@ function processAndRenderSmoothChunk(messageId) {
+@@ -1600,7 +1786,10 @@ function processAndRenderSmoothChunk(messageId) {
      let shouldRender = false;
  
      if (queue && segmentState.queuedChars > 0) {
@@ -3699,7 +4463,182 @@ index de802fe82a683247afa9d6aa1d145108a0687f6c..86b761f147146d5dce654db6635839bf
              messageIsFinalized(messageId), shouldDrainWholeBacklog());
  
          // SSE 可以任意合包。正文已在 accumulatedStreamText 中，只推进可见游标。
-@@ -2390,6 +2439,8 @@ async function projectStreamTerminalInternal(messageId, finishReason, context, f
+@@ -2333,63 +2522,140 @@ async function projectStreamTerminalInternal(messageId, finishReason, context, f
+ 
+             const contentDiv = messageItem.querySelector('.md-content');
+             if (contentDiv) {
+-                // Replacement owns cleanup, including island-instance preservation.
+-
+-                const renderText = source => {
+-                    const prepared = refs.prepareFinalTextForRender?.(messageId, source, message.role || 'assistant', historyForThisMessage)
+-                        ?? { text: source, role: message.role || 'assistant', depth: 0 };
+-                    let text = prepared.text;
+-                    if (prepared.role === 'assistant') {
+-                        text = refs.prepareAnimationIslands?.(text, messageItem, { terminal: true }) ?? text;
+-                        text = refs.processAssistantScopedHtmlContent?.(text, messageItem.id || null, messageItem, { observeProjectForge: !Array.isArray(assistantSegments) }) ?? text;
+-                    }
+-                    return parseFullStreamContent(text, { messageRole: prepared.role, depth: prepared.depth });
+-                };
+-                if (Array.isArray(assistantSegments)) refs.observeStreamSource?.(finalFullText, messageItem, assistantSegments);
+-                const rawHtml = Array.isArray(assistantSegments)
+-                    ? renderHostedAssistantSegments(assistantSegments, renderText, contentDiv.ownerDocument)
+-                    : renderText(finalFullText);
+-
+-                if (typeof refs.renderPostProcessedHtml === 'function') {
+-                    await refs.renderPostProcessedHtml(contentDiv, rawHtml, {
++                const activeSegState = streamSegmentStates.get(messageId);
++                let adoptedInPlace = false;
++                if (!Array.isArray(assistantSegments)
++                    && activeSegState?.vcpRootState
++                    && activeSegState.vcpRootState.eligible === true
++                    && !activeSegState.vcpRootState.fallback) {
++                    const preparedCandidate = refs.prepareFinalTextForRender?.(
+                         messageId,
+-                        message,
+-                        settings: refs.globalSettingsRef?.get?.(),
+-                        runHeavy: true,
+-                        includeAttachments: true,
+-                        allowAutoMermaidRepair: (message?.role || 'assistant') === 'assistant'
+-                    });
+-                } else {
+-                    // Perform the final, high-quality render using the original global refresh method.
+-                    // This ensures images, KaTeX, code highlighting, etc., are all processed correctly.
+-                    refs.setContentAndProcessImages(contentDiv, rawHtml, messageId);
++                        finalFullText,
++                        message.role || 'assistant',
++                        historyForThisMessage
++                    ) ?? { text: finalFullText, role: message.role || 'assistant', depth: 0 };
++
++                    if (preparedCandidate.role === 'assistant') {
++                        const scopeId = messageItem.id || null;
++                        adoptedInPlace = tryAdoptVcpRootTerminalInPlace(
++                            activeSegState.vcpRootState,
++                            preparedCandidate.text,
++                            contentDiv,
++                            messageItem,
++                            {
++                                scopeId,
++                                messageItem,
++                                prepareFragmentHtml: fragment => prepareChatMediaHtml(
++                                    refs.emoticonUrlFixer?.fixEmoticonUrlsInHtml
++                                        ? refs.emoticonUrlFixer.fixEmoticonUrlsInHtml(fragment)
++                                        : fragment,
++                                    ownerDocument()
++                                ),
++                                processImages: root => processStreamTailImages(root),
++                                extractScopedCss: (rawStyle, sId, item, outChunks) => {
++                                    refs.processAssistantScopedHtmlContent?.(rawStyle, sId, item, {
++                                        injectStyles: false,
++                                        cssChunks: outChunks,
++                                        mode: 'final',
++                                        observeProjectForge: false,
++                                    });
++                                },
++                                publishScopedCss: (chunks, sId, item) => {
++                                    refs.updateStreamScopedCss?.([...(activeSegState.hostedCss || []), ...chunks], sId, item);
++                                },
++                            }
++                        );
++                        if (adoptedInPlace) {
++                            refs.observeStreamSource?.(preparedCandidate.text, messageItem);
++                            if (typeof refs.renderPostProcessedHtml === 'function') {
++                                await refs.renderPostProcessedHtml(contentDiv, null, {
++                                    messageId,
++                                    message,
++                                    settings: refs.globalSettingsRef?.get?.(),
++                                    runHeavy: true,
++                                    includeAttachments: true,
++                                    allowAutoMermaidRepair: true,
++                                });
++                            } else {
++                                refs.processRenderedContent?.(contentDiv);
++                                if (typeof refs.renderMermaidDiagrams === 'function') {
++                                    await refs.renderMermaidDiagrams(contentDiv, {
++                                        messageId,
++                                        allowAutoMermaidRepair: true,
++                                    });
++                                }
++                                scheduleOwnedTimeout(() => {
++                                    if (contentDiv && contentDiv.isConnected) {
++                                        refs.runTextHighlights?.(contentDiv);
++                                    }
++                                }, 0);
++                                refs.processAnimationsInContent?.(contentDiv);
++                            }
++                        }
++                    }
++                }
+ 
+-                    // Step 1: Run synchronous processors (KaTeX, hljs, etc.)
+-                    refs.processRenderedContent(contentDiv);
++                if (!adoptedInPlace) {
++                    // Replacement owns cleanup, including island-instance preservation.
+ 
+-                    if (typeof refs.renderMermaidDiagrams === 'function') {
+-                        await refs.renderMermaidDiagrams(contentDiv, {
++                    const renderText = source => {
++                        const prepared = refs.prepareFinalTextForRender?.(messageId, source, message.role || 'assistant', historyForThisMessage)
++                            ?? { text: source, role: message.role || 'assistant', depth: 0 };
++                        let text = prepared.text;
++                        if (prepared.role === 'assistant') {
++                            text = refs.prepareAnimationIslands?.(text, messageItem, { terminal: true }) ?? text;
++                            text = refs.processAssistantScopedHtmlContent?.(text, messageItem.id || null, messageItem, { observeProjectForge: !Array.isArray(assistantSegments) }) ?? text;
++                        }
++                        return parseFullStreamContent(text, { messageRole: prepared.role, depth: prepared.depth });
++                    };
++                    if (Array.isArray(assistantSegments)) refs.observeStreamSource?.(finalFullText, messageItem, assistantSegments);
++                    const rawHtml = Array.isArray(assistantSegments)
++                        ? renderHostedAssistantSegments(assistantSegments, renderText, contentDiv.ownerDocument)
++                        : renderText(finalFullText);
++
++                    if (typeof refs.renderPostProcessedHtml === 'function') {
++                        await refs.renderPostProcessedHtml(contentDiv, rawHtml, {
+                             messageId,
++                            message,
++                            settings: refs.globalSettingsRef?.get?.(),
++                            runHeavy: true,
++                            includeAttachments: true,
+                             allowAutoMermaidRepair: (message?.role || 'assistant') === 'assistant'
+                         });
+-                    }
+-
+-                    // Step 2: Defer TreeWalker-based highlighters to ensure DOM is stable
+-                    scheduleOwnedTimeout(() => {
+-                        if (contentDiv && contentDiv.isConnected) {
+-                            refs.runTextHighlights(contentDiv);
++                    } else {
++                        // Perform the final, high-quality render using the original global refresh method.
++                        // This ensures images, KaTeX, code highlighting, etc., are all processed correctly.
++                        refs.setContentAndProcessImages(contentDiv, rawHtml, messageId);
++
++                        // Step 1: Run synchronous processors (KaTeX, hljs, etc.)
++                        refs.processRenderedContent(contentDiv);
++
++                        if (typeof refs.renderMermaidDiagrams === 'function') {
++                            await refs.renderMermaidDiagrams(contentDiv, {
++                                messageId,
++                                allowAutoMermaidRepair: (message?.role || 'assistant') === 'assistant'
++                            });
+                         }
+-                    }, 0);
+ 
+-                    // Step 3: Process animations, scripts, and 3D scenes
+-                    if (refs.processAnimationsInContent) {
+-                        refs.processAnimationsInContent(contentDiv);
++                        // Step 2: Defer TreeWalker-based highlighters to ensure DOM is stable
++                        scheduleOwnedTimeout(() => {
++                            if (contentDiv && contentDiv.isConnected) {
++                                refs.runTextHighlights(contentDiv);
++                            }
++                        }, 0);
++
++                        // Step 3: Process animations, scripts, and 3D scenes
++                        if (refs.processAnimationsInContent) {
++                            refs.processAnimationsInContent(contentDiv);
++                        }
+                     }
+                 }
+             }
  
              if (!stillOwnsTerminal() || !isMessageForCurrentView(storedContext)) return null;
              const nameTimeBlock = messageItem.querySelector('.name-time-block');
@@ -3796,6 +4735,149 @@ index c43310da181c9a708e5707db1f71a9463386e96a..50df718d9fc471854c59278a47f7bac4
              // Never recover a nested child of an ambiguous outer island.
              if (!island) break;
              consumed = island.end;
+diff --git a/modules/renderer/visibilityOptimizer.js b/modules/renderer/visibilityOptimizer.js
+index 5ff22d17590d1f703d621ae0098a01a8973207ec..97d5639ab4e2f3900c7fcdc0afe605bf0a2d2351 100644
+--- a/modules/renderer/visibilityOptimizer.js
++++ b/modules/renderer/visibilityOptimizer.js
+@@ -58,9 +58,29 @@ const scanTimers = new Map();
+ 
+ // 全局 Observer 实例
+ let visibilityObserver = null;
++let sharedMutationObserver = null;
+ let chatContainerRef = null;
+ let ownerWindow = null;
+ 
++function nodeHasDynamicMedia(node) {
++    if (!node || node.nodeType !== 1) return false;
++    const name = node.nodeName;
++    if (name === 'CANVAS' || name === 'VIDEO' || name === 'AUDIO' || name === 'SVG' || name === 'IMG') {
++        return true;
++    }
++    return Boolean(node.querySelector?.('canvas, video, audio, svg, img'));
++}
++
++function resolveContainingMessageItem(target, addedNode) {
++    if (addedNode?.nodeType === 1) {
++        if (addedNode.classList?.contains?.('message-item')) return addedNode;
++        const fromAdded = addedNode.closest?.('.message-item');
++        if (fromAdded) return fromAdded;
++    }
++    const el = target?.nodeType === 1 ? target : target?.parentElement;
++    return el?.closest?.('.message-item') || null;
++}
++
+ // 配置
+ const CONFIG = {
+     rootMargin: '200px 0px',  // 预加载边距
+@@ -88,6 +108,10 @@ function initializeVisibilityOptimizer(chatContainer) {
+         [...observedMessages].forEach(unobserveMessage);
+         visibilityObserver.disconnect();
+     }
++    if (sharedMutationObserver) {
++        sharedMutationObserver.disconnect();
++        sharedMutationObserver = null;
++    }
+ 
+     chatContainerRef = chatContainer;
+     ownerWindow = chatContainer?.ownerDocument?.defaultView || window;
+@@ -95,7 +119,8 @@ function initializeVisibilityOptimizer(chatContainer) {
+     releaseElementAnimateInterceptor?.();
+     releaseElementAnimateInterceptor = acquireElementAnimateInterceptor(ownerWindow?.Element?.prototype);
+ 
+-    visibilityObserver = new IntersectionObserver((entries) => {
++    const IntersectionObserverCtor = ownerWindow?.IntersectionObserver || (typeof IntersectionObserver !== 'undefined' ? IntersectionObserver : null);
++    visibilityObserver = new IntersectionObserverCtor((entries) => {
+         entries.forEach(entry => {
+             const messageItem = entry.target;
+ 
+@@ -115,6 +140,38 @@ function initializeVisibilityOptimizer(chatContainer) {
+         threshold: CONFIG.threshold
+     });
+ 
++    // 观察整个容器的动态媒体挂载（全局唯一 1 个 MutationObserver，替代每消息 1 个）
++    const MutationObserverCtor = ownerWindow?.MutationObserver || (typeof MutationObserver !== 'undefined' ? MutationObserver : null);
++    if (MutationObserverCtor && chatContainer) {
++        sharedMutationObserver = new MutationObserverCtor((mutations) => {
++            let dirtyMessages = null;
++            for (let i = 0; i < mutations.length; i++) {
++                const m = mutations[i];
++                const added = m.addedNodes;
++                if (!added || added.length === 0) continue;
++                for (let j = 0; j < added.length; j++) {
++                    const node = added[j];
++                    if (!nodeHasDynamicMedia(node)) continue;
++                    const msg = resolveContainingMessageItem(m.target, node);
++                    if (msg && observedMessages.has(msg)) {
++                        dirtyMessages ||= new Set();
++                        dirtyMessages.add(msg);
++                    }
++                }
++            }
++            if (!dirtyMessages) return;
++            dirtyMessages.forEach((messageItem) => {
++                const state = messageAnimationStates.get(messageItem);
++                if (!state) return;
++                scanAnimatedElements(messageItem);
++                if (state.isPaused) {
++                    applyPauseToState(messageItem, state);
++                }
++            });
++        });
++        sharedMutationObserver.observe(chatContainer, { childList: true, subtree: true });
++    }
++
+     // 观察所有现有消息
+     chatContainer.querySelectorAll('.message-item').forEach(observeMessage);
+ 
+@@ -196,37 +253,6 @@ function observeMessage(messageItem) {
+ 
+     const state = messageAnimationStates.get(messageItem);
+ 
+-    // [新增] 监听 DOM 变化，防止 AI 延迟插入动态元素
+-    if (!state.mutationObserver) {
+-        state.mutationObserver = new MutationObserver((mutations) => {
+-            let needsRescan = false;
+-            mutations.forEach(m => {
+-                m.addedNodes.forEach(node => {
+-                    if (node.nodeType !== 1) return; // 只处理元素节点
+-                    const name = node.nodeName;
+-                    if (name === 'CANVAS' || name === 'VIDEO' || name === 'AUDIO' || name === 'SVG' || name === 'IMG') {
+-                        needsRescan = true;
+-                    }
+-                    // 检查子元素
+-                    if (!needsRescan && node.querySelector) {
+-                        if (node.querySelector('canvas, video, audio, svg, img')) {
+-                            needsRescan = true;
+-                        }
+-                    }
+-                });
+-            });
+-
+-            if (needsRescan) {
+-                scanAnimatedElements(messageItem);
+-                // 如果当前是暂停状态，新加进来的元素也要立即暂停
+-                if (state.isPaused) {
+-                    applyPauseToState(messageItem, state);
+-                }
+-            }
+-        });
+-        state.mutationObserver.observe(messageItem, { childList: true, subtree: true });
+-    }
+-
+     // DOM 扫描只能发现新增节点，发现不了既有节点因 class/style 变化而新启动的
+     // CSS @keyframes。animationstart 会冒泡，且伪元素动画也会在所属元素上报告；
+     // 暂停态下重新抓取整棵消息子树的 Animation 实例，堵住动态 scoped CSS 的漏网动画。
+@@ -1240,6 +1266,10 @@ function destroyVisibilityOptimizer() {
+         visibilityObserver.disconnect();
+         visibilityObserver = null;
+     }
++    if (sharedMutationObserver) {
++        sharedMutationObserver.disconnect();
++        sharedMutationObserver = null;
++    }
+ 
+     releaseElementAnimateInterceptor?.();
+     releaseElementAnimateInterceptor = null;
 diff --git a/modules/services/agentTopicTitle.js b/modules/services/agentTopicTitle.js
 index 6be319d6093105f50c8b33d88ba5a58fbb0e1e80..df8eb5442be9b37cb2292cf5432d401990085cb0 100644
 --- a/modules/services/agentTopicTitle.js
@@ -4731,7 +5813,7 @@ index 06bac87d2fe4590272aa2de350af90e012b1dc95..809aa58fbd6d619db0cdb6d92a2a5d18
  ]);
  
 diff --git a/modules/settings/schema/advanced-features.js b/modules/settings/schema/advanced-features.js
-index 1ef996a6cf69b7d30bf6cbc0d66c60fd30f29f38..be7ae8c74f63e26f8f953936c1b71d0db8f8273f 100644
+index 1ef996a6cf69b7d30bf6cbc0d66c60fd30f29f38..71ea8731f954d831c0a7dadb3b8d00e97a618d69 100644
 --- a/modules/settings/schema/advanced-features.js
 +++ b/modules/settings/schema/advanced-features.js
 @@ -1,8 +1,5 @@
@@ -4763,7 +5845,7 @@ index 1ef996a6cf69b7d30bf6cbc0d66c60fd30f29f38..be7ae8c74f63e26f8f953936c1b71d0d
      });
  }
  
-@@ -71,67 +66,16 @@ function buildMermaidRepairModelRow(doc) {
+@@ -71,67 +66,17 @@ function buildMermaidRepairModelRow(doc) {
          labelText: '图表修复模型',
          value: '',
          placeholder: '未选择（默认关闭图表 AI 修复）',
@@ -4826,13 +5908,14 @@ index 1ef996a6cf69b7d30bf6cbc0d66c60fd30f29f38..be7ae8c74f63e26f8f953936c1b71d0d
      switchField('enableAiMessageButtons', {
          label: '启用AI消息快捷按钮',
          labelTitle: '开启后，AI回复中的按钮将可以点击并自动发送消息',
++        checked: true,
          rowStyle: 33,
      }),
 -    // 发出后多久内按停止算发错，连同提问一起撤回、原话放回输入框；0 = 不撤回
      number('stopRetractSeconds', {
          label: '发出后撤回时限 (秒):',
          hint: '发出后这段时间内按停止，提问和回复一起撤回，原话放回输入框。设为 0 或清空则不撤回，默认 3 秒。',
-@@ -139,169 +83,17 @@ export const advancedFeaturesSection = section('advanced-features', '高级功
+@@ -139,169 +84,17 @@ export const advancedFeaturesSection = section('advanced-features', '高级功
          step: 0.5,
          min: 0,
          max: 30,
@@ -5341,6 +6424,18 @@ index eaa56320811ecbb9a1f32fbe0fc441d7372a8056..745d6eca4346d823c43eb9b90ddfdfe8
      '快捷操作': 'quick-actions',
  });
  
+diff --git a/modules/utils/appSettingsManager.js b/modules/utils/appSettingsManager.js
+index 01e57825aae970f2ab87ca142e25fd4092dfd8f8..83c3268a4eabcf42321723d255873743d83c21cf 100644
+--- a/modules/utils/appSettingsManager.js
++++ b/modules/utils/appSettingsManager.js
+@@ -316,6 +316,7 @@ class SettingsManager extends EventEmitter {
+             filterRules: [],
+             toolAutoApprovalEnabled: false,
+             toolAutoApprovalRules: [],
++            enableAiMessageButtons: true,
+             enableSmoothStreaming: false,
+             streamAnimationPreset: 'slide-left',
+             streamAnimationDurationMs: 500,
 diff --git a/package-lock.json b/package-lock.json
 index 74422b1748561967c967b8bec6c172b430f06bc4..5f56922bdc8f63e3801b6b9c32102bc2b61cb8a8 100644
 --- a/package-lock.json
@@ -6833,6 +7928,18 @@ index fd2c83bfeaf8befd1ac17f327c9a19c30cc20df3..deba008ecad01d1087e5214ce22807b1
      },
  };
 \ No newline at end of file
+diff --git a/preloads/api/desktop.js b/preloads/api/desktop.js
+index d71bcea3ce987af4f8b7977ee3fd6747e06a8a2e..14429d6fac8948a26040d4f8561bbcb7c77274bd 100644
+--- a/preloads/api/desktop.js
++++ b/preloads/api/desktop.js
+@@ -45,6 +45,7 @@ module.exports = {
+         desktopShortcutParseBatch: invoke('desktop-shortcut-parse-batch', 'filePaths'),
+         desktopShortcutLaunch: invoke('desktop-shortcut-launch', 'shortcutData'),
+         desktopScanShortcuts: invoke('desktop-scan-shortcuts'),
++        openExtensionCenter: invoke('fold-open-extension-center', 'agentId').roles('chat'),
+         desktopLaunchVchatApp: invoke('desktop-launch-vchat-app', 'appAction').roles('chat', 'desktop'),
+         desktopOpenSystemTool: invoke('desktop-open-system-tool', 'cmd').roles('chat', 'desktop'),
+ 
 diff --git a/preloads/api/settings.js b/preloads/api/settings.js
 index 3c91f6c4a9ba70d1d53b0049e2d7341dce7321a0..db88473966108e8cb9df2f1eec711771f29fa03c 100644
 --- a/preloads/api/settings.js
@@ -6906,7 +8013,7 @@ index 2d02422724f00474402706a3439311a778c2447e..13048ad4af9d57458904f7bdd28c0c25
 +
  console.log('[Preload][chat] loaded');
 diff --git a/renderer.js b/renderer.js
-index 44baf10c121b2343fd6580373ef182ff36c47ca3..d041669255728d6b7ae30eab51da2119f38ad07a 100644
+index 44baf10c121b2343fd6580373ef182ff36c47ca3..d041669255728d6b7ae30eab51da2119f38ad07a 100755
 --- a/renderer.js
 +++ b/renderer.js
 @@ -9,7 +9,6 @@ import { createOwnedPreloadSubscription } from './modules/renderer/ownedPreloadS
@@ -7401,10 +8508,85 @@ index 3d8430c87a473788b801a0265e79e29392163741..1b8faee9697c66326ad329b590ca8fd6
                  port: 0,
                  notify_enabled: false,
 diff --git a/styles/chat.css b/styles/chat.css
-index b612605f9a1f9bda4e192354919c1fc26f4232c2..1a1946bbe6dabf0fefe7b27521d539fe905d9621 100644
+index b612605f9a1f9bda4e192354919c1fc26f4232c2..c5111a3d5544155c88cb9a94871a29bdd6ddecd3 100644
 --- a/styles/chat.css
 +++ b/styles/chat.css
-@@ -2475,6 +2475,7 @@ body.chat-presentation-immersive .message-item.user .md-content:empty {
+@@ -165,10 +165,12 @@ body.light-theme #moon-icon {
+     align-items: flex-start;
+     gap: 10px;
+     position: relative;
+-    /* 鏍稿績浼樺寲锛氳烦杩囪鐣屽鍏冪礌鐨勫竷灞€鍜岀粯鍒?*/
++    /* 核心优化：跳过视界外元素的布局和绘制 */
+     content-visibility: auto;
+-    /* 閰嶅悎 content-visibility 闃叉婊氬姩鏉℃姈鍔紝榛樿缁欎竴涓浼板€?*/
++    /* 配合 content-visibility 防止滚动条抖动，默认给一个预估值 */
+     contain-intrinsic-size: auto 100px;
++    /* 父层仅隔离计数器/样式作用域，不建 layout Backdrop Root，保护子级 .md-content 毛玻璃采样壁纸 */
++    contain: style;
+ }
+ 
+ /* 活动流会持续改变高度、执行 DOM diff 并触发自动滚动，不参与离屏绘制裁剪。
+@@ -335,6 +337,7 @@ body.light-theme #moon-icon {
+      * 仍由各自规则控制，避免为嵌套表面重复添加模糊。 */
+     overflow: hidden;
+     isolation: isolate;
++    contain: layout style;
+     backdrop-filter: blur(12px);
+     -webkit-backdrop-filter: blur(12px);
+     /* Theme backgrounds can be multi-layer color-mix() gradients.
+@@ -547,8 +550,24 @@ body.light-theme .message-item.system.welcome-bubble {
+ 
+ .message-item.thinking .md-content .thinking-indicator,
+ .message-item.streaming .md-content .thinking-indicator {
+-    display: inline-block; 
+-    padding: 5px 0; 
++    display: inline-flex;
++    align-items: center;
++    gap: 2px;
++    padding: 4px 2px;
++    font-size: 0.92em;
++    color: var(--secondary-text, inherit);
++    font-variant-numeric: tabular-nums;
++    animation: vcp-thinking-stage-breathe 1.8s ease-in-out infinite;
++}
++
++.message-item .md-content .thinking-indicator.is-canvas-building {
++    color: var(--highlight-text, var(--primary-text, inherit));
++    font-weight: 500;
++}
++
++@keyframes vcp-thinking-stage-breathe {
++    0%, 100% { opacity: 0.96; }
++    50% { opacity: 0.56; }
+ }
+ 
+ .message-controls {
+@@ -913,6 +932,8 @@ body.light-theme .message-attachment-eye-btn {
+     flex-shrink: 0; /* Prevent input area from shrinking */
+     position: relative;
+     z-index: 2;
++    /* 父层仅做 style 隔离，避免建立 Backdrop Root 阻断子级 .chat-input-card 毛玻璃采样 */
++    contain: style;
+ }
+ 
+ .chat-input-card {
+@@ -938,6 +959,7 @@ body.light-theme .message-attachment-eye-btn {
+     transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
+     position: relative;
+     z-index: 1;
++    contain: layout style;
+ }
+ 
+ .chat-input-card:hover:not(:focus-within):not(.drag-over) {
+@@ -1049,6 +1071,7 @@ body.light-theme .message-attachment-eye-btn {
+     max-height: 180px;
+     overflow-y: auto;
+     line-height: 1.4;
++    contain: layout style;
+ }
+ :is(#messageInput, .chat-message-input):focus {
+     outline: none;
+@@ -2475,6 +2498,7 @@ body.chat-presentation-immersive .message-item.user .md-content:empty {
   * attribute with zero inheritance into HTML islands and zero empty boxes.
   * Only classic right-aligned user bubbles swap ::before -> ::after so
   * panel/immersive/user-bubble-ui-disabled can never render double badges. */
@@ -7412,7 +8594,7 @@ index b612605f9a1f9bda4e192354919c1fc26f4232c2..1a1946bbe6dabf0fefe7b27521d539fe
  #chatMessages .message-item > .details-and-bubble-wrapper > .name-time-block > .sender-name[data-vcp-message-floor]::before,
  body:not(.chat-presentation-panel):not(.chat-presentation-immersive) #chatMessages .message-item.user:not(.user-bubble-ui-disabled) > .details-and-bubble-wrapper > .name-time-block > .sender-name[data-vcp-message-floor]::after {
      content: "#" attr(data-vcp-message-floor);
-@@ -2501,6 +2502,11 @@ body:not(.chat-presentation-panel):not(.chat-presentation-immersive) #chatMessag
+@@ -2501,6 +2525,11 @@ body:not(.chat-presentation-panel):not(.chat-presentation-immersive) #chatMessag
      user-select: none;
  }
  
@@ -7424,7 +8606,7 @@ index b612605f9a1f9bda4e192354919c1fc26f4232c2..1a1946bbe6dabf0fefe7b27521d539fe
  #chatMessages .message-item > .details-and-bubble-wrapper > .name-time-block > .sender-name[data-vcp-message-floor]::before {
      margin-inline-end: 5px;
  }
-@@ -2513,3 +2519,42 @@ body:not(.chat-presentation-panel):not(.chat-presentation-immersive) #chatMessag
+@@ -2513,3 +2542,42 @@ body:not(.chat-presentation-panel):not(.chat-presentation-immersive) #chatMessag
  body:not(.chat-presentation-panel):not(.chat-presentation-immersive) #chatMessages .message-item.user:not(.user-bubble-ui-disabled) > .details-and-bubble-wrapper > .name-time-block > .sender-name[data-vcp-message-floor]::after {
      margin-inline-start: 5px;
  }
@@ -8366,14 +9548,3 @@ index 304f64b76048bdecaebcf8ec43393da477a3ec1a..92a98c0250e55d299d7c95a3b322d01f
  test('TopicListManager short-circuits unread filter IO, updates background dispatched topics live, and hides unread menu on groups', async () => {
      const repoRoot = path.resolve(__dirname, '..');
      const dom = new JSDOM(`<!DOCTYPE html><html><body>
-diff --git a/preloads/api/desktop.js b/preloads/api/desktop.js
-index d71bcea3ce987af4f8b7977ee3fd6747e06a8a2e..14429d6fac8948a26040d4f8561bbcb7c77274bd 100644
---- a/preloads/api/desktop.js
-+++ b/preloads/api/desktop.js
-@@ -45,5 +45,6 @@ module.exports = {
-         desktopShortcutParseBatch: invoke('desktop-shortcut-parse-batch', 'filePaths'),
-         desktopShortcutLaunch: invoke('desktop-shortcut-launch', 'shortcutData'),
-         desktopScanShortcuts: invoke('desktop-scan-shortcuts'),
-+        openExtensionCenter: invoke('fold-open-extension-center', 'agentId').roles('chat'),
-         desktopLaunchVchatApp: invoke('desktop-launch-vchat-app', 'appAction').roles('chat', 'desktop'),
-         desktopOpenSystemTool: invoke('desktop-open-system-tool', 'cmd').roles('chat', 'desktop'),

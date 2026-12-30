@@ -38,5 +38,6 @@ node --test --test-reporter=tap \
   tests/chat-island-width.test.mjs tests/message-tag-layout.test.mjs \
   tests/chat-animation-tags.test.mjs tests/strict-animation-island.test.mjs \
   tests/stream-whitebox-and-smooth-style.test.mjs tests/stream-island-gate.test.mjs \
+  tests/vcp-root-incremental-stream.test.mjs tests/perf35-safety-locks.test.mjs \
   tests/tavern-rules-engine.test.js \
   tests/browser-handlers.test.js

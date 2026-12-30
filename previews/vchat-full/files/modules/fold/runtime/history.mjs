@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { encode, unpack } from './history-blocks.mjs';
+import { encode, unpack, takeSeededPageCache } from './history-blocks.mjs';
 import {validFiles,sameFiles} from './file-refs.mjs';
 import { validCards } from './tool-cards.mjs';
 import * as fs from 'node:fs/promises';
@@ -46,12 +46,19 @@ function validStamp(s) {
     typeof s.name === 'string' && s.name.length > 0 && s.name.length <= 180 &&
     Number.isSafeInteger(s.at) && s.at > 0 && s.at <= 8640000000000000);
 }
+const verifiedTurns = new WeakSet();
+
 function validateDocument(doc) {
   const ids = new Set();
   const valid = (doc?.version === 1 || doc?.version === 2) && Array.isArray(doc.turns) &&
     Number.isSafeInteger(doc.revision) && doc.revision >= 0 &&
     (doc.version === 2 || doc.revision === doc.turns.length * 2 - Number(doc.turns.at(-1)?.status === 'pending')) &&
     doc.turns.every((t, i) => {
+      if (doc.version === 2 && t && verifiedTurns.has(t) && t.status !== 'pending') {
+        if (ids.has(t.requestId) || ids.has(t.runId)) return false;
+        ids.add(t.requestId).add(t.runId);
+        return true;
+      }
       if (!isId(t?.requestId) || !isId(t.runId) || ids.has(t.requestId) || ids.has(t.runId) ||
           t.requestId === t.runId || !validStamp(t.assistantStamp)) return false;
       if (doc.version === 1 && (t.sourceHash !== undefined || t.userRemoved !== undefined)) return false;
@@ -98,6 +105,11 @@ function validateDocument(doc) {
         !old || old.runId !== r.target || old.userRemoved || old.status !== 'completed' ||
         doc.turns.at(-1)?.status === 'pending') throw Error('INVALID_HISTORY');
   }
+  if (doc.version === 2) {
+    for (const t of doc.turns) {
+      if (t.status !== 'pending') verifiedTurns.add(t);
+    }
+  }
   return doc;
 }
 
@@ -124,6 +136,7 @@ export async function openHistory(dir, io = fs, {compact=false, assistantName, d
   }
   let raw = await load();
   let doc = parse(raw);
+  pageCache = takeSeededPageCache(doc);
   let writing = false;
   const mailbox = () => structuredClone(doc.mailbox ?? {queue:[], returned:[], paused:false});
   // Serialize terminal commits with queue actions. Read the latest doc *inside* each job.
@@ -279,6 +292,10 @@ export async function openHistory(dir, io = fs, {compact=false, assistantName, d
       } else throw Error('INVALID');
       await commit(doc.turns, doc.replacement, box, doc.revision,
         {queued:action === 'enqueue' ? value.requestId : undefined});
+    },
+    peek() {
+      if (!doc.replacement) return { version: doc.version, revision: doc.revision, turns: doc.turns };
+      return history.read();
     },
     read() {
       // The committed answer and tail stay on disk while a replacement is running.

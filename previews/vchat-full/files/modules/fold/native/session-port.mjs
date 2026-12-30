@@ -125,7 +125,7 @@ export async function openPilotPort(root, loopbackPort, { historyFactory = openH
         returned:box.returned.map(entry) };
     }
     queues(); // Verify the persisted intents before any replay or dispatch.
-    view = createView(session.snapshot, identity, queues, session.questionAge, topic);
+    view = createView(session.peekSnapshot ?? session.snapshot, identity, queues, session.questionAge, topic);
     function schedule() {
       if (closing || stalled || revoked) return;
       void serialize(async () => {
@@ -290,7 +290,7 @@ export async function openPilotPort(root, loopbackPort, { historyFactory = openH
     function attachFinish(factory) {
       if (closing || finish || session.activeRunId) throw Error('INVALID_FINISH_BINDING');
       finish = factory({
-        readRows: () => visible(history.read().turns),
+        readRows: () => visible((history.peek ? history.peek() : history.read()).turns),
         isClosing: () => closing,
         savedAnswer(id) {
           const t=history.lastCommitted(id);
@@ -324,7 +324,7 @@ export async function openPilotPort(root, loopbackPort, { historyFactory = openH
       },
       get unsaved() { return session.snapshot(history.revision).live?.phase==='unsaved'; },
     get busy() { const b=session.mailbox(); return !!session.activeRunId || !!(b.queue.length || b.returned.length); },
-      readRows: () => visible(session.snapshot().turns),
+      readRows: () => visible((session.peekSnapshot ?? session.snapshot)().turns),
       retrySave: runId => session.retry(runId),
       get sampleReads() { return sample?.count() ?? 0; },
       get reclaimable() { return !closing && !stalled && !revoked && !selection?.media.pendingImports && !selection?.review?.ticket; },
