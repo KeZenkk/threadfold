@@ -1,7 +1,7 @@
 {
   "vcpchat": "41464eb6f93c362f196367b6f45b69873e896d40",
-  "patchSha256": "77045ca6573bb645d8f12e7ca1e57863312da79b41485d23c0c04c9a77ef5bf3",
-  "tree": "e95a3904109eb2760a7e17ac47dbb3d3b35b5b9a",
+  "patchSha256": "b79c8036881fe44a76725e8c59634602b876957fcf33d0a92c2b9458154a79ad",
+  "tree": "c4093d621fe39120b35c7f6dae390d67670d6f89",
   "removed": [
     "Agenttaskmodules/task.css",
     "Agenttaskmodules/task.html",
@@ -4457,7 +4457,7 @@
     {
       "path": "modules/utils/appSettingsManager.js",
       "baseBlob": "01e57825aae970f2ab87ca142e25fd4092dfd8f8",
-      "sha256": "b23270d3684489913603cc19eadb346388a952ec93ec74e7012d032047ed858f"
+      "sha256": "26382df7f9bcc696d159783fab7a34752e3179dd66720cf6f5d1552c53762430"
     },
     {
       "path": "package-lock.json",

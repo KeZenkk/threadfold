@@ -6571,6 +6571,15 @@ index 01e5782..83c3268 100644
              enableSmoothStreaming: false,
              streamAnimationPreset: 'slide-left',
              streamAnimationDurationMs: 500,
+@@ -395,7 +396,7 @@ class SettingsManager extends EventEmitter {
+                 providerUrl: '',
+                 providerKey: ''
+             },
+-            enableDistributedServer: true,
++            enableDistributedServer: false,
+             ChatDataServiceNotifyEnabled: true,
+             ChatDataServiceTantivyEnabled: true,
+             MobileSyncUseCentralIndex: true,
 diff --git a/package-lock.json b/package-lock.json
 index 74422b1..5f56922 100644
 --- a/package-lock.json
