@@ -1,8 +1,8 @@
 {
   "vcpchat": "41464eb6f93c362f196367b6f45b69873e896d40",
   "threadfold": "fde31ef977d9ccbcc0d69db8e29f451afd8137cc",
-  "tree": "42877f460865d795f64be20a36ffc5278fb0b644",
-  "patchSha256": "38a25ee1f52c7108b88108d9e7b27a7fdd31b45684d24a4a221e974496643407",
+  "tree": "5c80d9cd27859f126e9e033edac87cc1e2b7ed7b",
+  "patchSha256": "ca7435c03573db661569aaeb64441158ef535efbac6cbcdc75688a233a3ad158",
   "removed": [
     "Agenttaskmodules/task.css",
     "Agenttaskmodules/task.html",
@@ -93,7 +93,7 @@
     "DeskPetmodules/wake-capture.js",
     "DeskPetmodules/wake-preload.js",
     "Desktopmodules/README.md",
-    "Desktopmodules/VCPdesktop\u4ecb\u7ecd\u6587\u6863.md",
+    "Desktopmodules/VCPdesktop介绍文档.md",
     "Desktopmodules/api/desktopMetrics.js",
     "Desktopmodules/api/ipcBridge.js",
     "Desktopmodules/api/vcpProxy.js",
@@ -140,9 +140,9 @@
     "Desktopmodules/ui/livingIcons.js",
     "Desktopmodules/ui/saveModal.js",
     "Desktopmodules/ui/sidebar.js",
-    "Desktopmodules/\u6302\u4ef6\u8fd0\u884c\u65f6\u4e0e\u8fdc\u63a7\u53c2\u8003.md",
-    "Desktopmodules/\u63d0\u793a\u8bcd\u793a\u4f8b.md",
-    "Desktopmodules/\u684c\u9762\u56fe\u6807\u4e0e\u542f\u52a8API\u6307\u5357.md",
+    "Desktopmodules/挂件运行时与远控参考.md",
+    "Desktopmodules/提示词示例.md",
+    "Desktopmodules/桌面图标与启动API指南.md",
     "Dicemodules/assets/dice-box/ammo/ammo.wasm.wasm",
     "Dicemodules/assets/dice-box/sounds/dicehit/dicehit_coin1.mp3",
     "Dicemodules/assets/dice-box/sounds/dicehit/dicehit_coin2.mp3",
@@ -1154,7 +1154,7 @@
     "VCPHumanToolBox/renderer_modules/workflow-lens.js",
     "VCPHumanToolBox/renderer_modules/workflow-panel.js",
     "VCPHumanToolBox/style.css",
-    "VCP\u540c\u6b65\u5f02\u6b65\u63d2\u4ef6\u5f00\u53d1\u624b\u518c.md",
+    "VCP同步异步插件开发手册.md",
     "VchatManager/CONSISTENCY_CHECK_README.md",
     "VchatManager/FEATURE_SUMMARY.md",
     "VchatManager/consistency-checker.js",
@@ -1203,14 +1203,14 @@
     "apps/bootstrap-installer/tsconfig.node.json",
     "apps/bootstrap-installer/vite.config.ts",
     "audio_engine/.env",
-    "audio_engine/IRPreset/ADX5000\u9884\u8bbe.wav",
-    "audio_engine/IRPreset/\u97f3\u9891IR\u8109\u51b2\u9884\u8bbe\u653e\u5728\u8fd9.txt",
+    "audio_engine/IRPreset/ADX5000预设.wav",
+    "audio_engine/IRPreset/音频IR脉冲预设放在这.txt",
     "audio_engine/audio_server",
     "audio_engine/audio_server.exe",
     "audio_engine/audio_server.old.soxR.exe",
     "audio_engine/audio_server_rubato.exe",
     "audio_engine/audio_server_rubato_dsp.exe",
-    "audio_engine/audio_server_x86\u517c\u5bb9\u7248.exe",
+    "audio_engine/audio_server_x86兼容版.exe",
     "bootstrap/recovery-main.cjs",
     "bootstrap/recovery-preload.cjs",
     "bootstrap/recovery-renderer.js",
@@ -1218,8 +1218,8 @@
     "bootstrap/recovery.html",
     "check_theme_wallpapers.bat",
     "docs/CDS_STARTUP_RECOVERY_PLAN.md",
-    "docs/HTML-JS-CSS-EXE\u6587\u4ef6\u5206\u5e03.md",
-    "docs/JEV\u667a\u80fd\u7fa4\u804a\u65bd\u5de5\u56fe.md",
+    "docs/HTML-JS-CSS-EXE文件分布.md",
+    "docs/JEV智能群聊施工图.md",
     "docs/MAIN_CHAT_VOICE_COMPOSER_ARCHITECTURE.md",
     "docs/PROJECTFORGE_RUST_SERVICE_PLAN.md",
     "docs/SIDE_PANE_ARCHITECTURE.md",
@@ -1267,7 +1267,7 @@
     "docs/deskpet/hover-session-card-20261009.md",
     "docs/deskpet/integration-20261011.md",
     "docs/global-settings-section-ownership.md",
-    "docs/jev\u8c03\u7528\u6587\u6863.md",
+    "docs/jev调用文档.md",
     "docs/katex-history-rendering.md",
     "docs/local-sovits-tts-server-compatibility.md",
     "docs/main-chat-operation-sequence-testing.md",
@@ -1329,7 +1329,7 @@
     "launchers/VCPChat-Launcher.vbs",
     "launchers/VCPChat-Setup.command",
     "migration/migrateAvatars.js",
-    "migration/\u5934\u50cf\u8fc1\u79fb\u811a\u672creadme.md",
+    "migration/头像迁移脚本readme.md",
     "modules/SovitsTTS.js",
     "modules/agentMood.js",
     "modules/assistant/assistant-rust-adapter.js",
@@ -1587,7 +1587,7 @@
     "rust_assistant_engine/ui/assistant.js",
     "rust_audio_engine/Cargo.lock",
     "rust_audio_engine/Cargo.toml",
-    "rust_audio_engine/README - \u526f\u672c.md",
+    "rust_audio_engine/README - 副本.md",
     "rust_audio_engine/build-runtime.js",
     "rust_audio_engine/build.rs",
     "rust_audio_engine/examples/gapless_probe.rs",
@@ -1887,7 +1887,7 @@
     "scripts/vcpui-production-consumers.json",
     "scripts/verify-cds-startup.cjs",
     "scripts/write-chat-evidence-manifest.mjs",
-    "scripts/\u68c0\u67e5\u4e3b\u9898\u58c1\u7eb8.ps1",
+    "scripts/检查主题壁纸.ps1",
     "sovits5cppmanager/README.md",
     "sovits5cppmanager/app.js",
     "sovits5cppmanager/index.html",
@@ -3409,16 +3409,91 @@
     "vendor/live2d/untitled-pixi-live2d-engine.LICENSE",
     "vendor/live2d/untitled-pixi-live2d-engine.cubism.min.js",
     "vendor/three.module.js",
-    "\u542f\u52a8\u5168\u90e8.vbs",
-    "\u6253\u5f00indextts\u7ba1\u7406\u9875_\u542f\u52a8\u670d\u52a1\u5668.bat",
-    "\u751f\u6210\u7a0b\u5e8f\u76ee\u5f55.bat",
-    "\u7f16\u8bd1\u5e76\u90e8\u7f72\u97f3\u9891\u5f15\u64ce.bat"
+    "启动全部.vbs",
+    "打开indextts管理页_启动服务器.bat",
+    "生成程序目录.bat",
+    "编译并部署音频引擎.bat"
   ],
   "changes": [
     {
       "path": "backup.py",
       "baseBlob": "e12d30b01b680ea812b0983d12beedafd1b79401",
       "sha256": "63dcb458de2faef80e2de089119f40041ab1b37bfc0bb844b27516ce4107ad1d"
+    },
+    {
+      "path": "extension-center/cli.mjs",
+      "baseBlob": null,
+      "sha256": "139d93809f608002586eeec76faf812435a656e874dc9630136a1a9b80ae4e1f"
+    },
+    {
+      "path": "extension-center/community-rows.mjs",
+      "baseBlob": null,
+      "sha256": "c90895766c21b8482765db78d100bb3fc220ee71fe0d0969e54e72dfd5287218"
+    },
+    {
+      "path": "extension-center/manager-preload.cjs",
+      "baseBlob": null,
+      "sha256": "c3bba27040f48070c5b49e684869aa1b4fdb1885c45e9669f2b1b8bf746437e3"
+    },
+    {
+      "path": "extension-center/manager.cjs",
+      "baseBlob": null,
+      "sha256": "6ccae0467f1c52b81042a8be0eefbbf337990fc130f2ce0758123a975e64ef52"
+    },
+    {
+      "path": "extension-center/manager.html",
+      "baseBlob": null,
+      "sha256": "5822d0b3e290c93200a686e6d922d133160968d4889e2e03b7b98da3a4540b54"
+    },
+    {
+      "path": "extension-center/manager.js",
+      "baseBlob": null,
+      "sha256": "9ec92b8f8b79bfc28a890bbeb523466970ed4c1338c9537bd7f70e4a927a8964"
+    },
+    {
+      "path": "extension-center/market.cjs",
+      "baseBlob": null,
+      "sha256": "405b358ddcc7bb6019999493fdbe026bcfd77b29d193e2f4fa273f890103bcee"
+    },
+    {
+      "path": "extension-center/pi-grants.mjs",
+      "baseBlob": null,
+      "sha256": "89ab92b12fb588f80f8b24a8248477f580ba94a8d6b19f1d65b4a9a83f5f9c17"
+    },
+    {
+      "path": "extension-center/pi-install-worker.mjs",
+      "baseBlob": null,
+      "sha256": "b9e5189d0533746a88332dda9bc95c4e72f3b13fe3ce22cac964ad7b55012359"
+    },
+    {
+      "path": "extension-center/pi-reader.mjs",
+      "baseBlob": null,
+      "sha256": "02f34fd474374adffab8058e9e1610f92aaae925acd7f8c8a8ae36d9949f0357"
+    },
+    {
+      "path": "extension-center/pi-selection.mjs",
+      "baseBlob": null,
+      "sha256": "339989313c747ff0a954bdbf8c93a5234d8dfb6d4ea43803cdfb8544949bca39"
+    },
+    {
+      "path": "extension-center/pi-store.mjs",
+      "baseBlob": null,
+      "sha256": "8b0a6094a08d0b8bd746977a9436c5e538440de7154d32e3b4a7ed95abc419cc"
+    },
+    {
+      "path": "extension-center/pi-uninstall.mjs",
+      "baseBlob": null,
+      "sha256": "61804cf6823d6f7b14cda918bf101ee91dcdfbce6cd863d9a36ea886a82da181"
+    },
+    {
+      "path": "extension-center/stage-pi.mjs",
+      "baseBlob": null,
+      "sha256": "755748e52f696edcd8228b279513ff088282f490c9f7f35ec1586f949e63f069"
+    },
+    {
+      "path": "extension-center/tree-digest.mjs",
+      "baseBlob": null,
+      "sha256": "e68afe6d14a4c13dafa0aadd99a2cfae95562e4c84ac1c5dad6e6d7d4408b054"
     },
     {
       "path": "main.html",
@@ -3428,7 +3503,7 @@
     {
       "path": "main.js",
       "baseBlob": "1ace50beaf1cb2bff9c996ac901156f9af815b92",
-      "sha256": "764962b75f992739f06b3543e2e619db8cd19fc8a48670e89cdc042ecb3e670b"
+      "sha256": "a703186cd9152cc7280228e80ba80d1142220243438646fcd99d93abb6ff1db1"
     },
     {
       "path": "modules/appFeatures.js",
@@ -3533,12 +3608,12 @@
     {
       "path": "modules/fold/native/desktop-provider.mjs",
       "baseBlob": null,
-      "sha256": "bf6bc89bd0072ebbd922a4057020653a1db78a2a7aa7d8d1f92ded6c181442ae"
+      "sha256": "84bee57033488f4bc5dbf3552945cfe28d631d32e9adc82088c860c1e719469e"
     },
     {
       "path": "modules/fold/native/desktop-tools.mjs",
       "baseBlob": null,
-      "sha256": "682d7c2b5ea0c930930045d5350180c4ba9c24e9bba08dd65d3c181d652c5eb8"
+      "sha256": "bebe147e18312cd21415b803ed0550fcd4bc9b7dd84a33d8f831ed5990ec9ff5"
     },
     {
       "path": "modules/fold/native/edits.mjs",
@@ -3621,6 +3696,11 @@
       "sha256": "9174f406000e36e01f51beb64dbb6803fd4ed4c4ac5eba2a56a74ae91b0d7c9d"
     },
     {
+      "path": "modules/fold/native/local-plugins.mjs",
+      "baseBlob": null,
+      "sha256": "66a83285b8b3853a21de87252df5b4c5b92918396d77fbbee8d5c06749dd515a"
+    },
+    {
       "path": "modules/fold/native/local-provider.mjs",
       "baseBlob": null,
       "sha256": "8ab932b27e4ba45ad77c2648c0a36345c0db441451b036dce19dce72da82d1df"
@@ -3628,7 +3708,7 @@
     {
       "path": "modules/fold/native/model-access.mjs",
       "baseBlob": null,
-      "sha256": "73962e4c30819f11e4fd6aa033cb7113e77fcebb8b88d487ae23eb663f650675"
+      "sha256": "ace05c9657e0ff01683d5c35ac22c92c26bd4bfda4a2023278f2eec47efba816"
     },
     {
       "path": "modules/fold/native/model-keys.mjs",
@@ -3646,6 +3726,26 @@
       "sha256": "1fd0cc2ed9db1df49e951e3e52ee9edf592566574bda16ecdf6bfcdf702462aa"
     },
     {
+      "path": "modules/fold/native/pi-access.mjs",
+      "baseBlob": null,
+      "sha256": "278cfa23a099f89fb579dbd86562ed740c7a278ef1c66f1e9ff7d2dbf8717dfa"
+    },
+    {
+      "path": "modules/fold/native/pi-packages.mjs",
+      "baseBlob": null,
+      "sha256": "47a25e8b2e8f1f0a5faad8e8c5d53e9508cb20730ff8cc702553b94fba044f13"
+    },
+    {
+      "path": "modules/fold/native/pi-reader.mjs",
+      "baseBlob": null,
+      "sha256": "2c6d2711c5c77dd7421253f54689a207a78b776d6dee478ccaa00508d0efd838"
+    },
+    {
+      "path": "modules/fold/native/pi-selection.mjs",
+      "baseBlob": null,
+      "sha256": "459afe47e389e62f782032cda7fa239e25fae0eda27ebcd06470ecb5547c249a"
+    },
+    {
       "path": "modules/fold/native/product.mjs",
       "baseBlob": null,
       "sha256": "a0b19ffe0257a0339f8548c58679c292fa5ec31543217aff8c3544112d50d7a0"
@@ -3653,7 +3753,7 @@
     {
       "path": "modules/fold/native/project-view.mjs",
       "baseBlob": null,
-      "sha256": "c597564d51d58d4a8639e8d4a2a24c06062476aafce8bd743f93916f3c40e560"
+      "sha256": "2822dc6cedb44a1cf64fbea7cbc6776d01b95ae8cfb4c4be4293814573bae465"
     },
     {
       "path": "modules/fold/native/restore-watch.cjs",
@@ -3683,7 +3783,7 @@
     {
       "path": "modules/fold/native/session-port.mjs",
       "baseBlob": null,
-      "sha256": "19b5136c8ba7515864ee04bd3581a8fccd57670a3ed3e20ec15d6e60260ea9f8"
+      "sha256": "62f45ae436b2e074c918aa9874688c551e6f39d5f9f443db09e41a0836249c7b"
     },
     {
       "path": "modules/fold/native/start.mjs",
@@ -3696,6 +3796,11 @@
       "sha256": "ede84de7702c0b2507bf130a26d8ca6d387d2e23a7da40f2dbf70cf02d4fbac0"
     },
     {
+      "path": "modules/fold/native/tree-digest.mjs",
+      "baseBlob": null,
+      "sha256": "1c2548f82626639c4a058e606af660f6757f20242e41b1f3de06bb5569e54ec4"
+    },
+    {
       "path": "modules/fold/package.json",
       "baseBlob": null,
       "sha256": "ab22998e7c9a6a0d3773e4fb4b379b2d0fd94aa642604a9a58b29fa81659b419"
@@ -3703,7 +3808,7 @@
     {
       "path": "modules/fold/runtime/agent.mjs",
       "baseBlob": null,
-      "sha256": "20a451aac01af3ab766808f38f800283ccfa53dfa7216dee4692a4d55fb52918"
+      "sha256": "afd17fa368560ad57fac9e0d833eed42b97fe4be162b465b244c37ce528bced7"
     },
     {
       "path": "modules/fold/runtime/chat-provider.mjs",
@@ -3773,7 +3878,7 @@
     {
       "path": "modules/fold/runtime/run-tools.mjs",
       "baseBlob": null,
-      "sha256": "1fc8d486811184cc0c95e21c3b2428437a30d3e20204a58ebb742aac0c12a434"
+      "sha256": "d151d4405fb2a7ee306525682444fb33a544b676145cae6d3a10c971f92f1ccd"
     },
     {
       "path": "modules/fold/runtime/session.mjs",
@@ -3783,7 +3888,7 @@
     {
       "path": "modules/fold/runtime/tool-cards.mjs",
       "baseBlob": null,
-      "sha256": "e50f9a82cf11bec43fa5cdb228a6dea52e77eb1f040b590cd941713809d384c3"
+      "sha256": "bdf349283ef2a61f12bf3d45d1b9c347d7040fb0e1023c9620d590188d5b7614"
     },
     {
       "path": "modules/fold/runtime/topic-sessions.mjs",
@@ -4028,7 +4133,7 @@
     {
       "path": "modules/renderer/hostedToolCallRendering.js",
       "baseBlob": "0e9b359ad90b521e0e36e2045ca679f3bb2623ab",
-      "sha256": "18c98ba21a6e6071cd147379402a8930a277ccab82f4223e40f7d824e63d3a1c"
+      "sha256": "e8d10ef53b7806277a9e197e965fb4b62b47c7dc60370ec82919f419a7d43c49"
     },
     {
       "path": "modules/renderer/mainChatDraftOwner.js",
@@ -4218,7 +4323,7 @@
     {
       "path": "modules/trayManager.js",
       "baseBlob": "21fae647c17630ea270391f47f33b23154e82758",
-      "sha256": "0cca44aa45638b63de135846403b7c3fcd51ce755a45dcf1790e7d7e224d66ad"
+      "sha256": "f5843b28017d9339d27c5008f7f3bb3a234a474326d7c28935216a651dcad20b"
     },
     {
       "path": "modules/ui-system/next-shell/creation-controller.js",
@@ -4268,7 +4373,7 @@
     {
       "path": "renderer.js",
       "baseBlob": "44baf10c121b2343fd6580373ef182ff36c47ca3",
-      "sha256": "ca2b126ac148812a9e2604d9912339bf0ebbc5247b8a018aa5132fbe1e395ac8"
+      "sha256": "30841d08352640cd35df2db09ad9778affe5cfb36cb6eb11bf31838cef6f343b"
     },
     {
       "path": "rust_chat_data_service/src/config.rs",

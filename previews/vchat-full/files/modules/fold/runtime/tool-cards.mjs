@@ -44,9 +44,18 @@ function validService(c) {
   return (c.name==='projectforge' && serviceFile(c.key)) ||
     (c.name==='demo_write' && /^[a-zA-Z0-9_-]{1,40}\.txt:(blue|amber)$/.test(c.key));
 }
+// Pi display metadata is never an execution grant. Do not persist arbitrary arguments or receipts.
+const piName = name => typeof name==='string' && /^[A-Za-z0-9_-]{1,64}$/.test(name) &&
+  !keys.has(name) && !isExperienceTool(name) && !isDesktopTool(name);
 export function validCards(cards) {
   const ids = new Set();
   return Array.isArray(cards) && cards.length > 0 && cards.length <= (cards[0]?.service?64:16) && cards.every(c => {
+    if (c?.pi === true) {
+      if (!piName(c.name) || cards[0]?.service || cards.length>16 || typeof c.id!=='string' || !code.test(c.id) || ids.has(c.id) ||
+          !states.has(c.state) || c.key!=='{}' || Object.keys(c).sort().join(',')!=='id,key,name,pi,state') return false;
+      ids.add(c.id);
+      return true;
+    }
     if (isExperienceTool(c?.name) || isDesktopTool(c?.name)) {
       if (!states.has(c.state) || typeof c.id!=='string' || !code.test(c.id) || ids.has(c.id) ||
           cards.length>16 || cards[0]?.service ||
@@ -73,6 +82,12 @@ export function validCards(cards) {
 // Only use a receipt after Pi checked the entire call batch. No raw results or exceptions.
 export function beginCard(run, call) {
   const {name,arguments:a}=call;
+  if (call.pi === true && piName(name)) {
+    const card={id:call.id,name,key:'{}',state:'cancelled',pi:true};
+    if (!validCards([card]) || run.openCard || (run.cards?.length??0)>=16) throw Error('INVALID_TOOL_RUN');
+    run.openCard=card;
+    return;
+  }
   if (!keys.has(name) && !isExperienceTool(name) && !isDesktopTool(name)) return;
   const key=(isExperienceTool(name) || isDesktopTool(name)) ? JSON.stringify(a) : name==='vability' ? (a.ref ? a.action+':'+a.ref : a.action) :
     name==='demo_write' ? a.path+':'+a.value : name==='projectforge' ? a.path : name==='rag_lookup' ? a.query : a.key;

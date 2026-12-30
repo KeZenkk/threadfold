@@ -1,0 +1,26 @@
+{
+  "name": "demo",
+  "version": "1.0.0",
+  "type": "module",
+  "main": "./index.mjs",
+  "vcpLite": {
+    "apiVersion": 1,
+    "tools": [
+      {
+        "name": "demo_reverse",
+        "description": "Reverse a UTF-8 string and return the reversed result.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string",
+              "description": "The text to reverse."
+            }
+          },
+          "required": ["text"],
+          "additionalProperties": false
+        }
+      }
+    ]
+  }
+}

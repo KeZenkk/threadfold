@@ -6,6 +6,8 @@ import { isModelId } from '../runtime/model-profile.mjs';
 import { requestPolicy } from '../runtime/request-adapter.mjs';
 import { deny, digest } from './model-access.mjs';
 import { createModelKeyStore } from './model-keys.mjs';
+import {preparePackages} from './pi-packages.mjs';
+import { localReaders, preparePi } from './local-plugins.mjs';
 import { buildDesktopToolReaders } from './desktop-tools.mjs';
 
 const require = createRequire(import.meta.url);
@@ -82,7 +84,9 @@ export async function desktopProvider(root, options = {}) {
     keyStore,
     issue(topic, owner, id, generation) {
       if (id !== serviceId || generation !== epoch || topic.ownerType !== 'agent') deny();
-      const policy = digest([stamp, topic.ownerId, topic.topicId, owner.agentId, owner.topicId]);
+      // Grants use the desktop role key, never the internal Fold directory UUID.
+      const pluginRole = topic.ownerId;
+      const policy = digest([stamp, pluginRole, topic.topicId, owner.agentId, owner.topicId]);
       let activeBraveKey = null;
       return {
         policy,
@@ -112,7 +116,12 @@ export async function desktopProvider(root, options = {}) {
           const evidence = createDesktopFoldEvidence();
           return {
             evidence,
-            bind(_profile, basePrompt) {
+            async prepare() {
+              const pi = await preparePi(root, pluginRole);
+              const packages = await preparePackages(root, pluginRole).catch(() => []);
+              return { pi, packages };
+            },
+            bind(_profile, basePrompt, { pi = [], packages = [] } = {}) {
               const { readers, recallOptional } = buildDesktopToolReaders({
                 braveKey: activeBraveKey,
                 getNotePaths,
@@ -120,7 +129,12 @@ export async function desktopProvider(root, options = {}) {
                 urlFetchOptions: options.urlFetchOptions,
                 webSearchOptions: options.webSearchOptions,
               });
+              const allReaders = [...readers, ...pi, ...localReaders(root, pluginRole, [...readers, ...pi])];
+              const reserved = new Set(allReaders.map(r => r.name));
+              const blocked = new Set(packages.filter(r => reserved.has(r.name)).map(r => r.pluginDigest));
+              allReaders.push(...packages.filter(r => !blocked.has(r.pluginDigest)));
               return {
+                toolStamp: digest(allReaders.map(r => [r.name, r.pluginDigest, r.description, r.parameters])),
                 prompt: {
                   signal: basePrompt?.signal,
                   project: basePrompt?.project,
@@ -138,7 +152,7 @@ export async function desktopProvider(root, options = {}) {
                   version: '1',
                   manual: 'Threadfold standalone native tools.',
                   loaded: true,
-                  readers,
+                  readers: allReaders,
                 }],
               };
             },

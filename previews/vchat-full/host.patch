@@ -266,7 +266,7 @@ index 3a879a9980b1a4a07dc7919a51fe406a29ace474..2ea4e3d358668ef97b76e1c9d59e84ea
      <!-- User Emoticon Panel -->
      <div id="emoticonPanel" class="emoticon-panel"></div>
 diff --git a/main.js b/main.js
-index 1ace50beaf1cb2bff9c996ac901156f9af815b92..1b506c6410fff768dac06115192f102c50064ecc 100644
+index 1ace50beaf1cb2bff9c996ac901156f9af815b92..08b611404a358fca089cb55456b821fb2ca6068a 100644
 --- a/main.js
 +++ b/main.js
 @@ -1,5 +1,11 @@
@@ -473,7 +473,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..1b506c6410fff768dac06115192f102c
  const { createEmbeddedAppSessionManager } = require('./modules/services/embeddedAppSessionManager');
  const { SenderTaskRegistry } = require('./modules/services/senderTaskRegistry');
  const { ChatDataServiceFacade } = require('./modules/services/chatDataService');
-@@ -213,15 +133,22 @@ let embeddedAppTasks = null;
+@@ -213,19 +133,36 @@ let embeddedAppTasks = null;
  // Data storage will be within the project's 'AppData' directory
  const PROJECT_ROOT = __dirname; // __dirname is the directory of main.js
  const isolatedAppDataRoot = process.env.VCPCHAT_APP_DATA_DIR?.trim();
@@ -498,7 +498,22 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..1b506c6410fff768dac06115192f102c
      ? path.join(APP_DATA_ROOT_IN_PROJECT, '.vcp_ready')
      : path.join(__dirname, '.vcp_ready');
  
-@@ -243,8 +170,7 @@ try {
+-const AGENT_DIR = path.join(APP_DATA_ROOT_IN_PROJECT, 'Agents');
++const AGENT_DIR = path.join(APP_DATA_ROOT_IN_PROJECT, 'Agents');
++ipcMain.handle('fold-open-extension-center', async (event, id) => {
++    if (!mainWindow || event.sender !== mainWindow.webContents || !event.senderFrame ||
++        event.senderFrame !== event.sender.mainFrame || typeof id !== 'string' ||
++        !/^[A-Za-z0-9_-]{1,128}$/.test(id)) throw new Error('Invalid extension center request');
++    const dir = path.join(AGENT_DIR, id);
++    if (!(await fs.lstat(dir)).isDirectory() || !(await fs.lstat(path.join(dir, 'config.json'))).isFile())
++        throw new Error('Unknown agent');
++    await require('./extension-center/manager.cjs').openCenter(APP_DATA_ROOT_IN_PROJECT, id);
++    return true;
++});
+ const USER_DATA_DIR = path.join(APP_DATA_ROOT_IN_PROJECT, 'UserData'); // For chat histories and attachments
+ const SETTINGS_FILE = path.join(APP_DATA_ROOT_IN_PROJECT, 'settings.json');
+ // Which GPU a two-GPU laptop renders with. Chromium picks the integrated one
+@@ -243,8 +180,7 @@ try {
      console.warn('[Main] GPU preference not applied:', error.message);
  }
  // 诊断只观察缓存，不加载执行器；Windows 与非 Windows 的后端都必须计入。
@@ -508,7 +523,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..1b506c6410fff768dac06115192f102c
  const USER_AVATAR_FILE = path.join(USER_DATA_DIR, 'user_avatar.png'); // Standardized user avatar file
  const MUSIC_PLAYLIST_FILE = path.join(APP_DATA_ROOT_IN_PROJECT, 'songlist.json');
  const MUSIC_COVER_CACHE_DIR = path.join(APP_DATA_ROOT_IN_PROJECT, 'MusicCoverCache');
-@@ -270,6 +196,9 @@ let topicArchiveStartup = Promise.resolve();
+@@ -270,6 +206,9 @@ let topicArchiveStartup = Promise.resolve();
  let historyMutationQueue = null;
  let topicSubmission = null;
  let chatCoreHost = null;
@@ -518,7 +533,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..1b506c6410fff768dac06115192f102c
  let topicConversationResolver = null;
  let pluginAgentOperationService = null;
  let chartService = null;
-@@ -451,72 +380,8 @@ function scheduleMainRendererRecovery(details = {}) {
+@@ -451,72 +390,8 @@ function scheduleMainRendererRecovery(details = {}) {
  }
  
  function startDistributedServerAfterRenderer() {
@@ -593,7 +608,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..1b506c6410fff768dac06115192f102c
  }
  
  function toggleDevToolsForWindow(focusedWindow) {
-@@ -526,183 +391,8 @@ function toggleDevToolsForWindow(focusedWindow) {
+@@ -526,183 +401,8 @@ function toggleDevToolsForWindow(focusedWindow) {
      if (contents && !contents.isDestroyed()) contents.toggleDevTools();
  }
  
@@ -779,7 +794,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..1b506c6410fff768dac06115192f102c
  
  async function performQuitCleanup() {
      if (appQuitCleanupPromise) {
-@@ -728,16 +418,8 @@ async function performQuitCleanup() {
+@@ -728,16 +428,8 @@ async function performQuitCleanup() {
          }
          composerDraftStore.persistOnExitSync();
  
@@ -796,7 +811,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..1b506c6410fff768dac06115192f102c
          if (distributedServer) {
              console.log('[Main] Stopping distributed server...');
              try {
-@@ -771,13 +453,6 @@ async function performQuitCleanup() {
+@@ -771,13 +463,6 @@ async function performQuitCleanup() {
          await historyMutationQueue?.dispose?.();
          historyMutationQueue = null;
          pluginAgentOperationService = null;
@@ -810,7 +825,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..1b506c6410fff768dac06115192f102c
          await stopAudioEngine();
      })();
  
-@@ -842,16 +517,133 @@ function recordMainWindowResponsiveness(responsive, source) {
+@@ -842,16 +527,133 @@ function recordMainWindowResponsiveness(responsive, source) {
      mainWindowResponsiveness.unresponsive = true;
  }
  
@@ -947,7 +962,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..1b506c6410fff768dac06115192f102c
              sandbox: false, // preloads/* 需要 require 本地模块，沙箱内不可用，见 preloads/README.md
              contextIsolation: true,    // 恢复: 开启上下文隔离
              nodeIntegration: false,  // 恢复: 关闭Node.js集成在渲染进程
-@@ -863,7 +655,9 @@ function createWindow({ deferLoad = false } = {}) {
+@@ -863,7 +665,9 @@ function createWindow({ deferLoad = false } = {}) {
          icon: path.join(__dirname, 'assets', 'icon.png'), // Add an icon
          title: 'VCP AI 聊天客户端',
          show: false, // Don't show until ready
@@ -958,7 +973,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..1b506c6410fff768dac06115192f102c
      browserHandlers.attachToWindow(mainWindow);
  
      if (!deferLoad) {
-@@ -883,6 +677,15 @@ function createWindow({ deferLoad = false } = {}) {
+@@ -883,6 +687,15 @@ function createWindow({ deferLoad = false } = {}) {
      // 2. 当桌面窗口存在时，隐藏到托盘而非退出（偷天换日！）
      // 3. 其他情况正常退出
      mainWindow.on('close', (event) => {
@@ -974,7 +989,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..1b506c6410fff768dac06115192f102c
          if (app.isQuitting) {
              // 应用正在退出，允许关闭
              return;
-@@ -895,13 +698,6 @@ function createWindow({ deferLoad = false } = {}) {
+@@ -895,13 +708,6 @@ function createWindow({ deferLoad = false } = {}) {
              return;
          }
  
@@ -988,7 +1003,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..1b506c6410fff768dac06115192f102c
          // 否则允许正常关闭（触发 closed 事件）
      });
  
-@@ -917,6 +713,9 @@ function createWindow({ deferLoad = false } = {}) {
+@@ -917,6 +723,9 @@ function createWindow({ deferLoad = false } = {}) {
          }
      });
  
@@ -998,7 +1013,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..1b506c6410fff768dac06115192f102c
      mainWindow.webContents.on('did-fail-load', (event, errorCode, errorDescription, validatedURL) => {
          console.error('[Main] Main window did-fail-load', errorCode, errorDescription, validatedURL);
      });
-@@ -952,11 +751,13 @@ function createWindow({ deferLoad = false } = {}) {
+@@ -952,11 +761,13 @@ function createWindow({ deferLoad = false } = {}) {
  
      // Listen for window events to notify renderer
      mainWindow.on('maximize', () => {
@@ -1012,7 +1027,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..1b506c6410fff768dac06115192f102c
          if (mainWindow && mainWindow.webContents && !mainWindow.webContents.isDestroyed()) {
              mainWindow.webContents.send('window-unmaximized');
          }
-@@ -966,6 +767,13 @@ function createWindow({ deferLoad = false } = {}) {
+@@ -966,6 +777,13 @@ function createWindow({ deferLoad = false } = {}) {
  }
  
  function loadMainWindow() {
@@ -1026,7 +1041,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..1b506c6410fff768dac06115192f102c
      mainWindow.webContents.once('did-finish-load', () => {
          launchMarks.mark('main-window-loaded');
          const readyFile = NATIVE_SPLASH_READY_FILE;
-@@ -977,7 +785,17 @@ function loadMainWindow() {
+@@ -977,7 +795,17 @@ function loadMainWindow() {
              }
          }, 3000);
  
@@ -1045,7 +1060,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..1b506c6410fff768dac06115192f102c
      });
  
      return mainWindow.loadFile('main.html');
-@@ -1013,30 +831,8 @@ function createTray() {
+@@ -1013,30 +841,8 @@ function createTray() {
          return false;
      };
  
@@ -1077,7 +1092,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..1b506c6410fff768dac06115192f102c
      };
  
      // 挂钩的菜单项会随功能状态变化：收到 tray:refresh 时刷新（见下面）
-@@ -1047,18 +843,6 @@ function createTray() {
+@@ -1047,18 +853,6 @@ function createTray() {
                  toggleMainWindowVisibility();
              }
          },
@@ -1096,7 +1111,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..1b506c6410fff768dac06115192f102c
          ...hostHooks.collect('tray:menu-items'),
          { type: 'separator' },
          {
-@@ -1153,26 +937,6 @@ if (!gotTheLock) {
+@@ -1153,26 +947,6 @@ if (!gotTheLock) {
              }
          }, 1500);
  
@@ -1123,7 +1138,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..1b506c6410fff768dac06115192f102c
          // 默认聚焦主窗口
          if (mainWindow && !mainWindow.isDestroyed()) {
              if (mainWindow.isMinimized()) mainWindow.restore();
-@@ -1185,12 +949,6 @@ if (!gotTheLock) {
+@@ -1185,12 +959,6 @@ if (!gotTheLock) {
              return;
          }
  
@@ -1136,7 +1151,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..1b506c6410fff768dac06115192f102c
      });
  
  
-@@ -1232,7 +990,7 @@ if (!gotTheLock) {
+@@ -1232,7 +1000,7 @@ if (!gotTheLock) {
          // The native splash screen is started by the batch file, so no action is needed here.
  
          // Pre-warm the audio engine in the background. This doesn't block the main window.
@@ -1145,7 +1160,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..1b506c6410fff768dac06115192f102c
              console.error('[Main] Failed to pre-warm audio engine on startup:', err);
              // We don't need to show a dialog here, as it will be handled when the
              // music window is actually opened.
-@@ -1244,10 +1002,8 @@ if (!gotTheLock) {
+@@ -1244,10 +1012,8 @@ if (!gotTheLock) {
          fs.ensureDirSync(MUSIC_COVER_CACHE_DIR);
          fs.ensureDirSync(WALLPAPER_THUMBNAIL_CACHE_DIR); // Ensure the thumbnail cache directory exists
          fs.ensureDirSync(RESAMPLE_CACHE_DIR); // Ensure the resample cache directory exists
@@ -1156,7 +1171,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..1b506c6410fff768dac06115192f102c
  
          const AppSettingsManager = require('./modules/utils/appSettingsManager');
          const AgentConfigManager = require('./modules/utils/agentConfigManager');
-@@ -1290,7 +1046,66 @@ if (!gotTheLock) {
+@@ -1290,7 +1056,66 @@ if (!gotTheLock) {
          const coreHistoryWriter = createCoreHistoryWriter({
              command: (name, body) => chatCoreHost.command(name, body),
          });
@@ -1223,7 +1238,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..1b506c6410fff768dac06115192f102c
              userDataDir: USER_DATA_DIR,
              onActivity: activity => {
                  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('topic-activity-changed', activity);
-@@ -1315,35 +1130,29 @@ if (!gotTheLock) {
+@@ -1315,35 +1140,29 @@ if (!gotTheLock) {
              userDataDir: USER_DATA_DIR,
          });
          chatCoreHost = require('./modules/services/chatCoreHost').createChatCoreHost({
@@ -1264,7 +1279,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..1b506c6410fff768dac06115192f102c
          // 删辅助对话的子话题（单独删、随父话题删、随归档清除）之前，先让核心丢掉它的事务。
          require('./modules/ipc/sideChatHandlers').useChatCore(() => chatCoreHost);
          // 单聊与群聊的投递（窗口、来信、派工、桌宠）一律交给聊天核心。
-@@ -1351,11 +1160,6 @@ if (!gotTheLock) {
+@@ -1351,11 +1170,6 @@ if (!gotTheLock) {
          topicSubmission = createTopicSubmission({ getChatCore: () => chatCoreHost });
          // 旧版本留在 TopicMessageQueue/pending.json 里的排队（单聊与群聊）交给聊天核心，接收成功的才从日志去掉；
          // 核心按消息标识认，重复交不会多出一份。没交成的留在日志里，下次启动再交。
@@ -1276,7 +1291,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..1b506c6410fff768dac06115192f102c
          const { createTopicSponsorDelivery } = require('./modules/services/topicSponsorDelivery');
          const topicDelivery = createTopicSponsorDelivery({
              submission: topicSubmission,
-@@ -1374,16 +1178,26 @@ if (!gotTheLock) {
+@@ -1374,16 +1188,26 @@ if (!gotTheLock) {
              logger: console
          });
  
@@ -1306,7 +1321,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..1b506c6410fff768dac06115192f102c
          const archiveGroupDir = path.join(APP_DATA_ROOT_IN_PROJECT, 'AgentGroups');
          const archiveSingleInstance = !process.argv.includes('--allow-multiple-instances');
          // A verified child holds the root's native CDS lock; a disabled setting does not.
-@@ -1392,14 +1206,14 @@ if (!gotTheLock) {
+@@ -1392,14 +1216,14 @@ if (!gotTheLock) {
          const archiveHost = createTopicArchiveHost({ agentDir: AGENT_DIR, groupDir: archiveGroupDir,
              historyQueue: historyMutationQueue, agentConfigManager,
              admission: createTopicIdleGate({ getChatCore: () => chatCoreHost }),
@@ -1323,7 +1338,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..1b506c6410fff768dac06115192f102c
          // 启动放在后台，数据库恢复不拖住窗口；停着、重启、起不来的现状经 chatCoreHost 告诉窗口。
          {
              const cdsSettings = await appSettingsManager.readSettings().catch(error => {
-@@ -1414,13 +1228,15 @@ if (!gotTheLock) {
+@@ -1414,13 +1238,15 @@ if (!gotTheLock) {
                  } catch (error) { console.error('[TopicArchive] Could not scan pending operations:', error); }
              };
              chatDataService = new ChatDataServiceFacade({
@@ -1340,7 +1355,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..1b506c6410fff768dac06115192f102c
              chatDataService.lifecycle.on('ready', () => {
                  topicArchiveStartup = topicArchiveStartup.then(recoverArchives);
              });
-@@ -1432,7 +1248,22 @@ if (!gotTheLock) {
+@@ -1432,7 +1258,22 @@ if (!gotTheLock) {
          appSettingsManager.startAutoBackup(USER_DATA_DIR); // Start auto backup
          agentConfigManager.startCleanupTimer(); // Start agent config cleanup
  
@@ -1364,7 +1379,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..1b506c6410fff768dac06115192f102c
          for (const channel of ['jev:get-status', 'jev:decide']) {
              ipcMain.removeHandler(channel);
          }
-@@ -1467,34 +1298,22 @@ if (!gotTheLock) {
+@@ -1467,34 +1308,22 @@ if (!gotTheLock) {
                  };
              }
          });
@@ -1404,7 +1419,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..1b506c6410fff768dac06115192f102c
  
                  if (!vcpServerUrl) {
                      console.warn('[Main] VCP Server URL is not configured. Cannot fetch models.');
-@@ -1504,11 +1323,8 @@ if (!gotTheLock) {
+@@ -1504,11 +1333,8 @@ if (!gotTheLock) {
                  const modelsUrl = vcpServerEndpoint(vcpServerUrl, 'models');
  
                  console.log(`[Main] Fetching models from: ${modelsUrl}`);
@@ -1418,7 +1433,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..1b506c6410fff768dac06115192f102c
                  if (!response.ok) {
                      throw new Error(`HTTP error! status: ${response.status}`);
                  }
-@@ -1523,7 +1339,7 @@ if (!gotTheLock) {
+@@ -1523,7 +1349,7 @@ if (!gotTheLock) {
  
          // Create the native window first, but load the renderer only after IPC registration.
          createWindow({ deferLoad: true });
@@ -1427,7 +1442,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..1b506c6410fff768dac06115192f102c
          reportLauncherProgress('window-created', 0.38, '主窗口骨架已创建');
          // --- Application Menu ---
          const isMac = process.platform === 'darwin';
-@@ -1723,17 +1539,11 @@ if (!gotTheLock) {
+@@ -1723,17 +1549,11 @@ if (!gotTheLock) {
  
  
          // Group Chat IPC Handlers are now in modules/ipc/groupChatHandlers.js
@@ -1445,7 +1460,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..1b506c6410fff768dac06115192f102c
          // Git 也进领域表，但登记时就激活：模块只有 execFile 调用，没什么可省的，
          // 而状态面板首帧就会读工作区列表；仓库监听仍然等到第一个窗口订阅才开始
          domainActivator.register('git', {
-@@ -1755,12 +1565,6 @@ if (!gotTheLock) {
+@@ -1755,12 +1575,6 @@ if (!gotTheLock) {
              dispose: mod => mod.disposeAll(),
          });
          // 助手的长期心情（Agents/<id>/mood.json）：聊天请求经 chatHandlers 喂进来，变化广播给所有窗口（侧栏立绘和其他显示助手形象的界面）
@@ -1458,7 +1473,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..1b506c6410fff768dac06115192f102c
          domainActivator.register('modelTrajectory', {
              allowSender: sidePaneGuard('modelTrajectory'),
              channels: channelsForDomain(preloadApis, 'modelTrajectory'),
-@@ -1778,28 +1582,33 @@ if (!gotTheLock) {
+@@ -1778,28 +1592,33 @@ if (!gotTheLock) {
              eager: true,
          });
  
@@ -1503,7 +1518,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..1b506c6410fff768dac06115192f102c
  
          // ⚠️ agentHandlers 必须在 assistantHandlers 之前初始化
          // 因为 assistantHandlers 依赖 getAgentConfigById 函数，该函数需要 AGENT_DIR_CACHE 已被初始化
-@@ -1808,15 +1617,14 @@ if (!gotTheLock) {
+@@ -1808,15 +1627,14 @@ if (!gotTheLock) {
              USER_DATA_DIR,
              SETTINGS_FILE,
              USER_AVATAR_FILE,
@@ -1522,7 +1537,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..1b506c6410fff768dac06115192f102c
          reportLauncherProgress('assistant-ready', 0.56, '小助手已经醒来');
          fileDialogHandlers.initialize(mainWindow, {
              USER_DATA_DIR,
-@@ -1826,9 +1634,9 @@ if (!gotTheLock) {
+@@ -1826,9 +1644,9 @@ if (!gotTheLock) {
              historyMutationQueue,
              // 附件编辑要找的在途消息：单聊与群聊的都在聊天核心里
              topicAdmission: createQueuedMessageSource({ core: coreHistoryWriter }),
@@ -1535,7 +1550,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..1b506c6410fff768dac06115192f102c
              openChildWindows,
              getMainWindow: () => mainWindow,
              getHistoryMutationQueue: () => historyMutationQueue,
-@@ -1837,44 +1645,21 @@ if (!gotTheLock) {
+@@ -1837,44 +1655,21 @@ if (!gotTheLock) {
              settingsManager: appSettingsManager,
              agentConfigManager,
          });
@@ -1583,7 +1598,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..1b506c6410fff768dac06115192f102c
          require('./modules/ipc/topicLibraryHandlers').initializeTopicLibrary({
              getMainWindow: () => mainWindow, agentDir: AGENT_DIR, groupDir: path.join(APP_DATA_ROOT_IN_PROJECT, 'AgentGroups'),
              userAvatarFile: USER_AVATAR_FILE, openChildWindows,
-@@ -1912,48 +1697,23 @@ if (!gotTheLock) {
+@@ -1912,48 +1707,23 @@ if (!gotTheLock) {
              }
          });
  
@@ -1639,7 +1654,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..1b506c6410fff768dac06115192f102c
          });
          [
              'embedded-vchat-app:create',
-@@ -2045,6 +1805,7 @@ if (!gotTheLock) {
+@@ -2045,6 +1815,7 @@ if (!gotTheLock) {
          ipcMain.on('lifecycle:renderer-ready', event => {
              if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) return;
              if (launchMarks.mark('renderer-ready')) stabilityLog.note('launch', launchMarks.summary());
@@ -1647,7 +1662,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..1b506c6410fff768dac06115192f102c
              // 兜底：即使启动耗时超过 20s 轮询死线或窗口处于后台不可见，收到就绪信号仍确保拉起分布式服务器
              setImmediate(() => {
                  void startDistributedServerAfterRenderer();
-@@ -2087,16 +1848,15 @@ if (!gotTheLock) {
+@@ -2087,16 +1858,15 @@ if (!gotTheLock) {
              mainWindow,
              openChildWindows
          });
@@ -1666,7 +1681,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..1b506c6410fff768dac06115192f102c
              workspace: () => ({
                  workspaces: workspaceHandlers.workspaceService.list(),
                  activeWorkspaceId: workspaceHandlers.getActiveWorkspaceId(),
-@@ -2105,13 +1865,11 @@ if (!gotTheLock) {
+@@ -2105,13 +1875,11 @@ if (!gotTheLock) {
              rules: () => tavernHandlers.readStore(),
          });
          tavernHandlers.initialize({ APP_DATA_ROOT_IN_PROJECT });
@@ -1682,7 +1697,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..1b506c6410fff768dac06115192f102c
              mainWindow,
              projectRoot: PROJECT_ROOT,
              appDataRoot: APP_DATA_ROOT_IN_PROJECT,
-@@ -2124,6 +1882,7 @@ if (!gotTheLock) {
+@@ -2124,6 +1892,7 @@ if (!gotTheLock) {
          });
  
          ipcMain.on('minimize-to-tray', () => {
@@ -1690,7 +1705,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..1b506c6410fff768dac06115192f102c
              if (mainWindow) {
                  mainWindow.hide();
              }
-@@ -2146,16 +1905,10 @@ if (!gotTheLock) {
+@@ -2146,16 +1915,10 @@ if (!gotTheLock) {
              }
          });
  
@@ -1708,7 +1723,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..1b506c6410fff768dac06115192f102c
  
          // 移除全局 Command+Q 快捷键，改用标准的应用程序菜单
  
-@@ -2183,14 +1936,6 @@ if (!gotTheLock) {
+@@ -2183,14 +1946,6 @@ if (!gotTheLock) {
  
          // --- 自动打开桌面窗口 ---
          // 当使用 --desktop-only 参数启动时，在所有 IPC 初始化完成后自动打开桌面窗口
@@ -1723,7 +1738,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..1b506c6410fff768dac06115192f102c
      });
  
      // --- Python Execution IPC Handler ---
-@@ -2233,6 +1978,9 @@ if (!gotTheLock) {
+@@ -2233,6 +1988,9 @@ if (!gotTheLock) {
      });
  
      app.on('window-all-closed', () => {
@@ -1733,7 +1748,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..1b506c6410fff768dac06115192f102c
          if (process.platform !== 'darwin') {
              app.quit();
          }
-@@ -2258,6 +2006,31 @@ if (!gotTheLock) {
+@@ -2258,6 +2016,31 @@ if (!gotTheLock) {
              return;
          }
  
@@ -1765,7 +1780,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..1b506c6410fff768dac06115192f102c
          // 优化：立即隐藏所有窗口提供即时反馈，因为主进程清理（如音频引擎、分布式服务器）可能耗时数秒
          BrowserWindow.getAllWindows().forEach(w => {
              if (!w.isDestroyed()) w.hide();
-@@ -2287,16 +2060,12 @@ if (!gotTheLock) {
+@@ -2287,16 +2070,12 @@ if (!gotTheLock) {
  
          // 1. 停止所有底层监听器
          console.log('[Main] App is quitting. Stopping all listeners...');
@@ -1783,7 +1798,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..1b506c6410fff768dac06115192f102c
  
          // 4. 关闭WebSocket连接
          if (vcpLogWebSocket) {
-@@ -2309,7 +2078,6 @@ if (!gotTheLock) {
+@@ -2309,7 +2088,6 @@ if (!gotTheLock) {
          // 5. Distributed server cleanup is handled in before-quit.
  
          // 6. Stop the dice server & synchronously clean temporary attachment edit sessions
@@ -1791,7 +1806,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..1b506c6410fff768dac06115192f102c
          fileDialogHandlers.disposeAttachmentEditSessionsSync?.();
  
          // 7. Audio engine cleanup is handled in before-quit.
-@@ -2384,7 +2152,6 @@ if (!gotTheLock) {
+@@ -2384,7 +2162,6 @@ if (!gotTheLock) {
              console.log('VCPLog 收到消息:', event.data);
              try {
                  const data = JSON.parse(event.data.toString());
@@ -1799,7 +1814,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..1b506c6410fff768dac06115192f102c
                  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('vcp-log-message', data);
              } catch (e) {
                  console.error('VCPLog 解析消息失败:', e);
-@@ -2441,7 +2208,6 @@ if (!gotTheLock) {
+@@ -2441,7 +2218,6 @@ if (!gotTheLock) {
          if (vcpLogWebSocket && vcpLogWebSocket.readyState === 1) { // 1 is WebSocket.OPEN
              console.log('VCPLog 发送消息:', data);
              vcpLogWebSocket.send(JSON.stringify(data));
@@ -3118,7 +3133,7 @@ index 0e9b359ad90b521e0e36e2045ca679f3bb2623ab..d1083c55175568f3a1c8ed07ff438f5f
          title.className = 'vcp-tool-name-highlight';
          title.textContent = label || '未命名';
          summary.append('函数调用 · ', title);
-+        if (['calculator','current_time','sample_lookup','web_fetch','web_search','read_note','memory_search','fold_sample','vability','projectforge','rag_lookup','demo_write'].includes(call.function.name) && ['ok','failed','cancelled'].includes(call.foldStatus)) {
++        if ((call.foldPi === true || /^plugin_[a-zA-Z0-9_-]{1,57}$/.test(call.function.name) || ['calculator','current_time','sample_lookup','web_fetch','web_search','read_note','memory_search','fold_sample','vability','projectforge','rag_lookup','demo_write'].includes(call.function.name)) && ['ok','failed','cancelled'].includes(call.foldStatus)) {
 +            const status = document.createElement('span');
 +            status.dataset.foldStatus = call.foldStatus;
 +            status.textContent = ' · ' + ({ok:'已完成',failed:'失败',cancelled:'已取消'})[call.foldStatus];
@@ -5195,7 +5210,7 @@ index fb433794ee24a513dcf923a6075e49797bc1e87b..a9067ad705c8b7e8223a676fc825cda8
      const byAction = new Map(entries.map(entry => [entry.action, entry]));
      return Object.freeze({
 diff --git a/modules/trayManager.js b/modules/trayManager.js
-index 21fae647c17630ea270391f47f33b23154e82758..163c8f7b5d9a4dddafc12e1d13d848601cba7e42 100644
+index 21fae647c17630ea270391f47f33b23154e82758..9b11ea18a767301647cd4619300948070a8d5cc0 100644
 --- a/modules/trayManager.js
 +++ b/modules/trayManager.js
 @@ -13,7 +13,7 @@ const trayManager = (function () {
@@ -5203,11 +5218,27 @@ index 21fae647c17630ea270391f47f33b23154e82758..163c8f7b5d9a4dddafc12e1d13d84860
  
      // 常用应用 ID 列表（默认 4 个）
 -    let pinnedAppIds = ['vchat-app-translator', 'vchat-app-notes', 'vchat-app-music', 'vchat-app-canvas'];
-+    let pinnedAppIds = ['vchat-app-loom-manager', 'vchat-app-topic-library', 'vchat-app-themes', 'vchat-app-terminal'];
++    let pinnedAppIds = ['vchat-app-loom-manager', 'vchat-app-topic-library', 'vchat-app-themes', 'vchat-app-terminal', 'vchat-app-extensions'];
      const pinnedListeners = new Set();
      let outsideClickListenerBound = false;
      let outsideClickBindTimer = null;
-@@ -492,17 +492,27 @@ const trayManager = (function () {
+@@ -48,6 +48,7 @@ const trayManager = (function () {
+         { id: 'vchat-app-plugin-manager', name: '插件', icon: 'plugin', action: 'open-plugin-manager-window' },
+         { id: 'vchat-app-project-forge', name: '工程', icon: 'forge', action: 'open-project-forge-window' },
+         { id: 'vchat-app-terminal', name: '终端', icon: 'terminal', action: 'open-powershell-executor-terminal' },
++        { id: 'vchat-app-extensions', name: '扩展中心', icon: 'plugin', action: 'open-fold-extensions' },
+         { id: 'vchat-app-desktop', name: '桌面', icon: 'desktop', action: 'open-desktop-window' }
+     ];
+ 
+@@ -200,6 +201,7 @@ const trayManager = (function () {
+         // 动态获取最新的 API 引用
+         const currentApi = window.chatAPI || window.electronAPI;
+ 
++        if (app.action === 'open-fold-extensions') return window.openFoldExtensionCenter();
+         if (app.action === 'open-scholar') {
+             currentApi?.openScholar?.();
+         } else if (app.action === 'open-topic-library') {
+@@ -492,17 +494,27 @@ const trayManager = (function () {
      }
  
      const isEmbeddable = app => window.VCPEmbeddedAppAllowlist?.isEmbeddable?.(app.action) === true;
@@ -5216,7 +5247,7 @@ index 21fae647c17630ea270391f47f33b23154e82758..163c8f7b5d9a4dddafc12e1d13d84860
 +        'vchat-app-loom-manager',
 +        'vchat-app-topic-library',
 +        'vchat-app-themes',
-+        'vchat-app-terminal',
++        'vchat-app-terminal', 'vchat-app-extensions',
 +    ]);
 +    const activeApps = () => VCHAT_APPS.filter(app => FOLD_MINIMAL_APP_IDS.has(app.id));
  
@@ -6875,7 +6906,7 @@ index 2d02422724f00474402706a3439311a778c2447e..13048ad4af9d57458904f7bdd28c0c25
 +
  console.log('[Preload][chat] loaded');
 diff --git a/renderer.js b/renderer.js
-index 44baf10c121b2343fd6580373ef182ff36c47ca3..d639573df61c18c2a94172917d3e34330e26c3e5 100755
+index 44baf10c121b2343fd6580373ef182ff36c47ca3..d041669255728d6b7ae30eab51da2119f38ad07a 100644
 --- a/renderer.js
 +++ b/renderer.js
 @@ -9,7 +9,6 @@ import { createOwnedPreloadSubscription } from './modules/renderer/ownedPreloadS
@@ -6895,7 +6926,20 @@ index 44baf10c121b2343fd6580373ef182ff36c47ca3..d639573df61c18c2a94172917d3e3433
  import { createChatCoreFinishEffects } from './modules/renderer/chatCoreFinishEffects.js';
  import { isSideChatChildTopicId } from './modules/chat/sideChatSessionService.js';
  import { createConversationTurnNavigator } from './modules/ui-system/conversation-turn-navigator.js';
-@@ -1913,7 +1912,7 @@ mainChatSettingsPresentationOwner.configureStartup({
+@@ -149,6 +148,12 @@ function reportViewedTopic() {
+     (window.chatAPI || window.electronAPI)?.chatCoreViewing?.(topic);
+ }
+ const currentSelectedItemRef = mainChatStateAuthority.selectedItemRef;
++window.openFoldExtensionCenter = async () => {
++    const selected = currentSelectedItemRef.get();
++    if (!selected?.id || (selected.type || 'agent') !== 'agent') return window.alert('请先选择一个角色');
++    try { await (window.chatAPI || window.electronAPI).openExtensionCenter(selected.id); }
++    catch (error) { console.error('[Extension Center]', error); window.alert('无法打开扩展中心，请检查角色配置'); }
++};
+ const currentTopicIdRef = mainChatStateAuthority.topicIdRef;
+ const mainHistoryRef = mainChatStateAuthority.historyRef;
+ const topicSelectionReadiness = createTopicSelectionReadiness();
+@@ -1913,7 +1918,7 @@ mainChatSettingsPresentationOwner.configureStartup({
              onChange: state => {
                  const notice = describeCoreNotice(state);
                  admissionQueueView.setNotice(notice && { ...notice, onAction: () => chatCoreStatus.retry() });
@@ -6904,7 +6948,7 @@ index 44baf10c121b2343fd6580373ef182ff36c47ca3..d639573df61c18c2a94172917d3e3433
              },
          });
          chatManager.setSendGate(chatCoreStatus.sendRefusal);
-@@ -2270,31 +2269,7 @@ mainChatSettingsPresentationOwner.configureStartup({
+@@ -2270,31 +2275,7 @@ mainChatSettingsPresentationOwner.configureStartup({
      // 到这里侧栏页签、话题列表等都已接好才公开：外部（验收脚本、插件）把它当作“窗口启动完成”的标志。
      window.chatCoreClient = chatCoreClient;
  
@@ -6918,10 +6962,10 @@ index 44baf10c121b2343fd6580373ef182ff36c47ca3..d639573df61c18c2a94172917d3e3433
 -    } else {
 -        console.warn('[Renderer] Flowlock integration function not found.');
 -    }
- 
+-
 -    // 插件对输入框的远程指令由 MainChatFlowlockOwner 处理；心流锁的启停在主进程。
 -
--
+ 
 -    const flowlockOwner = createMainChatFlowlockOwner({
 -        subscriptions: { command: chatAPI?.onFlowlockCommand, request: chatAPI?.onFlowlockRequest },
 -        messageInput,
@@ -8322,3 +8366,14 @@ index 304f64b76048bdecaebcf8ec43393da477a3ec1a..92a98c0250e55d299d7c95a3b322d01f
  test('TopicListManager short-circuits unread filter IO, updates background dispatched topics live, and hides unread menu on groups', async () => {
      const repoRoot = path.resolve(__dirname, '..');
      const dom = new JSDOM(`<!DOCTYPE html><html><body>
+diff --git a/preloads/api/desktop.js b/preloads/api/desktop.js
+index d71bcea3ce987af4f8b7977ee3fd6747e06a8a2e..14429d6fac8948a26040d4f8561bbcb7c77274bd 100644
+--- a/preloads/api/desktop.js
++++ b/preloads/api/desktop.js
+@@ -45,5 +45,6 @@ module.exports = {
+         desktopShortcutParseBatch: invoke('desktop-shortcut-parse-batch', 'filePaths'),
+         desktopShortcutLaunch: invoke('desktop-shortcut-launch', 'shortcutData'),
+         desktopScanShortcuts: invoke('desktop-scan-shortcuts'),
++        openExtensionCenter: invoke('fold-open-extension-center', 'agentId').roles('chat'),
+         desktopLaunchVchatApp: invoke('desktop-launch-vchat-app', 'appAction').roles('chat', 'desktop'),
+         desktopOpenSystemTool: invoke('desktop-open-system-tool', 'cmd').roles('chat', 'desktop'),

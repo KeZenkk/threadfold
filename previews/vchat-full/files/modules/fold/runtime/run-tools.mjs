@@ -31,7 +31,7 @@ function bindReaders(readers, profile) {
     const review=reader.effect==='review';
     if (review !== (name==='demo_write')) invalid();
     names.add(name);
-    return { name, review, label: name, description, parameters, check: compile(parameters, { formats }).check,
+    return { name, review, [piSource]: reader.pi === true && !!reader.pluginDigest, label: name, description, parameters, check: compile(parameters, { formats }).check,
       async execute(_id, args, parent) {
         const signal = AbortSignal.any([parent, profileRevocation(profile), AbortSignal.timeout(30000)]);
         signal.throwIfAborted();
@@ -39,16 +39,21 @@ function bindReaders(readers, profile) {
         const abort = () => cancelled.reject(new Error('ABORTED'));
         signal.addEventListener('abort', abort, { once: true });
         try {
-          const text = await Promise.race([cancelled.promise, Promise.resolve().then(async () => {
+          const output = await Promise.race([cancelled.promise, Promise.resolve().then(async () => {
             if (profile.checkAbility) await profile.checkAbility();
             signal.throwIfAborted();
             profile.authorize(`${profile.config.baseUrl}/chat/completions`);
-            return review ? read(args,signal,_id) : read(args,signal);
+            return review || reader.pi === true ? read(args,signal,_id) : read(args,signal);
           })]);
           signal.throwIfAborted();
+          // The wire verifier accepts a single text block only. Never silently discard other blocks.
+          const pi = reader.pi === true;
+          if (pi && (!Array.isArray(output?.content) || output.content.length !== 1 ||
+              output.content[0]?.type !== 'text' || output.isError)) invalid();
+          const text = pi ? output.content[0].text : output;
           if (text instanceof ReaderStop) return { content: [], details: text };
           if (typeof text !== 'string' || !text.trim() || Buffer.byteLength(text) > 65536) invalid();
-          return { content: [{ type: 'text', text }], details: {} };
+          return { content: [{ type: 'text', text }], details: pi ? output.details ?? {} : {} };
         } finally {
           signal.removeEventListener('abort', abort);
         }
@@ -64,6 +69,7 @@ const checkEntry = compile(entryParameters).check;
 
 // Pi owns the transcript. This Run alone owns accepted wire calls and the
 // current/next capability sets; the binding's catalog is never mutated.
+const piSource = Symbol("bound Pi reader");
 export function createToolRun(catalog, profile, runId, fold, fixedTools = false, limits) {
   if(limits && (!Number.isInteger(limits.hops)||limits.hops<1||limits.hops>32||!Number.isInteger(limits.calls)||limits.calls<1||limits.calls>64)) invalid();
   const revoked = profileRevocation(profile);
@@ -267,7 +273,7 @@ export function createToolRun(catalog, profile, runId, fold, fixedTools = false,
     }
     if (index !== active.length) invalid();
   }
-  return { get tools() { return tools; }, capture, accept, result, project, restore,
+  return { get tools() { return tools; }, isPiReader: name => tools.some(t => t.name === name && t[piSource]), capture, accept, result, project, restore,
     observe(message) {
       if (!fold?.observe) return;
       const group = groups.at(-1);

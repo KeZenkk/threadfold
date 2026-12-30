@@ -32,7 +32,7 @@ export async function openPilotPort(root, loopbackPort, { historyFactory = openH
     const profile = settings ? null : createModelProfile({ modelId: 'fold-s12', contextWindow: 8192,
       baseUrl: `http://127.0.0.1:${loopbackPort}/v1` }, 'synthetic-only');
     let view, history, finish;
-    let displayName, closing = false, revoked = false;
+    let toolStamp, displayName, closing = false, revoked = false;
     const open = async dir => (history = await historyFactory(dir,undefined,{
       compact, assistantName:()=>displayName, daily, stopAdmission:()=>closing || revoked,
     }));
@@ -94,7 +94,7 @@ export async function openPilotPort(root, loopbackPort, { historyFactory = openH
         if (files) await selection.media.authorize(files,next.binding);
         // A display-only rename need not change the model preset or replay policy.
         displayName=next.displayName;
-        if (current===next.preset) {selection.media.retain(next.binding);return true;}
+        if (current===next.preset && toolStamp===next.toolStamp) {selection.media.retain(next.binding);return true;}
         if (session.activeRunId) return false;
         const runs=await history.selectReplay({policy:selection.policy,binding:next.binding,preset:next.preset,existingOnly});
         if (runs===null || closing || revoked) return false;
@@ -103,6 +103,7 @@ export async function openPilotPort(root, loopbackPort, { historyFactory = openH
         activate(next.profile,runs,next.prompt,next.packs);
         selection.media.retain(next.binding);
         current=next.preset;
+        toolStamp=next.toolStamp;
         next=null;
         return true;
       } finally { next?.profile.revoke(); }
