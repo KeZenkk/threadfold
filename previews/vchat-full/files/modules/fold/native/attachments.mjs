@@ -87,7 +87,12 @@ export function attachments(root) {
     for (let i=turns.length-1;i>=0;i--) {
       const t=turns[i];
       if (!t.files || !['completed','pending'].includes(t.status)) {result.push(t);continue;}
-      if ((remaining-=t.files.reduce((n,f)=>n+f.size,0))<0 || (count-=t.files.length)<0) break;
+      const bytes=t.files.reduce((n,f)=>n+f.size,0);
+      if (t.status==='completed' && (bytes>remaining || t.files.length>count)) {
+        result.push(t); // Attachment budget is not a conversation boundary.
+        continue;
+      }
+      remaining-=bytes;count-=t.files.length;
       const images=[],docs=[];
       for (const f of t.files) {
         signal.throwIfAborted();

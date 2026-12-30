@@ -16,14 +16,15 @@ export async function loadForge(root,{ownerId,topicId},{baseUrl,model,system}){
     raw=await readJson(linkFile(root,ownerId,topicId));
     if(raw===null)return null;
   }
-  const {version,mode,port,key,stamp,projectId}=JSON.parse(raw);
+  const {version,mode,port,key,stamp,projectId,replayId}=JSON.parse(raw);
+  if(profileMode && replayId!==undefined && (typeof replayId!=='string'||!/^[a-f0-9]{64}$/.test(replayId)))deny();
   if(!Number.isInteger(port)||port<1||port>65535||typeof key!=='string'||!/^[a-f0-9]{64}$/.test(key))deny();
   if(profileMode){
     if(version!==2||mode!=='profile')deny();
   }else{
     if(version!==1||!validId(projectId)||stamp!==hash(JSON.stringify([ownerId,topicId,baseUrl,model,system])))deny();
   }
-  return Object.freeze({mode:profileMode?'profile':'single',agent:ownerId,stamp:hash(raw),projectId:profileMode?null:projectId,async call(packet,signal){
+  return Object.freeze({mode:profileMode?'profile':'single',agent:ownerId,stamp:hash(raw),replayStamp:profileMode ? replayId??hash(raw) : hash(raw),projectId:profileMode?null:projectId,async call(packet,signal){
     signal.throwIfAborted();
     const nonce=randomUUID();
     const outbound=profileMode?{...packet,agent:ownerId}:packet;

@@ -401,7 +401,7 @@ test('desktop Pi: missing argument, failed lookup and recovery share one turn af
     answer(n){
       if(n===1)return forgeAnswer(1);
       const step=[['forge_get_project',{}],['forge_get_project',{projectId:'gone'}],['forge_list_projects',{}]][n-2];
-      return step?{role:'assistant',content:'',tool_calls:[{id:'try'+n,type:'function',function:{name:step[0],arguments:JSON.stringify(step[1])}}]}:{role:'assistant',content:'工程列表为空'};
+      return step?{role:'assistant',content:n===2?'即使参数错误也保留正文。':'',tool_calls:[{id:'try'+n,type:'function',function:{name:step[0],arguments:JSON.stringify(step[1])}}]}:{role:'assistant',content:'工程列表为空'};
     },
     handle(req,res,body){
       if(req.url!=='/call')return false;
@@ -420,18 +420,20 @@ test('desktop Pi: missing argument, failed lookup and recovery share one turn af
   assert.match(results[1].content,/projectId/);assert.match(results[2].content,/forge_list_projects/);
   await x.reopen();const saved=await x.window().host.inspectRows({itemId:agent,topicId});
   assert.deepEqual(saved.at(-1).assistantSegments.flatMap(s=>s.tool_calls??[]).map(c=>c.foldStatus),['ok','failed','failed','ok']);
+  assert.equal(saved.at(-1).assistantSegments.filter(s=>s.content==='即使参数错误也保留正文。').length,1);
 });
 
 test('profile Forge link: auto-loaded on any topic/model/template without vability load or approval gate',async t=>{
   const {profileLinkFile,sign}=await import('../native/forge-contract.mjs');
   const key='f'.repeat(64),calls=[];
+  const prose='先说一句再查工作区。\n'+ '0 < n && n > 1 🐋'.repeat(90)+'正文末尾';
   const {send,requests,root,reopen,window}=await setup(t,0,{
     async bind({root:r,origin}){
       await writeFile(profileLinkFile(r),JSON.stringify({version:2,mode:'profile',port:Number(new URL(origin).port),key}));
     },
     answer(n){
       if(n===1)return forgeAnswer(1);
-      if(n===2)return {role:'assistant',content:'先说一句再查工作区。',tool_calls:[
+      if(n===2)return {role:'assistant',content:prose,tool_calls:[
         {id:'ws1',index:1,type:'function',function:{name:'forge_list_workspaces',arguments:'{}'}},
         {id:'ps2',index:2,type:'function',function:{name:'forge_list_projects',arguments:JSON.stringify({workspace:'',workspaceAlias:'',query:'',status:'',search:'',limit:20})}},
       ]};
@@ -459,4 +461,14 @@ test('profile Forge link: auto-loaded on any topic/model/template without vabili
   const reopened=await loadForge(root,{ownerId:'OtherAgent',topicId:'brand_new_topic'},{baseUrl:'http://127.0.0.1:9999/v1',model:'other-model',system:'changed-prompt'});
   assert.equal(reopened.mode,'profile');
   assert.equal(reopened.agent,'OtherAgent');
+  assert.deepEqual(saved.at(-1).assistantSegments.filter(s=>s.content===prose),[{content:prose}]);
+  // Rotate the host credential without changing chat authorization.
+  await writeFile(profileLinkFile(root),JSON.stringify({version:2,mode:'profile',port:30212,key:'b'.repeat(64),replayId:reopened.stamp}));
+  await reopen();await send('再问一句');
+  const history=requests.at(-1).body.messages;
+  assert.equal(history.filter(m=>m.role==='assistant').length,1);
+  const previous=history.find(m=>m.role==='assistant');
+  assert.ok(previous.content.endsWith(prose+'\n\n工作区已查'));
+  assert.equal(previous.content.split(prose).length,2);
+  assert.ok(!history.some(m=>m.role==='tool'||m.tool_calls||JSON.stringify(m).includes('ListWorkspaces returned')));
 });

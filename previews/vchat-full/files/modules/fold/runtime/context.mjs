@@ -51,7 +51,7 @@ export function pendingTurn({ turns }, runId) {
   return pending;
 }
 
-export function project({ turns }, runId, config, snapshot, tools = [], ink) {
+export function project({ turns }, runId, config, snapshot, tools = [], ink, preserveProse = false) {
   const pending = pendingTurn({ turns }, runId);
   const system = snapshot?.system ?? (config ? 'You are a helpful assistant.' : 'Threadfold offline demo');
   const messages = [{ role: 'system', content: system, timestamp: 0 }];
@@ -74,7 +74,7 @@ export function project({ turns }, runId, config, snapshot, tools = [], ink) {
       if (turn.status !== 'completed') continue;
       if (!dropped) {
         const cost = charge(turn.user, turn.images) + charge(turn.assistant);
-        if (cost <= available) {
+        if (preserveProse || cost <= available) {
           available -= cost;
           continue;
         }
@@ -103,7 +103,7 @@ export function project({ turns }, runId, config, snapshot, tools = [], ink) {
   const included = new Set();
   // The provider can grow declarations and tool exchanges after turn selection.
   // Only retire complete pairs from this projection, never edit the Pi transcript.
-  if (anchors?.length) projection.trimHistory = (body, limit) => {
+  if (!preserveProse && anchors?.length) projection.trimHistory = (body, limit) => {
     let units = wireUnits(body);
     if (!retired && units <= limit*4) return body;
     const payload = JSON.parse(body);

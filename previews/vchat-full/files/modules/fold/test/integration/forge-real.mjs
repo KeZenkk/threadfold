@@ -75,4 +75,14 @@ test('real standalone Node + Rust: profile multi-workspace without approval or t
   assert.match(q.text,/hi-alpha/);
   const sh=await call('bash',{projectId:pid,script:'echo profile-ok'});
   assert.equal(sh.state,'returned',sh.text);assert.match(sh.text,/profile-ok/);assert.equal(sh.proof.exit,0);
+  await mkdir(join(wsA,'dir with spaces'));
+  const wd=await call('bash',{projectId:pid,workdir:'dir with spaces',script:'pwd; test -f ../hello.txt'});
+  assert.equal(wd.state,'returned',wd.text);assert.match(wd.text,/dir with spaces/);
+  for(const [name,args] of [['action',{command:'RemoveFile',params:{path:'hello.txt'}}],['action',{command:'CopyCode',params:{from:'hello.txt:1-1',reason:'bad'}}],['eval_symbol',{path:'hello.txt'}],['bash',{script:'pwd',workdir:'missing'}]]) {
+    const rejected=await call(name,{projectId:pid,...args});assert.equal(rejected.state,'failed',rejected.text);
+  }
+  assert.equal(await readFile(join(wsA,'hello.txt'),'utf8'),'hi-alpha');
+  await host.close();host=await serveWorkspaceForge({serviceDir,dir,root});
+  const fresh=await loadForge(root,{ownerId:'Mingyue',topicId:'brand_new_topic'},{});
+  assert.notEqual(fresh.stamp,client.stamp);assert.equal(fresh.replayStamp,client.replayStamp);
 });

@@ -91,7 +91,7 @@ export async function desktopProvider(root, options = {}) {
             models: [model],
             river,
             forge, archive,
-            keyStamp: digest([origin, storedKey, ...(river ? [river.stamp] : []), ...(forge?['forge',forge.stamp]:[])]),
+            keyStamp: digest([origin, storedKey, ...(river ? [river.stamp] : []), ...(forge?['forge',forge.replayStamp]:[])]),
             protocol,
           };
         },

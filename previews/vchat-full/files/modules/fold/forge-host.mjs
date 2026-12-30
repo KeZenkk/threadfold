@@ -110,8 +110,19 @@ export async function serveWorkspaceForge({serviceDir,workspaces,dir,root,agent=
     });
     server.requestTimeout=10000;server.headersTimeout=8000;server.maxConnections=16;
     await new Promise((ok,no)=>{server.once('error',no);server.listen(0,'127.0.0.1',ok);});
-    const config={version:2,mode:'profile',port:server.address().port,key};
     await mkdir(join(root,'fold-keys'),{recursive:true,mode:0o700});
+    // Port and request key rotate per host. A profile keeps one replay identity.
+    const idPath=join(root,'fold-keys','forge-replay-id');
+    let replayId;
+    try { replayId=await readFile(idPath,'utf8'); }
+    catch (err) {
+      if(err.code!=='ENOENT')throw err;
+      const prior=await readFile(file,'utf8').catch(e=>{if(e.code!=='ENOENT')throw e;});
+      replayId=prior ? hash(prior) : randomBytes(32).toString('hex');
+      await writeFile(idPath,replayId,{flag:'wx',mode:0o600,flush:true});
+    }
+    if(!/^[a-f0-9]{64}$/.test(replayId))fail();
+    const config={version:2,mode:'profile',port:server.address().port,key,replayId};
     link=JSON.stringify(config);
     await save(file,config);
     return {close,workspaces:wsList,pending:dispatch.pending,acknowledge:dispatch.acknowledge,port:config.port};

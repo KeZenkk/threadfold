@@ -68,7 +68,7 @@ export function modelAccess(root,issue) {
       const binding=digest(system?[...baseBinding,system]:baseBinding);
       // Keep existing stream-only queue stamps stable. Credentials and protocol
       // grants are covered by the issuer's policy, mode by the selected preset.
-      const preset=digest([binding,config,params,...(stream?[]:['json']),...(grant.archive?['archive',grant.archive]:[])]);
+      const preset=digest([binding,config,params,...(stream?[]:['json']),...(grant.archive?['archive',grant.archive]:[]),...(grant.forge?.mode==='profile'?['connection',grant.forge.stamp]:[])]);
       return {name,binding,preset,config,params,system,key,river:grant.river,forge:grant.forge,archive:grant.archive,transport:Object.freeze({...protocol,stream})};
     }
     async function resolve() {

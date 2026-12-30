@@ -1,7 +1,7 @@
 {
   "vcpchat": "41464eb6f93c362f196367b6f45b69873e896d40",
   "patchSha256": "77045ca6573bb645d8f12e7ca1e57863312da79b41485d23c0c04c9a77ef5bf3",
-  "tree": "e23c05647f419228aaebe4a17b46395545ec1c22",
+  "tree": "e95a3904109eb2760a7e17ac47dbb3d3b35b5b9a",
   "removed": [
     "Agenttaskmodules/task.css",
     "Agenttaskmodules/task.html",
@@ -3537,7 +3537,7 @@
     {
       "path": "modules/fold/forge-host.mjs",
       "baseBlob": null,
-      "sha256": "5e53c53c7e1c312f97c7fa3627146377bb434639423411df9f50f612978817b7"
+      "sha256": "4c9581b02bb6fc9c6048e8aeec08267da0decb68f21658acd5112c020ddce1d3"
     },
     {
       "path": "modules/fold/helium-chat.cjs",
@@ -3582,7 +3582,7 @@
     {
       "path": "modules/fold/native/attachments.mjs",
       "baseBlob": null,
-      "sha256": "54256d4a7665312bdb14b4b94ee15c39167c36dba84db70a49d143aa78adb776"
+      "sha256": "1fbefb61ba1c4dde2a42f80fffca1c516d67baa5c445b89138b49baf5ae65fb4"
     },
     {
       "path": "modules/fold/native/committed.mjs",
@@ -3612,7 +3612,7 @@
     {
       "path": "modules/fold/native/desktop-provider.mjs",
       "baseBlob": null,
-      "sha256": "2d7531184a663d531750fcbd2426870308a5ade0d077e93181789a9460699809"
+      "sha256": "6f56653cba40dd8c1712f42238f7f625603911d41fe1056ff99eb00df2173c8e"
     },
     {
       "path": "modules/fold/native/desktop-tools.mjs",
@@ -3652,7 +3652,7 @@
     {
       "path": "modules/fold/native/forge-client.mjs",
       "baseBlob": null,
-      "sha256": "2c8129e06d1b76ed316c4f2f7f647bbbaa7ab9455f8252a132ee6c81ab956503"
+      "sha256": "a8de3fc60ad4ff6de3b525fa90d8cf0687eb627f7f0b72ed1cd2dd2d72eb7e8f"
     },
     {
       "path": "modules/fold/native/forge-contract.mjs",
@@ -3662,7 +3662,7 @@
     {
       "path": "modules/fold/native/forge-dispatch.mjs",
       "baseBlob": null,
-      "sha256": "49db9e40fd05a77a6418836240254961ed917fcc656afb484dd7c421e2a71470"
+      "sha256": "d9141dde42afe92156ab615431a98fffedafc60708b27faca784d31696ef417b"
     },
     {
       "path": "modules/fold/native/forge-run.mjs",
@@ -3732,7 +3732,7 @@
     {
       "path": "modules/fold/native/model-access.mjs",
       "baseBlob": null,
-      "sha256": "c5393546f4754fe854c72d8b5b17a646d11cea89722f3b24497ed04669f08f9c"
+      "sha256": "bdb8c12230b31c70359529de6464ac23aa500608c9e800e1f021338e56b945b6"
     },
     {
       "path": "modules/fold/native/model-keys.mjs",
@@ -3847,7 +3847,7 @@
     {
       "path": "modules/fold/runtime/agent.mjs",
       "baseBlob": null,
-      "sha256": "bd49d059223efd0f635b0f9c57968b89f4a850badf7c5b7a166b61d52746d924"
+      "sha256": "17a8895206bde5f24a9312f280d9da355d6f4a5738c49581d71550265dc660f7"
     },
     {
       "path": "modules/fold/runtime/archive.mjs",
@@ -3867,7 +3867,7 @@
     {
       "path": "modules/fold/runtime/context.mjs",
       "baseBlob": null,
-      "sha256": "ed71ee6e08b18c265db622368a6076235b76f85e0ceaa33013fe58e4403b3c64"
+      "sha256": "ee27e17748e23df1270c3a2c46c28347c6a0b749b0186b366345e303a44c76ac"
     },
     {
       "path": "modules/fold/runtime/experience-tools.mjs",
@@ -3932,12 +3932,12 @@
     {
       "path": "modules/fold/runtime/session.mjs",
       "baseBlob": null,
-      "sha256": "f8c5f126499eb7e06c256d4b0fe14687825e590ca543dfedb0079f9ca2535708"
+      "sha256": "e042df617c64e00c1da6ec38ee1e0154ae41858c3899bb669090430062e753e5"
     },
     {
       "path": "modules/fold/runtime/tool-cards.mjs",
       "baseBlob": null,
-      "sha256": "b775c8f5e50af3e8e384b612cd836e85b35777e9d6c84d79b01cb0a84d2209c3"
+      "sha256": "6934fa14df293f31ec0aa90036f9174f85b1d288a8c12bf7a829d133675762fd"
     },
     {
       "path": "modules/fold/runtime/topic-sessions.mjs",
@@ -3972,7 +3972,7 @@
     {
       "path": "modules/fold/test/forge-host.test.mjs",
       "baseBlob": null,
-      "sha256": "ccc8f3336865ece47c9296ea6386862def2ac45414a1ba05265775bbcc1df910"
+      "sha256": "b1af44dc65d0220609492dadd77e6897418f6739fa6017ecfd35c779fc5daa5f"
     },
     {
       "path": "modules/fold/test/integration/daily-index.mjs",
@@ -3982,7 +3982,7 @@
     {
       "path": "modules/fold/test/integration/forge-real.mjs",
       "baseBlob": null,
-      "sha256": "9a5c6cbf6197e43d93e2c8f41512bcdbcb4ef865f9fa00e367645ed9dbf83305"
+      "sha256": "cf7a914105fde18908c305b6eb1b68a1a85433dad4e5ea138ecd04ab9b50b00c"
     },
     {
       "path": "modules/fold/test/integration/forge-river.mjs",
@@ -4017,7 +4017,7 @@
     {
       "path": "modules/fold/test/native-chat-continuity.test.mjs",
       "baseBlob": null,
-      "sha256": "31604fc2ccd6857f37b674ba0f0b8253a71e853b42921919612943507c56f824"
+      "sha256": "838006ac4ff156bcd6fc8d13c8a22767d2075c2550bd799df25f27346aa99bf8"
     },
     {
       "path": "modules/fold/test/native-continuity.test.mjs",
@@ -4117,7 +4117,7 @@
     {
       "path": "modules/fold/test/native-river.test.mjs",
       "baseBlob": null,
-      "sha256": "457f692be8ce07b8d5b1436f51b3685b2964c60cd0be4d6a24b16708dccd5caf"
+      "sha256": "999968b30282580cfb7d8608fcc9d9fdb05a82d785ed7187331802fd9b82f986"
     },
     {
       "path": "modules/fold/test/native-router.test.mjs",

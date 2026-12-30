@@ -115,6 +115,9 @@ node modules/fold/forge-host.mjs \
 
 - 启动后会在 `<desktop-profile>/fold-keys/forge-profile.json` 写入回环端口与 HMAC 密钥。
 - 默认 `--profile` 模式自动挂载 `forge_*` 原生 FC 工具（免终端逐次审批，支持 Todo 增量召回钩子）；如需要人工终端逐次核准，追加 `--strict-approval`（需在交互式 TTY 运行）。
+- 工具已挂载时无需重复 `load`。读取工程手册用 `vability({action:"get", ref:"project"})`；`load` 只改变挂载状态。
+- Windows 下请在启动宿主前将 `BASH_EXECUTABLE` 指向实际的 Git Bash 可执行文件（建议使用 Git 安装目录下的 `usr/bin/bash.exe`）。`spawn_error` 表示进程未正常启动，先查宿主环境，不是脚本退出码。
+- 写入预检依赖外部 ProjectForge JS 与 Rust 服务配套支持 `PF_PREFLIGHT_ERROR`。可在启动前用 `PF_SERVICE_BINARY` 指定匹配的 Rust 服务绝对路径。未标明阶段的写异常按 `unknown` 处理，先核对文件与变更记录，不要自动重试。验证时在还原目录设好 `FOLD_PF_MODULE`（插件目录）和 `PF_SERVICE_BINARY`，运行 `node --test modules/fold/test/integration/forge-real.mjs`。
 - **重要提醒**：修改 `forge-host.mjs`、`forge-dispatch.mjs` 等服务端代码后，必须**重启 `forge-host.mjs` 进程**（仅重启 Electron 窗口不会刷新旧后台内存）。
 - 在 `forge_create_project` 创建子目录工程时，使用 `dir`（或 `directory` / `root`）传入工作区内相对子目录，避免把整个工作区根目录登记成单个工程。
 

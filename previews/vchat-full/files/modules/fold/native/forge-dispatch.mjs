@@ -26,7 +26,7 @@ const failedStatuses=new Set([
 ]);
 const evalOkStatuses=new Set(['returned','passed','exited','ok']);
 const uncertainStatuses=new Set(['unknown','timeout','aborted','cancelled','killed','ambiguous']);
-const preflightError=/^(?:\[ProjectForge\] (?:工程 .* 不存在或已删除|施工胶囊 .* 不存在|缺少 projectId|.*需要 workspace)|project missing or deleted\b|cannot access workdir\b|ENOENT: no such file or directory, realpath\b|EvalSymbol requires |moveCode\/copyCode requires |native file 命令缺少 |未识别的原生文件命令|布尔参数必须为 true 或 false|edits(?:\[\d+\])? 必须是|(?:before|after) 需要有效行号|(?:RemoveFile|Rollback|CreateFile|MoveFile|MoveCode|CopyCode|ResolveEdit) (?:需要|缺少|不认识))|(?:需要 reason|设置 commit=true 时必须填写非空字符串 reason|可选参数 reason (?:必须是非空字符串|不能为空白字符串)|本次未执行写入|这次没有执行|必须是(?:数字|正整数|有效 JSON|布尔值|非空 JSON 数组|编辑步骤对象)|不是有效 JSON)/;
+// Only ProjectForge knows whether execution has started. Legacy untyped write errors stay unknown.
 export function transition(args,result){
   if(args.command!=='UpdateTodos'||result?.isError||result?.success===false||result?.details?.command!=='UpdateTodos'||typeof args.doing!=='string') return;
   const raw=args.doing.trim().replace(/^#/,'');
@@ -183,8 +183,8 @@ export function createDispatch({dir,projectId=null,agent,workspace=null,approve=
           if(passive) return {state:'failed',text:command==='GetProject' && profileMode
             ? 'GetProject failed. Use forge_list_projects to find a valid projectId. If empty, report that no project is registered.'
             : `${command} failed: ${truncUtf8(err?.message||'no usable service result.',2000)}`};
-          if(profileMode&&preflightError.test(String(err?.message??''))){
-            finish.run('failed',JSON.stringify({preflightError:truncUtf8(err.message,300)}),op);
+          if(profileMode && err?.pfCode==='PF_PREFLIGHT_ERROR' && err.code!=='OUTCOME_UNKNOWN'){
+            finish.run('failed',JSON.stringify({pfCode:err.pfCode,preflightError:truncUtf8(err.message,300)}),op);
             return {state:'failed',text:`${command} failed: ${truncUtf8(err.message,2000)}`};
           }
           if(profileMode) finish.run('unknown',JSON.stringify({error:truncUtf8(err?.message||'unknown',300)}),op);

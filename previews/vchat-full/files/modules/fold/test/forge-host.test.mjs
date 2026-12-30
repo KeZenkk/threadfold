@@ -139,6 +139,8 @@ test('profile mode: all ProjectForge receipt shapes (timeout, killed, eval error
   const preDir=join(dir,'pf-pre');
   await mkdir(preDir,{recursive:true});
   const preErrDispatch=createDispatch({dir:preDir,agent:'A1',autoApprove:true,invoke:async req=>{
+    if(req.script==='after-write')throw Object.assign(Error('RemoveFile 需要 reason'),{pfCode:'PF_DISPATCHED_ERROR'});
+    try {
     if(req.command==='Bash'&&req.script.includes('EXIT=0'))return {content:[{type:'text',text:'🧾 真值收据 [FAIL]'}],details:{command:'Bash',status:'exited',exitCode:0,truthReceipt:{verdict:'FAIL',maskedExitZero:true}}};
     if(req.command==='Bash')throw Error('cannot access workdir C:\\missing');
     if(req.command==='EvalSymbol'&&req.path==='a.js#fib')return {content:[{type:'text',text:'## EvalSymbol · returned\n144'}],details:{command:'EvalSymbol',status:'returned'}};
@@ -149,7 +151,8 @@ test('profile mode: all ProjectForge receipt shapes (timeout, killed, eval error
     if(req.command==='RemoveFile'&&!req.reason)throw Error('RemoveFile 需要 reason（本次变动的原因，一句话即可），用于记录开发脉络。');
     if(req.command==='RegisterWorkTopic')return {content:[{type:'text',text:'ok'}],details:{command:'RegisterWorkTopic'}};
     if(req.command==='EditCode'&&req.capsuleId)return {content:[{type:'text',text:'ok'}],details:{command:'EditCode'}};
-    throw Error('[ProjectForge] 工程 no_such 不存在或已删除。可用 ListProjects 查询。');
+    throw Error('arbitrary future validation error');
+    } catch(error) {throw Object.assign(error,{pfCode:'PF_PREFLIGHT_ERROR'});}
   }});
   try{
     for(const [id,name,args] of [
@@ -173,6 +176,8 @@ test('profile mode: all ProjectForge receipt shapes (timeout, killed, eval error
     assert.equal((await preErrDispatch.call({runId:'rpre',callId:'pe9',name:'forge_eval_symbol',args:{projectId:'p1',path:'a.js#fib'}},sig)).state,'returned');
     const masked=await preErrDispatch.call({runId:'rpre',callId:'pe10',name:'forge_bash',args:{projectId:'p1',script:'node --test; echo EXIT=0'}},sig);
     assert.equal(masked.state,'failed');assert.match(masked.text,/truthReceipt=FAIL/);
+    const late=await preErrDispatch.call({runId:'rpre',callId:'late',name:'forge_bash',args:{projectId:'p1',script:'after-write'}},sig);
+    assert.equal(late.state,'unknown');
     assert.equal(preErrDispatch.pending(),undefined);
   }finally{preErrDispatch.close();}
 });
@@ -195,11 +200,11 @@ test('forge cards persist progress preamble (with code symbols) and bounded disp
   assert.ok(endCard(bad,'fc2','ok',''));
   assert.equal(bad.cards[0].progress,'正在处理本批工具');
   assert.ok(validCards(bad.cards));
-  // Long preamble truncates to <=240 instead of dropping.
+  // Long public preambles are not receipt summaries.
   const longRun={text:'说明'.repeat(160)};
   beginCard(longRun,{id:'fc3',name:'forge_query',arguments:{projectId:'p5z8d',code:'return await q.files();\n// rest'},helium:true});
   assert.ok(endCard(longRun,'fc3','ok',''));
-  assert.ok(longRun.cards[0].progress.length<=240 && longRun.cards[0].progress.endsWith('...'));
+  assert.equal(longRun.cards[0].progress,'说明'.repeat(160));
   assert.equal(cardArguments(longRun.cards[0]).projectId,'p5z8d');
   assert.equal(cardArguments(longRun.cards[0]).code,'return await q.files();');
   assert.ok(validCards(longRun.cards));

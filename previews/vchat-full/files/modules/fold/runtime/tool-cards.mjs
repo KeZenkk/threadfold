@@ -94,15 +94,17 @@ const outcomes=new Set(['simulated','denied','expired']);
 const states = new Set(['ok','failed','cancelled']);
 const code = /^[a-zA-Z0-9_-]{1,64}$/;
 // Service receipts store only the approved display identity, never the raw result.
-const progressText=s=>typeof s==='string' && s.isWellFormed() && s.length<=240 && !!s.trim() && !/[<>\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(s);
-// Display-only. Never put progress into t.assistant or the next prompt.
+// Keep public text intact. Reasoning/signatures and tool payloads are not prose.
+const placeholder='正在处理本批工具';
+const unsafe=/<\/?(?:think(?:ing)?|analysis|script)\b|[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/i;
+const progressText=s=>typeof s==='string' && s.isWellFormed() && !!s.trim() && !unsafe.test(s);
 export const cardProgress = c => c.service?.progress ?? c.progress;
-const labelFor = text => {
-  if (typeof text !== 'string') return '正在处理本批工具';
-  const trimmed = text.trim();
-  const bounded = trimmed.length > 240 ? trimmed.slice(0, 237).toWellFormed() + '...' : trimmed;
-  return progressText(bounded) ? bounded : '正在处理本批工具';
-};
+const labelFor = text => progressText(text) ? text : placeholder;
+export function replayProse(turn) {
+  if (turn.status!=='completed' || !turn.cards?.length) return turn;
+  const parts=turn.cards.map(c=>c.progress).filter(s=>s && s!==placeholder);
+  return parts.length ? {...turn,assistant:[...parts,turn.assistant].join('\n\n')} : turn;
+}
 function validService(c) {
   const s=c.service;
   if(!s || typeof s!=='object' || Array.isArray(s) || typeof c.key!=='string' ||
@@ -122,7 +124,7 @@ export function validCards(cards) {
   return Array.isArray(cards) && cards.length > 0 && (!cards[0]?.service || cards.length<=64) && cards.every(c => {
     if (c?.pi === true) {
       if (!piName(c.name) || cards[0]?.service || typeof c.id!=='string' || !code.test(c.id) || ids.has(c.id) ||
-          !states.has(c.state) || c.key!=='{}' || Object.keys(c).sort().join(',')!=='id,key,name,pi,state') return false;
+          !states.has(c.state) || c.key!=='{}' || (Object.hasOwn(c,'progress')&&!progressText(c.progress)) || Object.keys(c).sort().join(',')!==(Object.hasOwn(c,'progress')?'id,key,name,pi,progress,state':'id,key,name,pi,state')) return false;
       ids.add(c.id);
       return true;
     }
@@ -162,6 +164,7 @@ export function beginCard(run, call) {
   if (!a || typeof a !== 'object') return;
   if (call.pi === true && piName(name)) {
     const card={id:call.id,name,key:'{}',state:'cancelled',pi:true};
+    if(call.helium && run.text?.trim()) card.progress=labelFor(run.text);
     if (!validCards([card]) || run.openCard) throw Error('INVALID_TOOL_RUN');
     run.openCard=card;
     return;
@@ -180,7 +183,7 @@ export function beginCard(run, call) {
     if(name==='projectforge'||name==='demo_write') card.service.projectId=a.projectId;
     if(run.text?.trim()) card.service.progress=labelFor(run.text.trim());
   } else if(call.helium && (isExperienceTool(name) || isDesktopTool(name) || Object.hasOwn(profileTools,name) || name==='archive_recall' || name==='vability') && run.text?.trim()) {
-    card.progress=labelFor(run.text.trim());
+    card.progress=labelFor(run.text);
   }
   if (!validCards([card])) return;
   if (run.openCard || (call.serviceLimit !== undefined && (run.cards?.length ?? 0) >= call.serviceLimit)) throw Error('INVALID_TOOL_RUN');
@@ -213,7 +216,7 @@ export function endCard(run, id, state, receipt) {
     if(!validDesktopToolCard({...card,state})) throw Error('INVALID_TOOL_RUN');
   }
   // Consume the preamble once, even if the model issued several calls together.
-  if(card.service || card.progress) run.text='';
+  if(card.service || card.progress) { run.text=''; delete run.prefix; }
   (run.cards ??= []).push({ ...card, state });
   delete run.openCard;
   return true;

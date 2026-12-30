@@ -201,7 +201,13 @@ export function createSession(history, notify = () => {}, executor = respond, de
       if (!running(run.runId)) return;
       if (typeof chunk !== 'string') return run.controller.abort('invalid');
       if (run.activity && isReplyText(chunk)) run.activity = '';
-      if (mode === 'replace') {
+      // A rendered card consumes run.text once. A rejected/unrenderable call
+      // has no card: retain its public preamble before the next hop instead.
+      if (mode === 'next') {
+        run.prefix=run.text?.trim() ? run.text+'\n\n' : '';
+        chunk=run.prefix;
+      } else if (mode === 'completeStep') chunk=(run.prefix??'')+chunk;
+      if (mode === 'replace' || mode === 'next' || mode === 'completeStep') {
         if (run.text === chunk) return;
         run.text = chunk;
       } else run.text += chunk;
@@ -229,7 +235,7 @@ export function createSession(history, notify = () => {}, executor = respond, de
       const answer = await Promise.race([aborted.promise, execute(input)]);
       signal.throwIfAborted();
       if (!isReplyText(answer)) throw new Error('EMPTY_REPLY');
-      run.text = answer;
+      run.text = (run.prefix??'') + answer;
       run.status = 'completed';
     } catch (error) {
       run.status = signal.reason === 'stop' ? 'cancelled' : 'failed';

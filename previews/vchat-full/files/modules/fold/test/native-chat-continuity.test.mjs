@@ -108,6 +108,6 @@ test('progress cannot persist markup or hidden blocks, or bypass strict card val
   const h=await p.create();await p.send('read');const rows=await h.readRows(scope);
   a.equal(rows[1].assistantSegments[0].content,'正在处理本批工具');await p.close();await p.verifyDisk('not-public','<script>','test-signature-','private-reason');
   const card={id:'a',name:'sample_lookup',key:'{"key":"reef"}',state:'ok',value:62};a(validCards([card]));
-  for(const progress of [raw,123,null,' ','a'.repeat(241)])a(!validCards([{...card,progress}]));
+  for(const progress of [raw,123,null,' ','bad\u0000'])a(!validCards([{...card,progress}]));
   a(!validCards([{...card,progress:'检查中',extra:true}]));
 });

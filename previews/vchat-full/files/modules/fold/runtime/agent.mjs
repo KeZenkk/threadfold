@@ -2,6 +2,7 @@ import {openJournal} from './archive.mjs';
 import {compactor,pressureMeter} from './compact.mjs';
 import { runAgentLoop } from '@earendil-works/pi-agent-core';
 import { pendingTurn, project } from './context.mjs';
+import { replayProse } from './tool-cards.mjs';
 import { offlineProvider } from './provider.mjs';
 import { chatProvider } from './chat-provider.mjs';
 import { isReplyText } from './history.mjs';
@@ -73,7 +74,10 @@ export function createResponder(profile, prompt, onReport, abilities = [], fold,
       toolRun = allowed.size ? createToolRun(allowed,profile,input.runId,policy,extension ? false : fixedTools,prompt?.services?.limits,extension,compact) : null;
       const history=prompt?.project ? await prompt.project(input.history,signal) : input.history;
       signal.throwIfAborted();
-      projection = project(history, input.runId, profile.config, snapshot, toolRun?.tools, input.ink);
+      // Only project the already authorized snapshot, never rewrite stored answers or River input.
+      const desktop=profile.desktop===true;
+      const replay=desktop ? {turns:history.turns.map(replayProse)} : history;
+      projection = project(replay, input.runId, profile.config, snapshot, toolRun?.tools, desktop ? undefined : input.ink, desktop);
       meter = measure?.(input.meterScope, input.runId, projection.cuts);
       transport = provider.transport(signal, meter, toolRun, projection, activity,pressure);
       const text = await run({ ...input, signal, activity, helium:profile.helium===true || profile.desktop===true, reasoning:(profile.helium || profile.desktop) ? undefined : input.reasoning }, projection, { model: provider.model, stream: transport.stream }, toolRun, transport.turns);
@@ -114,7 +118,7 @@ async function run({ signal, delta, activity, reasoning, inbox, ink, beginTool, 
     getSteeringMessages: inbox && turns?.steering,
     prepareNextTurn: async ({ context }) => {
       visible = thinking = false;
-      delta('', 'replace');
+      delta('', toolRun?.desktop ? 'next' : 'replace');
       await toolRun?.afterBatch?.();
       return toolRun?.prepare(context);
     },
@@ -127,6 +131,10 @@ async function run({ signal, delta, activity, reasoning, inbox, ink, beginTool, 
     if (event.type === 'message_end') {
       const { message } = event;
       if (message.role === 'assistant') {
+        if (toolRun?.desktop && message.content.some(p=>p.type==='toolCall')) {
+          const publicText=message.content.filter(p=>p.type==='text' && typeof p.text==='string').map(p=>p.text).join('');
+          if (publicText) delta(publicText,'completeStep');
+        }
         if (toolRun) toolRun.accept(message, turns.canContinue);
         else if (message.stopReason === 'toolUse' || message.content.some(part => part.type === 'toolCall')) {
           throw new Error('INCOMPLETE');
