@@ -41,9 +41,12 @@ module.exports=function boot(interactive,daily=false){
   let active=false,deadline,restoreWatch;
   function checkIn(ms){clearTimeout(deadline);deadline=setTimeout(()=>stop('timeout'),ms).unref();}
   const verify=win=>{
-    const shown=revealed.has(win);
+    const shown=revealed.has(win),bounds=win.getBounds();
+    const okBounds=(interactive && shown && win===authorizedMain)
+      ? (!desktop.overlaps(screen.getPrimaryDisplay().bounds,bounds) && screen.getDisplayMatching(bounds)?.id===target().id)
+      : desktop.inside(target().workArea,bounds);
     if((!shown && (win.isVisible()||win.isFocused()||win.isFocusable())) || !win.webContents.isAudioMuted() ||
-      !desktop.inside(target().workArea,win.getBounds()))stop('window');
+      !okBounds)stop('window');
   };
   function present(win,phase){
     check(interactive && !quitting && !revealed.has(win));
@@ -97,9 +100,13 @@ module.exports=function boot(interactive,daily=false){
   });
   app.on('browser-window-created',(_,win)=>{
     if(++windows>2 || (win.webContents.session===session.defaultSession)!==(windows===2))stop('window');
+    const isMainWin=windows===2;
     if(!interactive)win.show=win.focus=win.showInactive=()=>stop('window');
     else {
-      win.on('will-move',event=>event.preventDefault());
+      if(!isMainWin)win.on('will-move',event=>event.preventDefault());
+      else win.on('will-move',(event,rect)=>{
+        if(!rect || desktop.overlaps(screen.getPrimaryDisplay().bounds,rect) || screen.getDisplayMatching(rect)?.id!==target().id)event.preventDefault();
+      });
       win.on('will-resize',event=>event.preventDefault());
       win.webContents.on('render-process-gone',deny);
       win.webContents.on('before-input-event',(event,input)=>{
@@ -170,7 +177,7 @@ module.exports=function boot(interactive,daily=false){
 
       const width=Math.min(1860,a.width-96),height=Math.min(1180,a.height-96);
       return {x:a.x+Math.floor((a.width-width)/2),y:a.y+Math.floor((a.height-height)/2),width,height,
-        focusable:false,skipTaskbar:!interactive,movable:false,resizable:false,maximizable:false,minimizable:false,fullscreenable:false};
+        focusable:false,skipTaskbar:!interactive,movable:interactive,resizable:false,maximizable:false,minimizable:false,fullscreenable:false};
     },
     bindService(lifecycle){
       if(daily){

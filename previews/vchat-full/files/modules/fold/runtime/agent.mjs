@@ -52,7 +52,7 @@ export function createResponder(profile, prompt, onReport, abilities = [], fold,
       projection = project(history, input.runId, profile.config, snapshot, toolRun?.tools, input.ink);
       meter = measure?.(input.meterScope, input.runId, projection.cuts);
       transport = provider.transport(signal, meter, toolRun, projection, activity);
-      const text = await run({ ...input, signal, activity, helium:profile.helium===true, reasoning:profile.helium ? undefined : input.reasoning }, projection, { model: provider.model, stream: transport.stream }, toolRun, transport.turns);
+      const text = await run({ ...input, signal, activity, helium:profile.helium===true || profile.desktop===true, reasoning:(profile.helium || profile.desktop) ? undefined : input.reasoning }, projection, { model: provider.model, stream: transport.stream }, toolRun, transport.turns);
       outcome = 'completed';
       return text;
     } catch (error) {

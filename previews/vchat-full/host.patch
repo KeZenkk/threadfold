@@ -142,7 +142,7 @@ index e12d30b01b680ea812b0983d12beedafd1b79401..d85278b0d8b60454a5d370ce629dfaf9
      input("\n按回车键退出...")
  
 diff --git a/main.html b/main.html
-index 3a879a9980b1a4a07dc7919a51fe406a29ace474..50a7498e805c18f53cb216dc9df0b3ac67b3827a 100644
+index 3a879a9980b1a4a07dc7919a51fe406a29ace474..2ea4e3d358668ef97b76e1c9d59e84ea5c501683 100644
 --- a/main.html
 +++ b/main.html
 @@ -64,8 +64,6 @@
@@ -162,7 +162,66 @@ index 3a879a9980b1a4a07dc7919a51fe406a29ace474..50a7498e805c18f53cb216dc9df0b3ac
      <link rel="stylesheet" href="Promptmodules/prompt-modules.css">
      <link rel="stylesheet" href="Tavernmodules/tavern.css">
      <link rel="stylesheet" href="styles/components/text-zoom-modal.css">
-@@ -1402,15 +1399,6 @@
+@@ -274,10 +271,10 @@
+                     <div class="next-ui-agent-tools">
+                         <button id="nextUiCreateItemBtn" class="next-ui-create-item-trigger" type="button">
+                             <span class="vcp-ui-icon" aria-hidden="true">plus</span>
+-                            <span>创建助手或群组</span>
++                            <span>创建助手</span>
+                         </button>
+                         <button id="nextUiAgentSearchTrigger" class="next-ui-agent-search-trigger" type="button"
+-                            title="搜索助手或群" aria-label="搜索助手或群" aria-controls="agentSearchInput"
++                            title="搜索助手" aria-label="搜索助手" aria-controls="agentSearchInput"
+                             aria-expanded="false">
+                             <span class="vcp-ui-icon" aria-hidden="true">search</span>
+                         </button>
+@@ -824,7 +821,7 @@
+ 
+                 <div class="vcp-settings-source-layout">
+                     <!-- 左侧导航菜单 -->
+-                    <nav class="vcp-settings-source-nav" data-settings-sections='[{"value":"user-identity","label":"用户身份"},{"value":"server-connection","label":"服务器连接"},{"value":"jev-service","label":"Jev 服务"},{"value":"appearance-settings","label":"界面与外观"},{"value":"render-settings","label":"消息渲染"},{"value":"selection-assistant","label":"划词助手"},{"value":"voice-settings","label":"语音设置"},{"value":"advanced-features","label":"高级功能"},{"value":"workspace-management","label":"工作区管理"},{"value":"quick-actions","label":"快捷操作"}]'>
++                    <nav class="vcp-settings-source-nav" data-settings-sections='[{"value":"user-identity","label":"用户身份"},{"value":"server-connection","label":"服务器连接"},{"value":"appearance-settings","label":"界面与外观"},{"value":"render-settings","label":"消息渲染"},{"value":"advanced-features","label":"高级功能"},{"value":"quick-actions","label":"快捷操作"}]'>
+                         <template class="vcp-settings-source-list">
+                             <li class="vcp-settings-source-item active" data-section="user-identity">
+                                 <span class="vcp-ui-icon settings-nav-icon" aria-hidden="true">user</span>
+@@ -842,22 +839,10 @@
+                                 <span class="vcp-ui-icon settings-nav-icon" aria-hidden="true">settings</span>
+                                 <span>消息渲染</span>
+                             </li>
+-                            <li class="vcp-settings-source-item" data-section="selection-assistant">
+-                                <span class="vcp-ui-icon settings-nav-icon" aria-hidden="true">square-pen</span>
+-                                <span>划词助手</span>
+-                            </li>
+-                            <li class="vcp-settings-source-item" data-section="voice-settings">
+-                                <span class="vcp-ui-icon settings-nav-icon" aria-hidden="true">mic</span>
+-                                <span>语音设置</span>
+-                            </li>
+                             <li class="vcp-settings-source-item" data-section="advanced-features">
+                                 <span class="vcp-ui-icon settings-nav-icon" aria-hidden="true">layers</span>
+                                 <span>高级功能</span>
+                             </li>
+-                            <li class="vcp-settings-source-item" data-section="workspace-management">
+-                                <span class="vcp-ui-icon settings-nav-icon" aria-hidden="true">folder</span>
+-                                <span>工作区管理</span>
+-                            </li>
+                             <li class="vcp-settings-source-item" data-section="quick-actions">
+                                 <span class="vcp-ui-icon settings-nav-icon" aria-hidden="true">zap</span>
+                                 <span>快捷操作</span>
+@@ -885,13 +870,9 @@
+                                  section-ownership 定位。 -->
+                             <div class="settings-section active" id="section-user-identity" data-settings-section-key="user-identity"></div>
+                             <div class="settings-section" id="section-server-connection" data-settings-section-key="server-connection"></div>
+-                            <div class="settings-section" id="section-jev-service" data-settings-section-key="jev-service"></div>
+                             <div class="settings-section" id="section-appearance-settings" data-settings-section-key="appearance-settings"></div>
+                             <div class="settings-section" id="section-render-settings" data-settings-section-key="render-settings"></div>
+-                            <div class="settings-section" id="section-selection-assistant" data-settings-section-key="selection-assistant"></div>
+-                            <div class="settings-section" id="section-voice-settings" data-settings-section-key="voice-settings"></div>
+                             <div class="settings-section" id="section-advanced-features" data-settings-section-key="advanced-features"></div>
+-                            <div class="settings-section" id="section-workspace-management" data-settings-section-key="workspace-management"></div>
+                             <div class="settings-section" id="section-quick-actions" data-settings-section-key="quick-actions"></div>
+ 
+                         </form>
+@@ -1402,15 +1383,6 @@
      <script src="modules/shared/topicTitleInput.js"></script>
      <script src="modules/notificationRenderer.js"></script>
      <script src="modules/notificationCenter.js"></script>
@@ -178,7 +237,15 @@ index 3a879a9980b1a4a07dc7919a51fe406a29ace474..50a7498e805c18f53cb216dc9df0b3ac
      <script src="modules/renderer/composerModelSelect.js"></script>
      <script src="modules/shared/brace-path-mentions.js"></script>
      <script src="modules/shared/oversize-file-modal.js"></script>
-@@ -1472,7 +1460,6 @@
+@@ -1443,7 +1415,6 @@
+     <script type="module" src="modules/ui-system/agent-portrait-settings.js"></script>
+     <script type="module" src="modules/ui-system/next-ui-apps.js"></script>
+     <script type="module" src="modules/ui-system/ask-nova-modal.js"></script>
+-    <script type="module" src="modules/ui-system/component-showcase.js"></script>
+     <script type="module" src="modules/ui-system/standalone-chat-app.js"></script>
+     <script type="module" src="modules/ui-system/interactive-chat-app.js"></script>
+     <script src="modules/mainChatCommands.js"></script>
+@@ -1472,7 +1443,6 @@
      <script src="vendor/Sortable.min.js"></script>
      <script src="modules/tavernRulesEngine.js"></script>
      <script src="Tavernmodules/tavern-manager.js"></script>
@@ -186,7 +253,7 @@ index 3a879a9980b1a4a07dc7919a51fe406a29ace474..50a7498e805c18f53cb216dc9df0b3ac
      <script src="modules/renderer/messenger-presentation.js"></script>
      <script src="modules/renderer/chat-header-style.js"></script>
      <script type="module" src="modules/renderer/colorUtils.js"></script>
-@@ -1481,11 +1468,7 @@
+@@ -1481,11 +1451,7 @@
      <script type="module" src="modules/renderer/contentProcessor.js"></script>
      <script type="module" src="modules/renderer/messageContextMenu.js"></script>
      <script type="module" src="modules/event-listeners.js"></script>
@@ -199,7 +266,7 @@ index 3a879a9980b1a4a07dc7919a51fe406a29ace474..50a7498e805c18f53cb216dc9df0b3ac
      <!-- User Emoticon Panel -->
      <div id="emoticonPanel" class="emoticon-panel"></div>
 diff --git a/main.js b/main.js
-index 1ace50beaf1cb2bff9c996ac901156f9af815b92..b79821984f987487815f54b14a991348a1de2c6a 100644
+index 1ace50beaf1cb2bff9c996ac901156f9af815b92..1b506c6410fff768dac06115192f102c50064ecc 100644
 --- a/main.js
 +++ b/main.js
 @@ -1,5 +1,11 @@
@@ -242,7 +309,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..b79821984f987487815f54b14a991348
  
  // 不再对整个应用关闭 Chromium 的后台节流（background-timer-throttling / renderer-backgrounding /
  // backgrounding-occluded-windows）和挂起监视器：那组开关让所有窗口、所有 <webview> 和 GPU 进程在后台
-@@ -68,140 +89,40 @@ const { spawn } = require('child_process'); // For executing local python
+@@ -68,140 +89,39 @@ const { spawn } = require('child_process'); // For executing local python
  const { Worker } = require('worker_threads');
  const bootstrapLaunchProtocol = require('./modules/bootstrap/launch-protocol');
  const fileManager = require('./modules/fileManager'); // Import the new file manager
@@ -314,7 +381,6 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..b79821984f987487815f54b14a991348
 -const { ScriptoriumAgentControlService } = require('./modules/services/scriptoriumAgentControlService');
 +const themeHandlers = require('./modules/ipc/themeHandlers');
 +const emoticonHandlers = require('./modules/ipc/emoticonHandlers');
-+const translatorHandlers = require('./modules/ipc/translatorHandlers');
 +const { hostHooks } = require('./modules/hostHooks');
 +const { createAppFeatures } = require('./modules/appFeatures');
 +const tavernHandlers = require('./modules/ipc/tavernHandlers');
@@ -407,7 +473,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..b79821984f987487815f54b14a991348
  const { createEmbeddedAppSessionManager } = require('./modules/services/embeddedAppSessionManager');
  const { SenderTaskRegistry } = require('./modules/services/senderTaskRegistry');
  const { ChatDataServiceFacade } = require('./modules/services/chatDataService');
-@@ -213,15 +134,22 @@ let embeddedAppTasks = null;
+@@ -213,15 +133,22 @@ let embeddedAppTasks = null;
  // Data storage will be within the project's 'AppData' directory
  const PROJECT_ROOT = __dirname; // __dirname is the directory of main.js
  const isolatedAppDataRoot = process.env.VCPCHAT_APP_DATA_DIR?.trim();
@@ -432,7 +498,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..b79821984f987487815f54b14a991348
      ? path.join(APP_DATA_ROOT_IN_PROJECT, '.vcp_ready')
      : path.join(__dirname, '.vcp_ready');
  
-@@ -243,8 +171,7 @@ try {
+@@ -243,8 +170,7 @@ try {
      console.warn('[Main] GPU preference not applied:', error.message);
  }
  // 诊断只观察缓存，不加载执行器；Windows 与非 Windows 的后端都必须计入。
@@ -442,7 +508,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..b79821984f987487815f54b14a991348
  const USER_AVATAR_FILE = path.join(USER_DATA_DIR, 'user_avatar.png'); // Standardized user avatar file
  const MUSIC_PLAYLIST_FILE = path.join(APP_DATA_ROOT_IN_PROJECT, 'songlist.json');
  const MUSIC_COVER_CACHE_DIR = path.join(APP_DATA_ROOT_IN_PROJECT, 'MusicCoverCache');
-@@ -270,6 +197,9 @@ let topicArchiveStartup = Promise.resolve();
+@@ -270,6 +196,9 @@ let topicArchiveStartup = Promise.resolve();
  let historyMutationQueue = null;
  let topicSubmission = null;
  let chatCoreHost = null;
@@ -452,7 +518,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..b79821984f987487815f54b14a991348
  let topicConversationResolver = null;
  let pluginAgentOperationService = null;
  let chartService = null;
-@@ -451,72 +381,8 @@ function scheduleMainRendererRecovery(details = {}) {
+@@ -451,72 +380,8 @@ function scheduleMainRendererRecovery(details = {}) {
  }
  
  function startDistributedServerAfterRenderer() {
@@ -527,7 +593,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..b79821984f987487815f54b14a991348
  }
  
  function toggleDevToolsForWindow(focusedWindow) {
-@@ -526,183 +392,8 @@ function toggleDevToolsForWindow(focusedWindow) {
+@@ -526,183 +391,8 @@ function toggleDevToolsForWindow(focusedWindow) {
      if (contents && !contents.isDestroyed()) contents.toggleDevTools();
  }
  
@@ -713,7 +779,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..b79821984f987487815f54b14a991348
  
  async function performQuitCleanup() {
      if (appQuitCleanupPromise) {
-@@ -728,16 +419,8 @@ async function performQuitCleanup() {
+@@ -728,16 +418,8 @@ async function performQuitCleanup() {
          }
          composerDraftStore.persistOnExitSync();
  
@@ -730,7 +796,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..b79821984f987487815f54b14a991348
          if (distributedServer) {
              console.log('[Main] Stopping distributed server...');
              try {
-@@ -771,13 +454,6 @@ async function performQuitCleanup() {
+@@ -771,13 +453,6 @@ async function performQuitCleanup() {
          await historyMutationQueue?.dispose?.();
          historyMutationQueue = null;
          pluginAgentOperationService = null;
@@ -744,16 +810,136 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..b79821984f987487815f54b14a991348
          await stopAudioEngine();
      })();
  
-@@ -843,7 +519,7 @@ function recordMainWindowResponsiveness(responsive, source) {
+@@ -842,16 +517,133 @@ function recordMainWindowResponsiveness(responsive, source) {
+     mainWindowResponsiveness.unresponsive = true;
  }
  
++// --- Window State Persistence (stored in window-state.json to avoid settings.json CAS conflicts) ---
++const WINDOW_STATE_FILE = path.join(APP_DATA_ROOT_IN_PROJECT, 'window-state.json');
++let windowStateSaveTimer = null;
++let pendingSavedMaximized = false;
++
++function isWindowBoundsUsable(bounds) {
++    if (!bounds || typeof bounds !== 'object') return false;
++    const width = Number(bounds.width);
++    const height = Number(bounds.height);
++    const x = Number(bounds.x);
++    const y = Number(bounds.y);
++    if (!Number.isFinite(width) || !Number.isFinite(height)) return false;
++    if (width < 900 || height < 600) return false;
++    if (!Number.isFinite(x) || !Number.isFinite(y)) return true;
++    try {
++        const displays = screen.getAllDisplays();
++        const windowRect = { x, y, width, height };
++        return displays.some(display => {
++            const area = display.workArea || display.bounds;
++            const horizontalOverlap = Math.max(0, Math.min(windowRect.x + windowRect.width, area.x + area.width) - Math.max(windowRect.x, area.x));
++            const verticalOverlap = Math.max(0, Math.min(windowRect.y + windowRect.height, area.y + area.height) - Math.max(windowRect.y, area.y));
++            return horizontalOverlap >= 100 && verticalOverlap >= 100;
++        });
++    } catch (error) {
++        console.warn('[Main] Failed to validate saved window bounds against displays:', error.message);
++        return true;
++    }
++}
++
++function defaultDesktopBounds() {
++    try {
++        const primary = screen.getPrimaryDisplay();
++        const sec = foldHost?.desktopMode
++            ? screen.getAllDisplays().find(d => d.id !== primary?.id && d.workArea?.width >= 900 && d.workArea?.height >= 600)
++            : null;
++        const target = sec || primary;
++        const area = target?.workArea;
++        if (area && area.width >= 900 && area.height >= 600) {
++            const w = Math.max(1280, Math.min(Math.round(area.width * 0.8), area.width - 40));
++            const h = Math.max(820, Math.min(Math.round(area.height * 0.82), area.height - 40));
++            return {
++                width: w,
++                height: h,
++                x: area.x + Math.max(0, Math.floor((area.width - w) / 2)),
++                y: area.y + Math.max(0, Math.floor((area.height - h) / 2)),
++            };
++        }
++    } catch { /* fallback below */ }
++    return { width: 1600, height: 960 };
++}
++
++function readSavedWindowState() {
++    if (heliumCheck || process.env.VCPCHAT_DESKTOP_HEADLESS === '1') {
++        return { bounds: { width: 1370, height: 860 }, isMaximized: false };
++    }
++    try {
++        const stateDoc = fs.readJsonSync(WINDOW_STATE_FILE, { throws: false });
++        const legacySettings = !stateDoc ? (fs.readJsonSync(SETTINGS_FILE, { throws: false }) || {}) : null;
++        const savedBounds = stateDoc?.windowBounds || legacySettings?.windowBounds;
++        if (!isWindowBoundsUsable(savedBounds)) {
++            return { bounds: defaultDesktopBounds(), isMaximized: false };
++        }
++        const fallback = defaultDesktopBounds();
++        const bounds = {
++            width: Math.max(900, Number(savedBounds.width) || fallback.width),
++            height: Math.max(600, Number(savedBounds.height) || fallback.height),
++        };
++        if (Number.isFinite(Number(savedBounds.x)) && Number.isFinite(Number(savedBounds.y))) {
++            bounds.x = Number(savedBounds.x);
++            bounds.y = Number(savedBounds.y);
++        }
++        return { bounds, isMaximized: Boolean(savedBounds.isMaximized) };
++    } catch (error) {
++        console.warn('[Main] Failed to read saved window state:', error.message);
++        return { bounds: defaultDesktopBounds(), isMaximized: false };
++    }
++}
++
++function flushWindowState(win) {
++    if (heliumCheck || process.env.VCPCHAT_DESKTOP_HEADLESS === '1') return;
++    try {
++        if (!win || win.isDestroyed()) return;
++        const bounds = win.isMaximized() ? win.getNormalBounds() : win.getBounds();
++        if (!isWindowBoundsUsable(bounds)) return;
++        fs.ensureDirSync(APP_DATA_ROOT_IN_PROJECT);
++        fs.writeJsonSync(WINDOW_STATE_FILE, {
++            windowBounds: {
++                x: bounds.x,
++                y: bounds.y,
++                width: bounds.width,
++                height: bounds.height,
++                isMaximized: win.isMaximized(),
++            },
++        }, { spaces: 2 });
++    } catch (error) {
++        console.warn('[Main] Failed to save window state:', error.message);
++    }
++}
++
++function saveWindowState(win, immediate = false) {
++    if (heliumCheck || process.env.VCPCHAT_DESKTOP_HEADLESS === '1') return;
++    if (windowStateSaveTimer) {
++        clearTimeout(windowStateSaveTimer);
++        windowStateSaveTimer = null;
++    }
++    if (immediate) {
++        flushWindowState(win);
++        return;
++    }
++    windowStateSaveTimer = setTimeout(() => {
++        windowStateSaveTimer = null;
++        flushWindowState(win);
++    }, 250);
++}
++
  function createWindow({ deferLoad = false } = {}) {
 -    mainWindow = new BrowserWindow({
+-        width: 1370,
+-        height: 860,
++    const savedWindowState = readSavedWindowState();
++    pendingSavedMaximized = Boolean(savedWindowState.isMaximized);
 +    const mainOptions = {
-         width: 1370,
-         height: 860,
++        ...savedWindowState.bounds,
          minWidth: 900,
-@@ -852,6 +528,7 @@ function createWindow({ deferLoad = false } = {}) {
+         minHeight: 600,
+         frame: false, // 移除原生窗口框架
          ...(process.platform === 'darwin' ? {} : { titleBarStyle: 'hidden' }),
          webPreferences: {
              preload: resolveProjectPreload(__dirname, PRELOAD_ROLES.CHAT),
@@ -761,7 +947,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..b79821984f987487815f54b14a991348
              sandbox: false, // preloads/* 需要 require 本地模块，沙箱内不可用，见 preloads/README.md
              contextIsolation: true,    // 恢复: 开启上下文隔离
              nodeIntegration: false,  // 恢复: 关闭Node.js集成在渲染进程
-@@ -863,7 +540,9 @@ function createWindow({ deferLoad = false } = {}) {
+@@ -863,7 +655,9 @@ function createWindow({ deferLoad = false } = {}) {
          icon: path.join(__dirname, 'assets', 'icon.png'), // Add an icon
          title: 'VCP AI 聊天客户端',
          show: false, // Don't show until ready
@@ -772,10 +958,11 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..b79821984f987487815f54b14a991348
      browserHandlers.attachToWindow(mainWindow);
  
      if (!deferLoad) {
-@@ -883,6 +562,14 @@ function createWindow({ deferLoad = false } = {}) {
+@@ -883,6 +677,15 @@ function createWindow({ deferLoad = false } = {}) {
      // 2. 当桌面窗口存在时，隐藏到托盘而非退出（偷天换日！）
      // 3. 其他情况正常退出
      mainWindow.on('close', (event) => {
++        saveWindowState(mainWindow, true);
 +        // Native close must not destroy the only retry UI before Fold commits.
 +        if (foldHost?.dailyOnly) {
 +            event.preventDefault();
@@ -787,7 +974,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..b79821984f987487815f54b14a991348
          if (app.isQuitting) {
              // 应用正在退出，允许关闭
              return;
-@@ -895,13 +582,6 @@ function createWindow({ deferLoad = false } = {}) {
+@@ -895,13 +698,6 @@ function createWindow({ deferLoad = false } = {}) {
              return;
          }
  
@@ -801,7 +988,31 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..b79821984f987487815f54b14a991348
          // 否则允许正常关闭（触发 closed 事件）
      });
  
-@@ -966,6 +646,13 @@ function createWindow({ deferLoad = false } = {}) {
+@@ -917,6 +713,9 @@ function createWindow({ deferLoad = false } = {}) {
+         }
+     });
+ 
++    mainWindow.on('resize', () => saveWindowState(mainWindow));
++    mainWindow.on('move', () => saveWindowState(mainWindow));
++
+     mainWindow.webContents.on('did-fail-load', (event, errorCode, errorDescription, validatedURL) => {
+         console.error('[Main] Main window did-fail-load', errorCode, errorDescription, validatedURL);
+     });
+@@ -952,11 +751,13 @@ function createWindow({ deferLoad = false } = {}) {
+ 
+     // Listen for window events to notify renderer
+     mainWindow.on('maximize', () => {
++        saveWindowState(mainWindow, true);
+         if (mainWindow && mainWindow.webContents && !mainWindow.webContents.isDestroyed()) {
+             mainWindow.webContents.send('window-maximized');
+         }
+     });
+     mainWindow.on('unmaximize', () => {
++        saveWindowState(mainWindow, true);
+         if (mainWindow && mainWindow.webContents && !mainWindow.webContents.isDestroyed()) {
+             mainWindow.webContents.send('window-unmaximized');
+         }
+@@ -966,6 +767,13 @@ function createWindow({ deferLoad = false } = {}) {
  }
  
  function loadMainWindow() {
@@ -815,16 +1026,26 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..b79821984f987487815f54b14a991348
      mainWindow.webContents.once('did-finish-load', () => {
          launchMarks.mark('main-window-loaded');
          const readyFile = NATIVE_SPLASH_READY_FILE;
-@@ -977,7 +664,7 @@ function loadMainWindow() {
+@@ -977,7 +785,17 @@ function loadMainWindow() {
              }
          }, 3000);
  
 -        mainWindow.show();
-+        if (!heliumCheck) mainWindow.show();
++        if (!heliumCheck) {
++            if (foldHost?.desktopMode && process.env.VCPCHAT_DESKTOP_HEADLESS === '1') {
++                // Headless verification keeps window hidden
++            } else if (foldHost?.desktopMode) {
++                if (pendingSavedMaximized) mainWindow.maximize();
++                mainWindow.showInactive();
++            } else {
++                if (pendingSavedMaximized) mainWindow.maximize();
++                mainWindow.show();
++            }
++        }
      });
  
      return mainWindow.loadFile('main.html');
-@@ -1013,30 +700,8 @@ function createTray() {
+@@ -1013,30 +831,8 @@ function createTray() {
          return false;
      };
  
@@ -856,7 +1077,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..b79821984f987487815f54b14a991348
      };
  
      // 挂钩的菜单项会随功能状态变化：收到 tray:refresh 时刷新（见下面）
-@@ -1047,18 +712,6 @@ function createTray() {
+@@ -1047,18 +843,6 @@ function createTray() {
                  toggleMainWindowVisibility();
              }
          },
@@ -875,7 +1096,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..b79821984f987487815f54b14a991348
          ...hostHooks.collect('tray:menu-items'),
          { type: 'separator' },
          {
-@@ -1153,26 +806,6 @@ if (!gotTheLock) {
+@@ -1153,26 +937,6 @@ if (!gotTheLock) {
              }
          }, 1500);
  
@@ -902,7 +1123,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..b79821984f987487815f54b14a991348
          // 默认聚焦主窗口
          if (mainWindow && !mainWindow.isDestroyed()) {
              if (mainWindow.isMinimized()) mainWindow.restore();
-@@ -1185,12 +818,6 @@ if (!gotTheLock) {
+@@ -1185,12 +949,6 @@ if (!gotTheLock) {
              return;
          }
  
@@ -915,7 +1136,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..b79821984f987487815f54b14a991348
      });
  
  
-@@ -1232,7 +859,7 @@ if (!gotTheLock) {
+@@ -1232,7 +990,7 @@ if (!gotTheLock) {
          // The native splash screen is started by the batch file, so no action is needed here.
  
          // Pre-warm the audio engine in the background. This doesn't block the main window.
@@ -924,7 +1145,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..b79821984f987487815f54b14a991348
              console.error('[Main] Failed to pre-warm audio engine on startup:', err);
              // We don't need to show a dialog here, as it will be handled when the
              // music window is actually opened.
-@@ -1244,10 +871,8 @@ if (!gotTheLock) {
+@@ -1244,10 +1002,8 @@ if (!gotTheLock) {
          fs.ensureDirSync(MUSIC_COVER_CACHE_DIR);
          fs.ensureDirSync(WALLPAPER_THUMBNAIL_CACHE_DIR); // Ensure the thumbnail cache directory exists
          fs.ensureDirSync(RESAMPLE_CACHE_DIR); // Ensure the resample cache directory exists
@@ -935,7 +1156,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..b79821984f987487815f54b14a991348
  
          const AppSettingsManager = require('./modules/utils/appSettingsManager');
          const AgentConfigManager = require('./modules/utils/agentConfigManager');
-@@ -1290,7 +915,37 @@ if (!gotTheLock) {
+@@ -1290,7 +1046,66 @@ if (!gotTheLock) {
          const coreHistoryWriter = createCoreHistoryWriter({
              command: (name, body) => chatCoreHost.command(name, body),
          });
@@ -967,13 +1188,42 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..b79821984f987487815f54b14a991348
 +        if (foldHost) {
 +            if (foldHost.registerFile) fileManager.setSnapshotReceiver(foldHost.registerFile);
 +            if (foldHost.pilotTopics) attachmentReferenceIndex.bindFold(USER_DATA_DIR,foldHost);
++            if (foldHost.desktopMode && foldHost.pilotTopics && foldHost.pilotTopics().length === 0) {
++                const existingAgents = (await fs.readdir(AGENT_DIR, { withFileTypes: true }).catch(() => []))
++                    .filter(d => d.isDirectory());
++                if (existingAgents.length === 0) {
++                    const now = Date.now();
++                    const defaultAgentId = `_Agent_Assistant_${now}`;
++                    const defaultTopic = { id: 'default', name: '主要对话', createdAt: now };
++                    const defaultPrompt = '你是运行在 Threadfold 桌面端的 AI 助手，回答自然简洁，需要时可主动调用读网页(web_fetch)、联网搜索(web_search)、读本地笔记(read_note)、记忆检索(memory_search)、计算器(calculator)与当前时间(current_time)工具。';
++                    await fs.mkdir(path.join(AGENT_DIR, defaultAgentId), { recursive: true });
++                    await foldHost.reserveCreation(defaultAgentId, defaultTopic.id, defaultTopic.createdAt);
++                    await agentConfigManager.writeAgentConfig(defaultAgentId, {
++                        name: 'Pi 助手',
++                        model: 'aistudio/gemini-helium',
++                        systemPrompt: defaultPrompt,
++                        originalSystemPrompt: defaultPrompt,
++                        promptMode: 'original',
++                        temperature: 0.6,
++                        contextTokenLimit: 32768,
++                        maxOutputTokens: 8192,
++                        streamOutput: true,
++                        stripRegexes: [],
++                        topics: [defaultTopic],
++                        disableCustomColors: true,
++                        useThemeColorsInChat: true,
++                    });
++                    await fs.mkdir(path.join(USER_DATA_DIR, defaultAgentId, 'topics', defaultTopic.id), { recursive: true });
++                    await foldHost.enroll(defaultAgentId, defaultTopic.id);
++                }
++            }
 +        }
          historyMutationQueue = new HistoryMutationQueue({
 +            foldHost,
              userDataDir: USER_DATA_DIR,
              onActivity: activity => {
                  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('topic-activity-changed', activity);
-@@ -1315,35 +970,29 @@ if (!gotTheLock) {
+@@ -1315,35 +1130,29 @@ if (!gotTheLock) {
              userDataDir: USER_DATA_DIR,
          });
          chatCoreHost = require('./modules/services/chatCoreHost').createChatCoreHost({
@@ -1014,7 +1264,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..b79821984f987487815f54b14a991348
          // 删辅助对话的子话题（单独删、随父话题删、随归档清除）之前，先让核心丢掉它的事务。
          require('./modules/ipc/sideChatHandlers').useChatCore(() => chatCoreHost);
          // 单聊与群聊的投递（窗口、来信、派工、桌宠）一律交给聊天核心。
-@@ -1351,11 +1000,6 @@ if (!gotTheLock) {
+@@ -1351,11 +1160,6 @@ if (!gotTheLock) {
          topicSubmission = createTopicSubmission({ getChatCore: () => chatCoreHost });
          // 旧版本留在 TopicMessageQueue/pending.json 里的排队（单聊与群聊）交给聊天核心，接收成功的才从日志去掉；
          // 核心按消息标识认，重复交不会多出一份。没交成的留在日志里，下次启动再交。
@@ -1026,7 +1276,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..b79821984f987487815f54b14a991348
          const { createTopicSponsorDelivery } = require('./modules/services/topicSponsorDelivery');
          const topicDelivery = createTopicSponsorDelivery({
              submission: topicSubmission,
-@@ -1374,16 +1018,26 @@ if (!gotTheLock) {
+@@ -1374,16 +1178,26 @@ if (!gotTheLock) {
              logger: console
          });
  
@@ -1046,7 +1296,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..b79821984f987487815f54b14a991348
 +            const { installPilotFinish } = await import('./modules/fold/native/finish.mjs');
 +            await installPilotFinish({ host: foldHost, dataRoot: APP_DATA_ROOT_IN_PROJECT,
 +                agentConfigManager, recorder, viewing: chatReplyFinish.finish.viewing,
-+                titleEnabled: !foldHost.productMode && process.env.VCPCHAT_FOLD_TITLE === '1',
++                titleEnabled: Boolean(foldHost.desktopMode) || (!foldHost.productMode && process.env.VCPCHAT_FOLD_TITLE === '1'),
 +                send(channel, payload) {
 +                    const wc = mainWindow?.webContents;
 +                    if (wc && !wc.isDestroyed()) wc.send(channel, payload);
@@ -1056,7 +1306,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..b79821984f987487815f54b14a991348
          const archiveGroupDir = path.join(APP_DATA_ROOT_IN_PROJECT, 'AgentGroups');
          const archiveSingleInstance = !process.argv.includes('--allow-multiple-instances');
          // A verified child holds the root's native CDS lock; a disabled setting does not.
-@@ -1392,14 +1046,14 @@ if (!gotTheLock) {
+@@ -1392,14 +1206,14 @@ if (!gotTheLock) {
          const archiveHost = createTopicArchiveHost({ agentDir: AGENT_DIR, groupDir: archiveGroupDir,
              historyQueue: historyMutationQueue, agentConfigManager,
              admission: createTopicIdleGate({ getChatCore: () => chatCoreHost }),
@@ -1073,7 +1323,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..b79821984f987487815f54b14a991348
          // 启动放在后台，数据库恢复不拖住窗口；停着、重启、起不来的现状经 chatCoreHost 告诉窗口。
          {
              const cdsSettings = await appSettingsManager.readSettings().catch(error => {
-@@ -1414,13 +1068,15 @@ if (!gotTheLock) {
+@@ -1414,13 +1228,15 @@ if (!gotTheLock) {
                  } catch (error) { console.error('[TopicArchive] Could not scan pending operations:', error); }
              };
              chatDataService = new ChatDataServiceFacade({
@@ -1090,7 +1340,31 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..b79821984f987487815f54b14a991348
              chatDataService.lifecycle.on('ready', () => {
                  topicArchiveStartup = topicArchiveStartup.then(recoverArchives);
              });
-@@ -1467,28 +1123,16 @@ if (!gotTheLock) {
+@@ -1432,7 +1248,22 @@ if (!gotTheLock) {
+         appSettingsManager.startAutoBackup(USER_DATA_DIR); // Start auto backup
+         agentConfigManager.startCleanupTimer(); // Start agent config cleanup
+ 
+-        settingsHandlers.initialize({ SETTINGS_FILE, USER_AVATAR_FILE, AGENT_DIR, settingsManager: appSettingsManager, agentConfigManager, mainWindow, getMainWindow: () => mainWindow }); // Initialize settings handlers
++        settingsHandlers.initialize({
++            SETTINGS_FILE,
++            USER_AVATAR_FILE,
++            AGENT_DIR,
++            settingsManager: appSettingsManager,
++            agentConfigManager,
++            mainWindow,
++            getMainWindow: () => mainWindow,
++            getFoldKeyStore: () => foldHost?.keyStore,
++            onCredentialsUpdated: async () => {
++                await fetchAndCacheModels();
++                if (mainWindow && !mainWindow.isDestroyed()) {
++                    mainWindow.webContents.send('models-updated', cachedModels);
++                }
++            },
++        }); // Initialize settings handlers
+         for (const channel of ['jev:get-status', 'jev:decide']) {
+             ipcMain.removeHandler(channel);
+         }
+@@ -1467,34 +1298,22 @@ if (!gotTheLock) {
                  };
              }
          });
@@ -1123,7 +1397,28 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..b79821984f987487815f54b14a991348
              const { vcpServerEndpoint } = require('./modules/utils/vcpServerRoutes');
              console.log('[Main] fetchAndCacheModels called');
              try {
-@@ -1523,7 +1167,7 @@ if (!gotTheLock) {
+                 const settings = await appSettingsManager.readSettings();
+                 const vcpServerUrl = settings.vcpServerUrl;
+-                const vcpApiKey = settings.vcpApiKey; // Get the API key
++                const vcpApiKey = (await foldHost?.keyStore?.loadForServerUrl(vcpServerUrl)) || settings.vcpApiKey;
+ 
+                 if (!vcpServerUrl) {
+                     console.warn('[Main] VCP Server URL is not configured. Cannot fetch models.');
+@@ -1504,11 +1323,8 @@ if (!gotTheLock) {
+                 const modelsUrl = vcpServerEndpoint(vcpServerUrl, 'models');
+ 
+                 console.log(`[Main] Fetching models from: ${modelsUrl}`);
+-                const response = await fetch(modelsUrl, {
+-                    headers: {
+-                        'Authorization': `Bearer ${vcpApiKey}` // Add the Authorization header
+-                    }
+-                });
++                const headers = vcpApiKey ? { 'Authorization': `Bearer ${vcpApiKey}` } : {};
++                const response = await fetch(modelsUrl, { headers });
+                 if (!response.ok) {
+                     throw new Error(`HTTP error! status: ${response.status}`);
+                 }
+@@ -1523,7 +1339,7 @@ if (!gotTheLock) {
  
          // Create the native window first, but load the renderer only after IPC registration.
          createWindow({ deferLoad: true });
@@ -1132,7 +1427,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..b79821984f987487815f54b14a991348
          reportLauncherProgress('window-created', 0.38, '主窗口骨架已创建');
          // --- Application Menu ---
          const isMac = process.platform === 'darwin';
-@@ -1723,17 +1367,11 @@ if (!gotTheLock) {
+@@ -1723,17 +1539,11 @@ if (!gotTheLock) {
  
  
          // Group Chat IPC Handlers are now in modules/ipc/groupChatHandlers.js
@@ -1150,7 +1445,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..b79821984f987487815f54b14a991348
          // Git 也进领域表，但登记时就激活：模块只有 execFile 调用，没什么可省的，
          // 而状态面板首帧就会读工作区列表；仓库监听仍然等到第一个窗口订阅才开始
          domainActivator.register('git', {
-@@ -1755,12 +1393,6 @@ if (!gotTheLock) {
+@@ -1755,12 +1565,6 @@ if (!gotTheLock) {
              dispose: mod => mod.disposeAll(),
          });
          // 助手的长期心情（Agents/<id>/mood.json）：聊天请求经 chatHandlers 喂进来，变化广播给所有窗口（侧栏立绘和其他显示助手形象的界面）
@@ -1163,7 +1458,21 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..b79821984f987487815f54b14a991348
          domainActivator.register('modelTrajectory', {
              allowSender: sidePaneGuard('modelTrajectory'),
              channels: channelsForDomain(preloadApis, 'modelTrajectory'),
-@@ -1792,14 +1424,27 @@ if (!gotTheLock) {
+@@ -1778,28 +1582,33 @@ if (!gotTheLock) {
+             eager: true,
+         });
+ 
+-        translatorHandlers.initialize({
+-            mainWindow,
+-            openChildWindows,
+-            projectRoot: PROJECT_ROOT,
+-            APP_DATA_ROOT_IN_PROJECT,
+-            SETTINGS_FILE
+-        });
+-
+         // open-rag-observer-window handler is registered once above and reuses openRagObserverWindow()
+ 
+         windowHandlers.initialize(mainWindow, openChildWindows, {
              getMainWindow: () => mainWindow,
              settingsManager: appSettingsManager,
              projectRoot: PROJECT_ROOT,
@@ -1194,7 +1503,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..b79821984f987487815f54b14a991348
  
          // ⚠️ agentHandlers 必须在 assistantHandlers 之前初始化
          // 因为 assistantHandlers 依赖 getAgentConfigById 函数，该函数需要 AGENT_DIR_CACHE 已被初始化
-@@ -1808,15 +1453,14 @@ if (!gotTheLock) {
+@@ -1808,15 +1617,14 @@ if (!gotTheLock) {
              USER_DATA_DIR,
              SETTINGS_FILE,
              USER_AVATAR_FILE,
@@ -1213,7 +1522,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..b79821984f987487815f54b14a991348
          reportLauncherProgress('assistant-ready', 0.56, '小助手已经醒来');
          fileDialogHandlers.initialize(mainWindow, {
              USER_DATA_DIR,
-@@ -1826,9 +1470,9 @@ if (!gotTheLock) {
+@@ -1826,9 +1634,9 @@ if (!gotTheLock) {
              historyMutationQueue,
              // 附件编辑要找的在途消息：单聊与群聊的都在聊天核心里
              topicAdmission: createQueuedMessageSource({ core: coreHistoryWriter }),
@@ -1226,7 +1535,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..b79821984f987487815f54b14a991348
              openChildWindows,
              getMainWindow: () => mainWindow,
              getHistoryMutationQueue: () => historyMutationQueue,
-@@ -1837,44 +1481,21 @@ if (!gotTheLock) {
+@@ -1837,44 +1645,21 @@ if (!gotTheLock) {
              settingsManager: appSettingsManager,
              agentConfigManager,
          });
@@ -1274,7 +1583,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..b79821984f987487815f54b14a991348
          require('./modules/ipc/topicLibraryHandlers').initializeTopicLibrary({
              getMainWindow: () => mainWindow, agentDir: AGENT_DIR, groupDir: path.join(APP_DATA_ROOT_IN_PROJECT, 'AgentGroups'),
              userAvatarFile: USER_AVATAR_FILE, openChildWindows,
-@@ -1912,48 +1533,23 @@ if (!gotTheLock) {
+@@ -1912,48 +1697,23 @@ if (!gotTheLock) {
              }
          });
  
@@ -1330,7 +1639,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..b79821984f987487815f54b14a991348
          });
          [
              'embedded-vchat-app:create',
-@@ -2045,6 +1641,7 @@ if (!gotTheLock) {
+@@ -2045,6 +1805,7 @@ if (!gotTheLock) {
          ipcMain.on('lifecycle:renderer-ready', event => {
              if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) return;
              if (launchMarks.mark('renderer-ready')) stabilityLog.note('launch', launchMarks.summary());
@@ -1338,7 +1647,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..b79821984f987487815f54b14a991348
              // 兜底：即使启动耗时超过 20s 轮询死线或窗口处于后台不可见，收到就绪信号仍确保拉起分布式服务器
              setImmediate(() => {
                  void startDistributedServerAfterRenderer();
-@@ -2087,16 +1684,15 @@ if (!gotTheLock) {
+@@ -2087,16 +1848,15 @@ if (!gotTheLock) {
              mainWindow,
              openChildWindows
          });
@@ -1357,7 +1666,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..b79821984f987487815f54b14a991348
              workspace: () => ({
                  workspaces: workspaceHandlers.workspaceService.list(),
                  activeWorkspaceId: workspaceHandlers.getActiveWorkspaceId(),
-@@ -2105,13 +1701,11 @@ if (!gotTheLock) {
+@@ -2105,13 +1865,11 @@ if (!gotTheLock) {
              rules: () => tavernHandlers.readStore(),
          });
          tavernHandlers.initialize({ APP_DATA_ROOT_IN_PROJECT });
@@ -1373,7 +1682,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..b79821984f987487815f54b14a991348
              mainWindow,
              projectRoot: PROJECT_ROOT,
              appDataRoot: APP_DATA_ROOT_IN_PROJECT,
-@@ -2124,6 +1718,7 @@ if (!gotTheLock) {
+@@ -2124,6 +1882,7 @@ if (!gotTheLock) {
          });
  
          ipcMain.on('minimize-to-tray', () => {
@@ -1381,7 +1690,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..b79821984f987487815f54b14a991348
              if (mainWindow) {
                  mainWindow.hide();
              }
-@@ -2146,16 +1741,10 @@ if (!gotTheLock) {
+@@ -2146,16 +1905,10 @@ if (!gotTheLock) {
              }
          });
  
@@ -1399,7 +1708,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..b79821984f987487815f54b14a991348
  
          // 移除全局 Command+Q 快捷键，改用标准的应用程序菜单
  
-@@ -2183,14 +1772,6 @@ if (!gotTheLock) {
+@@ -2183,14 +1936,6 @@ if (!gotTheLock) {
  
          // --- 自动打开桌面窗口 ---
          // 当使用 --desktop-only 参数启动时，在所有 IPC 初始化完成后自动打开桌面窗口
@@ -1414,7 +1723,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..b79821984f987487815f54b14a991348
      });
  
      // --- Python Execution IPC Handler ---
-@@ -2233,6 +1814,9 @@ if (!gotTheLock) {
+@@ -2233,6 +1978,9 @@ if (!gotTheLock) {
      });
  
      app.on('window-all-closed', () => {
@@ -1424,7 +1733,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..b79821984f987487815f54b14a991348
          if (process.platform !== 'darwin') {
              app.quit();
          }
-@@ -2258,6 +1842,31 @@ if (!gotTheLock) {
+@@ -2258,6 +2006,31 @@ if (!gotTheLock) {
              return;
          }
  
@@ -1456,7 +1765,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..b79821984f987487815f54b14a991348
          // 优化：立即隐藏所有窗口提供即时反馈，因为主进程清理（如音频引擎、分布式服务器）可能耗时数秒
          BrowserWindow.getAllWindows().forEach(w => {
              if (!w.isDestroyed()) w.hide();
-@@ -2287,16 +1896,12 @@ if (!gotTheLock) {
+@@ -2287,16 +2060,12 @@ if (!gotTheLock) {
  
          // 1. 停止所有底层监听器
          console.log('[Main] App is quitting. Stopping all listeners...');
@@ -1474,7 +1783,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..b79821984f987487815f54b14a991348
  
          // 4. 关闭WebSocket连接
          if (vcpLogWebSocket) {
-@@ -2309,7 +1914,6 @@ if (!gotTheLock) {
+@@ -2309,7 +2078,6 @@ if (!gotTheLock) {
          // 5. Distributed server cleanup is handled in before-quit.
  
          // 6. Stop the dice server & synchronously clean temporary attachment edit sessions
@@ -1482,7 +1791,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..b79821984f987487815f54b14a991348
          fileDialogHandlers.disposeAttachmentEditSessionsSync?.();
  
          // 7. Audio engine cleanup is handled in before-quit.
-@@ -2384,7 +1988,6 @@ if (!gotTheLock) {
+@@ -2384,7 +2152,6 @@ if (!gotTheLock) {
              console.log('VCPLog 收到消息:', event.data);
              try {
                  const data = JSON.parse(event.data.toString());
@@ -1490,7 +1799,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..b79821984f987487815f54b14a991348
                  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('vcp-log-message', data);
              } catch (e) {
                  console.error('VCPLog 解析消息失败:', e);
-@@ -2441,7 +2044,6 @@ if (!gotTheLock) {
+@@ -2441,7 +2208,6 @@ if (!gotTheLock) {
          if (vcpLogWebSocket && vcpLogWebSocket.readyState === 1) { // 1 is WebSocket.OPEN
              console.log('VCPLog 发送消息:', data);
              vcpLogWebSocket.send(JSON.stringify(data));
@@ -1747,7 +2056,7 @@ index de66af788dd438fd2bf275b0b047f5de499e3a8f..af7792856a07423a3320468f0300bbec
              await hostHooks.emitAsync('agent:removed', agentId);
              const portraitFiles = (await fs.readdir(agentDir).catch(() => []))
 diff --git a/modules/ipc/chatHandlers.js b/modules/ipc/chatHandlers.js
-index 695c9d8b1ac546bee164968ff61498863d2cd03b..6e57d82c881833e74e47843a77c6d655443963e8 100644
+index 695c9d8b1ac546bee164968ff61498863d2cd03b..079cb94855b4c53a5cf95d22a4c67721008d4dbd 100644
 --- a/modules/ipc/chatHandlers.js
 +++ b/modules/ipc/chatHandlers.js
 @@ -7,7 +7,7 @@ const {
@@ -1826,7 +2135,19 @@ index 695c9d8b1ac546bee164968ff61498863d2cd03b..6e57d82c881833e74e47843a77c6d655
          const isSafeSegment = value => typeof value === 'string'
              && value.trim().length > 0
              && value !== '.'
-@@ -513,12 +517,14 @@ function initialize(mainWindow, context) {
+@@ -451,9 +455,10 @@ function initialize(mainWindow, context) {
+             if (await fs.pathExists(settingsPath)) {
+                 settings = await fs.readJson(settingsPath);
+             }
++            const resolvedApiKey = (await historyMutationQueue?.foldHost?.keyStore?.loadForServerUrl(settings.vcpServerUrl)) || settings.vcpApiKey;
+             const globalVcpSettings = {
+                 vcpUrl: settings.vcpServerUrl,
+-                vcpApiKey: settings.vcpApiKey,
++                vcpApiKey: resolvedApiKey,
+                 userName: settings.userName || '用户',
+                 topicSummaryModel: settings.topicSummaryModel
+             };
+@@ -513,12 +518,14 @@ function initialize(mainWindow, context) {
      ipcMain.handle('get-turn-marks', (_event, scope) => bookmarks.read(scope));
      ipcMain.handle('set-turn-mark', (_event, scope, messageId, color) => bookmarks.set(scope, messageId, color));
      ipcMain.handle('get-topic-outline', async (_event, ownerId, topicId, mode) => {
@@ -1841,7 +2162,7 @@ index 695c9d8b1ac546bee164968ff61498863d2cd03b..6e57d82c881833e74e47843a77c6d655
          if (!topicId) return { error: `获取Agent ${agentId} 聊天历史失败: topicId 未提供。` };
          try {
              return await historyMutationQueue.readCached(
-@@ -547,6 +553,13 @@ function initialize(mainWindow, context) {
+@@ -547,6 +554,13 @@ function initialize(mainWindow, context) {
          try {
              // 队列把这份目标化成核心的 history 命令：先核对基线，再带上此刻读到的版本；
              // 基线对不上或核心报冲突时返回 HISTORY_CONFLICT。
@@ -1855,7 +2176,7 @@ index 695c9d8b1ac546bee164968ff61498863d2cd03b..6e57d82c881833e74e47843a77c6d655
              await historyMutationQueue.replace(
                  { itemId: agentId, itemType: 'agent', topicId }, history,
                  { requireExisting: true, expectedHistory: options?.expectedHistory });
-@@ -598,6 +611,8 @@ function initialize(mainWindow, context) {
+@@ -598,6 +612,8 @@ function initialize(mainWindow, context) {
  
      ipcMain.handle('create-new-topic-for-agent', async (event, agentId, topicName, isBranch = false) => {
          try {
@@ -1864,7 +2185,7 @@ index 695c9d8b1ac546bee164968ff61498863d2cd03b..6e57d82c881833e74e47843a77c6d655
              const newTopicId = `topic_${Date.now()}`;
              const timestamp = Date.now();
  
-@@ -608,6 +623,7 @@ function initialize(mainWindow, context) {
+@@ -608,6 +624,7 @@ function initialize(mainWindow, context) {
                      return { error: `配置文件已损坏: 'topics' 字段不是一个数组。` };
                  }
                  const existingTopics = currentConfig.topics || [];
@@ -1872,7 +2193,7 @@ index 695c9d8b1ac546bee164968ff61498863d2cd03b..6e57d82c881833e74e47843a77c6d655
  
                  const newTopic = {
                      id: newTopicId,
-@@ -617,16 +633,18 @@ function initialize(mainWindow, context) {
+@@ -617,16 +634,18 @@ function initialize(mainWindow, context) {
                      creatorSource: "ui"
                  };
  
@@ -1892,7 +2213,7 @@ index 695c9d8b1ac546bee164968ff61498863d2cd03b..6e57d82c881833e74e47843a77c6d655
                  return { success: true, topicId: newTopicId, topicName: newTopic.name, topics: updatedConfig.topics };
              } else {
                  console.error(`AgentConfigManager not available, cannot safely create topic for agent ${agentId}`);
-@@ -639,6 +657,7 @@ function initialize(mainWindow, context) {
+@@ -639,6 +658,7 @@ function initialize(mainWindow, context) {
      });
  
      ipcMain.handle('delete-topic', async (event, agentId, topicIdToDelete) => {
@@ -1900,7 +2221,7 @@ index 695c9d8b1ac546bee164968ff61498863d2cd03b..6e57d82c881833e74e47843a77c6d655
          try {
              if (agentConfigManager) {
                  // 先读取当前配置进行验证
-@@ -1058,6 +1077,7 @@ function initialize(mainWindow, context) {
+@@ -1058,6 +1078,7 @@ function initialize(mainWindow, context) {
          }
      });
      ipcMain.handle('get-original-message-content', async (event, itemId, itemType, topicId, messageId) => {
@@ -1908,6 +2229,170 @@ index 695c9d8b1ac546bee164968ff61498863d2cd03b..6e57d82c881833e74e47843a77c6d655
          if (!itemId || !itemType || !topicId || !messageId) {
              return { success: false, error: '无效的参数' };
          }
+diff --git a/modules/ipc/settingsHandlers.js b/modules/ipc/settingsHandlers.js
+index 984f52579906e1ee14067e6c0e1ad8275bc940f5..2d841aca7f516db5754447341e17b076a434b03f 100644
+--- a/modules/ipc/settingsHandlers.js
++++ b/modules/ipc/settingsHandlers.js
+@@ -21,7 +21,7 @@ function getLiveMainWindow(resolveMainWindow) {
+ }
+ 
+ function initialize(paths) {
+-    const { SETTINGS_FILE, USER_AVATAR_FILE, AGENT_DIR, settingsManager, agentConfigManager, mainWindow, getMainWindow } = paths;
++    const { SETTINGS_FILE, USER_AVATAR_FILE, AGENT_DIR, settingsManager, agentConfigManager, mainWindow, getMainWindow, getFoldKeyStore, onCredentialsUpdated } = paths;
+     const resolveMainWindow = () => (typeof getMainWindow === 'function' ? getMainWindow() : mainWindow);
+     let mainRendererSavingDepth = 0;
+     settingsManager?.startExternalWatcher?.();
+@@ -45,82 +45,6 @@ function initialize(paths) {
+     const APP_DATA_DIR = path.dirname(SETTINGS_FILE);
+     const LEGACY_USER_AVATAR_FILE = path.join(APP_DATA_DIR, 'user_avatar.png');
+     const WEBINDEX_MODEL_FILE = path.join(APP_DATA_DIR, 'webindexmodel.json');
+-    const TRANSLATOR_SETTING_FILE = path.join(APP_DATA_DIR, 'translatorsetting.json');
+-
+-    // Translator Settings Management
+-    ipcMain.handle('load-translator-settings', async () => {
+-        const defaultTranslatorSettings = {
+-            models: {
+-                fast: 'gemini-3.1-flash-lite-preview',
+-                balanced: 'gemini-3-flash-preview',
+-                quality: 'gemini-3.1-pro'
+-            },
+-            stream: false
+-        };
+-
+-        try {
+-            if (!await fs.pathExists(TRANSLATOR_SETTING_FILE)) {
+-                return {
+-                    success: true,
+-                    exists: false,
+-                    path: TRANSLATOR_SETTING_FILE,
+-                    settings: defaultTranslatorSettings
+-                };
+-            }
+-
+-            const savedSettings = await fs.readJson(TRANSLATOR_SETTING_FILE);
+-            const mergedSettings = {
+-                ...defaultTranslatorSettings,
+-                ...savedSettings,
+-                models: {
+-                    ...defaultTranslatorSettings.models,
+-                    ...(savedSettings?.models || {})
+-                },
+-                stream: Boolean(savedSettings?.stream)
+-            };
+-
+-            return {
+-                success: true,
+-                exists: true,
+-                path: TRANSLATOR_SETTING_FILE,
+-                settings: mergedSettings
+-            };
+-        } catch (error) {
+-            console.error('读取 translatorsetting.json 失败:', error);
+-            return {
+-                success: false,
+-                error: error.message,
+-                path: TRANSLATOR_SETTING_FILE,
+-                settings: defaultTranslatorSettings
+-            };
+-        }
+-    });
+-
+-    ipcMain.handle('save-translator-settings', async (event, settings) => {
+-        try {
+-            const normalizedSettings = {
+-                models: {
+-                    fast: String(settings?.models?.fast || 'gemini-3.1-flash-lite-preview').trim(),
+-                    balanced: String(settings?.models?.balanced || 'gemini-3-flash-preview').trim(),
+-                    quality: String(settings?.models?.quality || 'gemini-3.1-pro').trim()
+-                },
+-                stream: Boolean(settings?.stream),
+-                updatedAt: new Date().toISOString()
+-            };
+-
+-            await fs.ensureDir(APP_DATA_DIR);
+-            await fs.writeJson(TRANSLATOR_SETTING_FILE, normalizedSettings, { spaces: 2 });
+-
+-            return {
+-                success: true,
+-                path: TRANSLATOR_SETTING_FILE,
+-                settings: normalizedSettings
+-            };
+-        } catch (error) {
+-            console.error('保存 translatorsetting.json 失败:', error);
+-            return { success: false, error: error.message, path: TRANSLATOR_SETTING_FILE };
+-        }
+-    });
+ 
+     // Settings Management
+     ipcMain.handle('load-settings', async () => {
+@@ -142,6 +66,12 @@ function initialize(paths) {
+             }
+             
+             settings.__vcpSettingsRevision = durableRevision;
++            const foldKeyStore = getFoldKeyStore?.();
++            if (foldKeyStore) {
++                const masked = await foldKeyStore.maskSettingsForRenderer(settings);
++                settings.vcpApiKey = masked.vcpApiKey;
++                settings.vcpToolKey = masked.vcpToolKey;
++            }
+             return settings;
+         } catch (error) {
+             console.error('加载设置失败:', error);
+@@ -185,6 +115,35 @@ function initialize(paths) {
+             }
+ 
+             const win = resolveMainWindow();
++            const foldKeyStore = getFoldKeyStore?.();
++            let effectiveOps = ops;
++            let effectiveSettingsToSave = settingsToSave;
++            let credentialsTouched = false;
++            if (foldKeyStore) {
++                const currentSettings = await settingsManager.readSettings();
++                if (Array.isArray(ops)) {
++                    const urlOp = ops.find(op => op?.path?.[0] === 'vcpServerUrl');
++                    const targetUrl = urlOp ? String(urlOp.value ?? '').trim() : (currentSettings.vcpServerUrl || '');
++                    if (urlOp) credentialsTouched = true;
++                    effectiveOps = [];
++                    for (const op of ops) {
++                        const topKey = op?.path?.[0];
++                        if (topKey === 'vcpApiKey') {
++                            credentialsTouched = true;
++                            await foldKeyStore.interceptSettingsSave({ vcpServerUrl: targetUrl, vcpApiKey: op.value }, currentSettings);
++                            effectiveOps.push({ ...op, value: '' });
++                        } else if (topKey === 'vcpToolKey') {
++                            await foldKeyStore.interceptSettingsSave({ vcpServerUrl: targetUrl, vcpToolKey: op.value }, currentSettings);
++                            effectiveOps.push({ ...op, value: '' });
++                        } else {
++                            effectiveOps.push(op);
++                        }
++                    }
++                } else {
++                    if ('vcpServerUrl' in settingsToSave || 'vcpApiKey' in settingsToSave) credentialsTouched = true;
++                    effectiveSettingsToSave = await foldKeyStore.interceptSettingsSave(settingsToSave, currentSettings);
++                }
++            }
+             // 仅对携带 expectedRevision 的 CAS 保存（如设置表单 / typed 字段）抑制回声；
+             // 主窗口内未带 expectedRevision 的旁路写入（如外观工作台、侧栏拖拽、主题切换等）
+             // 仍需向渲染进程同步最新 revision，防止后续保存持有过期版本号触发 SETTINGS_CONFLICT。
+@@ -194,10 +153,17 @@ function initialize(paths) {
+             if (isTrackedMainRendererSave) mainRendererSavingDepth += 1;
+             let result;
+             try {
+-                result = await settingsManager.updateSettings(ops ? { __vcpSettingsOps: ops } : settingsToSave, { expectedRevision, operationId });
++                result = await settingsManager.updateSettings(effectiveOps ? { __vcpSettingsOps: effectiveOps } : effectiveSettingsToSave, { expectedRevision, operationId });
+             } finally {
+                 if (isTrackedMainRendererSave) mainRendererSavingDepth = Math.max(0, mainRendererSavingDepth - 1);
+             }
++            if (foldKeyStore && result?.settings) {
++                const masked = await foldKeyStore.maskSettingsForRenderer(result.settings);
++                result = { ...result, settings: { ...result.settings, vcpApiKey: masked.vcpApiKey, vcpToolKey: masked.vcpToolKey } };
++            }
++            if (credentialsTouched && result?.success !== false) {
++                void Promise.resolve(onCredentialsUpdated?.()).catch(() => {});
++            }
+             return result;
+         } catch (error) {
+             console.error('保存设置失败:', error);
 diff --git a/modules/ipc/sideChatHandlers.js b/modules/ipc/sideChatHandlers.js
 index ac51e205aa08a3c575cb1fd79bc85c083cedd283..d400664b5d02bf87f4743aaa7de268c8314a28f8 100644
 --- a/modules/ipc/sideChatHandlers.js
@@ -1938,7 +2423,7 @@ index 896f16c8586f90584b2c16ad68e471b1a8dbae7a..529239b8fa621eaed98985e386b09531
          if (kind === 'classification') return result.config;
          const payload = { itemType, itemId, kind };
 diff --git a/modules/ipc/windowHandlers.js b/modules/ipc/windowHandlers.js
-index 29c4134b65c47a08df20c5c55821162df2818b15..776f0b3d17a6e29dd3919a8d5333cdebc58ec769 100644
+index 29c4134b65c47a08df20c5c55821162df2818b15..c8fbb2e6687682503f8315d4fb0b8798b12c8424 100644
 --- a/modules/ipc/windowHandlers.js
 +++ b/modules/ipc/windowHandlers.js
 @@ -64,11 +64,10 @@ function initialize(mainWindow, openChildWindows, options = {}) {
@@ -1971,7 +2456,7 @@ index 29c4134b65c47a08df20c5c55821162df2818b15..776f0b3d17a6e29dd3919a8d5333cdeb
                      // 桌面窗口不存在时，正常退出
                      quitFromMainWindow();
                  }
-@@ -370,127 +363,6 @@ function initialize(mainWindow, openChildWindows, options = {}) {
+@@ -370,183 +363,6 @@ function initialize(mainWindow, openChildWindows, options = {}) {
          });
      });
  
@@ -2096,9 +2581,65 @@ index 29c4134b65c47a08df20c5c55821162df2818b15..776f0b3d17a6e29dd3919a8d5333cdeb
 -        });
 -    });
 -
-     ipcMain.on('open-log-window', (_event) => {
-         if (logWindowInstance && !logWindowInstance.isDestroyed()) {
-             if (!logWindowInstance.isVisible()) {
+-    ipcMain.on('open-log-window', (_event) => {
+-        if (logWindowInstance && !logWindowInstance.isDestroyed()) {
+-            if (!logWindowInstance.isVisible()) {
+-                logWindowInstance.show();
+-            }
+-            logWindowInstance.focus();
+-            return;
+-        }
+-
+-        const logWindow = new BrowserWindow({
+-            width: 450,
+-            height: 820,
+-            minWidth: 450,
+-            minHeight: 560,
+-            title: 'VCP日志中心',
+-            modal: false,
+-            frame: false,
+-            ...(process.platform === 'darwin' ? {} : { titleBarStyle: 'hidden' }),
+-            webPreferences: {
+-                preload: resolveAppPreload(app.getAppPath(), PRELOAD_ROLES.UTILITY),
+-                sandbox: false, // preloads/* 需要 require 本地模块，见 preloads/README.md
+-                contextIsolation: true,
+-                nodeIntegration: false,
+-            },
+-            icon: path.join(__dirname, '../../assets/icon.png'),
+-            show: false,
+-        });
+-
+-        logWindowInstance = logWindow;
+-        logWindow.setMenu(null);
+-
+-        const url = `file://${path.join(__dirname, '../../Logmodules/log.html')}`;
+-        logWindow.loadURL(url);
+-
+-        logWindow.once('ready-to-show', () => {
+-            logWindow.show();
+-        });
+-
+-        openChildWindows.push(logWindow);
+-
+-        logWindow.on('close', (event) => {
+-            if (process.platform === 'darwin') {
+-                event.preventDefault();
+-                logWindow.hide();
+-            }
+-        });
+-
+-        logWindow.on('closed', () => {
+-            const index = openChildWindows.indexOf(logWindow);
+-            if (index > -1) {
+-                openChildWindows.splice(index, 1);
+-            }
+-            logWindowInstance = null;
+-        });
+-    });
+-
+     ipcMain.on('open-task-window', async (_event) => {
+         const windowService = require('../services/windowService');
+         const WINDOW_APP_IDS = require('../services/windowAppIds');
 diff --git a/modules/loom/VCPLoomManager.js b/modules/loom/VCPLoomManager.js
 index 0f25f022de1de9e68999c76b4c10d6eb716bbbf8..f893db5063951fd01bc9417bc1d1d7a8ec43c51d 100644
 --- a/modules/loom/VCPLoomManager.js
@@ -2419,6 +2960,90 @@ index 672cea9bdba054beebb95cbdfc28d44bc39005b0..e119d487f0354ea754adf0d02ff621de
      if (!isCoreDown(state)) return null;
      return {
          text: state.message || '聊天核心未运行，正在重新启动',
+diff --git a/modules/renderer/contentProcessor.js b/modules/renderer/contentProcessor.js
+index 078a537a695d73cb3f936eaac81fe59321dac2f5..d7a6408f27827696433598ff071d8f55dcb922a3 100644
+--- a/modules/renderer/contentProcessor.js
++++ b/modules/renderer/contentProcessor.js
+@@ -733,19 +733,23 @@ function processAllPreBlocksInContentDiv(contentDiv) {
+             const actualDailyNoteText = dailyNoteContentMatch ? dailyNoteContentMatch[1].trim() : "";
+             prettifySinglePreElement(preElement, 'dailynote', actualDailyNoteText);
+         }
+-        // Check for HTML code block
+-        else if (codeElement && (codeElement.classList.contains('language-html') || blockText.trim().startsWith('<!DOCTYPE html>') || blockText.trim().startsWith('<html'))) {
++        // Check for HTML or SVG code block
++        else if (codeElement && (codeElement.classList.contains('language-svg') || (trimmedBlockText.startsWith('<svg') && /<\/svg>\s*$/i.test(trimmedBlockText)))) {
++            setupHtmlPreview(preElement, blockText, { autoOpen: true, isSvg: true });
++        }
++        else if (codeElement && (codeElement.classList.contains('language-html') || trimmedBlockText.startsWith('<!DOCTYPE html>') || trimmedBlockText.startsWith('<html'))) {
+             setupHtmlPreview(preElement, blockText);
+         }
+     });
+ }
+ 
+ /**
+- * Sets up a play/return toggle for HTML code blocks.
++ * Sets up a play/return toggle for HTML/SVG code blocks.
+  * @param {HTMLElement} preElement - The pre element containing the code.
+- * @param {string} htmlContent - The raw HTML content.
++ * @param {string} htmlContent - The raw HTML/SVG content.
++ * @param {{ autoOpen?: boolean, isSvg?: boolean }} [options]
+  */
+-function setupHtmlPreview(preElement, htmlContent) {
++function setupHtmlPreview(preElement, htmlContent, options = {}) {
+     if (preElement.dataset.vcpHtmlPreview === "true" ||
+         preElement.dataset.vcpHtmlPreview === "blocked") return;
+     const ownerDocument = preElement.ownerDocument;
+@@ -783,8 +787,10 @@ function setupHtmlPreview(preElement, htmlContent) {
+     // Create the toggle button
+     const actionBtn = ownerDocument.createElement('button');
+     actionBtn.className = 'vcp-html-preview-toggle';
+-    actionBtn.innerHTML = '<span>▶️ 播放</span>';
+-    actionBtn.title = '在气泡内预览 HTML';
++    const playLabel = options.isSvg ? '<span>🖼️ 预览图形</span>' : '<span>▶️ 播放</span>';
++    const codeLabel = options.isSvg ? '<span>&lt;/&gt; 查看源码</span>' : '<span>🔙 返回</span>';
++    actionBtn.innerHTML = playLabel;
++    actionBtn.title = options.isSvg ? '在气泡内预览 SVG 图形' : '在气泡内预览 HTML';
+     actionBtn.dataset.vcpInteractive = 'true';
+     actionBtn.type = 'button';
+     actions.appendChild(actionBtn);
+@@ -830,7 +836,7 @@ function setupHtmlPreview(preElement, htmlContent) {
+             container.style.minHeight = currentHeight + 'px';
+ 
+             container.classList.add('preview-mode');
+-            actionBtn.innerHTML = '<span>🔙 返回</span>';
++            actionBtn.innerHTML = codeLabel;
+ 
+             if (!previewFrame) {
+                 previewFrame = ownerDocument.createElement('iframe');
+@@ -861,7 +867,7 @@ function setupHtmlPreview(preElement, htmlContent) {
+                                 min-height: 100px;
+                             }
+                             * { box-sizing: border-box; }
+-                            img { max-width: 100%; height: auto; }
++                            img, svg { max-width: 100%; height: auto; display: block; margin: 0 auto; }
+                         </style>
+                     </head>
+                     <body>
+@@ -919,7 +925,7 @@ function setupHtmlPreview(preElement, htmlContent) {
+         } else {
+             // 返回代码模式
+             container.classList.remove('preview-mode');
+-            actionBtn.innerHTML = '<span>▶️ 播放</span>';
++            actionBtn.innerHTML = playLabel;
+ 
+             // 🟢 先显示代码块
+             preElement.style.display = 'block';
+@@ -931,6 +937,10 @@ function setupHtmlPreview(preElement, htmlContent) {
+             container.style.minHeight = '';
+         }
+     });
++
++    if (options.autoOpen === true) {
++        actionBtn.click();
++    }
+ }
+ 
+ /**
 diff --git a/modules/renderer/domBuilder.js b/modules/renderer/domBuilder.js
 index abda7ef5d4bf4c7ffdbd142ae7f29b7c276f5bc2..3523ae7ad3e1b15ed4cc31edcb395c60a5ab8b6d 100644
 --- a/modules/renderer/domBuilder.js
@@ -2486,14 +3111,14 @@ index 375c7a68e35d44de70c06ee99ae471223ad7ed96..cc11fc4869f6e2f0d4fad4f618549573
          if (sender.getAttribute(MESSAGE_FLOOR_ATTR) === next) return false;
          sender.setAttribute(MESSAGE_FLOOR_ATTR, next);
 diff --git a/modules/renderer/hostedToolCallRendering.js b/modules/renderer/hostedToolCallRendering.js
-index 0e9b359ad90b521e0e36e2045ca679f3bb2623ab..b5a22f5f29a2d1932466407865aca0b4e1d34988 100644
+index 0e9b359ad90b521e0e36e2045ca679f3bb2623ab..d1083c55175568f3a1c8ed07ff438f5f89bf097d 100644
 --- a/modules/renderer/hostedToolCallRendering.js
 +++ b/modules/renderer/hostedToolCallRendering.js
-@@ -79,6 +79,22 @@ export function createHostedToolCallCard(document, calls) {
+@@ -79,6 +79,24 @@ export function createHostedToolCallCard(document, calls) {
          title.className = 'vcp-tool-name-highlight';
          title.textContent = label || '未命名';
          summary.append('函数调用 · ', title);
-+        if (['calculator','current_time','sample_lookup','fold_sample','vability','projectforge','rag_lookup','demo_write'].includes(call.function.name) && ['ok','failed','cancelled'].includes(call.foldStatus)) {
++        if (['calculator','current_time','sample_lookup','web_fetch','web_search','read_note','memory_search','fold_sample','vability','projectforge','rag_lookup','demo_write'].includes(call.function.name) && ['ok','failed','cancelled'].includes(call.foldStatus)) {
 +            const status = document.createElement('span');
 +            status.dataset.foldStatus = call.foldStatus;
 +            status.textContent = ' · ' + ({ok:'已完成',failed:'失败',cancelled:'已取消'})[call.foldStatus];
@@ -2505,6 +3130,8 @@ index 0e9b359ad90b521e0e36e2045ca679f3bb2623ab..b5a22f5f29a2d1932466407865aca0b4
 +            if (call.foldStatus === 'ok' && ['calculator','current_time','sample_lookup'].includes(call.function.name) &&
 +                (Number.isFinite(call.foldValue) || (typeof call.foldValue === 'string' && /^(?:DIVISION_BY_ZERO|OUT_OF_RANGE|[0-9TZ:.\-]{24})$/.test(call.foldValue)))) {
 +                payloadText += `\n结果: ${call.foldValue}`;
++            } else if (call.foldStatus === 'ok' && ['web_fetch','web_search','read_note','memory_search'].includes(call.function.name) && typeof call.foldValue === 'string' && call.foldValue) {
++                payloadText += `\n摘要: ${call.foldValue}`;
 +            } else if (call.foldStatus === 'ok' && Number.isInteger(call.foldValue) && call.foldValue >= 0 && call.foldValue <= 99) {
 +                payloadText += `\n查询结果: ${call.foldValue}`;
 +            }
@@ -2570,7 +3197,7 @@ index a68cd6127d01d634538834663d33f7a9ac27d143..638fead0d3962f3c184ef2f96dc13fab
          }
          if (stopping?.id === target.id) stopping.id = turn.id;
 diff --git a/modules/renderer/messageContextMenu.js b/modules/renderer/messageContextMenu.js
-index f5f9dcaacfcfe5544691adc1029f4277e65f8d8d..bff4aba2fefb7a0f742ac5ada09c2094417d3635 100644
+index f5f9dcaacfcfe5544691adc1029f4277e65f8d8d..cc2c4f7e5fede9553ac0c923b239006c7b7896c6 100644
 --- a/modules/renderer/messageContextMenu.js
 +++ b/modules/renderer/messageContextMenu.js
 @@ -338,7 +338,8 @@ function showContextMenu(event, messageItem, message) {
@@ -2616,6 +3243,107 @@ index f5f9dcaacfcfe5544691adc1029f4277e65f8d8d..bff4aba2fefb7a0f742ac5ada09c2094
          menu.appendChild(copyOption);
          const ownerCommands = ownerWindow?.VCPContributions?.commands;
          for (const command of ownerCommands?.list(entry => entry.id.startsWith('message-menu.') && entry.label) || []) {
+@@ -395,19 +413,6 @@ function showContextMenu(event, messageItem, message) {
+             menu.appendChild(pasteOption);
+         }
+ 
+-        if (currentSelectedItemVal.type === 'agent' || currentSelectedItemVal.type === 'group') {
+-            const createBranchOption = ownerDocument.createElement('div');
+-            createBranchOption.classList.add('context-menu-item');
+-            createBranchOption.innerHTML = `<i class="fas fa-code-branch"></i> 创建分支`;
+-            createBranchOption.onclick = () => {
+-                if (typeof mainRefs.handleCreateBranch === 'function') {
+-                     mainRefs.handleCreateBranch(message);
+-                }
+-                closeContextMenu();
+-            };
+-            menu.appendChild(createBranchOption);
+-        }
+-
+         if (currentSelectedItemVal.type === 'agent' && typeof ownerWindow?.openSideChatWithSelection === 'function') {
+             const sideChatOption = ownerDocument.createElement('div');
+             sideChatOption.classList.add('context-menu-item');
+@@ -425,80 +430,6 @@ function showContextMenu(event, messageItem, message) {
+             menu.appendChild(sideChatOption);
+         }
+ 
+-        const forwardOption = ownerDocument.createElement('div');
+-        forwardOption.classList.add('context-menu-item');
+-        forwardOption.innerHTML = `<i class="fas fa-share"></i> 转发消息`;
+-        forwardOption.onclick = () => {
+-            if (contextMenuDependencies.showForwardModal && typeof contextMenuDependencies.showForwardModal === 'function') {
+-                contextMenuDependencies.showForwardModal(message);
+-            }
+-            closeContextMenu();
+-        };
+-        menu.appendChild(forwardOption);
+-
+-        // Add "Read Aloud" option for assistant messages
+-        if (message.role === 'assistant') {
+-            const readAloudOption = ownerDocument.createElement('div');
+-            readAloudOption.classList.add('context-menu-item', 'context-menu-item-speak');
+-            readAloudOption.innerHTML = `<i class="fas fa-volume-up"></i> 朗读气泡`;
+-            readAloudOption.onclick = async () => {
+-                // **关键修复：在发送请求前，确保音频上下文已激活**
+-                if (typeof contextMenuDependencies.ensureAudioContext === 'function') {
+-                    contextMenuDependencies.ensureAudioContext();
+-                }
+-
+-                const agentId = message.agentId || currentSelectedItemVal.id;
+-                if (!agentId) {
+-                    uiHelper.showToastNotification("无法确定Agent身份，无法朗读。", "error");
+-                    closeContextMenu();
+-                    return;
+-                }
+-
+-                try {
+-                    const agentConfig = await electronAPI.getAgentConfig(agentId);
+-
+-                    // 检查是否获取配置失败
+-                    if (agentConfig && agentConfig.error) {
+-                        console.error('[MessageContextMenu] Failed to get agent config for TTS:', agentConfig.error);
+-                        uiHelper.showToastNotification('获取Agent配置失败，无法朗读。', 'error');
+-                        closeContextMenu();
+-                        return;
+-                    }
+-
+-                    if (agentConfig && agentConfig.ttsVoicePrimary) {
+-                        const contentDiv = messageItem.querySelector('.md-content');
+-                        const textToRead = contextMenuDependencies.extractSpeakableTextFromContentElement
+-                            ? contextMenuDependencies.extractSpeakableTextFromContentElement(contentDiv)
+-                            : '';
+-
+-                        if (textToRead.trim()) {
+-                            // Pass bilingual TTS settings
+-                            electronAPI.sovitsSpeak({
+-                                text: textToRead,
+-                                voice: agentConfig.ttsVoicePrimary, // Legacy 'voice' is now primary
+-                                speed: agentConfig.ttsSpeed || 1.0,
+-                                msgId: message.id,
+-                                ttsRegex: agentConfig.ttsRegexPrimary, // Legacy 'ttsRegex' is now primary
+-                                directorPrompts: agentConfig.ttsDirectorPrompts,
+-                                // New bilingual fields
+-                                voiceSecondary: agentConfig.ttsVoiceSecondary,
+-                                ttsRegexSecondary: agentConfig.ttsRegexSecondary
+-                            });
+-                        } else {
+-                            uiHelper.showToastNotification("此消息没有可朗读的文本内容。", "info");
+-                        }
+-                    } else {
+-                        uiHelper.showToastNotification("此Agent未配置语音模型。", "warning");
+-                    }
+-                } catch (error) {
+-                    console.error("获取Agent配置以进行朗读时出错:", error);
+-                    uiHelper.showToastNotification("获取Agent配置失败。", "error");
+-                }
+-                closeContextMenu();
+-            };
+-            menu.appendChild(readAloudOption);
+-        }
+-
+         const readModeOption = ownerDocument.createElement('div');
+         readModeOption.classList.add('context-menu-item', 'info-item');
+         readModeOption.innerHTML = `<i class="fas fa-book-reader"></i> 阅读模式`;
 diff --git a/modules/renderer/renderWorkerRuntime.js b/modules/renderer/renderWorkerRuntime.js
 index 1d7bb26f5d488c5eb6648b0d78b42a398de6433e..96a1c6eab3e94efd7111ba6211c73c1ab0378575 100644
 --- a/modules/renderer/renderWorkerRuntime.js
@@ -2668,6 +3396,58 @@ index b3dc71a3c714c2d0a64f7e5e8f071726679e99d6..9b5af72868d19d7f1aa25b69de24e455
  
      // 「应用」列表复用托盘目录，米家在右侧工作区内打开。
      // 应用页和「推荐」各自一套动态图标，重画一处不会把另一处的画布停掉
+diff --git a/modules/renderer/sidePaneWiring.js b/modules/renderer/sidePaneWiring.js
+index 0c495230553df9efc95e8c4fc33192e3075dfd7e..98a7bc9ac739a5c4bfdb107a050800846c81ef0d 100644
+--- a/modules/renderer/sidePaneWiring.js
++++ b/modules/renderer/sidePaneWiring.js
+@@ -5,14 +5,12 @@ import { createSidePaneLauncherWiring } from './sidePaneLauncherWiring.js';
+ import { createSidePaneWorkspaceServices } from './sidePaneWorkspaceServices.js';
+ import { createSidePaneHostBindings } from './sidePaneHostBindings.js';
+ import { registerSidePaneCommands } from './sidePaneCommands.js';
+-import { defineNotificationsTabType } from '../ui-system/side-pane/tab-types/notifications.js';
+ import { defineChatTabType } from '../ui-system/side-pane/tab-types/chat.js';
+ import { defineCodeViewerTabType } from '../ui-system/side-pane/tab-types/code-viewer.js';
+ import { defineBrowserTabType } from '../ui-system/side-pane/tab-types/browser.js';
+ import { defineTerminalTabType } from '../ui-system/side-pane/tab-types/terminal.js';
+ import { createTerminalPoolEntries } from '../ui-system/side-pane/terminalPoolEntries.js';
+ import { defineToolOutputTabType } from '../ui-system/side-pane/tab-types/tool-output.js';
+-import { definePlanDetailTabType } from '../ui-system/side-pane/tab-types/plan-detail.js';
+ import { defineModelTrajectoryTabType } from '../ui-system/side-pane/tab-types/model-trajectory.js';
+ import { defineAppearanceTabType, registerAppearanceStudioOpener } from '../ui-system/side-pane/tab-types/appearance.js';
+ 
+@@ -58,14 +56,11 @@ export function initWorkspaceSidePane({
+     if (typeof releaseDiagnostics === 'function') subscriptions.add({ dispose: releaseDiagnostics });
+ 
+     subscriptions.add(sideChat);
+-    // 带工程号时让 V工程 页打开后直接定位到这个工程
+-    const openProjectForge = (projectId) => win.VCPContributions?.commands?.execute?.('projectforge.open', { projectId });
+ 
+     const deps = { document: doc, window: win, chatAPI, sidePaneController: controller, uiHelper };
+     const codeViewer = defineCodeViewerTabType(deps);
+     const browser = defineBrowserTabType({ ...deps, createShareDelivery: createBrowserShareDelivery });
+     const toolOutput = defineToolOutputTabType(deps);
+-    const planDetail = definePlanDetailTabType({ ...deps, historyRef, openProjectForge });
+     const modelTrajectory = defineModelTrajectoryTabType({ ...deps, selectedItemRef, topicIdRef, chatManager });
+     const appearance = defineAppearanceTabType(deps);
+     subscriptions.add(registerAppearanceStudioOpener({ window: win, provider: appearance.provider }));
+@@ -87,7 +82,7 @@ export function initWorkspaceSidePane({
+         ...deps, terminalPool,
+         onOpenUrl: url => browser.provider.openBrowserTab({ url, forceNew: true }),
+     });
+-    for (const definition of [defineNotificationsTabType(), defineChatTabType({ provider: sideChat.provider, openSideChat: sideChat.openSideChat, onClosed: sideChat.onTabClosed, requestClose: sideChat.requestTabClose, canOpen: () => controller.getSnapshot().parent?.itemType === 'agent' }), codeViewer, browser, terminal, toolOutput, planDetail, modelTrajectory, appearance]) {
++    for (const definition of [defineChatTabType({ provider: sideChat.provider, openSideChat: sideChat.openSideChat, onClosed: sideChat.onTabClosed, requestClose: sideChat.requestTabClose, canOpen: () => controller.getSnapshot().parent?.itemType === 'agent' }), codeViewer, browser, terminal, toolOutput, modelTrajectory, appearance]) {
+         controller.registerTabType(definition);
+     }
+     const offTerminalView = chatAPI?.onTerminalViewRequest?.(async request => {
+@@ -118,7 +113,7 @@ export function initWorkspaceSidePane({
+         else if (shortcut?.action === 'cycle') controller.cycleTab(shortcut.delta);
+     });
+     if (typeof unsubscribeBrowserShortcut === 'function') subscriptions.add({ dispose: unsubscribeBrowserShortcut });
+-    subscriptions.add(createSidePaneWorkspaceServices({ doc, win, chatAPI, chatManager, uiHelper, historyRef, controller, codeViewerProvider: codeViewer.provider, toolOutputProvider: toolOutput.provider, planDetailProvider: planDetail.provider }));
++    subscriptions.add(createSidePaneWorkspaceServices({ doc, win, chatAPI, chatManager, uiHelper, historyRef, controller, codeViewerProvider: codeViewer.provider, toolOutputProvider: toolOutput.provider, planDetailProvider: null }));
+     const openNewsUrl = async url => {
+         const parsed = new URL(url);
+         if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) throw new Error('无效新闻链接');
 diff --git a/modules/renderer/streamIslandGate.js b/modules/renderer/streamIslandGate.js
 index 66a76057ac89b672acb77a4075dbfdce08b666dc..b395a99e80431b5d88f31d627b1b988ac64f20b3 100644
 --- a/modules/renderer/streamIslandGate.js
@@ -3501,7 +4281,7 @@ index 972cccf75dd5f2bfdb67a4cc314f1895577ecbe0..2c0a53bca6b92f6729744b0c277f51e5
      if (typeof handshake.viewToken !== 'string' || !handshake.viewToken) {
          throw new ChatDataServiceError('VCP-CDS runtime has no chat core (handshake lacks viewToken).', {
 diff --git a/modules/services/chatReplyFinish.js b/modules/services/chatReplyFinish.js
-index ab30ece47daaa33198c70c7ce1e95ce96d9da2ed..e1b1b801b94bc96bc2b617f601988fbb6720d915 100644
+index ab30ece47daaa33198c70c7ce1e95ce96d9da2ed..a3253868a2af3ed87b16a93ff409c802e02aeea9 100644
 --- a/modules/services/chatReplyFinish.js
 +++ b/modules/services/chatReplyFinish.js
 @@ -84,7 +84,7 @@ function createChatReplyFinish({ core, ledger, flowlock, autoTitle, notify, read
@@ -3518,7 +4298,7 @@ index ab30ece47daaa33198c70c7ce1e95ce96d9da2ed..e1b1b801b94bc96bc2b617f601988fbb
   */
  function installChatReplyFinish({
 -    ipcMain, core, getWindow, dataRoot, USER_DATA_DIR, AGENT_DIR, projectRoot,
-+    core, getWindow, dataRoot, projectRoot,
++    ipcMain, core, getWindow, dataRoot, projectRoot,
      agentConfigManager, historyMutationQueue, settingsManager, logger = console,
  }) {
      const path = require('path');
@@ -3559,13 +4339,38 @@ index ab30ece47daaa33198c70c7ce1e95ce96d9da2ed..e1b1b801b94bc96bc2b617f601988fbb
              saveTitle: createAgentTopicTitleSaver({ agentConfigManager }),
              logger,
          }),
-@@ -187,9 +174,6 @@ function installChatReplyFinish({
+@@ -187,9 +174,31 @@ function installChatReplyFinish({
              getAgentConfig: readAgentConfig,
          }),
      });
 -    registerFlowlockIpc({ ipcMain, flowlock, finish, getWindow });
 -    // 上次留下、还没认领的派工请求：启动后认领一次（以前靠窗口每次载入时做）。
 -    void flowlock.recoverPendingRequests().catch(error => logger.error('[Flowlock] Failed to recover pending requests:', error));
++    if (ipcMain?.on) {
++        const isMain = event => {
++            const win = getWindow?.();
++            return Boolean(
++                win && !win.isDestroyed()
++                && event?.sender === win.webContents
++                && (!win.webContents.mainFrame || event.senderFrame === win.webContents.mainFrame)
++            );
++        };
++        const watched = new WeakSet();
++        const onViewing = (event, topic) => {
++            if (!isMain(event)) return;
++            if (event.sender && !watched.has(event.sender)) {
++                watched.add(event.sender);
++                event.sender.once('destroyed', () => finish.setViewing(null));
++            }
++            finish.setViewing(topic);
++        };
++        ipcMain.on('chat-core:viewing', onViewing);
++        const origDispose = finish.dispose;
++        finish.dispose = () => {
++            ipcMain.removeListener?.('chat-core:viewing', onViewing);
++            origDispose();
++        };
++    }
      return { finish, flowlock };
  }
  
@@ -3877,20 +4682,510 @@ index 8df3e73649c4a50f5110265073e1dbaca64bc9ee..ad173c5395c177711c925214a62aad4a
  
  		const url = win.webContents?.getURL?.() || "";
  		if (
+diff --git a/modules/settings/schema-surface.js b/modules/settings/schema-surface.js
+index 06bac87d2fe4590272aa2de350af90e012b1dc95..809aa58fbd6d619db0cdb6d92a2a5d183b5eeea7 100644
+--- a/modules/settings/schema-surface.js
++++ b/modules/settings/schema-surface.js
+@@ -11,27 +11,19 @@
+ import { quickActionsSection } from './schema/quick-actions.js';
+ import { userIdentitySection } from './schema/user-identity.js';
+ import { serverConnectionSection } from './schema/server-connection.js';
+-import { jevServiceSection } from './schema/jev-service.js';
+ import { renderSettingsSection } from './schema/render-settings.js';
+-import { selectionAssistantSection } from './schema/selection-assistant.js';
+-import { voiceSettingsSection } from './schema/voice-settings.js';
+ import { advancedFeaturesSection } from './schema/advanced-features.js';
+-import { workspaceManagementSection } from './schema/workspace-management.js';
+ import { appearanceSettingsSection } from './schema/appearance-settings.js';
+ import { renderSchemaSection } from './render/field-renderer.js';
+ import { settingsSectionExtensions } from './extensions.js';
+ 
+-// 已迁移到 schema 渲染的分区清单；M3（界面与外观）已收齐全部分区。
++// 已迁移到 schema 渲染的分区清单；仅保留当前极简客户端真实生效的 6 个分区。
+ const SCHEMA_SECTIONS = Object.freeze([
+     userIdentitySection,
+     serverConnectionSection,
+-    jevServiceSection,
+     appearanceSettingsSection,
+     renderSettingsSection,
+-    selectionAssistantSection,
+-    voiceSettingsSection,
+     advancedFeaturesSection,
+-    workspaceManagementSection,
+     quickActionsSection,
+ ]);
+ 
+diff --git a/modules/settings/schema/advanced-features.js b/modules/settings/schema/advanced-features.js
+index 1ef996a6cf69b7d30bf6cbc0d66c60fd30f29f38..be7ae8c74f63e26f8f953936c1b71d0db8f8273f 100644
+--- a/modules/settings/schema/advanced-features.js
++++ b/modules/settings/schema/advanced-features.js
+@@ -1,8 +1,5 @@
+-// schema/advanced-features — "高级功能" 分区（M2）。
+-// 依赖行：净化深度容器依赖 enableContextSanitizer（typed-field-owners
+-// 快照路径也按容器 id 直写其可见性，id 即锚点）。话题总结模型行为
+-// model-input-container 复合控件保留原生输入与 SettingsManager 兼容命令。
+-import { section, switchField, number, custom, text, textarea, disclosure } from './kernel.js';
++// schema/advanced-features — "高级功能" 分区（精简版：仅保留独立 Pi 客户端真实生效项）。
++import { section, switchField, number, custom } from './kernel.js';
+ import { buildFormIcon } from '../render/shared.js';
+ 
+ function buildModelPickerRow(doc, { rowId, inputId, buttonId, refreshButtonId, labelText, value = '', placeholder = '', hintText }) {
+@@ -27,8 +24,6 @@ function buildModelPickerRow(doc, { rowId, inputId, buttonId, refreshButtonId, l
+     button.id = buttonId;
+     button.className = 'small-button';
+     button.title = '选择模型';
+-    // M5-c pass6：表单图标直出（原 form-icons pass 收编为 vcp-ui-icon 节点，
+-    // 由 lucide-adapter 统一渲染为下拉箭头）。
+     button.append(buildFormIcon(doc, 'chevron-down'));
+     container.append(input, button);
+     controls.append(container);
+@@ -58,7 +53,7 @@ function buildTopicSummaryModelRow(doc) {
+         labelText: '话题总结模型',
+         value: 'gemini-2.5-flash-preview-05-20',
+         placeholder: '默认: gemini-2.5-flash-preview-05-20',
+-        hintText: '用于自动生成话题摘要的模型',
++        hintText: '用于自动生成话题标题的模型',
+     });
+ }
+ 
+@@ -71,67 +66,16 @@ function buildMermaidRepairModelRow(doc) {
+         labelText: '图表修复模型',
+         value: '',
+         placeholder: '未选择（默认关闭图表 AI 修复）',
+-        hintText: '用于自动修复渲染失败的 Mermaid/Pele 图表；留空则仅使用本地轻量语法纠偏',
++        hintText: '用于自动修复渲染失败的 Mermaid 图表；留空则仅使用本地轻量语法纠偏',
+     });
+ }
+ 
+ export const advancedFeaturesSection = section('advanced-features', '高级功能', [
+-    disclosure('contextCompactionSettings', {
+-        title: '上下文智能压缩（仅单聊）',
+-        description: '保留完整聊天历史，仅向主 AI 发送最新快照及后续消息。发送前达到 Agent 上下文容量的估算 85% 时压缩；流式工具回执结束时达到估算容量，则立即按正常中止回复流程停止并压缩。',
+-        open: false,
+-        fields: [
+-            switchField('enableContextCompaction', {
+-                label: '开启上下文智能压缩',
+-                hint: '快照自动附带宿主审计：标识符保真与未决项延续，缺失时在压缩卡片与完成通知中点名。',
+-            }),
+-            text('contextCompactionModel', {
+-                label: '上下文压缩模型', hint: '填写模型 ID；使用当前 VCP 服务器和密钥。',
+-                when: ['enableContextCompaction'], save: { trim: true },
+-            }),
+-            text('contextCompactionFallbackModel', {
+-                label: '备用压缩模型', hint: '可留空；主模型请求失败时尝试一次。建议选择上下文更长、路由更稳定的模型 ID，使用同一 VCP 服务器和密钥。',
+-                when: ['enableContextCompaction'], save: { trim: true },
+-            }),
+-            textarea('contextCompactionPrompt', {
+-                label: '压缩提示词（引擎职责与输出规范）', defaultValue: '',
+-                placeholder: '留空使用默认压缩提示词',
+-                hint: '留空使用默认引擎职责与结构化快照输出规范。',
+-                when: ['enableContextCompaction'],
+-            }),
+-            textarea('contextCompactionSendPrompt', {
+-                label: '发送给压缩模型的提示词', defaultValue: '',
+-                placeholder: '留空使用默认发送提示词',
+-                hint: '留空使用默认提示词。占位符 {{conversation_history}} 注入带角色的原始历史数组；宿主已剥离日记。',
+-                when: ['enableContextCompaction'],
+-            }),
+-            textarea('contextCompactionMainPrompt', {
+-                label: '发送给主 AI 的提示词', defaultValue: '',
+-                placeholder: '留空使用默认接续提示词',
+-                hint: '留空使用默认提示词。占位符 {{context_checkpoint}} 为快照，{{latest_diaries}} 为宿主保留的最新日记原文。',
+-                when: ['enableContextCompaction'],
+-            }),
+-        ],
+-    }),
+-    switchField('enableDistributedServer', {
+-        label: '启用VCP分布式服务器',
+-        rowStyle: 33,
+-    }),
+-    switchField('enableVcpToolInjection', {
+-        label: '开启VCP工具信息注入上下文',
+-        rowStyle: 33,
+-    }),
+-    switchField('enableThoughtChainInjection', {
+-        label: '元思考注入 AI 上下文',
+-        labelTitle: '开启后，AI 的元思考内容（Thought Chain）将保留在上下文中，否则将被自动清理。',
+-        rowStyle: 33,
+-    }),
+     switchField('enableAiMessageButtons', {
+         label: '启用AI消息快捷按钮',
+         labelTitle: '开启后，AI回复中的按钮将可以点击并自动发送消息',
+         rowStyle: 33,
+     }),
+-    // 发出后多久内按停止算发错，连同提问一起撤回、原话放回输入框；0 = 不撤回
+     number('stopRetractSeconds', {
+         label: '发出后撤回时限 (秒):',
+         hint: '发出后这段时间内按停止，提问和回复一起撤回，原话放回输入框。设为 0 或清空则不撤回，默认 3 秒。',
+@@ -139,169 +83,17 @@ export const advancedFeaturesSection = section('advanced-features', '高级功
+         step: 0.5,
+         min: 0,
+         max: 30,
+-        save: { parse: 'float', nanFallback: 3, min: 0, max: 30 }, // 不设 fallback：0 要留作“不撤回”
+-    }),
+-    switchField('enableContextSanitizer', {
+-        label: '上下文HTML标签转MD净化器',
+-        labelTitle: '开启后，在提交给AI的上下文中，较早的AI消息的HTML将被转换为Markdown以节省Token。',
+-    }),
+-    number('contextSanitizerDepth', {
+-        label: '净化初始深度:',
+-        hint: '例如: 设置为2，则从倒数第3条AI消息开始净化。设置为0，则净化所有AI消息。',
+-        min: 0,
+-        defaultValue: 2,
+-        groupId: 'contextSanitizerDepthContainer',
+-        rowStyle: 34,
+-        controlStyle: 19,
+-        hintStyle: 4,
+-        when: ['enableContextSanitizer'],
+-        save: { parse: 'int', fallback: 0 },
+-    }),
+-    switchField('agentMusicControl', {
+-        label: '启用Agent音乐控制',
+-        rowStyle: 35,
++        save: { parse: 'float', nanFallback: 3, min: 0, max: 30 },
+     }),
+     switchField('enableDesktopTaskNotification', {
+         label: '后台完成单聊回复时发送系统通知',
+         labelTitle: '开启后，当单聊话题不在当前前台查看或主窗口位于后台时，回复完成或失败将发送系统桌面通知。',
+         rowStyle: 35,
+     }),
+-    // 旧 advancedDivider（<hr>，data-vcp-style=36）不再编译输出：行语义分隔
+-    // 由 canonical 行自带的 hairline 承担，投影 pass 本就挂载即删（M5-b）。
+     custom('topicSummaryModelContainer', buildTopicSummaryModelRow, ['topicSummaryModel'], {
+         saveMap: { topicSummaryModel: { trim: true } },
+     }),
+     custom('mermaidRepairModelContainer', buildMermaidRepairModelRow, ['mermaidRepairModel'], {
+         saveMap: { mermaidRepairModel: { trim: true } },
+     }),
+-    switchField('enableInputOptimization', {
+-        label: '开启输入优化',
+-        hint: '关闭后隐藏输入栏的魔法棒，保留已选模型。',
+-        checked: true,
+-    }),
+-    custom('inputOptimizationModelContainer', doc => buildModelPickerRow(doc, {
+-        rowId: 'inputOptimizationModelContainer',
+-        inputId: 'inputOptimizationModel',
+-        buttonId: 'openInputOptimizationModelSelectBtn',
+-        refreshButtonId: 'refreshInputOptimizationModelsBtn',
+-        labelText: '输入优化模型',
+-        placeholder: '未选择（关闭输入优化）',
+-        hintText: '点击输入栏魔法棒时，将草稿和已挂载的文档、图片交给选定模型；仅改写草稿，不发送消息。含图请选视觉模型。',
+-    }), ['inputOptimizationModel'], {
+-        saveMap: { inputOptimizationModel: { trim: true } },
+-    }),
+-    custom('musicLyricsTranslateModelContainer', doc => buildModelPickerRow(doc, {
+-        rowId: 'musicLyricsTranslateModelContainer',
+-        inputId: 'musicLyricsTranslateModel',
+-        buttonId: 'openMusicLyricsTranslateModelSelectBtn',
+-        refreshButtonId: 'refreshMusicLyricsTranslateModelsBtn',
+-        labelText: '外语歌词翻译模型',
+-        placeholder: '未选择（默认回退翻译模块）',
+-        hintText: 'VMusic 遇到无译文外语歌曲时调用；留空则自动继承「翻译模块 · 均衡模型」，仍为空时回退「话题总结模型」。',
+-    }), ['musicLyricsTranslateModel'], {
+-        saveMap: { musicLyricsTranslateModel: { trim: true } },
+-    }),
+-    custom('desktopWidgetModelContainer', doc => buildModelPickerRow(doc, {
+-        rowId: 'desktopWidgetModelContainer',
+-        inputId: 'desktopWidgetModel',
+-        buttonId: 'openDesktopWidgetModelSelectBtn',
+-        refreshButtonId: 'refreshDesktopWidgetModelsBtn',
+-        labelText: 'V桌面挂件默认模型',
+-        placeholder: '未选择（与 V桌面同步）',
+-        hintText: '供 V桌面 AI 小组件调用 vcpAPI.post 未显式传入 model 时使用；与 V桌面内部设置实时双向同源。',
+-    }), ['desktopWidgetModel'], {
+-        saveMap: { desktopWidgetModel: { trim: true } },
+-    }),
+-    custom('notificationBehaviorSettingsRow', buildNotificationBehaviorSettingsRow),
+ ]);
+-
+-function buildNotificationBehaviorSettingsRow(doc) {
+-    const row = doc.createElement('div');
+-    row.className = 'vcp-settings-row vcp-settings-action-row';
+-    row.id = 'notificationBehaviorSettingsRow';
+-
+-    const copy = doc.createElement('div');
+-    copy.className = 'vcp-settings-action-row-text';
+-    const title = doc.createElement('div');
+-    title.className = 'vcp-settings-action-row-title';
+-    title.textContent = '通知栏与过滤设置';
+-    const desc = doc.createElement('div');
+-    desc.className = 'vcp-settings-action-row-description';
+-    desc.textContent = '管理通知折叠、悬浮通知过滤白名单与工具调用默认允许规则。';
+-    copy.append(title, desc);
+-
+-    const actions = doc.createElement('div');
+-    actions.className = 'vcp-settings-action-row-actions';
+-
+-    const toggleBtn = doc.createElement('button');
+-    toggleBtn.type = 'button';
+-    toggleBtn.id = 'globalSettingsNotificationFilterToggleBtn';
+-    toggleBtn.className = 'vcp-settings-action-pill';
+-
+-    const openBtn = doc.createElement('button');
+-    openBtn.type = 'button';
+-    openBtn.id = 'openNotificationFilterSettingsFromGlobalBtn';
+-    openBtn.className = 'vcp-settings-action-pill';
+-    openBtn.textContent = '打开规则设置';
+-
+-    const win = doc.defaultView;
+-    const readEnabled = state => {
+-        if (typeof state?.enabled === 'boolean') return state.enabled;
+-        try {
+-            return win?.filterManager?.isFilterEnabled?.() === true;
+-        } catch {
+-            return false;
+-        }
+-    };
+-    const syncToggleLabel = state => {
+-        const enabled = readEnabled(state);
+-        toggleBtn.setAttribute('aria-pressed', String(enabled));
+-        toggleBtn.textContent = enabled ? '过滤：已开启' : '过滤：已关闭';
+-    };
+-    syncToggleLabel();
+-
+-    let unsubscribe = null;
+-    let everConnected = Boolean(toggleBtn.isConnected);
+-    let subscribed = false;
+-    if (typeof win?.filterManager?.subscribe === 'function') {
+-        unsubscribe = win.filterManager.subscribe(state => {
+-            if (!subscribed) {
+-                syncToggleLabel(state);
+-                return;
+-            }
+-            if (toggleBtn.isConnected) {
+-                everConnected = true;
+-            } else if (everConnected) {
+-                unsubscribe?.();
+-                unsubscribe = null;
+-                return;
+-            }
+-            syncToggleLabel(state);
+-        });
+-        subscribed = true;
+-        queueMicrotask(() => {
+-            if (toggleBtn.isConnected) everConnected = true;
+-        });
+-    }
+-
+-    toggleBtn.addEventListener('click', async () => {
+-        if (toggleBtn.disabled) return;
+-        if (toggleBtn.isConnected) everConnected = true;
+-        toggleBtn.disabled = true;
+-        try {
+-            await win?.MainChatCommands?.toggleNotificationFilter?.();
+-        } catch (error) {
+-            win?.console?.warn?.('[Settings] 切换通知过滤状态失败:', error);
+-        } finally {
+-            toggleBtn.disabled = false;
+-            syncToggleLabel();
+-        }
+-    });
+-    openBtn.addEventListener('click', () => {
+-        win?.MainChatCommands?.openNotificationFilterSettings?.();
+-    });
+-
+-    actions.append(toggleBtn, openBtn);
+-    row.append(copy, actions);
+-    return row;
+-}
+diff --git a/modules/settings/schema/quick-actions.js b/modules/settings/schema/quick-actions.js
+index 2f905fef342ad1137575b02bdab271209275e679..b6edbe5d7cb007157bada9f296d01e7618035bb9 100644
+--- a/modules/settings/schema/quick-actions.js
++++ b/modules/settings/schema/quick-actions.js
+@@ -2,29 +2,9 @@
+ // 文案、默认值与依赖子句逐字对齐原静态标记（main.html），控件锚点
+ // （id/name/容器 id）不变，保存链（handleSaveGlobalSettings）与
+ // typed-field-owners 的恢复/可见性直写路径按 id 命中原控件。
+-import { section, textarea, number, switchField, select } from './kernel.js';
++import { section, number, switchField, select } from './kernel.js';
+ 
+ export const quickActionsSection = section('quick-actions', '快捷操作', [
+-    textarea('continueWritingPrompt', {
+-        label: '心流锁续写默认提示词',
+-        hint: '提示：心流锁心跳默认使用此提示词；在输入框为空时，中键点击输入框或使用 Ctrl/Command+D 也会使用此提示词进行单次续写。中键点击话题顶部 Agent 名称可自动进入或退出心流锁（Ctrl/Command+G 同效）；入锁时不立即续写。',
+-        placeholder: '默认: [系统提示:] 请继续。若当前已无值得继续推进的任务或话题，请输出 [[Flowlock::Stop]] 关闭心流锁心跳。',
+-        rows: 2,
+-        spellcheck: false,
+-        stacked: true,
+-        textareaStyle: 38,
+-        defaultValue: '[系统提示:] 请继续。若当前已无值得继续推进的任务或话题，请输出 [[Flowlock::Stop]] 关闭心流锁心跳。',
+-        save: { trim: true, falsy: '[系统提示:] 请继续。若当前已无值得继续推进的任务或话题，请输出 [[Flowlock::Stop]] 关闭心流锁心跳。' },
+-    }),
+-    number('flowlockContinueDelay', {
+-        label: '心流锁续写延迟 (秒):',
+-        hint: '提示：AI完成一次续写后，等待指定秒数再开始下一次续写。',
+-        min: 1,
+-        max: 300,
+-        step: 1,
+-        defaultValue: 5,
+-        save: { parse: 'int', fallback: 5 },
+-    }),
+     switchField('enableMiddleClickQuickAction', {
+         label: '启用在聊天气泡中的中键快捷功能',
+     }),
+@@ -38,9 +18,6 @@ export const quickActionsSection = section('quick-actions', '快捷操作', [
+             { value: '', label: '请选择要快速执行的功能' },
+             { value: 'edit', label: '编辑消息' },
+             { value: 'copy', label: '复制文本' },
+-            { value: 'createBranch', label: '创建分支' },
+-            { value: 'forward', label: '转发消息' },
+-            { value: 'readAloud', label: '朗读气泡' },
+             { value: 'readMode', label: '阅读模式' },
+             { value: 'regenerate', label: '重新回复' },
+             { value: 'delete', label: '删除消息' },
+diff --git a/modules/settings/schema/render-settings.js b/modules/settings/schema/render-settings.js
+index 4d1252ada404c88c82220f0a74a5fd22a51b536a..e8704eaa9a2e5057e13e851fedd3aae655a6dc8d 100644
+--- a/modules/settings/schema/render-settings.js
++++ b/modules/settings/schema/render-settings.js
+@@ -38,7 +38,7 @@ export const renderSettingsSection = section('render-settings', '消息渲染',
+     card('gpuRenderingSettingsCard', {
+         cardKey: 'gpu-rendering',
+         title: 'GPU 渲染加速',
+-        description: '选择双显卡设备上的图形与 WebGL 着色器渲染路由，影响主界面磨砂、VMusic 舞台与桌宠，修改后重启应用生效。',
++        description: '选择双显卡设备上的图形与 WebGL 着色器渲染路由，影响主界面磨砂与动画效果，修改后重启应用生效。',
+         fields: [
+             select('gpuPreference', {
+                 rowId: 'gpuPreferenceSettingsRow',
+diff --git a/modules/settings/schema/server-connection.js b/modules/settings/schema/server-connection.js
+index 6b2fbefa910f59906f01959c1ee5e49b69cc00f3..bd4b628b0fe2d62ef3ad4b6f0d776d43187d241e 100644
+--- a/modules/settings/schema/server-connection.js
++++ b/modules/settings/schema/server-connection.js
+@@ -17,13 +17,13 @@ function buildNetworkNotesContainer(doc) {
+ export const serverConnectionSection = section('server-connection', '服务器连接', [
+     card('vcpConnection', {
+         cardKey: 'vcp-connection',
+-        title: 'VCP 连接',
+-        description: '连接 VCP 主服务与 WebSocket 的地址和鉴权。',
++        title: '模型服务与联网配置',
++        description: '直接填写兼容 OpenAI 接口的模型服务地址与密钥。密钥均在本机系统级加密记住，重启无需重填。',
+         fields: [
+             text('vcpServerUrl', {
+                 inputType: 'url',
+-                label: 'VCP 服务器根地址',
+-                placeholder: '例如 http://localhost:5890（不填 /v1）',
++                label: '模型服务地址',
++                placeholder: '例如 https://api.openai.com 或 http://localhost:11434（自动补全 /v1）',
+                 required: true,
+                 stacked: true,
+                 hintStyle: null,
+@@ -32,25 +32,25 @@ export const serverConnectionSection = section('server-connection', '服务器
+                     transform: (value, scope) => scope.settingsManager.completeVcpUrl(value),
+                 },
+             }),
+-            text('vcpApiKey', { inputType: 'password', label: 'VCP API Key', stacked: true }),
+-            text('vcpToolKey', { inputType: 'password', label: 'VcpToolKey（HumanTool）', stacked: true, save: { trim: true } }),
+-            text('vcpToolUrl', { inputType: 'url', label: 'HumanTool 独立地址（可选）', placeholder: '留空使用主端口 + 2', stacked: true, save: { trim: true } }),
+-            text('vcpLogUrl', { inputType: 'url', label: 'VCP WebSocket服务器 URL', stacked: true, save: { trim: true } }),
+-            text('fileKey', {
++            text('vcpApiKey', {
+                 inputType: 'password',
+-                label: 'VCP文件/图床密码',
+-                placeholder: '用于拼接表情包图片地址',
++                label: '模型 API Key（本机加密自动记住）',
++                placeholder: '输入一次保存即自动加密记住，重启免重填',
+                 stacked: true,
+-                hint: '用于访问VCP返回的文件/图片地址，将拼接为 [`/pw=密码/images或files/分类/文件名`]。',
+-                save: { falsy: '' },
+             }),
+-            text('vcpLogKey', { inputType: 'password', label: 'VCP WebSocket鉴权 Key', stacked: true, save: { trim: true } }),
++            text('vcpToolKey', {
++                inputType: 'password',
++                label: '联网搜索 Key（Brave Search，选填）',
++                placeholder: '选填：填入后自动开启公网搜索工具；读网页与读本地笔记无需此项',
++                stacked: true,
++                save: { trim: true },
++            }),
+         ],
+     }),
+     card('networkNotes', {
+         cardKey: 'network-notes',
+-        title: '网络笔记',
+-        description: '供内置「便签 / 笔记」应用挂载外部局域网共享或本地 Markdown / TXT 笔记文件夹（可添加多个路径）。',
++        title: '本地笔记与记忆文件夹',
++        description: '添加本地 Markdown / TXT 笔记文件夹或文件路径后，AI 可自动调用读笔记与关键词记忆检索工具（可添加多个路径）。',
+         fields: [
+             custom('networkNotesPathsContainer', buildNetworkNotesContainer),
+             button('addNetworkPathBtn', {
+diff --git a/modules/settings/schema/sidebar-surfaces.js b/modules/settings/schema/sidebar-surfaces.js
+index 77eba70c16e403ef20f2963e914f3e3700bb742d..9742d3384deed8e417176837b000c80926440846 100644
+--- a/modules/settings/schema/sidebar-surfaces.js
++++ b/modules/settings/schema/sidebar-surfaces.js
+@@ -31,7 +31,7 @@ const agentFields = Object.freeze([
+     field('agentNameInput', 'text', 'Agent 名称', { name: 'name', placeholder: 'Agent 名称', required: true, tooltip: '列表和聊天中显示的助手名称。', validation: { required: true } }),
+     field('agentModel', 'text', 'Agent 模型', { name: 'model', placeholder: '例如 gemini-2.5-flash-preview-05-20', tooltip: '留空时使用服务端默认模型。' }),
+     field('agentTemperature', 'number', 'Temperature (0-2)', { name: 'temperature', min: 0, max: 2, step: 0.1, validation: { min: 0, max: 2 } }),
+-    field('agentContextTokenLimit', 'number', '上下文Token上限', { name: 'contextTokenLimit', min: 0, step: 100, tooltip: '留空表示不限制。开启全局设置里的「上下文智能压缩」后，接近这个上限时会自动压缩历史，超过时不发送并提示原因；服务端开启上下文预算检查时，也按它处理超限的请求。建议填所用模型的上下文窗口减去为回复预留的部分。', validation: { min: 0 } }),
++    field('agentContextTokenLimit', 'number', '上下文Token上限', { name: 'contextTokenLimit', min: 0, step: 100, tooltip: '留空表示不限制。用于约束单次请求发给模型的历史上下文窗口预算。', validation: { min: 0 } }),
+     field('agentMaxOutputTokens', 'number', '最大输出Token上限', { name: 'maxOutputTokens', min: 0, step: 50, validation: { min: 0 } }),
+     field('agentTopP', 'number', 'Top P (0-2)', { name: 'top_p', min: 0, max: 2, step: 0.05, validation: { min: 0, max: 2 } }),
+     field('agentTopK', 'number', 'Top K (0-64)', { name: 'top_k', min: 0, max: 64, step: 1, validation: { min: 0, max: 64 } }),
+@@ -74,7 +74,7 @@ const groupFields = Object.freeze([
+ export const settingsSidebarSchema = Object.freeze({
+     version: 1,
+     agent: Object.freeze({
+-        sections: Object.freeze(['identity', 'prompt', 'model', 'params', 'tts', 'regex']),
++        sections: Object.freeze(['identity', 'prompt', 'model', 'params', 'regex']),
+         fields: agentFields,
+     }),
+     group: Object.freeze({
+@@ -507,7 +507,6 @@ export function renderAgentSettingsSurface(host, doc = host?.ownerDocument || do
+     form.append(renderSection(doc, { kind: 'agent', key: 'prompt', title: '系统提示词', tooltip: '三个模块独立编辑后，注意保存以生效', summaryId: 'promptSummary', content: d => el(d, 'div', { class: 'agent-settings-card-shell' }, el(d, 'div', { id: 'systemPromptContainer', class: 'system-prompt-container' })) }));
+     form.append(renderSection(doc, { kind: 'agent', key: 'model', title: '模型设置', summaryId: 'modelSummary', content: d => el(d, 'div', { class: 'agent-settings-card-shell' }, el(d, 'div', { 'data-schema-field': agentFields[1].id }, el(d, 'div', { class: 'model-input-container' }, renderControl(d, agentFields[1]), el(d, 'button', { type: 'button', id: 'openModelSelectBtn', class: 'small-button model-picker-toggle-btn', title: '选择模型', 'aria-label': '选择模型' }, el(d, 'span', { class: 'vcp-ui-icon', 'aria-hidden': 'true' }, 'expand_more'))))) }));
+     form.append(renderSection(doc, { kind: 'agent', key: 'params', title: '模型参数配置', summaryId: 'paramsSummary', content: renderAgentParams }));
+-    form.append(renderSection(doc, { kind: 'agent', key: 'tts', title: '语音设置', summaryId: 'ttsSummary', content: renderAgentTts }));
+     form.append(renderRegexSection(doc));
+     form.append(el(doc, 'div', { class: 'form-actions' },
+         el(doc, 'div', { id: 'formSaveStateIndicator', class: 'form-save-state-indicator', 'data-state': 'done' },
+diff --git a/modules/settings/schema/user-identity.js b/modules/settings/schema/user-identity.js
+index 156047ab324f1eb7d9ecc3b5a4f8c75e27057965..813680688696db5898e8ef51e62b8ee06cd047ca 100644
+--- a/modules/settings/schema/user-identity.js
++++ b/modules/settings/schema/user-identity.js
+@@ -3,25 +3,12 @@
+ // 逐字构建；管理员账号两行走普通 text 行（论坛通道，save:false 不进
+ // 全量载荷）。用户名/颜色对在资料卡内部，没有独立字段描述符，由分区
+ // collect 钩子按同一套值语义收集（M5-a）。
+-import { section, text, custom } from './kernel.js';
++import { section, custom } from './kernel.js';
+ import { collectKey } from '../value-semantics.js';
+ import { buildUserProfileCard } from '../render/widgets.js';
+ 
+ export const userIdentitySection = section('user-identity', '用户身份', [
+     custom('userProfileCard', buildUserProfileCard),
+-    text('adminUsername', {
+-        inputType: 'text',
+-        label: '管理员账号:',
+-        placeholder: '论坛管理员账号',
+-        rowStyle: 3,
+-        save: false,
+-    }),
+-    text('adminPassword', {
+-        inputType: 'password',
+-        label: '管理员密码:',
+-        placeholder: '论坛管理员密码',
+-        save: false,
+-    }),
+ ], {
+     // 资料卡内部的用户名与颜色对 + 已退役控件的常量键：
+     // userUseThemeColorsInChat 在整个设置表单里没有控件（同名复选框属于
 diff --git a/modules/shared/embeddedAppAllowlist.js b/modules/shared/embeddedAppAllowlist.js
-index fb433794ee24a513dcf923a6075e49797bc1e87b..17a0b0dc3dad2965520d759bb549a81405d895ed 100644
+index fb433794ee24a513dcf923a6075e49797bc1e87b..a9067ad705c8b7e8223a676fc825cda8a47aa2fe 100644
 --- a/modules/shared/embeddedAppAllowlist.js
 +++ b/modules/shared/embeddedAppAllowlist.js
-@@ -8,17 +8,9 @@
-     // standalone launch actions; Main uses this projection only to validate
-     // which local pages may run inside a WebContentsView.
+@@ -3,22 +3,8 @@
+     if (typeof module === 'object' && module.exports) module.exports = allowlist;
+     if (root) root.VCPEmbeddedAppAllowlist = allowlist;
+ })(typeof window !== 'undefined' ? window : globalThis, () => {
+-    // This is deliberately a security allowlist, not a second product app
+-    // catalog. The upstream tray remains authoritative for names, icons and
+-    // standalone launch actions; Main uses this projection only to validate
+-    // which local pages may run inside a WebContentsView.
      const entries = Object.freeze([
 -        { action: 'open-notes-window', page: 'Notemodules/notes.html' },
 -        { action: 'open-note-mini-window', page: 'Notemodules/notemini.html' },
-         { action: 'open-translator-window', page: 'Translatormodules/translator.html' },
+-        { action: 'open-translator-window', page: 'Translatormodules/translator.html' },
 -        { action: 'open-memo-window', page: 'Memomodules/memo.html' },
 -        { action: 'open-forum-window', page: 'Forummodules/forum.html' },
-         { action: 'open-log-window', page: 'Logmodules/log.html' },
+-        { action: 'open-log-window', page: 'Logmodules/log.html' },
          { action: 'open-themes-window', page: 'Themesmodules/themes.html' },
 -        { action: 'open-task-window', page: 'Agenttaskmodules/task.html' },
 -        { action: 'open-game-window', page: 'Gamemodules/game.html' },
@@ -3900,7 +5195,7 @@ index fb433794ee24a513dcf923a6075e49797bc1e87b..17a0b0dc3dad2965520d759bb549a814
      const byAction = new Map(entries.map(entry => [entry.action, entry]));
      return Object.freeze({
 diff --git a/modules/trayManager.js b/modules/trayManager.js
-index 21fae647c17630ea270391f47f33b23154e82758..3c890fdd3b8f3e89503dacd3c889a7d18b08d590 100644
+index 21fae647c17630ea270391f47f33b23154e82758..163c8f7b5d9a4dddafc12e1d13d848601cba7e42 100644
 --- a/modules/trayManager.js
 +++ b/modules/trayManager.js
 @@ -13,7 +13,7 @@ const trayManager = (function () {
@@ -3908,22 +5203,20 @@ index 21fae647c17630ea270391f47f33b23154e82758..3c890fdd3b8f3e89503dacd3c889a7d1
  
      // 常用应用 ID 列表（默认 4 个）
 -    let pinnedAppIds = ['vchat-app-translator', 'vchat-app-notes', 'vchat-app-music', 'vchat-app-canvas'];
-+    let pinnedAppIds = ['vchat-app-loom-manager', 'vchat-app-topic-library', 'vchat-app-translator', 'vchat-app-themes'];
++    let pinnedAppIds = ['vchat-app-loom-manager', 'vchat-app-topic-library', 'vchat-app-themes', 'vchat-app-terminal'];
      const pinnedListeners = new Set();
      let outsideClickListenerBound = false;
      let outsideClickBindTimer = null;
-@@ -492,17 +492,29 @@ const trayManager = (function () {
+@@ -492,17 +492,27 @@ const trayManager = (function () {
      }
  
      const isEmbeddable = app => window.VCPEmbeddedAppAllowlist?.isEmbeddable?.(app.action) === true;
 +    const FOLD_MINIMAL_APP_IDS = new Set([
 +        'vchat-app-main',
 +        'vchat-app-loom-manager',
-+        'vchat-app-translator',
 +        'vchat-app-topic-library',
 +        'vchat-app-themes',
 +        'vchat-app-terminal',
-+        'vchat-app-log',
 +    ]);
 +    const activeApps = () => VCHAT_APPS.filter(app => FOLD_MINIMAL_APP_IDS.has(app.id));
  
@@ -3944,6 +5237,79 @@ index 21fae647c17630ea270391f47f33b23154e82758..3c890fdd3b8f3e89503dacd3c889a7d1
          openSettings: () => showSettingsModal(),
          onPinnedChange: (listener) => {
              pinnedListeners.add(listener);
+diff --git a/modules/ui-system/next-shell/creation-controller.js b/modules/ui-system/next-shell/creation-controller.js
+index 09f136c8dcf403faebe9e7623e14357035095696..692725fff97b89d2786fc6d79cb611b6266b61b0 100644
+--- a/modules/ui-system/next-shell/creation-controller.js
++++ b/modules/ui-system/next-shell/creation-controller.js
+@@ -122,6 +122,7 @@
+                 });
+                 typeField = create('Field', { label: '类型', required: true, helper: '创建一个可以独立对话的助手。', control: typeControl });
+                 typeField.element.classList.add('next-ui-create-dialog-type');
++                typeField.element.hidden = true;
+                 nameControl = create('Input', { placeholder: '例如：旅行助手', leadingIcon: 'edit', required: true });
+                 // One explicit initial-focus owner prevents showModal(), WA and
+                 // this controller from moving focus across successive frames.
+@@ -188,7 +189,7 @@
+                 void disposeDialog('create-modal-closed').catch(reason => console.error('[NextUI] Failed to dispose create dialog:', reason));
+             };
+             try {
+-                modal = ui.create('Modal', { title: '创建助手或群组', size: 'sm', content: form, actions: [cancelButton, createButton], onClose: cleanup });
++                modal = ui.create('Modal', { title: '创建助手', size: 'sm', content: form, actions: [cancelButton, createButton], onClose: cleanup });
+             } catch (modalError) {
+                 await disposeDialog('create-modal-failed');
+                 throw modalError;
+diff --git a/modules/ui-system/settings-bridge.js b/modules/ui-system/settings-bridge.js
+index dc76ba88b3dfe7b573b134831e50c35362427413..ea94138a209041099a655f9257a8ebf03ad25a59 100644
+--- a/modules/ui-system/settings-bridge.js
++++ b/modules/ui-system/settings-bridge.js
+@@ -226,13 +226,9 @@ function mountGlobalSettingsPathAction(root) {
+ const GLOBAL_CATEGORY_ICONS = Object.freeze({
+     'user-identity': 'user',
+     'server-connection': 'server',
+-    'jev-service': 'brain-circuit',
+     'appearance-settings': 'palette',
+     'render-settings': 'activity',
+-    'selection-assistant': 'mouse-pointer-click',
+-    'voice-settings': 'mic',
+     'advanced-features': 'layers',
+-    'workspace-management': 'folder-git-2',
+     'quick-actions': 'zap',
+ });
+ 
+diff --git a/modules/ui-system/settings/field-registry.js b/modules/ui-system/settings/field-registry.js
+index 7cd88600f9fd589ae523c084753acba3de875bad..198b49b26ef19367a9fd825e906ca76feff3fc5f 100644
+--- a/modules/ui-system/settings/field-registry.js
++++ b/modules/ui-system/settings/field-registry.js
+@@ -42,11 +42,8 @@ const FIELDS = Object.freeze({
+     homeVisualTagline: { domain: 'appearance-settings', type: 'text', projection: 'raw', restore: settings => settings?.homeVisualTagline || DEFAULT_HOME_TAGLINE },
+     userAvatarBorderColorText: { domain: 'user-identity', type: 'text', projection: 'raw', restore: settings => settings?.userAvatarBorderColor || '#3d5a80' },
+     userNameTextColorText: { domain: 'user-identity', type: 'text', projection: 'raw', restore: settings => settings?.userNameTextColor || '#ffffff' },
+-    adminUsername: { domain: 'server-connection', type: 'text', projection: 'raw' },
+-    adminPassword: { domain: 'server-connection', type: 'secret', projection: 'raw', redaction: 'omit-log' },
+     showHomeVisualBrand: { domain: 'appearance-settings', type: 'toggle', projection: 'toggle' },
+     showHomeVisualTagline: { domain: 'appearance-settings', type: 'toggle', projection: 'toggle' },
+-    voiceInputShortcut: { domain: 'voice-settings', type: 'shortcut', projection: 'input', restore: settings => settings?.voiceInputShortcut || 'F7' },
+ });
+ 
+ function fieldProjection(id) {
+diff --git a/modules/ui-system/settings/section-ownership.js b/modules/ui-system/settings/section-ownership.js
+index eaa56320811ecbb9a1f32fbe0fc441d7372a8056..745d6eca4346d823c43eb9b90ddfdfe8c1dfb300 100644
+--- a/modules/ui-system/settings/section-ownership.js
++++ b/modules/ui-system/settings/section-ownership.js
+@@ -3,13 +3,9 @@
+ const SECTION_KEYS = Object.freeze({
+     '用户身份': 'user-identity',
+     '服务器连接': 'server-connection',
+-    'Jev 服务': 'jev-service',
+     '界面与外观': 'appearance-settings',
+     '消息渲染': 'render-settings',
+-    '划词助手': 'selection-assistant',
+-    '语音设置': 'voice-settings',
+     '高级功能': 'advanced-features',
+-    '工作区管理': 'workspace-management',
+     '快捷操作': 'quick-actions',
+ });
+ 
 diff --git a/package-lock.json b/package-lock.json
 index 74422b1748561967c967b8bec6c172b430f06bc4..5f56922bdc8f63e3801b6b9c32102bc2b61cb8a8 100644
 --- a/package-lock.json
@@ -5164,10 +6530,10 @@ index 74422b1748561967c967b8bec6c172b430f06bc4..5f56922bdc8f63e3801b6b9c32102bc2
        "version": "5.0.0",
        "resolved": "https://registry.npmjs.org/w3c-xmlserializer/-/w3c-xmlserializer-5.0.0.tgz",
 diff --git a/package.json b/package.json
-index 8a9387c36fd3096043b09f2a19a73c49b95a7268..4903c57779f58cf960dec954613c895a65e9f4df 100644
+index 8a9387c36fd3096043b09f2a19a73c49b95a7268..e877813aa07cbef0078a11be737350feda0b9a76 100644
 --- a/package.json
 +++ b/package.json
-@@ -3,107 +3,16 @@
+@@ -3,107 +3,17 @@
    "version": "1.0.0",
    "description": "一个为VCP服务器打造的AI聊天桌面客户端",
    "main": "main.js",
@@ -5177,6 +6543,7 @@ index 8a9387c36fd3096043b09f2a19a73c49b95a7268..4903c57779f58cf960dec954613c895a
    "scripts": {
      "postinstall": "node scripts/app-features.cjs install",
 +    "verify:fold": "node modules/fold/verify-workspace.mjs",
++    "desktop": "node modules/fold/fold-desktop.cjs",
      "start": "electron .",
 -    "sovits5cppmanager": "node sovits5cppmanager/server.js",
 -    "doctor": "node scripts/vcpchat-doctor.mjs",
@@ -5280,7 +6647,7 @@ index 8a9387c36fd3096043b09f2a19a73c49b95a7268..4903c57779f58cf960dec954613c895a
    },
    "keywords": [
      "VCP",
-@@ -181,118 +90,5 @@
+@@ -181,118 +91,5 @@
    },
    "optionalDependencies": {
      "electron-edge-js": "^44.0.0"
@@ -5400,10 +6767,16 @@ index 8a9387c36fd3096043b09f2a19a73c49b95a7268..4903c57779f58cf960dec954613c895a
    }
  }
 diff --git a/preloads/api/chat.js b/preloads/api/chat.js
-index fd2c83bfeaf8befd1ac17f327c9a19c30cc20df3..c008f92c897efa26001af1fe76dedb5c4639cb65 100644
+index fd2c83bfeaf8befd1ac17f327c9a19c30cc20df3..deba008ecad01d1087e5214ce22807b1be0ae4ed 100644
 --- a/preloads/api/chat.js
 +++ b/preloads/api/chat.js
-@@ -10,7 +10,6 @@ module.exports = {
+@@ -5,12 +5,11 @@
+ const { invoke, on, send } = require('../core/define');
+ 
+ module.exports = {
+-    handlers: ['modules/ipc/chatHandlers.js', 'modules/ipc/topicLibraryHandlers.js', 'main.js'],
++    handlers: ['modules/ipc/chatHandlers.js', 'modules/ipc/topicLibraryHandlers.js', 'modules/services/chatReplyFinish.js', 'main.js'],
+     roles: ['chat'],
      api: {
          // 话题
          openTopicLibrary: send('open-topic-library', 'scope', 'sortPreferences'),
@@ -5429,6 +6802,35 @@ index fd2c83bfeaf8befd1ac17f327c9a19c30cc20df3..c008f92c897efa26001af1fe76dedb5c
      },
  };
 \ No newline at end of file
+diff --git a/preloads/api/settings.js b/preloads/api/settings.js
+index 3c91f6c4a9ba70d1d53b0049e2d7341dce7321a0..db88473966108e8cb9df2f1eec711771f29fa03c 100644
+--- a/preloads/api/settings.js
++++ b/preloads/api/settings.js
+@@ -1,11 +1,9 @@
+ 'use strict';
+ 
+-// 全局设置、用户头像、翻译器设置。
+-// 主进程：modules/ipc/settingsHandlers.js、modules/ipc/agentHandlers.js（saveUserAvatar）、modules/ipc/translatorHandlers.js
+ const { invoke, on } = require('../core/define');
+ 
+ module.exports = {
+-    handlers: ['modules/ipc/settingsHandlers.js', 'modules/ipc/agentHandlers.js', 'modules/ipc/translatorHandlers.js'],
++    handlers: ['modules/ipc/settingsHandlers.js', 'modules/ipc/agentHandlers.js'],
+     roles: ['chat', 'utility'],
+     api: {
+         loadSettings: invoke('load-settings'),
+@@ -15,9 +13,5 @@ module.exports = {
+ 
+         saveUserAvatar: invoke('save-user-avatar', 'avatarData'),
+         saveAvatarColor: invoke('save-avatar-color', 'data'),
+-
+-        loadTranslatorSettings: invoke('load-translator-settings').roles('utility'),
+-        saveTranslatorSettings: invoke('save-translator-settings', 'settings').roles('utility'),
+-        openTranslatorWindow: invoke('open-translator-window', 'theme'),
+     },
+-};
+\ No newline at end of file
++};
 diff --git a/preloads/chat.js b/preloads/chat.js
 index 2d02422724f00474402706a3439311a778c2447e..13048ad4af9d57458904f7bdd28c0c25a6cc66f6 100644
 --- a/preloads/chat.js
@@ -5955,7 +7357,7 @@ index 3d8430c87a473788b801a0265e79e29392163741..1b8faee9697c66326ad329b590ca8fd6
                  port: 0,
                  notify_enabled: false,
 diff --git a/styles/chat.css b/styles/chat.css
-index b612605f9a1f9bda4e192354919c1fc26f4232c2..d9a29e673573e4492d5989c6c14663da7c59bc2f 100644
+index b612605f9a1f9bda4e192354919c1fc26f4232c2..1a1946bbe6dabf0fefe7b27521d539fe905d9621 100644
 --- a/styles/chat.css
 +++ b/styles/chat.css
 @@ -2475,6 +2475,7 @@ body.chat-presentation-immersive .message-item.user .md-content:empty {
@@ -5978,15 +7380,48 @@ index b612605f9a1f9bda4e192354919c1fc26f4232c2..d9a29e673573e4492d5989c6c14663da
  #chatMessages .message-item > .details-and-bubble-wrapper > .name-time-block > .sender-name[data-vcp-message-floor]::before {
      margin-inline-end: 5px;
  }
-@@ -2513,3 +2519,9 @@ body:not(.chat-presentation-panel):not(.chat-presentation-immersive) #chatMessag
+@@ -2513,3 +2519,42 @@ body:not(.chat-presentation-panel):not(.chat-presentation-immersive) #chatMessag
  body:not(.chat-presentation-panel):not(.chat-presentation-immersive) #chatMessages .message-item.user:not(.user-bubble-ui-disabled) > .details-and-bubble-wrapper > .name-time-block > .sender-name[data-vcp-message-floor]::after {
      margin-inline-start: 5px;
  }
 +
 +html[data-vcp-fold-minimal="true"] #voiceChatBtn,
 +html[data-vcp-fold-minimal="true"] #musicCapsuleHost,
-+html[data-vcp-fold-minimal="true"] #deskPetQuickToggleBtn {
++html[data-vcp-fold-minimal="true"] #deskPetQuickToggleBtn,
++html[data-vcp-fold-minimal="true"] #emoticonTriggerBtn,
++html[data-vcp-fold-minimal="true"] #workspacePickerBtn,
++html[data-vcp-fold-minimal="true"] #optimizeInputBtn,
++html[data-vcp-fold-minimal="true"] [data-section="jev-service"],
++html[data-vcp-fold-minimal="true"] [data-section="selection-assistant"],
++html[data-vcp-fold-minimal="true"] [data-section="voice-settings"],
++html[data-vcp-fold-minimal="true"] [data-section="workspace-management"],
++html[data-vcp-fold-minimal="true"] [data-launcher-tab="notifications"],
++html[data-vcp-fold-minimal="true"] [data-launcher-group="notifications"],
++html[data-vcp-fold-minimal="true"] [data-launcher-section="notifications"],
++html[data-vcp-fold-minimal="true"] #notificationsSidebar,
++html[data-vcp-fold-minimal="true"] #toggleNotificationsBtn,
++html[data-vcp-fold-minimal="true"] [data-section-key="tts"],
++html[data-vcp-fold-minimal="true"] #section-user-identity .vcp-settings-row:has(#adminUsername),
++html[data-vcp-fold-minimal="true"] #section-user-identity .vcp-settings-row:has(#adminPassword),
++html[data-vcp-fold-minimal="true"] #section-quick-actions .vcp-settings-row:has(#continueWritingPrompt),
++html[data-vcp-fold-minimal="true"] #section-quick-actions .vcp-settings-row:has(#flowlockContinueDelay),
++html[data-vcp-fold-minimal="true"] #section-advanced-features [data-setting-primitive="disclosure"],
++html[data-vcp-fold-minimal="true"] #section-advanced-features .vcp-settings-row:has(#enableDistributedServer),
++html[data-vcp-fold-minimal="true"] #section-advanced-features .vcp-settings-row:has(#enableVcpToolInjection),
++html[data-vcp-fold-minimal="true"] #section-advanced-features .vcp-settings-row:has(#enableThoughtChainInjection),
++html[data-vcp-fold-minimal="true"] #section-advanced-features .vcp-settings-row:has(#enableContextSanitizer),
++html[data-vcp-fold-minimal="true"] #contextSanitizerDepthContainer,
++html[data-vcp-fold-minimal="true"] #section-advanced-features .vcp-settings-row:has(#agentMusicControl),
++html[data-vcp-fold-minimal="true"] #section-advanced-features .vcp-settings-row:has(#enableInputOptimization),
++html[data-vcp-fold-minimal="true"] #inputOptimizationModelContainer,
++html[data-vcp-fold-minimal="true"] #musicLyricsTranslateModelContainer,
++html[data-vcp-fold-minimal="true"] #desktopWidgetModelContainer,
++html[data-vcp-fold-minimal="true"] #notificationBehaviorSettingsRow {
 +    display: none !important;
++}
++
++html[data-vcp-fold-minimal="true"] .side-pane-launcher-tabs {
++    --side-pane-segment-count: 2 !important;
 +}
 diff --git a/styles/messageRenderer.css b/styles/messageRenderer.css
 index 3b7b93f2e61da683a22db5ac1ddc4f2bcea31a27..e86602b206215f03ed3c1636d1dee6f56a21d104 100755
@@ -6190,7 +7625,7 @@ index ccf6cdbbf59bcac8ab27cc5063200eafed199b09..91c1093a668234f40c6726c729ab7e82
 +    assert.deepEqual(f.state().attachedFiles, [file]);
 +});
 diff --git a/tests/chat-reply-finish.test.cjs b/tests/chat-reply-finish.test.cjs
-index d9adb2773bd0d4d387c6dbb00b790f1d0b61c1b6..9eb4801e6d210c25b62a9e4a743504ed9a1d6514 100644
+index d9adb2773bd0d4d387c6dbb00b790f1d0b61c1b6..cf967f378be1255ab905d6803dbb14068fb163d5 100644
 --- a/tests/chat-reply-finish.test.cjs
 +++ b/tests/chat-reply-finish.test.cjs
 @@ -10,9 +10,6 @@ const test = require('node:test');
@@ -6212,11 +7647,10 @@ index d9adb2773bd0d4d387c6dbb00b790f1d0b61c1b6..9eb4801e6d210c25b62a9e4a743504ed
      return path.join(dir, 'ChatCoreEffects', 'ledger.json');
  }
  
-@@ -228,75 +225,3 @@ function fakeWindow() {
-     contents.isDestroyed = () => false;
+@@ -229,74 +226,39 @@ function fakeWindow() {
      return { webContents: contents, event: { sender: contents, senderFrame: contents.mainFrame } };
  }
--
+ 
 -test('窗口在心流途中刷新：会话与心跳留在主进程，新页面取到现状，心流继续', async () => {
 -    const timers = [];
 -    const submitted = [];
@@ -6235,7 +7669,11 @@ index d9adb2773bd0d4d387c6dbb00b790f1d0b61c1b6..9eb4801e6d210c25b62a9e4a743504ed
 -            clearTimeout: handle => { if (handle) handle.cleared = true; },
 -        },
 -    });
--    const handlers = new Map();
++test('installChatReplyFinish 独立接管 chat-core:viewing：仅主帧生效，窗口销毁自动清零，防当前对话被误标未读', async t => {
++    const { installChatReplyFinish } = require('../modules/services/chatReplyFinish');
++    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'reply-viewing-'));
++    t.after(() => fs.rm(dir, { recursive: true, force: true, maxRetries: 4 }));
+     const handlers = new Map();
 -    const viewing = [];
 -    registerFlowlockIpc({
 -        ipcMain: { handle: (channel, fn) => handlers.set(channel, fn), on: (channel, fn) => handlers.set(channel, fn) },
@@ -6247,7 +7685,10 @@ index d9adb2773bd0d4d387c6dbb00b790f1d0b61c1b6..9eb4801e6d210c25b62a9e4a743504ed
 -        timer.fired = true;
 -        timer.fn();
 -        await new Promise(resolve => setImmediate(resolve));
--    };
++    const ipcMain = {
++        on(ch, fn) { handlers.set(ch, fn); },
++        removeListener(ch, fn) { if (handlers.get(ch) === fn) handlers.delete(ch); },
+     };
 -
 -    // 窗口发启动：答复里带着做完之后的现状
 -    const started = await control('start', { agentId: 'a1', topicId: 't1', options: { startImmediately: true } });
@@ -6287,7 +7728,33 @@ index d9adb2773bd0d4d387c6dbb00b790f1d0b61c1b6..9eb4801e6d210c25b62a9e4a743504ed
 -    assert.deepEqual(await handlers.get('flowlock:state')(stranger.event), []);
 -    assert.deepEqual(await control('nope', {}), { success: false, error: '未知命令' });
 -    assert.equal((await control('stop', { agentId: 'a1', options: { silent: true } })).sessions.length, 0);
--});
++    const page = fakeWindow();
++    const win = { webContents: page.webContents, isDestroyed: () => false };
++    const { finish } = installChatReplyFinish({
++        ipcMain,
++        core: { onFinished: () => () => {}, onFrame: () => () => {} },
++        getWindow: () => win,
++        dataRoot: dir,
++        projectRoot: dir,
++        agentConfigManager: { readAgentConfig: async () => ({}) },
++        historyMutationQueue: { read: async () => [] },
++        settingsManager: { readSettings: async () => ({}) },
++    });
++    assert.equal(finish.viewing(), null);
++    const onViewing = handlers.get('chat-core:viewing');
++    assert.equal(typeof onViewing, 'function');
++    // 非主帧伪造上报一律忽略
++    onViewing({ sender: page.webContents, senderFrame: {} }, TOPIC);
++    assert.equal(finish.viewing(), null);
++    // 主帧合法上报立即更新 viewing
++    onViewing(page.event, TOPIC);
++    assert.deepEqual(finish.viewing(), TOPIC);
++    // 窗口 webContents 销毁时自动清零
++    page.webContents.emit('destroyed');
++    assert.equal(finish.viewing(), null);
++    finish.dispose();
++    assert.equal(handlers.has('chat-core:viewing'), false);
+ });
 diff --git a/tests/copy-result-feedback.test.mjs b/tests/copy-result-feedback.test.mjs
 index d6719fd51df531f39ca9adeb34a5cc9714cd1625..20ffebf9867b3632afab5eee44718a5761566b9c 100644
 --- a/tests/copy-result-feedback.test.mjs

@@ -38,14 +38,16 @@ export function modelAccess(root,issue) {
       if (typeof raw!=='string' || typeof name!=='string' || raw.length>65536 || name.length>180) deny();
       const system=raw.trim().replaceAll('{{AgentName}}',()=>name);
       if (system.length>65536) deny();
-      if (scope.helium && (s.enableDistributedServer || s.assistantEnabled)) deny();
+      if ((scope.helium || scope.desktop) && (s.enableDistributedServer || s.assistantEnabled)) deny();
       const grant=await scope.select({address:s.vcpServerUrl,key:s.vcpApiKey,model:a.model,system});
-      if (!grant || !grant.protocol || (!stream && grant.protocol.json!==true) || (dedicated ? !scope.privateEndpoint || grant.origin!==scope.privateEndpoint : grant.key!==s.vcpApiKey) ||
+      if (!grant || !grant.protocol || (!stream && grant.protocol.json!==true) ||
+          (dedicated ? !scope.privateEndpoint || grant.origin!==scope.privateEndpoint :
+            scope.encryptedKeys ? Boolean(s.vcpApiKey) || typeof grant.key!=='string' || !grant.key : grant.key!==s.vcpApiKey) ||
           !Array.isArray(grant.models) || !grant.models.includes(a.model)) deny();
       const {origin,key,protocol}=grant;
       const destination=dedicated ? scope.privateEndpoint : s.vcpServerUrl;
       const baseUrl=normalizeBaseUrl(origin+'/v1');
-      if (baseUrl!==origin+'/v1' || !['','/','/v1','/v1/','/v1/chat/completions'].some(path=>destination===origin+path)) deny();
+      if (baseUrl!==origin+'/v1' || (!scope.desktop && !['','/','/v1','/v1/','/v1/chat/completions'].some(path=>destination===origin+path))) deny();
       const contextTokenLimit=number(a.contextTokenLimit,256,Number.MAX_SAFE_INTEGER,true);
       const config={baseUrl,modelId:a.model,contextWindow:Math.min(contextTokenLimit ?? 32768,scope.maxInput ?? Number.MAX_SAFE_INTEGER),temperature:number(a.temperature,0,2)};
       const params={contextTokenLimit,max_tokens:number(a.maxOutputTokens,0,Number.MAX_SAFE_INTEGER,true) || undefined,
@@ -54,9 +56,14 @@ export function modelAccess(root,issue) {
         if (params.top_p>1) deny();
         delete params.top_k;
         delete params.contextTokenLimit;
+      } else if (scope.desktop) {
+        if (params.top_p>1) params.top_p=1;
+        delete params.top_k;
+        delete params.contextTokenLimit;
       }
       if (dedicated) params.max_tokens=Math.min(params.max_tokens??scope.maxOutput,scope.maxOutput);
-      const binding=digest(system?[policy,origin,a.model,system]:[policy,origin,a.model]);
+      const baseBinding=[policy,origin,a.model,...(grant.keyStamp?[grant.keyStamp]:[])];
+      const binding=digest(system?[...baseBinding,system]:baseBinding);
       // Keep existing stream-only queue stamps stable. Credentials and protocol
       // grants are covered by the issuer's policy, mode by the selected preset.
       const preset=digest([binding,config,params,...(stream?[]:['json'])]);
@@ -74,8 +81,9 @@ export function modelAccess(root,issue) {
       const tools=scope.capabilities?.(config,system);
       const profile=Object.freeze({...base,transport,nativeParams:Object.freeze(params),checkSelection,
         ...(dedicated ? {claimRequest:scope.claimRequest,fixedTools:true,helium:scope.helium===true} : {}),
+        ...(scope.desktop ? {fixedTools:true,desktop:true} : {}),
         ...(tools ? {checkAbility:checkSelection,evidence:tools.evidence} : {})});
-      return {displayName:scope.helium ? name : undefined,profile,preset,binding,...(tools ? tools.bind(profile,prompt) : {prompt})};
+      return {displayName:(scope.helium || scope.desktop) ? name : undefined,profile,preset,binding,...(tools ? tools.bind(profile,prompt) : {prompt})};
     }
     return {policy,resolve,media,review,async register(record) {if(scope.privateEndpoint) return false;return media.register(record,(await read()).binding);}};
   };

@@ -64,6 +64,10 @@ function inside(area,b){
   return b.width>0 && b.height>0 && b.x>=area.x && b.y>=area.y &&
     b.x+b.width<=area.x+area.width && b.y+b.height<=area.y+area.height;
 }
+function overlaps(a,b){
+  return b.width>0 && b.height>0 && b.x<a.x+a.width && b.x+b.width>a.x &&
+    b.y<a.y+a.height && b.y+b.height>a.y;
+}
 const gateway=new URL(fixed.origin).hostname;
 function canConnect(options,tlsSocket,port,live,daily=false){
   if(!options || options.path || options.socket)return false;
@@ -79,4 +83,4 @@ function createMain(BrowserWindow,options){
     prefs.contextIsolation===true && prefs.nodeIntegration===false);
   return new BrowserWindow(options);
 }
-module.exports=Object.freeze({project,plan,prepare,secondary,provision,fixed,check,interactivePlan,dailyPlan,inside,canConnect,createMain});
+module.exports=Object.freeze({project,plan,prepare,secondary,provision,fixed,check,interactivePlan,dailyPlan,inside,overlaps,canConnect,createMain});

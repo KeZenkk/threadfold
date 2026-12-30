@@ -1,4 +1,5 @@
 import {isExperienceTool,validExperienceCard} from './experience-tools.mjs';
+import {isDesktopTool,validDesktopToolCard,summarizeDesktopToolReceipt} from '../native/desktop-tools.mjs';
 // Shared bounded identifiers for service grants and durable display metadata.
 export const serviceFile=s=>typeof s==='string' && /^[a-zA-Z0-9_-]{1,40}\.txt$/.test(s);
 export const serviceTerm=s=>typeof s==='string' && /^[a-z]{1,24}$/.test(s);
@@ -11,7 +12,7 @@ const keys = new Map([
   ['demo_write',new Set(['north.txt:blue','north.txt:amber','south.txt:blue','south.txt:amber'])],
 ]);
 export function cardArguments({name,key,service}) {
-  if (isExperienceTool(name)) return JSON.parse(key);
+  if (isExperienceTool(name) || isDesktopTool(name)) return JSON.parse(key);
   if (name==='vability') {
     const [action,ref]=key.split(':');
     return ref ? {action,ref} : {action};
@@ -46,12 +47,12 @@ function validService(c) {
 export function validCards(cards) {
   const ids = new Set();
   return Array.isArray(cards) && cards.length > 0 && cards.length <= (cards[0]?.service?64:16) && cards.every(c => {
-    if (isExperienceTool(c?.name)) {
+    if (isExperienceTool(c?.name) || isDesktopTool(c?.name)) {
       if (!states.has(c.state) || typeof c.id!=='string' || !code.test(c.id) || ids.has(c.id) ||
           cards.length>16 || cards[0]?.service ||
           (Object.hasOwn(c,'progress') && !progressText(c.progress)) ||
           Object.keys(c).length!==(c.state==='ok'?5:4)+Number(Object.hasOwn(c,'progress')) ||
-          !validExperienceCard(c)) return false;
+          !(isExperienceTool(c.name) ? validExperienceCard(c) : validDesktopToolCard(c))) return false;
       ids.add(c.id);
       return true;
     }
@@ -72,15 +73,15 @@ export function validCards(cards) {
 // Only use a receipt after Pi checked the entire call batch. No raw results or exceptions.
 export function beginCard(run, call) {
   const {name,arguments:a}=call;
-  if (!keys.has(name) && !isExperienceTool(name)) return;
-  const key=isExperienceTool(name) ? JSON.stringify(a) : name==='vability' ? (a.ref ? a.action+':'+a.ref : a.action) :
+  if (!keys.has(name) && !isExperienceTool(name) && !isDesktopTool(name)) return;
+  const key=(isExperienceTool(name) || isDesktopTool(name)) ? JSON.stringify(a) : name==='vability' ? (a.ref ? a.action+':'+a.ref : a.action) :
     name==='demo_write' ? a.path+':'+a.value : name==='projectforge' ? a.path : name==='rag_lookup' ? a.query : a.key;
   const card = { id:call.id, name, key, state:'cancelled' };
   if(call.serviceLimit) {
     card.service={};
     if(name==='projectforge'||name==='demo_write') card.service.projectId=a.projectId;
     if(run.text?.trim()) card.service.progress=labelFor(run.text.trim());
-  } else if(call.helium && isExperienceTool(name) && run.text?.trim()) {
+  } else if(call.helium && (isExperienceTool(name) || isDesktopTool(name)) && run.text?.trim()) {
     card.progress=labelFor(run.text.trim());
   }
   if (!validCards([card]) || run.openCard || (run.cards?.length ?? 0) >= (call.serviceLimit??16)) throw Error('INVALID_TOOL_RUN');
@@ -108,6 +109,9 @@ export function endCard(run, id, state, receipt) {
   if (state==='ok' && isExperienceTool(card.name)) {
     card.value=JSON.parse(receipt).result;
     if(!validExperienceCard({...card,state})) throw Error('INVALID_TOOL_RUN');
+  } else if (state==='ok' && isDesktopTool(card.name)) {
+    card.value=summarizeDesktopToolReceipt(card.name, receipt);
+    if(!validDesktopToolCard({...card,state})) throw Error('INVALID_TOOL_RUN');
   }
   // Consume the preamble once, even if the model issued several calls together.
   if(card.service || card.progress) run.text='';

@@ -41,6 +41,13 @@ export function encodeRequest(profile,text) {
     if (stream) chat.stream_options={include_usage:true};
     return {stream,body:JSON.stringify(chat)};
   }
+  if (profile.desktop) {
+    if (policy.interrupt) throw Error('FORBIDDEN');
+    const permitted=['model','messages','stream','max_tokens','temperature','top_p','tools'];
+    const chat=Object.fromEntries(permitted.filter(k=>Object.hasOwn(body,k)).map(k=>[k,body[k]]));
+    if (stream) chat.stream_options={include_usage:true};
+    return {stream,body:JSON.stringify(chat)};
+  }
   const requestId=policy.interrupt===true ? randomUUID() : undefined;
   if(requestId) body.requestId=requestId;
   return {stream,requestId,body:JSON.stringify(body)};

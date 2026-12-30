@@ -19,7 +19,7 @@ async function configuration(root) {
   if (value?.version!==1 || typeof value.enabled!=='boolean') invalid();
   if (value.enabled) {
     if (Object.keys(value).sort().join(' ')!=='enabled profileId provider routing version' ||
-        !['local','experience','helium','helium-daily'].includes(value.provider) || value.routing!=='new' || typeof value.profileId!=='string') invalid();
+        !['local','experience','helium','helium-daily','desktop'].includes(value.provider) || value.routing!=='new' || typeof value.profileId!=='string') invalid();
   } else if (Object.keys(value).length!==2) invalid();
   return Object.freeze(value);
 }
@@ -42,7 +42,9 @@ async function open(context,env,dedicated) {
   const [config,marker,routes,fixture,fixed]=await Promise.all([configuration(root),
     ...['fold-profile','fold-routes','.fold-fixture','fold-s12'].map(name=>stat(join(root,name)))]);
   const daily=config?.provider==='helium-daily';
+  const desktop=config?.provider==='desktop';
   const helium=daily || config?.provider==='helium';
+  if(desktop && (dedicated || trial!==undefined || raw!==undefined || env.VCPCHAT_FOLD_PILOT!==undefined)) throw Error('FOLD_MODE_MISMATCH');
   if(daily!==!!dedicated?.pin.daily)throw Error('FOLD_MODE_MISMATCH');
   if(daily) {
     const {default:profiles}=await import('./daily-profile.cjs');
@@ -68,7 +70,7 @@ async function open(context,env,dedicated) {
         !routes?.isDirectory() || !(await stat(join(root,'fold-routes','routes.json')))?.isFile()) throw Error('LOST_PRODUCT_CATALOG');
   }
   const experience=helium || config.provider==='experience';
-  if (experience ? raw!==undefined : trial!==undefined) throw Error('FOLD_MODE_MISMATCH');
+  if ((experience || desktop) ? raw!==undefined : trial!==undefined) throw Error('FOLD_MODE_MISMATCH');
   if (experience && !daily && (dirname(await realpath(root))!==await realpath(tmpdir()) ||
       !(helium ? /^vcpchat-e2-[a-zA-Z0-9]{6}$/ : /^vcpchat-e1-[a-zA-Z0-9]{6}$/).test(basename(root)))) throw Error('FOLD_MODE_MISMATCH');
   if (experience) {
@@ -78,7 +80,13 @@ async function open(context,env,dedicated) {
     if (!s || s.vcpServerUrl || s.vcpApiKey || s.enableVcpToolInjection || s.enableDistributedServer || s.assistantEnabled)
       throw Error('INVALID_EXPERIENCE_CONFIG');
   }
-  const provider=dedicated ?? (experience
+  const provider=dedicated ?? (desktop
+    ? await (await import('./desktop-provider.mjs')).desktopProvider(root,{
+        safeStorage:context.safeStorage,
+        urlFetchOptions:context.urlFetchOptions,
+        webSearchOptions:context.webSearchOptions,
+      })
+    : experience
     ? (await import('./experience-provider.mjs')).experienceProvider(trial)
     : (await import('./local-provider.mjs')).localProvider(raw));
   if (config.profileId!==provider.pin.profileId) throw Error('FOLD_PROFILE_MISMATCH');

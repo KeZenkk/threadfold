@@ -81,6 +81,12 @@ test('interactive: no cross-monitor spill, including negative coordinates',()=>{
   const area={x:-2560,y:-200,width:2560,height:1400},win={x:-2460,y:-100,width:520,height:430};
   a(desktop.inside(area,win));a(desktop.inside(area,area));
   for(const change of [{x:-2561},{y:-201},{x:-519},{y:771},{width:0}])a(!desktop.inside(area,{...win,...change}));
+  const primaryRect={x:0,y:0,width:3840,height:2160};
+  a(!desktop.overlaps(primaryRect,{x:-2600,y:-100,width:1860,height:1180}));
+  a(!desktop.overlaps(primaryRect,{x:-1860,y:0,width:1860,height:1180}));
+  a(desktop.overlaps(primaryRect,{x:-1859,y:0,width:1860,height:1180}));
+  a(desktop.overlaps(primaryRect,{x:3839,y:100,width:500,height:400}));
+  a(!desktop.overlaps(primaryRect,{x:3840,y:100,width:500,height:400}));
 });
 
 test('desktop: main requires explicit inspector denial before native construction',()=>{

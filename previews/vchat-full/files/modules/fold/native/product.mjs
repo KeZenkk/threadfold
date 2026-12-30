@@ -22,6 +22,10 @@ export async function openProduct({root,app,getWindow,composerDraftStore},provid
       if (error.code!=='EEXIST') throw error;
       if (await readFile(marker,'utf8')!==pin.profileId) throw Error('FOLD_PROFILE_MISMATCH');
     }
+    if (provider.keyStore) {
+      host.keyStore=provider.keyStore;
+      host.desktopMode=true;
+    }
     if (provider.experienceModels) {
       host.experienceModels=provider.experienceModels;
       host.deliver=async()=>({success:false,error:'FOLD_ROUTE_DENIED'});
