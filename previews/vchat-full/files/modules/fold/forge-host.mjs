@@ -43,11 +43,18 @@ async function resolveWorkspaces(entries,dir){
     const alias=String(item?.alias??'').trim().toLowerCase();
     const target=item?.path;
     if(!/^[a-z0-9_-]{1,64}$/.test(alias)||seen.has(alias)||typeof target!=='string'||!isAbsolute(target))fail();
-    const abs=await realpath(target);
-    if(!(await stat(abs)).isDirectory())fail();
+    let abs;
+    try{
+      abs=await realpath(target);
+      if(!(await stat(abs)).isDirectory())continue;
+    }catch(e){
+      if(e?.code==='ENOENT'&&!entries?.length)continue;
+      throw e;
+    }
     seen.add(alias);
     list.push({id:item.id||'ws_'+hash(alias+':'+abs.toLowerCase()).slice(0,12),alias,path:abs,enabled:item.enabled!==false});
   }
+  if(!list.length)fail();
   await save(file,list);
   return list;
 }
@@ -85,14 +92,35 @@ export async function serveWorkspaceForge({serviceDir,workspaces,dir,root,agent=
     const invoke=(args,signal)=>pf.processToolCall(args,{signal});
     dispatch=createDispatch({dir,projectId:null,agent,workspace:null,allowTodos,autoApprove,approve:approve??(async()=>false),invoke});
     const seen=new Map();
+    const guiMethods=new Set(['listProjects','exportReport','getProject','getHome','updateHome','getTimeline','searchHistory','getBatchNodes','getBatchNodesBulk','getNodeDetail','revertFileChange','acceptProject','deleteProject','getNodeDiffSymbols','scanWriteImpact']);
     server=createServer(async(req,res)=>{
       const ctl=new AbortController();res.once('close',()=>ctl.abort());
       const signal=AbortSignal.any([ctl.signal,stop.signal,AbortSignal.timeout(210000)]);
       try{
-        if(req.url!=='/call'||req.method!=='POST'||req.headers.origin||req.headers.forwarded||req.headers['x-forwarded-for'])fail();
+        if((req.url!=='/call'&&req.url!=='/gui')||req.method!=='POST'||req.headers.origin||req.headers.forwarded||req.headers['x-forwarded-for'])fail();
         let n=0;const chunks=[];
         for await(const chunk of req){if((n+=chunk.length)>256*1024)fail();chunks.push(chunk);}
         const raw=Buffer.concat(chunks).toString('utf8');
+        if(req.url==='/gui'){
+          if(req.headers['x-forge']!==sign(key,'gui:'+raw))fail();
+          const {time,nonce,method,args=[]}=JSON.parse(raw);
+          const now=Date.now();for(const [id,expiry] of seen)if(expiry<now)seen.delete(id);
+          if(!Number.isSafeInteger(time)||Math.abs(now-time)>30000||!validId(nonce)||seen.has(nonce)||seen.size>=512||!guiMethods.has(method)||!Array.isArray(args))fail();
+          seen.set(nonce,time+30000);
+          if(stop.signal.aborted||await readFile(file,'utf8')!==link)fail();
+          let out;
+          try{
+            const fn=pf.gui?.[method];
+            const data=typeof fn==='function'?await fn(...args):null;
+            out={ok:true,data};
+          }catch(err){
+            out={ok:false,error:String(err?.message||err||'GUI call failed').slice(0,1000)};
+          }
+          signal.throwIfAborted();
+          const body=JSON.stringify(out);
+          res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store','X-Forge':sign(key,nonce+':'+body)}).end(body);
+          return;
+        }
         if(req.headers['x-forge']!==sign(key,'request:'+raw))fail();
         const {time,nonce,packet}=JSON.parse(raw);
         const now=Date.now();for(const [id,expiry] of seen)if(expiry<now)seen.delete(id);

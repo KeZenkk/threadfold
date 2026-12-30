@@ -43,10 +43,11 @@ export function chatProvider(profile) {
   function transport(signal, meter, toolRun, projection, activity, pressure) {
     // A transport belongs to one bound Run and authorization signal. A tool
     // batch, correction and explicit request can buy only ONE next POST.
-    let remaining = toolRun?.hopLimit ?? (profile.desktop ? Infinity : 9);
+    let remaining = toolRun?.hopLimit ?? (profile.desktop ? 49 : 9);
     let permit = { reason: 'initial' };
     const turns = {
       get canContinue() { return remaining > 0; },
+      get shouldWrapUp() { return profile.desktop === true && remaining <= 1; },
       finish({ message, toolResults }, inbox) {
         if (signal.aborted || !remaining || !['stop', 'toolUse'].includes(message.stopReason)) return;
         const batch = inbox?.take();

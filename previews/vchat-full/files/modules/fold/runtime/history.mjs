@@ -48,6 +48,14 @@ function validStamp(s) {
     typeof s.name === 'string' && s.name.length > 0 && s.name.length <= 180 &&
     Number.isSafeInteger(s.at) && s.at > 0 && s.at <= 8640000000000000);
 }
+// Sealed bytes are never part of renderer snapshots or ordinary transcript rows.
+function eligibleInk(doc, allowed) {
+  if (!Array.isArray(doc.inkPackets) || doc.inkPackets.length > 128) return [];
+  let bytes = 0;
+  return doc.inkPackets.filter(p => allowed.has(p?.runId) && typeof p.data === 'string' &&
+    (bytes += p.data.length) <= 262144 && /^[A-Za-z0-9+/]+=*$/.test(p.data))
+    .map(({runId,data})=>({runId,data}));
+}
 const verifiedTurns = new WeakSet();
 
 function validateDocument(doc) {
@@ -181,6 +189,12 @@ export async function openHistory(dir, io = fs, {compact=false, assistantName, d
     // Enqueue and direct begin are admission points. Queue promotion is not a second admission.
     const admission=change.queued ?? change.admitted ?? doc.admission;
     const record={version:2,revision,turns,replacement,mailbox:box,replay,admission};
+    if (replay && !replay.revoked && (doc.inkPackets || change.ink)) {
+      const allowed = new Set(replay.runs);
+      const packets = eligibleInk(doc, allowed).filter(p=>!change.edited?.has(p.runId));
+      if (change.ink && change.ink.runId === change.completed && allowed.has(change.completed)) packets.push(change.ink);
+      if (packets.length) record.inkPackets = packets.slice(-128);
+    }
     const packed=compact && turns.length>128 ? await encode(record,doc.turns,pageCache) : null;
     const data=packed?.data ?? JSON.stringify(record);
     const next=packed ? validateDocument(packed.next) : parse(data);
@@ -287,6 +301,10 @@ export async function openHistory(dir, io = fs, {compact=false, assistantName, d
         {grant:{...doc.replay,revoked:true,runs:[],queue:[]}});
       bound = false;
     },
+    inkPackets() {
+      if (!bound || doc.replay.revoked) return undefined;
+      return doc.inkPackets ? eligibleInk(doc,new Set(doc.replay.runs)) : [];
+    },
     get requiresGrant() { return !!doc.replay; },
     permitsQueue(id) { return !doc.replay || (bound && doc.replay.queue.includes(id)); },
     async updateMailbox(action, value) {
@@ -334,7 +352,7 @@ export async function openHistory(dir, io = fs, {compact=false, assistantName, d
         if(queued && (box.paused||box.queue[0]?.requestId!==admitted||!box.queue[0].background||box.queue.shift().user!==turns.at(-1).user))throw Error('QUEUE_ORDER');
       }
       const edited=new Set();
-      if(originals && admitted===undefined){
+      if((originals || doc.inkPackets) && admitted===undefined){
         const old=new Map(doc.turns.map(t=>[t.runId,t]));
         for(const t of turns){
           const prior=old.get(t.runId);
@@ -374,7 +392,7 @@ export async function openHistory(dir, io = fs, {compact=false, assistantName, d
       return commit([...doc.turns, turn], undefined, box, doc.revision+1,
         {starting:true, admitted:doc.mailbox?.queue.length ? undefined : requestId});
     },
-    async finish(runId, revision, status, assistant, stopMode, cards, packet) {
+    async finish(runId, revision, status, assistant, stopMode, cards, packet, ink) {
       if(packet && status==='completed' && bound && originals && doc.revision===revision &&
          (doc.replacement?.runId??doc.turns.at(-1)?.runId)===runId){
         const turn=doc.replacement?doc.turns[doc.replacement.index]:doc.turns.at(-1);
@@ -402,7 +420,7 @@ export async function openHistory(dir, io = fs, {compact=false, assistantName, d
         delete old.assistantUpdatedAt; delete old.cards; delete old.assistantStamp;
         if (doc.replacement.assistantStamp) old.assistantStamp = doc.replacement.assistantStamp;
         if (cards) old.cards = cards;
-        return commit([...doc.turns.slice(0,index), { ...old, runId, assistant }], undefined, box, doc.revision+1, {completed:runId});
+        return commit([...doc.turns.slice(0,index), { ...old, runId, assistant }], undefined, box, doc.revision+1, {completed:runId, ink});
       }
       const last = doc.turns.at(-1);
       if (doc.revision !== revision || last?.runId !== runId || last.status !== 'pending') throw new Error('CONFLICT');
@@ -413,7 +431,7 @@ export async function openHistory(dir, io = fs, {compact=false, assistantName, d
       if (status === 'completed') turn.assistant = assistant;
       else if ((status === 'failed' || stopMode === 'stop') && isReplyText(assistant)) turn.partial = assistant;
       await commit([...doc.turns.slice(0, -1), turn], undefined, box, doc.revision+1,
-        {completed:status === 'completed' ? runId : undefined});
+        {completed:status === 'completed' ? runId : undefined, ink});
     },
   };
   for (const op of ['begin','revise','regenerate','finish','updateMailbox','bindReplay','selectReplay','revokeReplay']) history[op] = serial(history[op]);

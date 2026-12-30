@@ -16,6 +16,8 @@ import { loadRiver } from './river.mjs';
 
 const require = createRequire(import.meta.url);
 
+import { desktopInk, inkScope } from './desktop-ink.mjs';
+
 function resolveSafeStorage(override) {
   if (override) return override;
   try {
@@ -65,7 +67,7 @@ export async function desktopProvider(root, options = {}) {
       // Grants use the desktop role key, never the internal Fold directory UUID.
       const pluginRole = topic.ownerId;
       const policy = digest([stamp, pluginRole, topic.topicId, owner.agentId, owner.topicId]);
-      let activeBraveKey = null;
+      let activeBraveKey = null, activeModelKey;
       return {
         policy,
         desktop: true,
@@ -81,6 +83,7 @@ export async function desktopProvider(root, options = {}) {
             archiveGrant(root,topic),
           ]);
           activeBraveKey = braveKey;
+          activeModelKey = storedKey;
           if (!storedKey || model.includes(storedKey) || (typeof system === 'string' && system.includes(storedKey))) {
             deny();
           }
@@ -97,12 +100,13 @@ export async function desktopProvider(root, options = {}) {
         },
         capabilities(_config, _system, river, forge, archive) {
           return {
+            evidence: {},
             async prepare() {
               const pi = await preparePi(root, pluginRole);
               const packages = await preparePackages(root, pluginRole).catch(() => []);
-              return { pi, packages };
+              return { pi, packages, notePaths: await getNotePaths() };
             },
-            bind(_profile, basePrompt, { pi = [], packages = [] } = {}) {
+            bind(_profile, basePrompt, { pi = [], packages = [], notePaths = [] } = {}) {
               const { readers, recallOptional } = buildDesktopToolReaders({
                 braveKey: activeBraveKey,
                 getNotePaths,
@@ -110,12 +114,15 @@ export async function desktopProvider(root, options = {}) {
                 urlFetchOptions: options.urlFetchOptions,
                 webSearchOptions: options.webSearchOptions,
               });
-              const allReaders = [...readers, ...pi, ...localReaders(root, pluginRole, [...readers, ...pi])];
-              const reserved = new Set(allReaders.map(r => r.name));
+              const rawReaders = [...readers, ...pi, ...localReaders(root, pluginRole, [...readers, ...pi])];
+              const reserved = new Set(rawReaders.map(r => r.name));
               const blocked = new Set(packages.filter(r => reserved.has(r.name)).map(r => r.pluginDigest));
-              allReaders.push(...packages.filter(r => !blocked.has(r.pluginDigest)));
+              rawReaders.push(...packages.filter(r => !blocked.has(r.pluginDigest)));
+              const allReaders = rawReaders;
+              const scope = inkScope(policy, digest([_config.baseUrl, activeModelKey, river?.stamp, forge?.replayStamp]), _system, archive, allReaders, notePaths);
+              _profile.evidence.ink = desktopInk(safeStorage, scope, [activeModelKey, activeBraveKey]);
               return {
-                toolStamp: digest(allReaders.map(r => [r.name, r.pluginDigest, r.description, r.parameters])),
+                toolStamp: digest([scope, allReaders.map(r => [r.name, r.pluginDigest, r.description, r.parameters])]),
                 prompt: {
                   signal: basePrompt?.signal,
                   project: basePrompt?.project,

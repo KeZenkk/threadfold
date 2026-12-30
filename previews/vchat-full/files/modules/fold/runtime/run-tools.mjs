@@ -16,7 +16,8 @@ export function bindAbilities(abilities, profile) {
   for (const { id, version, manual, loaded = false, readers = [] } of abilities) {
     if (!identifier(id) || catalog.has(id) || typeof version !== 'string' || !version ||
         typeof manual !== 'string' || typeof loaded !== 'boolean' || !Array.isArray(readers)) invalid();
-    catalog.set(id, { id, version, manual, loaded, tools: bindReaders(readers, profile) });
+    const guide = profile.desktop && profile.evidence?.ink?.manual;
+    catalog.set(id, { id, version, manual: guide ? guide(id, manual) : manual, loaded, tools: bindReaders(readers, profile) });
   }
   return catalog;
 }
@@ -33,8 +34,11 @@ function bindReaders(readers, profile) {
     const review=reader.effect==='review';
     if (review !== (name==='demo_write')) invalid();
     names.add(name);
-    return { name, review, [piSource]: reader.pi === true && !!reader.pluginDigest, label: name, description, parameters, check: profile.desktop ? undefined : compile(parameters, { formats }).check,
+    const extraInk = profile.desktop && profile.evidence?.ink?.instruction && parameters.type === 'object' && parameters.properties && !Object.hasOwn(parameters.properties,'ink');
+    const schema = extraInk ? {...parameters,properties:{...parameters.properties,ink:entryParameters.properties.ink}} : parameters;
+    return { name, review, [piSource]: reader.pi === true && !!reader.pluginDigest, label: name, description, parameters: schema, check: profile.desktop ? undefined : compile(parameters, { formats }).check,
       async execute(_id, args, parent) {
+        if (extraInk && Object.hasOwn(args, 'ink')) { args = {...args}; delete args.ink; }
         const signal = AbortSignal.any([parent, profileRevocation(profile), AbortSignal.timeout(forge?215000:30000)]);
         signal.throwIfAborted();
         const cancelled = Promise.withResolvers();
@@ -67,6 +71,7 @@ function bindReaders(readers, profile) {
 
 const entryParameters = { type: 'object', properties: {
   action: { type: 'string', enum: ['list', 'get', 'load', 'unload'] }, ref: { type: 'string' },
+  ink: { type: 'string', enum: ['mark_history'], description:'仅标记后续需要准确复用的非敏感结果，普通查询省略。' },
 }, required: ['action'], additionalProperties: false };
 const checkEntry = compile(entryParameters).check;
 
@@ -102,7 +107,7 @@ export function createToolRun(catalog, profile, runId, fold, fixedTools = false,
       }
       const value = action === 'list' ? [...catalog.values()].map(describe) : action === 'get'
         ? { ...describe(pack), manual: pack.manual }
-        : { ref, version: pack.version, loaded: isLoaded, ...(wasLoaded && action === 'load' ? { alreadyLoaded: true } : {}), next: action };
+        : { ref, version: pack.version, loaded: isLoaded, ...(profile.desktop && action === 'load' && profile.evidence?.ink?.manual ? {manual:pack.manual} : {}), ...(wasLoaded && action === 'load' ? { alreadyLoaded: true } : {}), next: action };
       return { content: [{ type: 'text', text: JSON.stringify(value) }], details: {} };
     },
   };
@@ -318,16 +323,41 @@ export function createToolRun(catalog, profile, runId, fold, fixedTools = false,
       await extension.afterBatch(group.results);
     }),
     observe(message) {
-      if (!fold?.observe || (extension && message.toolName.startsWith('forge_'))) return;
       const group = groups.at(-1);
       const call = group?.calls[group.results.length];
       if (!call || message.toolCallId !== call.id || message.toolName !== call.name) invalid();
+      if (!fold?.observe || (extension && message.toolName.startsWith('forge_'))) {
+        if (!profile.desktop) return;
+        const block = group.message?.content?.find(part => part.type === 'toolCall' && part.id === call.id);
+        if (block?.arguments && typeof block.arguments === 'object' && block.arguments.ink === 'mark_history') {
+          return { ink: 'mark_history' };
+        }
+        try {
+          const parsed = JSON.parse(call.args);
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && parsed.ink === 'mark_history') {
+            return { ink: 'mark_history' };
+          }
+        } catch { /* non-object args */ }
+        return;
+      }
       return fold.observe(call,message.content[0].text);
     },
     verifyEvidence: fold?.check, verifyService:fold?.verify, hopLimit:limits?.hops, callLimit:limits?.calls,
     get foldedGroups() { return compact ? compact.folded : fold ? folded : undefined; },
     get revokedDuringBatch() { return seen.size > 0 && revoked.aborted; },
-    prepare(context) {
+    prepare(context, wrapUp = false) {
+      if (wrapUp && profile.desktop) {
+        return {
+          context: {
+            ...context,
+            tools: [],
+            messages: [
+              ...context.messages,
+              { role: 'user', content: '[系统收尾提醒] 本轮连续工具调用已达安全步数上限，请勿再发起工具调用，立即基于已获工具回执向用户输出完整清晰的正文总结。', timestamp: Date.now() },
+            ],
+          },
+        };
+      }
       if (!next) return;
       ({ loaded, tools } = next);
       next = undefined;

@@ -170,9 +170,12 @@ export function beginCard(run, call) {
     return;
   }
   if (!keys.has(name) && !isExperienceTool(name) && !isDesktopTool(name)) return;
-  const key=Object.hasOwn(profileTools,name) ? 'project' : name==='archive_recall' ? a.action :
-    (isExperienceTool(name) || isDesktopTool(name)) ? JSON.stringify(a) : name==='vability' ? (a.ref ? a.action+':'+a.ref : a.action) :
-    name==='demo_write' ? a.path+':'+a.value : name==='projectforge' ? a.path : name==='rag_lookup' ? a.query : a.key;
+  const cleanArgs = (a && typeof a === 'object' && !Array.isArray(a) && Object.hasOwn(a, 'ink'))
+    ? Object.fromEntries(Object.entries(a).filter(([k]) => k !== 'ink'))
+    : a;
+  const key=Object.hasOwn(profileTools,name) ? 'project' : name==='archive_recall' ? cleanArgs.action :
+    (isExperienceTool(name) || isDesktopTool(name)) ? JSON.stringify(cleanArgs) : name==='vability' ? (cleanArgs.ref ? cleanArgs.action+':'+cleanArgs.ref : cleanArgs.action) :
+    name==='demo_write' ? cleanArgs.path+':'+cleanArgs.value : name==='projectforge' ? cleanArgs.path : name==='rag_lookup' ? cleanArgs.query : cleanArgs.key;
   const card = { id:call.id, name, key, state:'cancelled' };
   if (Object.hasOwn(profileTools, name)) {
     const summary = summarizeForgeArgs(name, a);

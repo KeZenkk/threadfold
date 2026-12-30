@@ -140,7 +140,8 @@ export function createSession(history, notify = () => {}, executor = respond, de
     if(run.pressure)lastPressure={...run.pressure,active:false,canRequest:false,
       manual:run.pressure.manual==='queued'?'expired':run.pressure.manual};
     try {
-      await history.finish(run.runId, run.revision, run.status, run.text, run.stopMode, run.cards,run.archivePacket);
+      await history.finish(run.runId, run.revision, run.status, run.text, run.stopMode, run.cards,run.archivePacket,
+        run.status === 'completed' ? run.ink?.packet?.() : undefined);
       run.archivePacket=undefined;
 
     } catch (error) {
@@ -231,7 +232,7 @@ export function createSession(history, notify = () => {}, executor = respond, de
         if (running(run.runId) && endCard(run,id,state,receipt)) publish(run,'receipt');
       };
       if (run.inbox) input.inbox = run.inbox;
-      if (ink) input.ink = run.ink = ink.begin(run.runId, signal);
+      if (ink) input.ink = run.ink = ink.begin(run.runId, signal, history.inkPackets?.());
       const answer = await Promise.race([aborted.promise, execute(input)]);
       signal.throwIfAborted();
       if (!isReplyText(answer)) throw new Error('EMPTY_REPLY');

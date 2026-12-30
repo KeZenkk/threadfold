@@ -90,13 +90,14 @@ function parse(name,args,profileMode=false){
   const params=command?args:args.params;
   if(!command&&!actions.includes(args.command)) bad(`unsupported command: ${args.command}`);
   const blocked=profileMode
-    ? /^(?:command|action|operationid|maid|valet|agent|__proto__|constructor|prototype|mcp)$/i
+    ? /^(?:command|action|operationid|maid|valet|agent|ink|__proto__|constructor|prototype|mcp)$/i
     : /^(?:command|action|projectid|project|id|projectids|operationid|scope|workspace|maid|valet|agent|__proto__|constructor|prototype|topicid|mode|mcp)$/i;
-  const badKey=Object.keys(params).find(k=>blocked.test(k.trim()));
+  const badKey=Object.keys(params).find(k=>!(profileMode&&k==='ink'&&command)&&blocked.test(k.trim()));
   if(badKey) bad(`disallowed field: ${badKey}`);
-  if(command==='UpdateTodos'&&!Object.keys(args).filter(k=>k!=='projectId').length) bad('UpdateTodos requires at least one change field');
+  if(command==='UpdateTodos'&&!Object.keys(args).filter(k=>k!=='projectId'&&k!=='ink').length) bad('UpdateTodos requires at least one change field');
   if(command==='EditCode'&&args.files?.some(f=>!plain(f)||f.edits?.length>8)) bad('invalid files array');
   const merged={...params,command:command??args.command};
+  delete merged.ink;
   if(!command&&profileMode&&args.projectId!==undefined&&merged.projectId===undefined)merged.projectId=args.projectId;
   return merged;
 }

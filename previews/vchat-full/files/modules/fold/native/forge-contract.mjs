@@ -6,8 +6,10 @@ export const linkFile=(root,agent,topic)=>join(root,'fold-keys',`forge-${hash(JS
 export const profileLinkFile=root=>join(root,'fold-keys','forge-profile.json');
 export const validId=x=>typeof x==='string' && /^[a-zA-Z0-9_-]{1,180}$/.test(x);
 const str={type:'string'},bool={type:'boolean'},num={type:'integer',minimum:1};
+const inkEnum={type:'string',enum:['mark_history']};
 const obj={type:'object',additionalProperties:true};
 const def=(command,description,properties,required=[],additionalProperties=false)=>({command,description,parameters:{type:'object',properties,required,additionalProperties}});
+const pdef=(command,description,properties,required=[],additionalProperties=false)=>def(command,description,{...properties,ink:inkEnum},required,additionalProperties);
 export const actions=['ListWorkspaces','ListProjects','SearchProjects','CreateProject','DeleteProjects','RestoreProjects','PurgeProjects','ListMounts','RegisterWorkTopic','CreateFile','RemoveFile','MoveFile','MoveCode','CopyCode','ResolveEdit','Rollback','SubmitReport','UpdateHome','Outline','FindSymbol','References','Trace','SearchHistory','GetNodeDiff'];
 const singleActions=['CreateFile','RemoveFile','MoveFile','MoveCode','CopyCode','ResolveEdit','Rollback','SubmitReport','UpdateHome','Outline','FindSymbol','References','Trace','SearchHistory','GetNodeDiff'];
 export const tools={
@@ -21,17 +23,17 @@ export const tools={
   forge_action:def(null,'Other approved single-project actions. params contains native command fields only, e.g. CreateFile {path,content,reason}, MoveFile {from,to,reason}, SubmitReport {conclusion,status}.',{command:{type:'string',enum:singleActions},params:obj},['command','params']),
 };
 export const profileTools={
-  forge_list_workspaces:def('ListWorkspaces','列出已登记的工作区别名与根目录。',{}),
-  forge_list_projects:def('ListProjects','列出已有工程（可按 workspace、status、limit、search 筛选）。',{workspace:str,workspaceAlias:str,status:str,limit:num,search:str,query:str}),
-  forge_create_project:def('CreateProject','在指定工作区创建或绑定工程，返回 projectId。dir 为工作区内相对子目录（如 threadfold-v2）。',{workspace:str,workspaceAlias:str,name:str,projectName:str,dir:str,directory:str,root:str,todos:str},['name']),
-  forge_get_project:def('GetProject','查看工程概况、Todo、近期变更与报告。',{projectId:str,timeline:num,full:bool},['projectId']),
-  forge_update_todos:def('UpdateTodos','管理 Todo：add 换行分隔标题，doing/done/pending/blocked/remove 逗号分隔序号；真实切入 doing 时可触发浪潮增量召回。',{projectId:str,add:str,doing:str,done:str,pending:str,blocked:str,remove:str,seq:num,title:str,note:str},['projectId']),
-  forge_read_code:def('ReadCode','读取工程内相对路径源码：file、file:10-30 或 file#symbol。',{projectId:str,path:str},['projectId','path']),
-  forge_query:def('Query','工程首选调查工具：JS 异步函数体，直接 await 并 return。支持 q.files/q.search/q.read/q.outline/q.symbols/q.refs/q.unit/q.unitCallers/q.slice/q.graph/q.solve/q.history/q.diff/q.stageEdit（commit:true + reason 原子提交）。',{projectId:str,code:str,scope:str,commit:bool,reason:str,todo:num,timeoutMs:num,format:str},['projectId','code']),
-  forge_edit_code:def('EditCode','基于准确原文做局部或跨文件原子修改（也支持 capsuleId 施工胶囊及 fix1..N/target1..N/acceptFix/rename/overwrite 等草稿校准字段）。',{projectId:str,path:str,target:str,replace:str,content:str,expect:str,expectedHash:str,start:num,end:num,lines:str,op:str,after:str,before:str,symbol:str,pick:str,range:str,mode:str,revertOnSyntaxError:bool,acceptFix:bool,rename:str,overwrite:bool,edits:{type:'array',items:obj,maxItems:8},files:{type:'array',items:obj,maxItems:4},capsuleId:str,draftRevision:num,draftEdits:{type:'array',items:obj},reason:str,todo:num},['projectId','reason'],true),
-  forge_bash:def('Bash','在工程内执行 Git Bash（构建、测试、Git 核验）。核对退出码、实际执行数、失败、跳过与截断。',{projectId:str,script:str,workdir:str,timeoutMs:num,maxBytes:num,observe:str,probe:str,query:str,experiment:str,full:bool},['projectId','script']),
-  forge_eval_symbol:def('EvalSymbol','直接运行工程内指定符号或测试。',{projectId:str,path:str,args:{type:'array',items:{}},kwargs:obj,setup:str,timeoutMs:num,symbol:str,pick:num,line:num,package:str,features:str,target:str,testPick:str},['projectId','path']),
-  forge_action:def(null,'执行其他 ProjectForge 原生命令（ListWorkspaces、ListProjects、SearchProjects、CreateProject、DeleteProjects、RestoreProjects、PurgeProjects、ListMounts、RegisterWorkTopic、CreateFile、RemoveFile、MoveFile、MoveCode、CopyCode、ResolveEdit、Rollback、SubmitReport、UpdateHome、Outline、FindSymbol、References、Trace、SearchHistory、GetNodeDiff）。',{command:{type:'string',enum:actions},projectId:str,params:obj},['command','params']),
+  forge_list_workspaces:pdef('ListWorkspaces','列出已登记的工作区别名与根目录。',{}),
+  forge_list_projects:pdef('ListProjects','列出已有工程（可按 workspace、status、limit、search 筛选）。',{workspace:str,workspaceAlias:str,status:str,limit:num,search:str,query:str}),
+  forge_create_project:pdef('CreateProject','在指定工作区创建或绑定工程，返回 projectId。dir 为工作区内相对子目录（如 threadfold-v2）。',{workspace:str,workspaceAlias:str,name:str,projectName:str,dir:str,directory:str,root:str,todos:str},['name']),
+  forge_get_project:pdef('GetProject','查看工程概况、Todo、近期变更与报告。',{projectId:str,timeline:num,full:bool},['projectId']),
+  forge_update_todos:pdef('UpdateTodos','管理 Todo：add 换行分隔标题，doing/done/pending/blocked/remove 逗号分隔序号；真实切入 doing 时可触发浪潮增量召回。',{projectId:str,add:str,doing:str,done:str,pending:str,blocked:str,remove:str,seq:num,title:str,note:str},['projectId']),
+  forge_read_code:pdef('ReadCode','读取工程内相对路径源码：file、file:10-30 或 file#symbol。',{projectId:str,path:str},['projectId','path']),
+  forge_query:pdef('Query','工程首选调查工具：JS 异步函数体，直接 await 并 return。支持 q.files/q.search/q.read/q.outline/q.symbols/q.refs/q.unit/q.unitCallers/q.slice/q.graph/q.solve/q.history/q.diff/q.stageEdit（commit:true + reason 原子提交）。',{projectId:str,code:str,scope:str,commit:bool,reason:str,todo:num,timeoutMs:num,format:str},['projectId','code']),
+  forge_edit_code:pdef('EditCode','基于准确原文做局部或跨文件原子修改（也支持 capsuleId 施工胶囊及 fix1..N/target1..N/acceptFix/rename/overwrite 等草稿校准字段）。',{projectId:str,path:str,target:str,replace:str,content:str,expect:str,expectedHash:str,start:num,end:num,lines:str,op:str,after:str,before:str,symbol:str,pick:str,range:str,mode:str,revertOnSyntaxError:bool,acceptFix:bool,rename:str,overwrite:bool,edits:{type:'array',items:obj,maxItems:8},files:{type:'array',items:obj,maxItems:4},capsuleId:str,draftRevision:num,draftEdits:{type:'array',items:obj},reason:str,todo:num},['projectId','reason'],true),
+  forge_bash:pdef('Bash','在工程内执行 Git Bash（构建、测试、Git 核验）。核对退出码、实际执行数、失败、跳过与截断。',{projectId:str,script:str,workdir:str,timeoutMs:num,maxBytes:num,observe:str,probe:str,query:str,experiment:str,full:bool},['projectId','script']),
+  forge_eval_symbol:pdef('EvalSymbol','直接运行工程内指定符号或测试。',{projectId:str,path:str,args:{type:'array',items:{}},kwargs:obj,setup:str,timeoutMs:num,symbol:str,pick:num,line:num,package:str,features:str,target:str,testPick:str},['projectId','path']),
+  forge_action:pdef(null,'执行其他 ProjectForge 原生命令（ListWorkspaces、ListProjects、SearchProjects、CreateProject、DeleteProjects、RestoreProjects、PurgeProjects、ListMounts、RegisterWorkTopic、CreateFile、RemoveFile、MoveFile、MoveCode、CopyCode、ResolveEdit、Rollback、SubmitReport、UpdateHome、Outline、FindSymbol、References、Trace、SearchHistory、GetNodeDiff）。',{command:{type:'string',enum:actions},projectId:str,params:obj},['command','params']),
 };
 export const manual='Independent ProjectForge. Load project before use. Single authorized project; no projectId, maid, operationId or scope arguments. Get project first. Separate investigation, edits and verification. Pending actions require terminal approval. Never repeat an unknown action; reconcile it with the owner. Only an actual switch into doing can add one batch of optional Todo notes.';
 export const profileManual=`## V工程（ProjectForge · 全工作区原生 FC）
@@ -61,5 +63,6 @@ export const profileManual=`## V工程（ProjectForge · 全工作区原生 FC�
 
 ### 四、可逆压缩与历史回查
 - 若 \`archive_recall\` 已在工具表内：\`blocks\` 枚举块、\`search\` 搜原文、\`read\` 按 \`blockId\` 分页读回（\`sb:\` 摘要沿 \`sources\` 递归追溯）、\`user_messages\` 查真实用户消息。回读只证明当时的回执，不代表当前文件未变。
-- 若某次写操作返回 \`unknown\`，先核对现场文件与工程历史，不要盲目重复执行同一写入。`;
+- 若某次写操作返回 \`unknown\`，先核对现场文件与工程历史，不要盲目重复执行同一写入。
+`;
 

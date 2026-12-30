@@ -68,16 +68,19 @@ export function createResponder(profile, prompt, onReport, abilities = [], fold,
         ? openJournal(input.archive,prompt.archive,input.history.turns) : null;
       const packs=extension?[...abilities,extension.pack]:abilities;
       const allowed=journal||extension ? bindAbilities(journal ? [...packs,{id:'archive',version:'1',manual:journal.reader.description,loaded:true,readers:[journal.reader]}] : packs,profile) : discovered ? bindAbilities(discovered.packs,profile) : catalog;
-      const policy=discovered?.fold ?? (fold?.begin ? fold.begin(input.runId) : fold);
+      const policy=discovered?.fold ?? (fold?.begin ? fold.begin(input.runId) : fold?.resolve ? fold : undefined);
       const compact=journal && compactor(journal,profile.config.contextWindow);
       const pressure=profile.desktop && input.observePressure && pressureMeter(profile.config.contextWindow,compact,input.observePressure);
-      toolRun = allowed.size ? createToolRun(allowed,profile,input.runId,policy,extension ? false : fixedTools,prompt?.services?.limits,extension,compact) : null;
+      toolRun = allowed.size ? createToolRun(allowed,profile,input.runId,policy,extension || profile.desktop ? false : fixedTools,prompt?.services?.limits,extension,compact) : null;
       const history=prompt?.project ? await prompt.project(input.history,signal) : input.history;
       signal.throwIfAborted();
       // Only project the already authorized snapshot, never rewrite stored answers or River input.
       const desktop=profile.desktop===true;
+      if (desktop && profile.evidence?.ink?.instruction) {
+        snapshot = {...snapshot, system: [snapshot?.system || 'You are a helpful assistant.', profile.evidence.ink.instruction].join('\n\n')};
+      }
       const replay=desktop ? {turns:history.turns.map(replayProse)} : history;
-      projection = project(replay, input.runId, profile.config, snapshot, toolRun?.tools, desktop ? undefined : input.ink, desktop);
+      projection = project(replay, input.runId, profile.config, snapshot, toolRun?.tools, input.ink, desktop);
       meter = measure?.(input.meterScope, input.runId, projection.cuts);
       transport = provider.transport(signal, meter, toolRun, projection, activity,pressure);
       const text = await run({ ...input, signal, activity, helium:profile.helium===true || profile.desktop===true, reasoning:(profile.helium || profile.desktop) ? undefined : input.reasoning }, projection, { model: provider.model, stream: transport.stream }, toolRun, transport.turns);
@@ -120,7 +123,7 @@ async function run({ signal, delta, activity, reasoning, inbox, ink, beginTool, 
       visible = thinking = false;
       delta('', toolRun?.desktop ? 'next' : 'replace');
       await toolRun?.afterBatch?.();
-      return toolRun?.prepare(context);
+      return toolRun?.prepare(context, turns?.shouldWrapUp === true);
     },
   }, event => {
     if (event.type === 'tool_execution_start' && !signal.aborted) {

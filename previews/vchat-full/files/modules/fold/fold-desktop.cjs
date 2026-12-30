@@ -98,7 +98,105 @@ function prepareDesktopProfile(root) {
     } catch { /* keep clean defaults */ }
   }
   writeJsonAtomic(settingsFile, settings);
+  ensureDesktopForgeHost(root);
   return { root, meta, notesDir };
+}
+
+function isPidAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err && err.code === 'EPERM';
+  }
+}
+
+function ensureDesktopForgeHost(root) {
+  const cfgFile = path.join(root, 'forge-host.json');
+  if (!fs.existsSync(cfgFile)) return { started: false, reason: 'unconfigured' };
+  let cfg;
+  try {
+    cfg = JSON.parse(fs.readFileSync(cfgFile, 'utf8'));
+  } catch {
+    return { started: false, reason: 'invalid-json' };
+  }
+  if (!cfg || cfg.enabled === false) return { started: false, reason: 'disabled' };
+  const serviceDir = typeof cfg.serviceDir === 'string' && path.isAbsolute(cfg.serviceDir) ? cfg.serviceDir : '';
+  if (!serviceDir || !fs.existsSync(path.join(serviceDir, 'ProjectForgeService.js'))) {
+    return { started: false, reason: 'missing-service' };
+  }
+  const stateDir = typeof cfg.stateDir === 'string' && path.isAbsolute(cfg.stateDir)
+    ? cfg.stateDir
+    : path.join(root, 'forge-state');
+  fs.mkdirSync(stateDir, { recursive: true });
+  const wsFile = path.join(stateDir, 'workspaces.json');
+  if (Array.isArray(cfg.workspaces) && cfg.workspaces.length > 0) {
+    const validWs = cfg.workspaces.filter((w) => w && typeof w.alias === 'string' && typeof w.path === 'string' && path.isAbsolute(w.path) && fs.existsSync(w.path));
+    if (validWs.length > 0) {
+      let existing = [];
+      if (fs.existsSync(wsFile)) {
+        try { existing = JSON.parse(fs.readFileSync(wsFile, 'utf8')); } catch { existing = []; }
+      }
+      const merged = new Map();
+      for (const item of Array.isArray(existing) ? existing : []) {
+        if (item && typeof item.alias === 'string' && typeof item.path === 'string' && fs.existsSync(item.path)) {
+          merged.set(item.alias.trim().toLowerCase(), {
+            ...(item.id ? { id: item.id } : {}),
+            alias: item.alias.trim().toLowerCase(),
+            path: path.resolve(item.path),
+            enabled: item.enabled !== false,
+          });
+        }
+      }
+      let changed = !fs.existsSync(wsFile);
+      for (const w of validWs) {
+        const alias = w.alias.trim().toLowerCase();
+        const resolvedPath = path.resolve(w.path);
+        const prev = merged.get(alias);
+        if (!prev || prev.path !== resolvedPath) {
+          merged.set(alias, { ...(prev?.id ? { id: prev.id } : {}), alias, path: resolvedPath, enabled: w.enabled !== false });
+          changed = true;
+        }
+      }
+      if (changed && merged.size > 0) {
+        writeJsonAtomic(wsFile, [...merged.values()]);
+      }
+    }
+  }
+  const lockFile = path.join(stateDir, 'host.lock');
+  const linkFile = path.join(root, 'fold-keys', 'forge-profile.json');
+  if (fs.existsSync(lockFile) && fs.existsSync(linkFile)) {
+    try {
+      const lock = JSON.parse(fs.readFileSync(lockFile, 'utf8'));
+      if (isPidAlive(lock?.pid)) {
+        return { started: false, reused: true, pid: lock.pid };
+      }
+    } catch { /* respawn below */ }
+  }
+  const nodeExe = typeof cfg.nodeExecutable === 'string' && cfg.nodeExecutable.trim() ? cfg.nodeExecutable.trim() : 'node';
+  const hostScript = path.join(projectRoot, 'modules', 'fold', 'forge-host.mjs');
+  if (!fs.existsSync(hostScript)) return { started: false, reason: 'missing-host-script' };
+  const hostEnv = {
+    ...process.env,
+  };
+  delete hostEnv.ELECTRON_RUN_AS_NODE;
+  if (typeof cfg.bashExecutable === 'string' && cfg.bashExecutable.trim()) {
+    hostEnv.BASH_EXECUTABLE = cfg.bashExecutable.trim();
+  }
+  try {
+    const child = spawn(nodeExe, [hostScript, serviceDir, stateDir, root, '--profile'], {
+      cwd: projectRoot,
+      env: hostEnv,
+      detached: true,
+      windowsHide: true,
+      stdio: 'ignore',
+    });
+    child.unref();
+    return { started: true, pid: child.pid };
+  } catch (err) {
+    return { started: false, reason: err?.message || 'spawn-failed' };
+  }
 }
 
 function launchDesktop(options = {}) {
@@ -116,9 +214,11 @@ function launchDesktop(options = {}) {
   const args = [
     projectRoot,
     '--mute-audio',
-    '--allow-multiple-instances',
     `--user-data-dir=${root}`,
   ];
+  if (options.allowMultipleInstances === true) {
+    args.splice(2, 0, '--allow-multiple-instances');
+  }
   const detached = options.detached === true;
   const child = spawn(electronExe, args, {
     cwd: projectRoot,
@@ -137,4 +237,4 @@ if (require.main === module) {
   console.log(`[Threadfold Desktop] Profile ready at: ${root} (PID: ${child.pid})`);
 }
 
-module.exports = { resolveDataRoot, prepareDesktopProfile, launchDesktop };
+module.exports = { resolveDataRoot, prepareDesktopProfile, ensureDesktopForgeHost, launchDesktop };

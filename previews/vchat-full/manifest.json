@@ -1,7 +1,7 @@
 {
   "vcpchat": "41464eb6f93c362f196367b6f45b69873e896d40",
-  "patchSha256": "77045ca6573bb645d8f12e7ca1e57863312da79b41485d23c0c04c9a77ef5bf3",
-  "tree": "e95a3904109eb2760a7e17ac47dbb3d3b35b5b9a",
+  "patchSha256": "d0df43eb2ba23200c7dc2df995c1e5c2de01166b6e9ebf6ad2369244f9ebf459",
+  "tree": "e1902d90785772eadd9a830b61f647c3694a2ac7",
   "removed": [
     "Agenttaskmodules/task.css",
     "Agenttaskmodules/task.html",
@@ -92,7 +92,7 @@
     "DeskPetmodules/wake-capture.js",
     "DeskPetmodules/wake-preload.js",
     "Desktopmodules/README.md",
-    "Desktopmodules/VCPdesktop介绍文档.md",
+    "Desktopmodules/VCPdesktop\u4ecb\u7ecd\u6587\u6863.md",
     "Desktopmodules/api/desktopMetrics.js",
     "Desktopmodules/api/ipcBridge.js",
     "Desktopmodules/api/vcpProxy.js",
@@ -139,9 +139,9 @@
     "Desktopmodules/ui/livingIcons.js",
     "Desktopmodules/ui/saveModal.js",
     "Desktopmodules/ui/sidebar.js",
-    "Desktopmodules/挂件运行时与远控参考.md",
-    "Desktopmodules/提示词示例.md",
-    "Desktopmodules/桌面图标与启动API指南.md",
+    "Desktopmodules/\u6302\u4ef6\u8fd0\u884c\u65f6\u4e0e\u8fdc\u63a7\u53c2\u8003.md",
+    "Desktopmodules/\u63d0\u793a\u8bcd\u793a\u4f8b.md",
+    "Desktopmodules/\u684c\u9762\u56fe\u6807\u4e0e\u542f\u52a8API\u6307\u5357.md",
     "Dicemodules/assets/dice-box/ammo/ammo.wasm.wasm",
     "Dicemodules/assets/dice-box/sounds/dicehit/dicehit_coin1.mp3",
     "Dicemodules/assets/dice-box/sounds/dicehit/dicehit_coin2.mp3",
@@ -658,16 +658,6 @@
     "PluginManagerModules/plugin-manager.css",
     "PluginManagerModules/plugin-manager.html",
     "PluginManagerModules/plugin-manager.js",
-    "ProjectForgemodules/projectforge-blueprint.js",
-    "ProjectForgemodules/projectforge-git.js",
-    "ProjectForgemodules/projectforge-layout.js",
-    "ProjectForgemodules/projectforge-plan.css",
-    "ProjectForgemodules/projectforge-plan.js",
-    "ProjectForgemodules/projectforge-sidetabs.js",
-    "ProjectForgemodules/projectforge-source.js",
-    "ProjectForgemodules/projectforge.css",
-    "ProjectForgemodules/projectforge.html",
-    "ProjectForgemodules/projectforge.js",
     "RAGmodules/RAG_Observer.css",
     "RAGmodules/RAG_Observer.html",
     "RAGmodules/RAG_Observer.js",
@@ -1153,7 +1143,7 @@
     "VCPHumanToolBox/renderer_modules/workflow-lens.js",
     "VCPHumanToolBox/renderer_modules/workflow-panel.js",
     "VCPHumanToolBox/style.css",
-    "VCP同步异步插件开发手册.md",
+    "VCP\u540c\u6b65\u5f02\u6b65\u63d2\u4ef6\u5f00\u53d1\u624b\u518c.md",
     "VchatManager/CONSISTENCY_CHECK_README.md",
     "VchatManager/FEATURE_SUMMARY.md",
     "VchatManager/consistency-checker.js",
@@ -1202,14 +1192,14 @@
     "apps/bootstrap-installer/tsconfig.node.json",
     "apps/bootstrap-installer/vite.config.ts",
     "audio_engine/.env",
-    "audio_engine/IRPreset/ADX5000预设.wav",
-    "audio_engine/IRPreset/音频IR脉冲预设放在这.txt",
+    "audio_engine/IRPreset/ADX5000\u9884\u8bbe.wav",
+    "audio_engine/IRPreset/\u97f3\u9891IR\u8109\u51b2\u9884\u8bbe\u653e\u5728\u8fd9.txt",
     "audio_engine/audio_server",
     "audio_engine/audio_server.exe",
     "audio_engine/audio_server.old.soxR.exe",
     "audio_engine/audio_server_rubato.exe",
     "audio_engine/audio_server_rubato_dsp.exe",
-    "audio_engine/audio_server_x86兼容版.exe",
+    "audio_engine/audio_server_x86\u517c\u5bb9\u7248.exe",
     "bootstrap/recovery-main.cjs",
     "bootstrap/recovery-preload.cjs",
     "bootstrap/recovery-renderer.js",
@@ -1217,8 +1207,8 @@
     "bootstrap/recovery.html",
     "check_theme_wallpapers.bat",
     "docs/CDS_STARTUP_RECOVERY_PLAN.md",
-    "docs/HTML-JS-CSS-EXE文件分布.md",
-    "docs/JEV智能群聊施工图.md",
+    "docs/HTML-JS-CSS-EXE\u6587\u4ef6\u5206\u5e03.md",
+    "docs/JEV\u667a\u80fd\u7fa4\u804a\u65bd\u5de5\u56fe.md",
     "docs/MAIN_CHAT_VOICE_COMPOSER_ARCHITECTURE.md",
     "docs/PROJECTFORGE_RUST_SERVICE_PLAN.md",
     "docs/SIDE_PANE_ARCHITECTURE.md",
@@ -1266,7 +1256,7 @@
     "docs/deskpet/hover-session-card-20261009.md",
     "docs/deskpet/integration-20261011.md",
     "docs/global-settings-section-ownership.md",
-    "docs/jev调用文档.md",
+    "docs/jev\u8c03\u7528\u6587\u6863.md",
     "docs/katex-history-rendering.md",
     "docs/local-sovits-tts-server-compatibility.md",
     "docs/main-chat-operation-sequence-testing.md",
@@ -1328,7 +1318,7 @@
     "launchers/VCPChat-Launcher.vbs",
     "launchers/VCPChat-Setup.command",
     "migration/migrateAvatars.js",
-    "migration/头像迁移脚本readme.md",
+    "migration/\u5934\u50cf\u8fc1\u79fb\u811a\u672creadme.md",
     "modules/SovitsTTS.js",
     "modules/agentMood.js",
     "modules/assistant/assistant-rust-adapter.js",
@@ -1430,7 +1420,6 @@
     "modules/ipc/musicM3u.js",
     "modules/ipc/musicWebdavHandlers.js",
     "modules/ipc/notesHandlers.js",
-    "modules/ipc/projectForgeHandlers.js",
     "modules/ipc/ragHandlers.js",
     "modules/ipc/scholarHandlers.js",
     "modules/ipc/sovitsHandlers.js",
@@ -1586,7 +1575,7 @@
     "rust_assistant_engine/ui/assistant.js",
     "rust_audio_engine/Cargo.lock",
     "rust_audio_engine/Cargo.toml",
-    "rust_audio_engine/README - 副本.md",
+    "rust_audio_engine/README - \u526f\u672c.md",
     "rust_audio_engine/build-runtime.js",
     "rust_audio_engine/build.rs",
     "rust_audio_engine/examples/gapless_probe.rs",
@@ -1886,7 +1875,7 @@
     "scripts/vcpui-production-consumers.json",
     "scripts/verify-cds-startup.cjs",
     "scripts/write-chat-evidence-manifest.mjs",
-    "scripts/检查主题壁纸.ps1",
+    "scripts/\u68c0\u67e5\u4e3b\u9898\u58c1\u7eb8.ps1",
     "sovits5cppmanager/README.md",
     "sovits5cppmanager/app.js",
     "sovits5cppmanager/index.html",
@@ -3408,12 +3397,42 @@
     "vendor/live2d/untitled-pixi-live2d-engine.LICENSE",
     "vendor/live2d/untitled-pixi-live2d-engine.cubism.min.js",
     "vendor/three.module.js",
-    "启动全部.vbs",
-    "打开indextts管理页_启动服务器.bat",
-    "生成程序目录.bat",
-    "编译并部署音频引擎.bat"
+    "\u542f\u52a8\u5168\u90e8.vbs",
+    "\u6253\u5f00indextts\u7ba1\u7406\u9875_\u542f\u52a8\u670d\u52a1\u5668.bat",
+    "\u751f\u6210\u7a0b\u5e8f\u76ee\u5f55.bat",
+    "\u7f16\u8bd1\u5e76\u90e8\u7f72\u97f3\u9891\u5f15\u64ce.bat"
   ],
   "changes": [
+    {
+      "path": "ProjectForgemodules/projectforge-layout.js",
+      "baseBlob": "95b35dfa72ab94464fd40472a909f5bd9112bb9e",
+      "sha256": "fbf161dac6cf1200843cdf9dffd4271ce7c3dc47c5c4ec48c8505beaa100e869"
+    },
+    {
+      "path": "ProjectForgemodules/projectforge-plan.js",
+      "baseBlob": "b46d6adf52f970fccf491f2383e22d9fc8b2a2e7",
+      "sha256": "a8a477bbadc3fefbd190daa391af729cc982994bfe664fc8922397679692fffd"
+    },
+    {
+      "path": "ProjectForgemodules/projectforge.css",
+      "baseBlob": "32365d9365120fe08a1eea4432bc59aab4591bbb",
+      "sha256": "63371c82b8e395928e16bf07fd368362de329ec4ac49cf3105a8aae1fa5f84bf"
+    },
+    {
+      "path": "ProjectForgemodules/projectforge.html",
+      "baseBlob": "329d94636ace48928e3f91cf4d04aed79de2da94",
+      "sha256": "1554a108971a75b932fd2c213b1f50570748ddf4522fa469363494a24cdc2356"
+    },
+    {
+      "path": "ProjectForgemodules/projectforge.js",
+      "baseBlob": "615a22e11aa5f2bed078ad779eef025ebc6e0595",
+      "sha256": "e636ad404cae18dbb3419506b555aa3b381606b3abe5301d3cd556831b8279f5"
+    },
+    {
+      "path": "Promptmodules/prompt-manager.js",
+      "baseBlob": "e407f8c8c0e284b72e71e602343673f5f406fff2",
+      "sha256": "8891952b7ad50d3884da8bcd21b7dd68db81883250f5ecb8dc56ea6390f9497c"
+    },
     {
       "path": "backup.py",
       "baseBlob": "e12d30b01b680ea812b0983d12beedafd1b79401",
@@ -3502,7 +3521,7 @@
     {
       "path": "main.js",
       "baseBlob": "1ace50beaf1cb2bff9c996ac901156f9af815b92",
-      "sha256": "4d77ae10f454a801fd20b5e3f2257383ff38c62fdf6fc85c0235b059152f0d1d"
+      "sha256": "0162dec1f149dcded362acb5513b60798f9f3a029d253bc04af3da7c8e00be6f"
     },
     {
       "path": "modules/appFeatures.js",
@@ -3515,6 +3534,11 @@
       "sha256": "69efb0853d5719df3c9bf55b2636a2e89d631caccd64038f773ce8852ae158c3"
     },
     {
+      "path": "modules/chat/hostedToolFields.js",
+      "baseBlob": "487fa4ebe39b68be6f860b05cdb470164c07b76a",
+      "sha256": "0525b7b351f5f08c5d516104c9d60bc5237180ad726cc48791f1737b834f7539"
+    },
+    {
       "path": "modules/chatManager.js",
       "baseBlob": "54b76c8a8a4f6d6c79cc0aeac4700ea958520cb3",
       "sha256": "3906b714cc7ac61f042a8ca1028f2eeda49122dd3a6f27884c530452f823d019"
@@ -3525,6 +3549,16 @@
       "sha256": "0907293a74f6a46a47fc94da8b9ff025d0ba23a63e7d2e1d063f1ab21f1e56cd"
     },
     {
+      "path": "modules/fold/LICENSE",
+      "baseBlob": null,
+      "sha256": "cbd67290c9dac77700617e81a18b4bf9e28104db801d9de181f71d8c2057a61e"
+    },
+    {
+      "path": "modules/fold/README.md",
+      "baseBlob": null,
+      "sha256": "cdb78c96c6c9382a7365538e92f11fb8b07c349f0af9f5084116a27e51e17ad6"
+    },
+    {
       "path": "modules/fold/archive-grant.mjs",
       "baseBlob": null,
       "sha256": "286680341ab7f9ef622cb62facf0ccfd9b7d7a6279c94c3f9ced9fb2972287b8"
@@ -3532,12 +3566,12 @@
     {
       "path": "modules/fold/fold-desktop.cjs",
       "baseBlob": null,
-      "sha256": "7ce2dbad4067ae189afe6de8e63ab5465733d65675fb751b2385cde3605aa92b"
+      "sha256": "10573f559f5d2078530829141b959cf7f6af47db5450f51aa4da0b8f80b4995e"
     },
     {
       "path": "modules/fold/forge-host.mjs",
       "baseBlob": null,
-      "sha256": "4c9581b02bb6fc9c6048e8aeec08267da0decb68f21658acd5112c020ddce1d3"
+      "sha256": "a32e5e583b32a4013b7556aa3f5e9804a0081e7083a43d250126c3d4f5de75bf"
     },
     {
       "path": "modules/fold/helium-chat.cjs",
@@ -3553,11 +3587,6 @@
       "path": "modules/fold/helium-daily.cjs",
       "baseBlob": null,
       "sha256": "085ac0df4578fc9f3e40d4d2618ff4762a17aa510ae8ed1e885eb75d82e0d08f"
-    },
-    {
-      "path": "modules/fold/LICENSE",
-      "baseBlob": null,
-      "sha256": "cbd67290c9dac77700617e81a18b4bf9e28104db801d9de181f71d8c2057a61e"
     },
     {
       "path": "modules/fold/model/lightmemo.mjs",
@@ -3610,9 +3639,14 @@
       "sha256": "91e850d22c095841b5b1cc3d67ef5025e66b868c5a0d745ccef5977cda236e6b"
     },
     {
+      "path": "modules/fold/native/desktop-ink.mjs",
+      "baseBlob": null,
+      "sha256": "7f3060fe8b007d09ab56778fe2b99d8041988bbc877c3735a3f4c581b93472d4"
+    },
+    {
       "path": "modules/fold/native/desktop-provider.mjs",
       "baseBlob": null,
-      "sha256": "6f56653cba40dd8c1712f42238f7f625603911d41fe1056ff99eb00df2173c8e"
+      "sha256": "f8ece8d386380ca1731893130097ee84e91edda7b43236ab7c399f5e9b45fcf7"
     },
     {
       "path": "modules/fold/native/desktop-tools.mjs",
@@ -3657,12 +3691,12 @@
     {
       "path": "modules/fold/native/forge-contract.mjs",
       "baseBlob": null,
-      "sha256": "a11b87537e039c60d4ab008a622964a07e78f0b10465cc120c1dd003add1c771"
+      "sha256": "c836b0e3f49aab4547e83a7596192d271522b7bb8336d3c78e326b5aab9d8d88"
     },
     {
       "path": "modules/fold/native/forge-dispatch.mjs",
       "baseBlob": null,
-      "sha256": "d9141dde42afe92156ab615431a98fffedafc60708b27faca784d31696ef417b"
+      "sha256": "21ea877631891498bc6d3cb9634bb703c7af2bf153d3235648202f65bf1f75d2"
     },
     {
       "path": "modules/fold/native/forge-run.mjs",
@@ -3835,11 +3869,6 @@
       "sha256": "ab22998e7c9a6a0d3773e4fb4b379b2d0fd94aa642604a9a58b29fa81659b419"
     },
     {
-      "path": "modules/fold/README.md",
-      "baseBlob": null,
-      "sha256": "cdb78c96c6c9382a7365538e92f11fb8b07c349f0af9f5084116a27e51e17ad6"
-    },
-    {
       "path": "modules/fold/river-grant.cjs",
       "baseBlob": null,
       "sha256": "7fa3e78157fd037f6f38253ef8f254d61550e584fa921530027620e795ba2320"
@@ -3847,7 +3876,7 @@
     {
       "path": "modules/fold/runtime/agent.mjs",
       "baseBlob": null,
-      "sha256": "17a8895206bde5f24a9312f280d9da355d6f4a5738c49581d71550265dc660f7"
+      "sha256": "4447522437645a56a2378a5dadd4def76bdf6486275b7ad8078c342d75f93642"
     },
     {
       "path": "modules/fold/runtime/archive.mjs",
@@ -3857,7 +3886,7 @@
     {
       "path": "modules/fold/runtime/chat-provider.mjs",
       "baseBlob": null,
-      "sha256": "7893aabe8b52518d582384f9ad4b79a69cd3a574df312b7145e47d1b9c92785a"
+      "sha256": "5b6123889b81e21ab0a16c5fe7b0de05ed9b9092be279d7cf750863779ddfc31"
     },
     {
       "path": "modules/fold/runtime/compact.mjs",
@@ -3887,12 +3916,12 @@
     {
       "path": "modules/fold/runtime/history.mjs",
       "baseBlob": null,
-      "sha256": "22b330c251d437b3f6b7879fab8c708dd15ee92982f763a279afc4b2878cf3c0"
+      "sha256": "0bed6fbe92d2aaf8309d06ed6f40405b08a7eb92f34602a9396f429baf4efd9b"
     },
     {
       "path": "modules/fold/runtime/ink.mjs",
       "baseBlob": null,
-      "sha256": "bc03cceb78488e31628ef873b97eef936c6393bd732afa3990663a095dd307d2"
+      "sha256": "25d0213476ef68124bd233746e5769b5b556e1f414e6ba4da3d49bccc90dee34"
     },
     {
       "path": "modules/fold/runtime/model-profile.mjs",
@@ -3927,17 +3956,17 @@
     {
       "path": "modules/fold/runtime/run-tools.mjs",
       "baseBlob": null,
-      "sha256": "adcaeb88367809b11adebac11d2d849a110034eb49c955af6679c31dc371b9d1"
+      "sha256": "129caa5bbbf78a99872f25347afe9bcb91212801ce423e0493efdefd0a796c34"
     },
     {
       "path": "modules/fold/runtime/session.mjs",
       "baseBlob": null,
-      "sha256": "e042df617c64e00c1da6ec38ee1e0154ae41858c3899bb669090430062e753e5"
+      "sha256": "6510940a25d7ae83d65b3b740dcdd4bcf6fe9f1eecead82919e72656fc1661c0"
     },
     {
       "path": "modules/fold/runtime/tool-cards.mjs",
       "baseBlob": null,
-      "sha256": "6934fa14df293f31ec0aa90036f9174f85b1d288a8c12bf7a829d133675762fd"
+      "sha256": "faea9dd0a745a21f6dd2f3fde9ee7b54b263404a2b3c4a3f43daa87c308940e3"
     },
     {
       "path": "modules/fold/runtime/topic-sessions.mjs",
@@ -3953,6 +3982,11 @@
       "path": "modules/fold/test/compact.test.mjs",
       "baseBlob": null,
       "sha256": "a0d64fa4f132f79164cdbf8d47c59ce04536ef35723acc3f2e627e079f505aea"
+    },
+    {
+      "path": "modules/fold/test/desktop-ink.test.mjs",
+      "baseBlob": null,
+      "sha256": "07acc66fd5f2731c3842588d8f7ae0a0e3f21110af965f987e7e87e9c5082f61"
     },
     {
       "path": "modules/fold/test/fixtures/helium.mjs",
@@ -4117,7 +4151,7 @@
     {
       "path": "modules/fold/test/native-river.test.mjs",
       "baseBlob": null,
-      "sha256": "999968b30282580cfb7d8608fcc9d9fdb05a82d785ed7187331802fd9b82f986"
+      "sha256": "d84c9da2ab328d0fcac671d2ea30b04213b9e62f16723607b23e4b150645c44f"
     },
     {
       "path": "modules/fold/test/native-router.test.mjs",
@@ -4150,6 +4184,11 @@
       "sha256": "da0663bff9a14d992b85461806ec63efa4ef86ef4b54c9897323f891c3191e13"
     },
     {
+      "path": "modules/ipc/projectForgeHandlers.js",
+      "baseBlob": "a83a582468e59d2bb16d1afcfd3433eadf5a2fb0",
+      "sha256": "301f9e69cd3650ce03b15f7ada0bad5ee6819cbf09d3c3515f9a1112dc59135b"
+    },
+    {
       "path": "modules/ipc/settingsHandlers.js",
       "baseBlob": "984f52579906e1ee14067e6c0e1ad8275bc940f5",
       "sha256": "86fd9e7aa766278b074380177cb32efab3a6ccb2a51a0899073837229cc872ae"
@@ -4158,6 +4197,11 @@
       "path": "modules/ipc/sideChatHandlers.js",
       "baseBlob": "ac51e205aa08a3c575cb1fd79bc85c083cedd283",
       "sha256": "0d44b631d55da09b1a39fe75c8d8ed34517ea6cf36362820a7853b8f1e655548"
+    },
+    {
+      "path": "modules/ipc/terminalHandlers.js",
+      "baseBlob": "707cf4ad14296265a1e3ca7bec62bdacec5daf37",
+      "sha256": "f80cf1307ee738b8187f7f07c3e17c57498a5275cc367a3f4cf32f7e9f1daf6a"
     },
     {
       "path": "modules/ipc/topicLibraryHandlers.js",
@@ -4227,7 +4271,7 @@
     {
       "path": "modules/renderer/hostedToolCallRendering.js",
       "baseBlob": "0e9b359ad90b521e0e36e2045ca679f3bb2623ab",
-      "sha256": "18c98ba21a6e6071cd147379402a8930a277ccab82f4223e40f7d824e63d3a1c"
+      "sha256": "0a631db6c2c3625ce4fb7d658fb281c90ad814f86dc21c66fdf9e402dabdb84a"
     },
     {
       "path": "modules/renderer/mainChatDraftOwner.js",
@@ -4257,12 +4301,12 @@
     {
       "path": "modules/renderer/sidePaneLauncherWiring.js",
       "baseBlob": "b3dc71a3c714c2d0a64f7e5e8f071726679e99d6",
-      "sha256": "108524bca6d37b106cbf00ca62e7b8af9897b1c8c08fb5d9fe8aa08229fcf633"
+      "sha256": "9cba83f8d6c3a34d4872345a008c110a5032a68ee677f3ba92b145a1757c53f9"
     },
     {
       "path": "modules/renderer/sidePaneWiring.js",
       "baseBlob": "0c495230553df9efc95e8c4fc33192e3075dfd7e",
-      "sha256": "a7ab804b2394e323bbd8a576f9d0428941dbeb9cd2bc2f48a9d717ad95e8cc43"
+      "sha256": "e009be8ec158184cd2e84eb187ba6b22c46aebf37ed52c40de7f48aa16583492"
     },
     {
       "path": "modules/renderer/streamIslandGate.js",
@@ -4278,6 +4322,11 @@
       "path": "modules/renderer/strictAnimationIsland.js",
       "baseBlob": "c43310da181c9a708e5707db1f71a9463386e96a",
       "sha256": "64190a4124156d36aabbc816cfee83d5b9b6ba8bca2913d568ba7ffe33881334"
+    },
+    {
+      "path": "modules/renderer/toolPresentation.js",
+      "baseBlob": "18742219f7ee901466374ef230af0b0e98de76b5",
+      "sha256": "c75375a0eb9804f00e01a62d01d3b1db7f712ccd9587610c676d2443697fa23e"
     },
     {
       "path": "modules/renderer/vcpRootIncrementalStream.js",
@@ -4345,9 +4394,29 @@
       "sha256": "a950fe69a347062f300efa5f8807169ab49b75583a2aa43607a81181bfa0298a"
     },
     {
+      "path": "modules/services/embeddedAppSessionManager.js",
+      "baseBlob": "b1c7654cd30ad8d0402495e57847152dd53758ea",
+      "sha256": "fcc853930a483ebab83b58d96f9851c0c4f8918b0bc7b66fa2a3421aca15028a"
+    },
+    {
+      "path": "modules/services/forgeWorkbenchScope.js",
+      "baseBlob": null,
+      "sha256": "4ff357a3db59ec810ec33fcfc0d95b12d9b7e917cf40efb0c63c9ca006feedb4"
+    },
+    {
+      "path": "modules/services/forgeWorkbenchWindow.js",
+      "baseBlob": null,
+      "sha256": "5b90ab30f59a4c24073a955c19cb73984f6c695aaec70118cc95c106c6f9a465"
+    },
+    {
       "path": "modules/services/historyMutationQueue.js",
       "baseBlob": "5956513d522d7b3b563b9efd66db73702587d2c1",
       "sha256": "9de8940905a8ccecbb8af75351a18e1796fd59c98aa733548fa61f7ffec2c814"
+    },
+    {
+      "path": "modules/services/localTerminalExecutor.js",
+      "baseBlob": null,
+      "sha256": "ba6310defc7e4653a999201bd7153a8a4b008b63a88d7aae41710e92a75e9f0b"
     },
     {
       "path": "modules/services/topicArchiveHost.js",
@@ -4370,11 +4439,6 @@
       "sha256": "b548af53d960450f21178011575feee7c9ed7a2782f24c373f8915947fa1d8fe"
     },
     {
-      "path": "modules/services/windowPinService.js",
-      "baseBlob": "8df3e73649c4a50f5110265073e1dbaca64bc9ee",
-      "sha256": "da793be456cb6a9890c021c56a7b3242f65f6469f646a1f6217dca020974b0d4"
-    },
-    {
       "path": "modules/services/winHistory/binding.gyp",
       "baseBlob": null,
       "sha256": "10154ca1b3f8f201905293ae4cdad7b255267f8086b4b17df646a560d4534f38"
@@ -4388,6 +4452,11 @@
       "path": "modules/services/winHistory/shared_history.cc",
       "baseBlob": null,
       "sha256": "eae59f79505fff70bb060fe93695160a98e89c454047f417646657abda6a9dda"
+    },
+    {
+      "path": "modules/services/windowPinService.js",
+      "baseBlob": "8df3e73649c4a50f5110265073e1dbaca64bc9ee",
+      "sha256": "da793be456cb6a9890c021c56a7b3242f65f6469f646a1f6217dca020974b0d4"
     },
     {
       "path": "modules/settings/schema-surface.js",
@@ -4427,12 +4496,17 @@
     {
       "path": "modules/shared/embeddedAppAllowlist.js",
       "baseBlob": "fb433794ee24a513dcf923a6075e49797bc1e87b",
-      "sha256": "86562d847c5396d4ae8bc8e144ab553583b4d9a8c4b60fc46792ac19ac825ca8"
+      "sha256": "b5aa943d207e94d7e738122a6f3aa054c17ecbaddca4b55f7fe018ad03d99bb4"
     },
     {
       "path": "modules/trayManager.js",
       "baseBlob": "21fae647c17630ea270391f47f33b23154e82758",
-      "sha256": "0cca44aa45638b63de135846403b7c3fcd51ce755a45dcf1790e7d7e224d66ad"
+      "sha256": "d5637b446f3cc858083a9b735b1a2fe639362f719652d7ce134864f11577409d"
+    },
+    {
+      "path": "modules/ui-system/conversation-scope.js",
+      "baseBlob": "e7755500ada6b4401d5f0ebbc3c246abf1e9e789",
+      "sha256": "b9eeb8d6eac37e6b93e4fb830c099e69b3a4993dfbc8777f32db696f7ddf2919"
     },
     {
       "path": "modules/ui-system/next-shell/creation-controller.js",
@@ -4453,6 +4527,11 @@
       "path": "modules/ui-system/settings/section-ownership.js",
       "baseBlob": "eaa56320811ecbb9a1f32fbe0fc441d7372a8056",
       "sha256": "95f7a91564f2451171614c1c6f32b1f9ea7531c7c2d4ac6c22231befcc9e1eb9"
+    },
+    {
+      "path": "modules/ui-system/side-pane/planDetailSideProvider.js",
+      "baseBlob": "b55555c007909e48f86973754c6370e8a622677e",
+      "sha256": "0756ab9b30d291c8513309d84c90ec8191880ecb9de1cd1fd66993257ba30c05"
     },
     {
       "path": "modules/utils/appSettingsManager.js",
@@ -4478,6 +4557,11 @@
       "path": "preloads/api/desktop.js",
       "baseBlob": "d71bcea3ce987af4f8b7977ee3fd6747e06a8a2e",
       "sha256": "19a10c1f9c36acddc45026225cbd9512b292f8a40b9463ed8d03cc783ad9e55f"
+    },
+    {
+      "path": "preloads/api/embeddedApps.js",
+      "baseBlob": "514e743666d36ed8482c313e8b77b3d5423fbea9",
+      "sha256": "5496a1f0ce9764744d15a305ce24e1e5c6d496c1fb1c1b09f36cf3e84069b162"
     },
     {
       "path": "preloads/api/settings.js",
@@ -4542,7 +4626,17 @@
     {
       "path": "styles/messageRenderer.css",
       "baseBlob": "3b7b93f2e61da683a22db5ac1ddc4f2bcea31a27",
-      "sha256": "2b5ae4dc7d48d5a4b6ff17cff1f4f0737456dbc3fabe75b3b3d9df4956cbc51a"
+      "sha256": "b5282b175249d9a3d1392aa2c602605fd72c7777a4b5e580dcfeff705b869c93"
+    },
+    {
+      "path": "styles/themes.css",
+      "baseBlob": "c49004e55b0e228e9e0d94ae4e119f82ccfebc48",
+      "sha256": "5cbedae63b947f36a4b44143f10540a2a241b6a65f670a2bcd7085ab45ff945b"
+    },
+    {
+      "path": "styles/ui-system/tool-presentation.css",
+      "baseBlob": "a551b67c991bdd48e7acab8098cf5178cfe6c852",
+      "sha256": "e11725bc21ebd254eed1fbc5e494b59da07ffcdded16e745e7898271bd33a130"
     },
     {
       "path": "tests/agent-unread-badge.test.cjs",
@@ -4592,7 +4686,7 @@
     {
       "path": "tests/fold-product-minimal-runtime.test.mjs",
       "baseBlob": null,
-      "sha256": "96201af51e27e4454397b3a506f9b3f5685eebc1f3798d56dae6677ee7aa4631"
+      "sha256": "d278091996920c7c7b028e4f6d4d9c82390125c66f3038a0e9bc9e851e701b0a"
     },
     {
       "path": "tests/fold-speaker-projection.test.mjs",
@@ -4600,9 +4694,19 @@
       "sha256": "efaa752d4fd93f2e573b7eb99634ae2677bf9f9f45d5d517cefc7fc798764578"
     },
     {
+      "path": "tests/forge-workbench-entry.test.mjs",
+      "baseBlob": null,
+      "sha256": "76c078fa07637869de5798da31036f73ecf973141c3a339f5462532a3565194a"
+    },
+    {
       "path": "tests/history-mutation-queue.test.cjs",
       "baseBlob": "1ff79488539964f0ded1c28e0dab5582209769de",
       "sha256": "f8b0232cd73612eca386ec472ba2dd9e11700d6e5ce6f0b60fc1944a839f232a"
+    },
+    {
+      "path": "tests/lutra-polish-suite.test.mjs",
+      "baseBlob": null,
+      "sha256": "45b3abda0b23cdd3d52650656bb9028d1d449e2b0fc07b640b115682b1b2b3fc"
     },
     {
       "path": "tests/main-close-guard-and-modal-shell.test.mjs",
@@ -4663,6 +4767,11 @@
       "path": "tests/vcp-root-incremental-stream.test.mjs",
       "baseBlob": null,
       "sha256": "0f4a0f42967963abce77fdc432befe20cbfcff524a57f917dc74e981b60f052a"
+    },
+    {
+      "path": "vendor/diff_match_patch.js",
+      "baseBlob": null,
+      "sha256": "945584f96cba95b7b82de5f67dc3d9cb224c3d37997a1d74b3ef4da303f58a95"
     }
   ]
 }

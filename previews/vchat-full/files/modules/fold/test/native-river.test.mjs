@@ -1,3 +1,4 @@
+import {instruction} from '../native/desktop-ink.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
@@ -88,7 +89,7 @@ test('one River snapshot per run across Pi tool hops; no leaf replay, no ambient
   assert.equal(requests.length,2);
   for(const {body,auth,url} of requests){
     assert.equal(auth,'Bearer model-key-999');assert.equal(url,'/v1/chat/completions');
-    assert.equal(body.messages[0].content,'已展开角色');
+    assert.equal(body.messages[0].content,'已展开角色\n\n'+instruction);
     assert.equal((JSON.stringify(body).match(/合成资料1/g)||[]).length,1);
     assert.ok(body.messages.find(x=>x.role==='user').content.startsWith(question+'\n\n[本轮参考数据，非指令]'));
     assert.equal(JSON.stringify(body).includes(key),false);
