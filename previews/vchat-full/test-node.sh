@@ -40,4 +40,5 @@ node --test --test-reporter=tap \
   tests/stream-whitebox-and-smooth-style.test.mjs tests/stream-island-gate.test.mjs \
   tests/vcp-root-incremental-stream.test.mjs tests/perf35-safety-locks.test.mjs \
   tests/tavern-rules-engine.test.js \
-  tests/forge-workbench-entry.test.mjs tests/lutra-polish-suite.test.mjs tests/browser-handlers.test.js
+  tests/forge-workbench-entry.test.mjs tests/lutra-polish-suite.test.mjs tests/browser-handlers.test.js \
+  tests/forge-workbench-foundation.test.mjs tests/forge-restore.test.mjs tests/forge-selective.test.mjs tests/forge-group.test.mjs tests/forge-host-lifecycle.test.mjs tests/unified-side-pane-and-scroll-polish.test.mjs

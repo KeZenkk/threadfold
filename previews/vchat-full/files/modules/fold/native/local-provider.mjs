@@ -17,7 +17,7 @@ export function localProvider(raw) {
       !Number.isInteger(port) || port<1024 || port>65535 ||
       typeof keySha256!=='string' || !/^[a-f0-9]{64}$/.test(keySha256) ||
       !Array.isArray(models) || !models.length || models.length>32 ||
-      !models.every(isModelId) || new Set(models).size!==models.length) invalid();
+      !models.every(isModelId) || models.includes('*') || new Set(models).size!==models.length) invalid();
   const protocol=requestPolicy(grant.protocol);
   const origin=`http://127.0.0.1:${port}`;
   const stamp=digest(['local-v1',profileId,serviceId,origin,keySha256,models,protocol]);

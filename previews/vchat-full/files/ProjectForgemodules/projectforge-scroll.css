@@ -1,0 +1,1566 @@
+/* ProjectForge 施工台 · Pi 极简高可读主题与布局系统 */
+
+@font-face {
+    font-family: seahan;
+    src: local('Source Han Sans CN Regular'), local('思源黑体 CN Regular');
+    font-weight: 400;
+}
+
+@font-face {
+    font-family: seahan;
+    src: local('Source Han Sans CN Medium'), local('思源黑体 CN Medium');
+    font-weight: 500 800;
+}
+
+@font-face {
+    font-family: seaneue;
+    src: local('Neue Haas Grotesk Text Pro');
+}
+
+@font-face {
+    font-family: seadin;
+    src: local('DIN Next LT Pro Medium');
+}
+
+/* ---------- 统一深浅色板（同步驱动 --sea-* 与 --pf-*，消灭蓝绿打架与灰雾感） ---------- */
+
+body:not(.light-theme) {
+    --sea-font: seaneue, 'Segoe UI', seahan, 'Source Han Sans CN', 'Microsoft YaHei', sans-serif;
+    --sea-num: seadin, 'DIN Alternate', 'Segoe UI', monospace;
+    --sea-code: 'Cascadia Mono', 'Cascadia Code', Consolas, monospace;
+    --sea-size: clamp(14.5px, 0.96vw, 16px);
+    --sea-pad: clamp(16px, 2.4vw, 36px);
+
+    --sea-nav: #0e1318;
+    --sea-bg: #131920;
+    --sea-surface: #19212a;
+    --sea-surface-hover: #1f2a35;
+    --sea-banner: #172028;
+    --sea-ink: #eef3f7;
+    --sea-sub: #a0b2c2;
+    --sea-dim: #7b8d9e;
+    --sea-line: #26313d;
+    --sea-line-strong: #354554;
+
+    --sea-green: #4fd1a5;
+    --sea-blue: #68b5f6;
+    --sea-orange: #f0b86c;
+    --sea-red: #ef7c75;
+    --sea-inv: #0d1f1a;
+    --sea-shadow: 0 4px 16px rgba(0, 0, 0, 0.24);
+
+    --pf-bg: var(--sea-bg);
+    --pf-panel: var(--sea-surface);
+    --pf-border: var(--sea-line);
+    --pf-text: var(--sea-ink);
+    --pf-sub: var(--sea-sub);
+    --pf-accent: var(--sea-green);
+    --pf-hover: rgba(255, 255, 255, 0.055);
+    --pf-code-bg: #10161c;
+    --pf-select-bg: #19212a;
+    --pf-select-opt-bg: #19212a;
+    --pf-select-group-bg: #12181f;
+    --pf-select-text: #eef3f7;
+    --pf-ok: #4fd1a5;
+    --pf-warn: #f0b86c;
+    --pf-danger: #ef7c75;
+    --text-on-accent: #0d1f1a;
+
+    font-family: var(--sea-font);
+    background: var(--sea-bg);
+    color: var(--sea-ink);
+}
+
+body.light-theme {
+    --sea-font: seaneue, 'Segoe UI', seahan, 'Source Han Sans CN', 'Microsoft YaHei', sans-serif;
+    --sea-num: seadin, 'DIN Alternate', 'Segoe UI', monospace;
+    --sea-code: 'Cascadia Mono', 'Cascadia Code', Consolas, monospace;
+    --sea-size: clamp(14.5px, 0.96vw, 16px);
+    --sea-pad: clamp(16px, 2.4vw, 36px);
+
+    --sea-nav: #eff3f6;
+    --sea-bg: #f7f9fb;
+    --sea-surface: #ffffff;
+    --sea-surface-hover: #f2f6f9;
+    --sea-banner: #f2f5f8;
+    --sea-ink: #131e26;
+    --sea-sub: #4e5f6e;
+    --sea-dim: #6e7f8d;
+    --sea-line: #dce3ea;
+    --sea-line-strong: #c5d1dc;
+
+    --sea-green: #0e7a60;
+    --sea-blue: #1e6fb8;
+    --sea-orange: #a95a14;
+    --sea-red: #c43d35;
+    --sea-inv: #ffffff;
+    --sea-shadow: 0 2px 10px rgba(15, 23, 42, 0.06);
+
+    --pf-bg: var(--sea-bg);
+    --pf-panel: var(--sea-surface);
+    --pf-border: var(--sea-line);
+    --pf-text: var(--sea-ink);
+    --pf-sub: var(--sea-sub);
+    --pf-accent: var(--sea-green);
+    --pf-hover: rgba(15, 23, 42, 0.045);
+    --pf-code-bg: #eef2f6;
+    --pf-select-bg: #ffffff;
+    --pf-select-opt-bg: #ffffff;
+    --pf-select-group-bg: #f1f4f8;
+    --pf-select-text: #131e26;
+    --pf-ok: #0e7a60;
+    --pf-warn: #a95a14;
+    --pf-danger: #c43d35;
+    --text-on-accent: #ffffff;
+
+    font-family: var(--sea-font);
+    background: var(--sea-bg);
+    color: var(--sea-ink);
+}
+
+body.sea-large {
+    --sea-size: clamp(16.5px, 1.12vw, 18.5px);
+}
+
+/* ---------- 精细克制滚动条 ---------- */
+
+*::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+}
+
+*::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--sea-sub) 28%, transparent);
+}
+
+*::-webkit-scrollbar-thumb:hover {
+    background: color-mix(in srgb, var(--sea-sub) 48%, transparent);
+}
+
+/* ---------- 顶栏 ---------- */
+
+#title-bar {
+    height: 48px;
+    padding: 0 14px 0 16px;
+    border-bottom: 1px solid var(--sea-line);
+    background: var(--sea-nav);
+}
+
+#title-bar .app-mark {
+    width: 26px;
+    height: 26px;
+    border-radius: 7px;
+    background: color-mix(in srgb, var(--sea-green) 14%, transparent);
+    border: 1px solid color-mix(in srgb, var(--sea-green) 32%, transparent);
+    color: var(--sea-green);
+    font: 600 15px/1 var(--sea-font);
+    transform: none;
+}
+
+#title-bar .title {
+    font-weight: 600;
+    font-size: 14.5px;
+    letter-spacing: 0.02em;
+    color: var(--sea-ink);
+}
+
+#title-bar .subtitle {
+    letter-spacing: 0.08em;
+    color: var(--sea-sub);
+}
+
+.sea-tools, .sea-links, .sea-row, #sea-filters, .sea-progress, .sea-task, .sea-file, #sea-editor footer {
+    display: flex;
+    align-items: center;
+    gap: 0.75em;
+}
+
+.sea-tools {
+    gap: 4px;
+}
+
+[data-sea], .sea-submit {
+    border: 0;
+    cursor: pointer;
+    color: inherit;
+    background: none;
+    padding: 0.42em 0.68em;
+    border-radius: 7px;
+    font: inherit;
+    line-height: 1.45;
+    text-align: left;
+}
+
+[data-sea]:hover, .sea-links [aria-current="true"], .sea-tools [aria-pressed="true"] {
+    background: color-mix(in srgb, var(--sea-green) 13%, transparent);
+    color: var(--sea-green);
+}
+
+[data-sea]:disabled {
+    cursor: default;
+    opacity: 0.5;
+}
+
+[data-sea]:focus-visible, :where(.sea-submit):focus-visible {
+    outline: 2px solid var(--sea-green);
+    outline-offset: 2px;
+}
+
+.sea-tools button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 30px;
+    padding: 0 9px;
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--sea-sub);
+    white-space: nowrap;
+}
+
+.sea-tools [data-sea="theme"] {
+    width: 30px;
+    padding: 0;
+}
+
+#title-bar .signature-chip {
+    height: 30px;
+    padding: 0 6px 0 10px;
+    border-radius: 7px;
+    border: 1px solid var(--sea-line-strong);
+    background: var(--sea-surface);
+    color: var(--sea-sub);
+    font-size: 12px;
+}
+
+#title-bar .signature-chip input {
+    width: 96px;
+    color: var(--sea-ink);
+    font-size: 12.5px;
+}
+
+#title-bar .icon-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: 7px;
+    color: var(--sea-sub);
+    opacity: 1;
+}
+
+#title-bar .icon-btn:hover {
+    color: var(--sea-ink);
+    background: var(--pf-hover);
+}
+
+#refresh-btn.pf-updated {
+    width: auto;
+    padding: 0 10px;
+    gap: 5px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--sea-orange);
+    background: color-mix(in srgb, var(--sea-orange) 13%, transparent);
+    border: 1px solid color-mix(in srgb, var(--sea-orange) 34%, transparent);
+}
+
+/* ---------- 整体框架与侧栏 ---------- */
+
+.layout {
+    padding: 0;
+    grid-template-columns: minmax(0, var(--pf-sidebar-width, clamp(252px, 18vw, 292px))) 5px minmax(0, 1fr);
+}
+
+.layout > .panel {
+    border: 0;
+    box-shadow: none;
+    border-radius: 0;
+    backdrop-filter: none;
+    background: var(--sea-bg);
+}
+
+#project-sidebar {
+    background: var(--sea-nav);
+    border-right: 1px solid var(--sea-line);
+}
+
+#project-sidebar-resizer {
+    background: transparent;
+}
+
+#project-sidebar-resizer:hover {
+    background: color-mix(in srgb, var(--sea-green) 24%, transparent);
+}
+
+.side-tabs {
+    border-bottom: 1px solid var(--sea-line);
+    padding: 0 10px;
+}
+
+.side-tab {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--sea-sub);
+    padding: 11px 6px;
+}
+
+.side-tab.active {
+    color: var(--sea-green);
+}
+
+.side-tab.active::after {
+    background-color: var(--sea-green);
+}
+
+.sea-links {
+    padding: 12px 12px 4px;
+    display: grid;
+    gap: 4px;
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.sea-links button {
+    font-size: 13.5px;
+    font-weight: 500;
+    padding: 8px 11px;
+    border-radius: 8px;
+    color: var(--sea-sub);
+}
+
+.sea-links [aria-current="true"] {
+    color: var(--sea-green);
+    background: color-mix(in srgb, var(--sea-green) 13%, transparent);
+    box-shadow: inset 2.5px 0 0 var(--sea-green);
+}
+
+.sidebar-head {
+    padding: 8px 12px 10px;
+    border-bottom: 1px solid var(--sea-line);
+}
+
+.sidebar-head input[type="search"] {
+    background: var(--sea-surface);
+    border: 1px solid var(--sea-line-strong);
+    color: var(--sea-ink);
+    font-size: 13px;
+    padding: 7px 10px;
+    border-radius: 8px;
+}
+
+.sidebar-head input[type="search"]::placeholder {
+    color: var(--sea-dim);
+}
+
+#project-list {
+    padding: 10px 10px 14px;
+}
+
+#project-list .project-item {
+    border-radius: 9px;
+    padding: 12px 12px 11px;
+    margin-bottom: 6px;
+    border: 1px solid transparent;
+}
+
+#project-list .project-item:hover {
+    background: var(--sea-surface);
+    border-color: var(--sea-line);
+}
+
+#project-list .project-item.active {
+    background: color-mix(in srgb, var(--sea-green) 10%, var(--sea-surface));
+    border-color: color-mix(in srgb, var(--sea-green) 32%, var(--sea-line));
+    box-shadow: inset 3px 0 0 var(--sea-green);
+}
+
+#project-list .name {
+    font: 600 14px/1.45 var(--sea-font);
+    color: var(--sea-ink);
+}
+
+#project-list .sub {
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--sea-sub);
+    overflow-wrap: anywhere;
+    margin-top: 4px;
+}
+
+#project-list .sub code {
+    font-family: var(--sea-code);
+    font-size: 11.5px;
+    color: var(--sea-dim);
+}
+
+#project-list .progress {
+    height: 4px;
+    margin-top: 9px;
+    border-radius: 999px;
+    background: var(--sea-line);
+}
+
+:is(#project-list, .pf-resume) .progress > :where(span) {
+    background: var(--sea-green);
+    border-radius: 999px;
+}
+
+/* ---------- 清晰高对比状态徽标 ---------- */
+
+.badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 9px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 500;
+    line-height: 1.45;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+    border: 1px solid var(--sea-line-strong);
+    background: var(--sea-surface);
+    color: var(--sea-sub);
+}
+
+.badge.active {
+    color: var(--sea-green);
+    border-color: color-mix(in srgb, var(--sea-green) 34%, transparent);
+    background: color-mix(in srgb, var(--sea-green) 13%, transparent);
+}
+
+.badge.review {
+    color: var(--sea-orange);
+    border-color: color-mix(in srgb, var(--sea-orange) 40%, transparent);
+    background: color-mix(in srgb, var(--sea-orange) 14%, transparent);
+}
+
+.badge.accepted {
+    color: var(--sea-green);
+    border-color: color-mix(in srgb, var(--sea-green) 42%, transparent);
+    background: color-mix(in srgb, var(--sea-green) 16%, transparent);
+}
+
+.badge.deleted {
+    color: var(--sea-red);
+    border-color: color-mix(in srgb, var(--sea-red) 36%, transparent);
+    background: color-mix(in srgb, var(--sea-red) 12%, transparent);
+}
+
+.pf-resume .badge, #project-list .badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 10px;
+    border-radius: 999px;
+    line-height: 1.4;
+    white-space: nowrap;
+}
+
+/* ---------- 主工作区容器与工作总览 ---------- */
+
+#main-panel {
+    container-type: inline-size;
+    container-name: seadesk;
+    background: var(--sea-bg);
+}
+
+#empty-state {
+    margin: 0;
+    width: 100%;
+    color: var(--sea-sub);
+    max-height: 100%;
+}
+
+#empty-state[hidden], #desk-recent[hidden] {
+    display: none;
+}
+
+.pf-desk-home {
+    font-size: var(--sea-size);
+    padding: clamp(22px, 3cqw, 40px) clamp(18px, 3cqw, 40px) 56px;
+    max-width: 1120px;
+    width: 100%;
+    margin: 0 auto;
+    box-sizing: border-box;
+}
+
+.sea-home-banner {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 14px 24px;
+    padding-bottom: 20px;
+    border-bottom: 1px solid var(--sea-line);
+}
+
+.sea-home-copy {
+    width: 100%;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+    gap: 6px 24px;
+}
+
+.sea-edition:empty {
+    display: none;
+}
+
+.pf-desk-home h1 {
+    font: 600 clamp(22px, 2.2cqw, 28px)/1.3 var(--sea-font);
+    letter-spacing: -0.015em;
+    color: var(--sea-ink);
+    margin: 0;
+    grid-column: 1;
+}
+
+#desk-summary {
+    margin: 0;
+    font-size: 13.5px;
+    line-height: 1.6;
+    color: var(--sea-sub);
+    grid-column: 1;
+}
+
+.sea-home-metrics {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.sea-home-metrics:empty {
+    display: none;
+}
+
+.sea-stat-chip {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 6px;
+    padding: 6px 12px;
+    border-radius: 8px;
+    background: var(--sea-surface);
+    border: 1px solid var(--sea-line);
+}
+
+.sea-stat-chip b {
+    font: 600 15px/1 var(--sea-num);
+    color: var(--sea-ink);
+    font-variant-numeric: tabular-nums;
+}
+
+.sea-stat-chip.is-accent b {
+    color: var(--sea-green);
+}
+
+.sea-stat-chip.is-warn b {
+    color: var(--sea-orange);
+}
+
+.sea-stat-chip span {
+    font-size: 12px;
+    color: var(--sea-sub);
+}
+
+@container seadesk (width <= 720px) {
+    .sea-home-copy {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .sea-home-metrics {
+        grid-column: 1;
+        grid-row: auto;
+        margin-top: 8px;
+    }
+}
+
+#desk-recent.sea-gallery-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(430px, 100%), 1fr));
+    gap: 16px;
+    margin-top: 22px;
+}
+
+#desk-recent .pf-resume.sea-gallery-card {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    text-align: left;
+    min-height: 152px;
+    padding: 18px 20px;
+    border-radius: 12px;
+    border: 1px solid var(--sea-line);
+    background: var(--sea-surface);
+    box-shadow: var(--sea-shadow);
+    gap: 10px;
+    color: var(--sea-ink);
+    transition: border-color 0.14s ease, transform 0.14s ease;
+}
+
+#desk-recent .pf-resume.sea-gallery-card:hover {
+    border-color: color-mix(in srgb, var(--sea-green) 48%, var(--sea-line));
+    background: var(--sea-surface-hover);
+    transform: translateY(-1px);
+}
+
+.sea-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    width: 100%;
+}
+
+.sea-card-title {
+    font-size: 17px;
+    font-weight: 600;
+    line-height: 1.35;
+    color: var(--sea-ink);
+    overflow-wrap: anywhere;
+}
+
+.sea-card-sub {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.sea-card-ws {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: 5px;
+    background: color-mix(in srgb, var(--sea-green) 11%, transparent);
+    font: 500 12px/1.4 var(--sea-code);
+    color: var(--sea-green);
+}
+
+.sea-card-id {
+    font: 400 12px/1.4 var(--sea-code);
+    color: var(--sea-dim);
+}
+
+.sea-card-goal {
+    margin: 0;
+    font-size: 13.5px;
+    color: var(--sea-sub);
+    line-height: 1.6;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.sea-card-bottom {
+    margin-top: auto;
+    padding-top: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+}
+
+.sea-card-bottom .progress {
+    margin-top: 0;
+    height: 5px;
+    border-radius: 999px;
+    background: var(--sea-line);
+}
+
+.sea-card-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 12.5px;
+    color: var(--sea-sub);
+    font-variant-numeric: tabular-nums;
+}
+
+.sea-card-foot time {
+    color: var(--sea-dim);
+    white-space: nowrap;
+}
+
+/* ---------- 工程内页统一居中阅读列（6 个子页严格共用左右边缘） ---------- */
+
+#project-view {
+    --stage-gutter: clamp(16px, 3cqw, 40px);
+    width: 100%;
+    max-width: 1120px;
+    --sea-pad: 0px;
+    min-width: 0;
+    margin-inline: auto;
+    padding-inline: var(--stage-gutter);
+    box-sizing: border-box;
+}
+
+.sea-stage-shell {
+    flex: none;
+    margin-top: 0;
+    overflow: hidden;
+}
+
+#project-view > :is(.sea-stage-shell, .tab-body) {
+    min-width: 0;
+    scrollbar-gutter: stable;
+    margin-inline-end: calc(-1 * var(--stage-gutter));
+    padding-inline: 0 var(--stage-gutter);
+}
+
+#project-view .tab-pane {
+    min-width: 0;
+}
+
+#project-header {
+    position: relative;
+    isolation: isolate;
+    flex: none;
+    overflow: auto;
+    border-radius: 0;
+    border: none;
+    border-bottom: 0;
+    max-height: min(320px, 42vh);
+    background: var(--sea-bg);
+    padding: 0;
+    font-size: var(--sea-size);
+    color: var(--sea-ink);
+}
+
+#sea-heading-info {
+    padding: 1.35em 0 0.55em;
+    position: relative;
+    width: 100%;
+    overflow-wrap: anywhere;
+}
+
+.sea-kicker {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    font-size: 12.5px;
+    letter-spacing: 0.03em;
+    color: var(--sea-sub);
+}
+
+.sea-kicker .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 11px 3px 9px;
+    border-radius: 999px;
+    border: 1px solid color-mix(in srgb, currentcolor 34%, transparent);
+    background: color-mix(in srgb, currentcolor 12%, transparent);
+    color: var(--sea-green);
+    font-size: 12px;
+    line-height: 1.35;
+    letter-spacing: 0.03em;
+    vertical-align: middle;
+}
+
+.sea-kicker .badge::before {
+    content: '';
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    background: currentcolor;
+    border-radius: 50%;
+    flex-shrink: 0;
+    box-shadow: 0 0 0 3px color-mix(in srgb, currentcolor 16%, transparent);
+}
+
+.sea-kicker .badge.review, .sea-kicker .badge.deleted {
+    color: var(--sea-orange);
+}
+
+#sea-heading-info h1 {
+    font: 600 clamp(22px, 2.2cqw, 28px)/1.3 var(--sea-font);
+    margin: 0.34em 0 0.16em;
+    letter-spacing: -0.015em;
+    color: var(--sea-ink);
+}
+
+#sea-heading-info p {
+    font-size: 0.94em;
+    margin: 0.35em 0 0;
+    color: var(--sea-sub);
+    line-height: 1.65;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.sea-progress {
+    font: 500 0.92em var(--sea-num);
+    margin-top: 0.85em;
+    white-space: nowrap;
+    gap: 0.9em;
+    color: var(--sea-sub);
+    font-variant-numeric: tabular-nums;
+}
+
+.sea-progress span {
+    display: flex;
+    gap: 3px;
+    width: min(44%, 280px);
+    min-width: 0;
+    overflow: hidden;
+}
+
+.sea-progress i {
+    display: block;
+    height: 6px;
+    background: var(--sea-line-strong);
+    flex: 1;
+    border-radius: 2px;
+}
+
+.sea-progress i.sea-done {
+    background: var(--sea-green);
+}
+
+.sea-progress i.sea-doing {
+    background: var(--sea-blue);
+}
+
+.sea-progress i.sea-blocked {
+    background: var(--sea-orange);
+}
+
+.sea-progress b {
+    font-weight: 600;
+    color: var(--sea-green);
+}
+
+#sea-meta {
+    padding: 0 0 0.65em;
+    color: var(--sea-sub);
+    font-size: 12.5px;
+}
+
+#sea-meta[open] {
+    background: var(--sea-surface);
+    border: 1px solid var(--sea-line);
+    border-radius: 9px;
+    padding: 10px 14px;
+    margin-bottom: 10px;
+}
+
+#sea-meta summary, #sea-plan summary, #sea-measures summary {
+    cursor: pointer;
+    line-height: 1.85;
+    max-width: max-content;
+    font-weight: 500;
+}
+
+:is(#sea-meta, #sea-plan, #sea-measures) > :where(summary:hover) {
+    color: var(--sea-green);
+}
+
+.sea-compact #sea-heading-info :is(p, .sea-progress, .sea-kicker) {
+    display: none;
+}
+
+.sea-compact #sea-heading-info {
+    padding-block: 0.65em 0.25em;
+    width: 100%;
+}
+
+.sea-compact #sea-heading-info h1 {
+    font-size: 20px;
+}
+
+/* ---------- 工程主导航 Tab ---------- */
+
+#project-view .tabs {
+    padding-inline: 0;
+    gap: clamp(16px, 2.4cqw, 32px);
+    border: none;
+    border-bottom: 1px solid var(--sea-line);
+    border-radius: 0;
+    background: var(--sea-bg);
+}
+
+#project-view .tabs .tab {
+    padding: 0 2px;
+    min-height: 40px;
+    font: 500 calc(var(--sea-size) * 0.94)/1.6 var(--sea-font);
+    background: none;
+    color: var(--sea-sub);
+}
+
+#project-view .tabs .tab:hover {
+    color: var(--sea-ink);
+}
+
+#project-view .tabs .tab.active {
+    color: var(--sea-green);
+    border-bottom: 2px solid currentcolor;
+    border-radius: 0;
+}
+
+.tab-body:has(#pane-overview.active) {
+    padding-block: 0;
+}
+
+/* ---------- 工作台主体（高层次可读与交互反馈） ---------- */
+
+#pane-overview {
+    font: 400 var(--sea-size)/1.7 var(--sea-font);
+    width: 100%;
+    margin: 0;
+    padding: 1.35em 0 2.8em;
+    color: var(--sea-ink);
+    overflow-wrap: anywhere;
+}
+
+#sea-board {
+    display: block;
+}
+
+#sea-board h2, #sea-board h3, #sea-board p, #sea-editor h2 {
+    margin: 0;
+    font-weight: 600;
+}
+
+#sea-board h2 {
+    font-size: 1.12em;
+    letter-spacing: 0.01em;
+    color: var(--sea-ink);
+}
+
+#sea-board h3 {
+    font-size: 1.02em;
+    color: var(--sea-ink);
+}
+
+:is(#sea-board, #sea-editor) :where(small) {
+    color: var(--sea-sub);
+    font-size: 0.85em;
+}
+
+.sea-row {
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.6em;
+}
+
+.sea-now {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 4px 18px;
+    padding: 14px 18px;
+    border-radius: 10px;
+    background: var(--sea-surface);
+    border: 1px solid var(--sea-line);
+    border-left: 3px solid var(--sea-green);
+    margin-bottom: 1.55em;
+}
+
+#sea-board .sea-now small {
+    grid-column: 1;
+    color: var(--sea-green);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+}
+
+#sea-board .sea-now h3 {
+    grid-column: 1;
+    font-size: 1.08em;
+    font-weight: 600;
+    line-height: 1.5;
+    margin: 0;
+    color: var(--sea-ink);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+#sea-board .sea-now button {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    white-space: nowrap;
+    padding: 6px 10px;
+    border-radius: 7px;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--sea-green);
+}
+
+.sea-row button, .sea-actions button {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--sea-green);
+    padding: 4px 8px;
+}
+
+.sea-outline {
+    border: 1px solid var(--sea-line-strong) !important;
+    background: var(--sea-surface) !important;
+    padding: 6px 13px !important;
+    border-radius: 8px;
+    color: var(--sea-ink) !important;
+    font-weight: 500;
+}
+
+.sea-outline:hover {
+    border-color: color-mix(in srgb, var(--sea-green) 52%, var(--sea-line)) !important;
+    background: color-mix(in srgb, var(--sea-green) 11%, var(--sea-surface)) !important;
+    color: var(--sea-green) !important;
+}
+
+#sea-filters {
+    border-bottom: 1px solid var(--sea-line);
+    flex-wrap: wrap;
+    gap: 4px 16px;
+    margin-top: 0.7em;
+}
+
+#sea-filters > :where(button) {
+    border-bottom: 2px solid transparent;
+    font-size: 13px;
+    font-weight: 500;
+    border-radius: 0;
+    color: var(--sea-sub);
+    padding: 8px 2px;
+}
+
+#sea-filters > :where(button):hover {
+    background: none;
+    color: var(--sea-ink);
+}
+
+#sea-filters .selected {
+    color: var(--sea-green);
+    border-bottom-color: currentcolor;
+}
+
+#sea-tasks {
+    margin-top: 4px;
+}
+
+.sea-task {
+    gap: 12px;
+    padding: 11px 10px;
+    margin-inline: -10px;
+    border-radius: 8px;
+    border-bottom: 1px solid color-mix(in srgb, var(--sea-line) 72%, transparent);
+}
+
+/* Native display locking keeps tab stops, text search and copy on variable-height rows. */
+@media screen {
+    #sea-tasks.pf-long > div { content-visibility: auto; }
+    .timeline.pf-long > .tl-item:not(.open) > .tl-card { content-visibility: auto; contain-intrinsic-block-size: auto 8em; }
+}
+
+.sea-task:hover {
+    background: var(--sea-surface);
+}
+
+.sea-tick {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    border: 1.5px solid var(--sea-line-strong);
+    border-radius: 50%;
+    font: 600 12px/1 var(--sea-font);
+    display: inline-grid;
+    place-items: center;
+    color: var(--sea-sub);
+}
+
+.sea-tick:hover:not(:disabled) {
+    border-color: var(--sea-green);
+    color: var(--sea-green);
+}
+
+.sea-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    flex: 1;
+    padding: 2px 0;
+    font-size: 14.5px;
+    color: var(--sea-ink);
+    overflow-wrap: anywhere;
+}
+
+.sea-title:hover {
+    background: none;
+    color: var(--sea-ink);
+}
+
+.sea-title em {
+    font: 500 12.5px var(--sea-num);
+    color: var(--sea-dim);
+    min-width: 20px;
+}
+
+.sea-title > span:first-of-type {
+    flex: 1;
+    min-width: 0;
+}
+
+.sea-title small {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    margin-top: 3px;
+    font-size: 12.5px;
+    color: var(--sea-sub);
+}
+
+.sea-edit-hint {
+    flex: none;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--sea-green);
+    opacity: 0;
+    padding: 2px 7px;
+    border-radius: 5px;
+    background: color-mix(in srgb, var(--sea-green) 11%, transparent);
+    transition: opacity 0.12s ease;
+}
+
+.sea-task:hover .sea-edit-hint,
+.sea-title:focus-visible .sea-edit-hint {
+    opacity: 1;
+}
+
+.sea-task .sea-actor {
+    max-width: 18%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12.5px;
+    color: var(--sea-dim);
+}
+
+.sea-status {
+    flex: none;
+    white-space: nowrap;
+    font-size: 12px;
+    font-weight: 500;
+    border-radius: 999px;
+    background: color-mix(in srgb, currentcolor 11%, transparent);
+    border: 1px solid color-mix(in srgb, currentcolor 22%, transparent);
+    color: var(--sea-sub);
+    padding: 3px 10px;
+}
+
+.sea-done .sea-title {
+    color: var(--sea-sub);
+}
+
+.sea-done :is(.sea-status, .sea-tick) {
+    color: var(--sea-green);
+    border-color: color-mix(in srgb, var(--sea-green) 45%, transparent);
+}
+
+.sea-doing :is(.sea-status, .sea-tick) {
+    color: var(--sea-blue);
+    border-color: color-mix(in srgb, var(--sea-blue) 45%, transparent);
+}
+
+.sea-blocked :is(.sea-status, .sea-tick) {
+    color: var(--sea-orange);
+    border-color: color-mix(in srgb, var(--sea-orange) 45%, transparent);
+}
+
+.sea-spaced {
+    margin: 1.9em 0 0.7em;
+}
+
+.sea-history {
+    position: relative;
+    display: flex;
+    gap: 0.6em;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    padding: 0.6em 8px 0.65em 22px;
+    font-size: 13.5px;
+}
+
+.sea-history::after {
+    content: '';
+    position: absolute;
+    left: 4px;
+    top: 0;
+    bottom: 0;
+    width: 1px;
+    background: var(--sea-line-strong);
+}
+
+.sea-history::before {
+    content: '';
+    position: absolute;
+    left: 1px;
+    top: 1.05em;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--sea-green);
+    z-index: 1;
+}
+
+.sea-quiet {
+    font-size: 13.5px;
+    color: var(--sea-sub);
+    padding: 0.8em 0;
+}
+
+#sea-plan, #sea-measures {
+    border: 1px solid var(--sea-line);
+    border-radius: 10px;
+    background: var(--sea-surface);
+    margin-top: 1.15em;
+    padding: 10px 15px;
+    max-width: 100%;
+    overflow: auto;
+}
+
+#sea-plan summary, #sea-measures summary {
+    color: var(--sea-sub);
+    font-size: 13.5px;
+}
+
+#pf-plan, #pf-overview-stats {
+    font-size: 14px;
+    margin-top: 12px;
+}
+
+/* ---------- 任务编辑 / 删除抽屉 ---------- */
+
+#sea-editor {
+    position: fixed;
+    margin: 0 0 0 auto;
+    height: 100dvh;
+    max-height: 100%;
+    width: min(460px, 100%);
+    max-width: 100%;
+    background: var(--sea-bg);
+    color: var(--sea-ink);
+    border: 0;
+    border-left: 1px solid var(--sea-line-strong);
+    padding: clamp(20px, 3vw, 34px);
+    font: var(--sea-size)/1.65 var(--sea-font);
+    overflow-wrap: anywhere;
+}
+
+#sea-editor::backdrop {
+    background: rgba(5, 10, 16, 0.56);
+    backdrop-filter: blur(3px);
+}
+
+#sea-editor h2 {
+    font: 600 22px/1.35 var(--sea-font);
+    margin: 0.35em 0 0.25em;
+    color: var(--sea-ink);
+}
+
+#sea-editor label {
+    display: block;
+    margin-top: 1.15em;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--sea-sub);
+}
+
+#sea-editor :is(input, textarea, select) {
+    display: block;
+    width: 100%;
+    margin-top: 0.45em;
+    padding: 9px 11px;
+    font: 400 14px/1.55 var(--sea-font);
+    color: var(--sea-ink);
+    background: var(--sea-surface);
+    border: 1px solid var(--sea-line-strong);
+    border-radius: 8px;
+    resize: vertical;
+}
+
+#sea-editor :is(input, textarea, select):focus {
+    outline: none;
+    border-color: var(--sea-green);
+}
+
+#sea-editor [hidden] {
+    display: none;
+}
+
+#sea-editor .sea-remove {
+    color: var(--sea-red);
+    border: 1px solid color-mix(in srgb, var(--sea-red) 35%, transparent);
+    padding: 7px 12px;
+}
+
+#sea-editor .sea-remove:hover {
+    background: color-mix(in srgb, var(--sea-red) 14%, transparent);
+    border-color: var(--sea-red);
+}
+
+#sea-editor .sea-remove-solid {
+    background: var(--sea-red);
+    color: #ffffff;
+    font-weight: 600;
+    padding: 7px 16px;
+}
+
+#sea-editor .sea-remove-solid:hover {
+    filter: brightness(1.08);
+    background: var(--sea-red);
+    color: #ffffff;
+}
+
+#sea-editor form .sea-remove {
+    margin-inline-end: auto;
+}
+
+#sea-editor footer {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    margin-top: 1.6em;
+    padding-top: 1em;
+    border-top: 1px solid var(--sea-line);
+}
+
+#sea-editor p {
+    color: var(--sea-sub);
+    font-size: 13.5px;
+    white-space: pre-wrap;
+    margin-top: 0.5em;
+}
+
+.sea-submit {
+    background: var(--sea-green);
+    color: var(--sea-inv);
+    font-weight: 600;
+    padding: 7px 16px;
+}
+
+.sea-submit:hover {
+    filter: brightness(1.06);
+}
+
+#sea-error {
+    color: var(--sea-orange);
+    font-size: 13px;
+    margin-top: 0.8em;
+}
+
+/* ---------- 专注模式与响应式 ---------- */
+
+body.sea-zen .layout {
+    display: block;
+}
+
+body.sea-zen :is(#project-sidebar, #project-sidebar-resizer) {
+    display: none;
+}
+
+body.sea-zen #main-panel {
+    height: 100%;
+}
+
+body.sea-zen #project-view,
+body.sea-zen .pf-desk-home {
+    max-width: 1080px;
+    margin: auto;
+}
+
+@container seadesk (width <= 580px) {
+    .sea-now {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    #sea-board .sea-now button {
+        grid-column: 1;
+        grid-row: auto;
+        justify-self: start;
+        padding-left: 0;
+    }
+
+    .sea-task {
+        gap: 8px;
+        margin-inline: 0;
+        padding-inline: 4px;
+    }
+
+    .sea-title {
+        gap: 7px;
+    }
+
+    .sea-actor, .sea-edit-hint {
+        display: none;
+    }
+
+    #sea-heading-info {
+        padding-top: 1em;
+    }
+
+    #sea-heading-info h1 {
+        font-size: 22px;
+    }
+
+    #sea-filters {
+        gap: 4px 12px;
+    }
+
+    #pane-overview {
+        padding: 1em 0;
+    }
+
+    .sea-progress {
+        font-size: 0.88em;
+    }
+
+    .sea-title em {
+        display: none;
+    }
+
+    .sea-status {
+        font-size: 11.5px;
+    }
+}
+
+@media (width <= 950px) {
+    #title-bar .subtitle {
+        display: none;
+    }
+
+    .title-right {
+        gap: 4px;
+    }
+
+    .layout {
+        grid-template-columns: minmax(0, min(34vw, var(--pf-sidebar-width, 260px))) 5px minmax(0, 1fr);
+    }
+}
+
+@media (width <= 680px) {
+    #title-bar .title, .title-right .divider, .app-mark, .signature-chip span {
+        display: none;
+    }
+
+    #title-bar .signature-chip {
+        padding: 0 4px;
+    }
+
+    #title-bar .signature-chip input {
+        width: 56px;
+    }
+
+    #title-bar {
+        padding-inline: 6px;
+    }
+
+    .title-right {
+        width: 100%;
+        gap: 3px;
+        justify-content: flex-end;
+    }
+
+    .sea-tools {
+        margin-right: auto;
+        gap: 2px;
+    }
+
+    .sea-tools button {
+        padding: 0 6px;
+    }
+
+    #title-bar .icon-btn {
+        width: 26px;
+    }
+
+    .layout {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: minmax(155px, 28%) minmax(0, 1fr);
+    }
+
+    #project-sidebar-resizer {
+        display: none;
+    }
+
+    .sea-links, .sidebar-head {
+        display: flex;
+        flex-direction: row;
+        padding: 4px 8px;
+        gap: 6px;
+        align-items: center;
+    }
+
+    .sea-links button {
+        font-size: 12.5px;
+        padding: 5px 8px;
+    }
+
+    .sidebar-head input[type="search"] {
+        min-width: 0;
+        flex: 1;
+    }
+
+    #project-list {
+        display: flex;
+        overflow: auto;
+        gap: 8px;
+        padding: 4px 8px;
+    }
+
+    #project-list .project-item {
+        min-width: 176px;
+        flex: none;
+        padding: 8px 10px;
+        margin: 0;
+        max-width: 220px;
+    }
+
+    #project-list .sub, #project-list .pf-plan-summary {
+        display: none;
+    }
+
+    #project-list .meta-line:has(.project-delete-wrap) {
+        display: flex;
+        font-size: 0;
+        min-height: 14px;
+    }
+
+    #project-view #project-header {
+        max-height: 38vh;
+    }
+}
+
+@media (width <= 390px) {
+    #title-bar .signature-chip {
+        max-width: 48px;
+    }
+
+    #title-bar .signature-chip input {
+        width: 40px;
+    }
+
+    .sea-tools button {
+        font-size: 12px;
+    }
+
+    #refresh-btn.pf-updated .refresh-label {
+        display: none;
+    }
+
+    #title-bar .icon-btn {
+        width: 24px;
+    }
+}

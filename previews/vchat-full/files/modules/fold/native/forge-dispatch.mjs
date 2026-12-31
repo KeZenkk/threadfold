@@ -26,19 +26,31 @@ const failedStatuses=new Set([
 ]);
 const evalOkStatuses=new Set(['returned','passed','exited','ok']);
 const uncertainStatuses=new Set(['unknown','timeout','aborted','cancelled','killed','ambiguous']);
-// Only ProjectForge knows whether execution has started. Legacy untyped write errors stay unknown.
-export function transition(args,result){
+const singleDoing=value=>typeof value==='string'?/^#?([1-9]\d{0,8})$/.exec(value.trim())?.[1]:undefined;
+// The installed service returns final rows without a 'newly doing' marker.
+// Hosts with serialized writes can attest the transition using a pre-read.
+export function transition(args,result,previous){
   if(args.command!=='UpdateTodos'||result?.isError||result?.success===false||result?.details?.command!=='UpdateTodos'||typeof args.doing!=='string') return;
-  const raw=args.doing.trim().replace(/^#/,'');
-  if(!/^[1-9]\d{0,8}$/.test(raw)) return;
+  const raw=singleDoing(args.doing);
+  if(!raw) return;
   const pid=args.projectId??result?.details?.project?.id??result?.details?.projectId;
   if(!pid||!Array.isArray(result?.details?.todos)) return;
-  const lines=result.content?.[0]?.text?.split(/\r?\n/);
-  if(!lines?.[0]?.startsWith('## Todo 已更新 · ')||!lines[0].endsWith('（`'+pid+'`）')||
-    !lines[1]?.replace(/^- 变更：/,'').split('，').includes(`#${raw}→doing`)||lines[2]!==`- 新进入 doing：#${raw}`||!lines[3]?.startsWith('### Todo（')) return;
-  const hits=result.details.todos.filter(t=>t?.project_id===pid&&t.seq===Number(raw)&&t.status==='doing');
-  if(hits.length!==1||typeof hits[0].title!=='string') return;
-  const title=hits[0].title.replace(/\s+/gu,' ').trim().slice(0,384).toWellFormed();
+  const seq=Number(raw);
+  if(result.details.projectId!=null&&result.details.projectId!==pid) return;
+  const rows=result.details.todos;
+  if(states(result.details,pid)?.get(seq)!=='doing') return;
+  const row=rows.find(t=>t.seq===seq);
+  if(typeof row.title!=='string') return;
+  if(previous){
+    const old=previous.find(t=>t.seq===seq);
+    if(!old||old.status==='doing'||old.id!==row.id) return;
+  }else{
+    // Receipt-only services must explicitly attest entry, not just 'doing'.
+    const lines=result.content?.[0]?.text?.split(/\r?\n/);
+    if(!lines?.[0]?.startsWith('## Todo 已更新 · ')||!lines[0].endsWith('（`'+pid+'`）')||
+      !lines[1]?.replace(/^- 变更：/,'').split('，').includes(`#${raw}→doing`)||lines[2]!==`- 新进入 doing：#${raw}`||!lines[3]?.startsWith('### Todo（')) return;
+  }
+  const title=row.title.replace(/\s+/gu,' ').trim().slice(0,384).toWellFormed();
   if(title) return {seq:Number(raw),title};
 }
 const positive=x=>Number.isSafeInteger(x)&&x>0;
@@ -123,7 +135,26 @@ function parse(name,args,profileMode=false){
   if(!command&&profileMode&&input.projectId!==undefined&&merged.projectId===undefined)merged.projectId=input.projectId;
   return merged;
 }
-export function createDispatch({dir,projectId=null,agent,workspace=null,approve=async()=>false,invoke,allowTodos=false,autoApprove=false}){
+// Reject only definite omissions before invoking the service. Native action
+// field names are case insensitive, and after:0 is a valid insertion point.
+function missingInput(action){
+  const {command}=action;
+  if(command==='EvalSymbol'&&!action.symbol?.trim()){
+    const i=action.path.lastIndexOf('#');
+    if(i<=0||!action.path.slice(i+1).trim())return '需要 path=file#symbol 或单独提供 symbol';
+  }
+  if(!['RemoveFile','MoveFile','CopyCode','MoveCode'].includes(command)) return;
+  const field=name=>Object.entries(action).find(([k])=>k.toLowerCase()===name)?.[1];
+  if(!String(field('reason')??'').trim()) return '需要 reason（本次变动的原因）';
+  if((command==='CopyCode'||command==='MoveCode')&&![field('before'),field('after')].some(v=>String(v??'').trim())) return '需要指定插入位置 before 或 after';
+}
+const workdirRejected=new Set(['BASH_WORKDIR','BASH_WORKDIR_NOT_FOUND','BASH_WORKDIR_NOT_DIRECTORY','BASH_WORKDIR_OUTSIDE']);
+function preflightRejected(command,err){
+  if(err?.code==='OUTCOME_UNKNOWN')return false;
+  if(err?.pfCode!=null)return err.pfCode==='PF_PREFLIGHT_ERROR';
+  return command==='Bash'&&workdirRejected.has(err?.code);
+}
+export function createDispatch({dir,projectId=null,agent,workspace=null,approve=async()=>false,invoke,allowTodos=false,autoApprove=false,snapshotTransitions=false}){
   const profileMode=projectId==null;
   const db=new DatabaseSync(join(dir,'operations.sqlite'));
   db.exec(`PRAGMA synchronous=FULL; CREATE TABLE IF NOT EXISTS ops(id TEXT PRIMARY KEY, command TEXT, digest TEXT, state TEXT, result TEXT, time INTEGER);`+
@@ -149,6 +180,8 @@ export function createDispatch({dir,projectId=null,agent,workspace=null,approve=
       const targetProjectId=profileMode?action.projectId:projectId;
       const op=hash(JSON.stringify([targetProjectId??'global',effectiveAgent,runId,callId]));
       const command=action.command;
+      const missing=missingInput(action);
+      if(missing)return {state:'failed',text:`${command} failed: ${missing}，未执行。`};
       const request={...action,...(targetProjectId?{projectId:targetProjectId}:{}),maid:effectiveAgent,operationId:op};
       const digest=hash(JSON.stringify([workspace??'all',request]));
       const passive=['ListWorkspaces','ListProjects','SearchProjects','ListMounts','GetProject','ReadCode','Outline','FindSymbol','References','Trace','FederatedImpact','SearchHistory','GetNodeDiff'].includes(command)||(command==='Query'&&action.commit!==true);
@@ -157,12 +190,15 @@ export function createDispatch({dir,projectId=null,agent,workspace=null,approve=
       try{
         if(!autoApprove&&!passive&&!(allowTodos&&command==='UpdateTodos')&&!await approve({workspace,runId,callId,request,digest},signal)) return {state:'denied',text:'Operator denied this action. Do not retry.'};
         signal.throwIfAborted();
-        let before;
+        let before,previous;
         const meta={topicId:profileMode&&validId(packet.topicId)?packet.topicId:null,agent:effectiveAgent};
-        if(command==='UpdateTodos'&&args.done&&targetProjectId){
+        if(command==='UpdateTodos'&&targetProjectId&&(args.done||(snapshotTransitions&&singleDoing(args.doing)))){
           try{
             const prev=await invoke({command:'GetProject',projectId:targetProjectId,maid:effectiveAgent,timeline:1},signal,meta);
-            if(!prev?.isError && prev?.details?.project?.id===targetProjectId)before=states(prev.details,targetProjectId);
+            if(!prev?.isError&&prev?.success!==false&&prev?.details?.command==='GetProject'&&prev.details.project?.id===targetProjectId){
+              before=states(prev.details,targetProjectId);
+              if(before)previous=prev.details.todos;
+            }
           }catch{ /* pre-read is best-effort only */ }
           signal.throwIfAborted();
         }
@@ -190,7 +226,7 @@ export function createDispatch({dir,projectId=null,agent,workspace=null,approve=
             !!result?.isError||result?.success===false||details.ok===false||!!details.commitError||
             (typeof status==='string'&&failedStatuses.has(status));
           const state=failed?'failed':'returned';
-          const entered=!failed?transition(request,result):undefined;
+          const entered=!failed?transition(request,result,previous):undefined;
           const proof=proofOf(request,details,before,failed,profileMode);
           if(!passive){
             const receipt=JSON.stringify({sha256:hash(text),projectId:targetProjectId??null,batch:details.batchId??details.batch?.id,exit:details.exitCode,entered:entered?.seq,status:status??null});
@@ -213,9 +249,9 @@ export function createDispatch({dir,projectId=null,agent,workspace=null,approve=
           if(passive) return {state:'failed',text:command==='GetProject' && profileMode
             ? 'GetProject failed. Use ListProjects to find a valid projectId. If empty, report that no project is registered.'
             : `${command} failed: ${truncUtf8(err?.message||'no usable service result.',2000)}`};
-          if(profileMode && err?.pfCode==='PF_PREFLIGHT_ERROR' && err.code!=='OUTCOME_UNKNOWN'){
-            finish.run('failed',JSON.stringify({pfCode:err.pfCode,preflightError:truncUtf8(err.message,300)}),op);
-            return {state:'failed',text:`${command} failed: ${truncUtf8(err.message,2000)}`};
+          if(preflightRejected(command,err)){
+            finish.run('failed',JSON.stringify({pfCode:err.pfCode??err.code,preflightError:truncUtf8(err.message,300)}),op);
+            return {state:'failed',text:profileMode?`${command} failed: ${truncUtf8(err.message,2000)}`:`${command} failed before execution`};
           }
           if(profileMode) finish.run('unknown',JSON.stringify({error:truncUtf8(err?.message||'unknown',300)}),op);
           return {state:'unknown',text:`UNKNOWN ${op}${profileMode&&err?.message?` (${truncUtf8(err.message,300)})`:''}: stop and reconcile; do not retry.`};

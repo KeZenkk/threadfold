@@ -160,7 +160,7 @@ test('refinement 4 & 5: desktop ink="mark_history" persists across turns and too
                             tool_calls: [{
                                 id: 'c_load_dn',
                                 type: 'function',
-                                function: { name: 'vability', arguments: JSON.stringify({ action: 'load', ref: 'desktop-native' }) },
+                                function: { name: 'vability', arguments: JSON.stringify({ action: 'get', ref: 'desktop-native' }) },
                             }],
                         }));
                 return;
@@ -172,7 +172,7 @@ test('refinement 4 & 5: desktop ink="mark_history" persists across turns and too
                             tool_calls: [{
                                 id: 'c_ink_1',
                                 type: 'function',
-                                function: { name: 'calculator', arguments: JSON.stringify({ op: 'add', a: 400, b: 32, ink: 'mark_history' }) },
+                                function: { name: 'fc', arguments: JSON.stringify({ tool: 'calculator', op: 'add', a: 400, b: 32, ink: 'mark_history' }) },
                             }],
                         }));
                 return;
@@ -188,16 +188,13 @@ test('refinement 4 & 5: desktop ink="mark_history" persists across turns and too
 
         // Bound the fixture itself: the desktop no longer removes tools to force a stop.
         if (requests.length - start <= toolSteps && body.tools?.length) {
-            const hasTime = body.tools.some(t => t.function?.name === 'current_time');
             res.end(reply(requests.length,{
                         role: 'assistant',
                         content: '',
                         tool_calls: [{
                             id: `c_loop_${requests.length}`,
                             type: 'function',
-                            function: hasTime
-                                ? { name: 'current_time', arguments: '{}' }
-                                : { name: 'vability', arguments: JSON.stringify({ action: 'load', ref: 'desktop-native' }) },
+                            function: { name: 'fc', arguments: JSON.stringify({ tool: 'calculator', op: 'add', a: 500, b: requests.length - start }) },
                         }],
                     }));
             return;
@@ -272,8 +269,9 @@ test('refinement 4 & 5: desktop ink="mark_history" persists across turns and too
     assert.equal(a3.content, '模型主动结束。');
     assert.equal(requests.length - start, toolSteps + 1);
     for (const [i, req] of requests.slice(start + 1).entries()) {
-        assert.ok(req.tools?.some(tool => tool.function?.name === 'current_time'));
+        assert.ok(req.tools?.some(tool => tool.function?.name === 'fc'));
         assert.equal(req.messages.at(-1).role, 'tool');
+        assert.ok(req.messages.at(-1).content.includes(String(501 + i)), 'expected calculator result at hop ' + (i + 1));
         assert.equal(req.messages.at(-1).tool_call_id, `c_loop_${start + i + 1}`);
     }
 });

@@ -1,12 +1,16 @@
 // Node 24. Independent ProjectForge service (profile-wide multi-workspace by default; no VChat DB conflict).
 import {createRequire} from 'node:module';
 import {createServer} from 'node:http';
-import {randomBytes} from 'node:crypto';
+import {createHash,randomBytes} from 'node:crypto';
+import {readdirSync,readFileSync} from 'node:fs';
 import {dirname,join,resolve,relative,isAbsolute,sep} from 'node:path';
-import {pathToFileURL,fileURLToPath} from 'node:url';
+import {fileURLToPath,pathToFileURL} from 'node:url';
 import {mkdir,readFile,writeFile,realpath,rm,stat,rename} from 'node:fs/promises';
 import {createInterface} from 'node:readline/promises';
 import {createDispatch} from './native/forge-dispatch.mjs';
+import {boardRevision,changeBoardTask,reviewRevision,acceptReviewed} from './native/forge-board.mjs';
+import {openWorkplan} from './native/forge-workplan.mjs';
+import {createRestoreService} from './native/forge-restore.mjs';
 import {linkFile,profileLinkFile,hash,sign,validId} from './native/forge-contract.mjs';
 import {agentTemplate} from './native/river.mjs';
 import {normalizeOriginToBaseUrl} from './native/model-keys.mjs';
@@ -19,13 +23,60 @@ function pidAlive(pid){
   if(!Number.isInteger(pid)||pid<=0)return false;
   try{process.kill(pid,0);return true;}catch(e){return e?.code==='EPERM';}
 }
-async function claimLock(lock){
-  try{await saveNew(lock,{pid:process.pid});}catch(e){
+const HOST_FOLD_DIR=dirname(fileURLToPath(import.meta.url));
+export function computeHostCodeHash(foldDir=HOST_FOLD_DIR){
+  const h=createHash('sha256');
+  const files=['forge-host.mjs'];
+  const nativeDir=join(foldDir,'native');
+  for(const name of readdirSync(nativeDir).sort()){
+    if(/^forge-.*\.mjs$/.test(name)||name==='river.mjs'||name==='model-keys.mjs')files.push('native/'+name);
+  }
+  for(const rel of files){
+    h.update(rel).update('\0').update(readFileSync(join(foldDir,rel))).update('\0');
+  }
+  return h.digest('hex').slice(0,24);
+}
+const delay=ms=>new Promise(r=>setTimeout(r,ms));
+async function waitExit(pid,ms){
+  const end=Date.now()+ms;
+  while(Date.now()<end){if(!pidAlive(pid))return true;await delay(60);}
+  return !pidAlive(pid);
+}
+async function requestGracefulShutdown(linkPath){
+  let cfg;
+  try{cfg=await read(linkPath);}catch{return 'no-link';}
+  if(cfg?.version!==2||cfg?.mode!=='profile'||!Number.isInteger(cfg.port)||typeof cfg.key!=='string')return 'no-link';
+  const body=JSON.stringify({nonce:randomBytes(16).toString('hex'),time:Date.now()});
+  try{
+    const res=await fetch(`http://127.0.0.1:${cfg.port}/shutdown`,{
+      method:'POST',redirect:'error',body,
+      headers:{'content-type':'application/json','x-forge':sign(cfg.key,'shutdown:'+body)},
+      signal:AbortSignal.timeout(2500),
+    });
+    if(res.status!==200)return 'unsupported';
+    const out=await res.json().catch(()=>null);
+    if(out?.error==='pending')return 'pending';
+    return out?.ok?'ok':'unsupported';
+  }catch{return 'unreachable';}
+}
+async function claimLock(lock,{codeHash,replaceStale=false,linkPath}={}){
+  const record={pid:process.pid,...(codeHash?{codeHash}:{})};
+  try{await saveNew(lock,record);}catch(e){
     if(e?.code!=='EEXIST')throw e;
     const old=await read(lock).catch(()=>null);
-    if(pidAlive(old?.pid))fail();
+    if(pidAlive(old?.pid)){
+      if(!replaceStale||old.pid===process.pid||(codeHash&&old.codeHash===codeHash))fail();
+      const shut=linkPath?await requestGracefulShutdown(linkPath):'no-link';
+      if(shut==='pending')fail();
+      let exited=shut==='ok'&&await waitExit(old.pid,4000);
+      if(!exited&&pidAlive(old.pid)){
+        try{process.kill(old.pid,'SIGTERM');}catch{ /* already exited */ }
+        exited=await waitExit(old.pid,3000);
+      }
+      if(!exited)fail();
+    }
     await rm(lock,{force:true});
-    await saveNew(lock,{pid:process.pid});
+    await saveNew(lock,record);
   }
 }
 async function binding(root,agent,topic){
@@ -67,7 +118,6 @@ function parseWorkspacesFlag(arg){
   });
 }
 async function computeBuildDigest(){
-  const base=dirname(fileURLToPath(import.meta.url));
   const files=[
     'forge-host.mjs',
     'native/forge-contract.mjs',
@@ -78,7 +128,7 @@ async function computeBuildDigest(){
   ];
   const parts=[];
   for(const rel of files){
-    const raw=await readFile(join(base,rel)).catch(()=>null);
+    const raw=await readFile(join(HOST_FOLD_DIR,rel)).catch(()=>null);
     parts.push(`${rel}:${raw?hash(raw):'missing'}`);
   }
   return hash(parts.join('\n'));
@@ -110,7 +160,7 @@ async function registerLocalWorkspace(wsList,wsFile,{path:target,alias:rawAlias,
   await save(wsFile,wsList);
   return {workspace,created:true};
 }
-export async function serveWorkspaceForge({serviceDir,workspaces,dir,root,agent='Mingyue',approve,autoApprove=true,allowTodos=true,bash}){
+export async function serveWorkspaceForge({serviceDir,workspaces,dir,root,agent='Mingyue',approve,autoApprove=true,allowTodos=true,bash,replaceStale=false,codeHash=computeHostCodeHash()}){
   if(!validId(agent)||![serviceDir,dir,root].every(isAbsolute))fail();
   if(!autoApprove&&typeof approve!=='function')fail();
   await mkdir(dir,{recursive:true,mode:0o700});
@@ -122,19 +172,21 @@ export async function serveWorkspaceForge({serviceDir,workspaces,dir,root,agent=
   const lock=join(dir,'host.lock');
   const pf=createRequire(import.meta.url)(join(serviceDir,'ProjectForgeService.js'));
   const stop=new AbortController();
-  let dispatch,link,server,closed=false,queue=Promise.resolve();
-  await claimLock(lock);
+  let dispatch,link,server,workplan,closed=false,queue=Promise.resolve();
+  await claimLock(lock,{codeHash,replaceStale,linkPath:file});
   async function close(){
     if(closed)return;closed=true;stop.abort();
     server?.close();server?.closeAllConnections();
     if(link&&await readFile(file,'utf8').catch(()=>null)===link)await rm(file,{force:true});
     await queue.catch(()=>{});
+    workplan?.close();
     dispatch?.close();await pf.cleanup();await rm(lock,{force:true});
   }
   try{
     const dbPath=join(dir,'projectforge.db');
     const workspaceService={list:()=>wsList,getActiveWorkspaceId:()=>wsList[0]?.id??null};
     pf.initialize({dbPath,config:{BASH_ENABLED:true,PROJECTFORGE_MCP_ALLOW_CREATE_WORKSPACE:true,...(bash?{BASH_EXECUTABLE:bash}:{})},workspaceService});
+    if (pf.gui && !pf.gui.getHome && !pf.gui.updateHome) workplan=openWorkplan(dbPath,pf.gui);
     const invoke=async(args,signal,meta={})=>{
       if(String(args?.command??'').trim().toLowerCase()==='createworkspace'){
         const {workspace,created}=await registerLocalWorkspace(wsList,wsFile,{
@@ -153,9 +205,10 @@ export async function serveWorkspaceForge({serviceDir,workspaces,dir,root,agent=
       }:undefined;
       return pf.processToolCall(args,vcpContext?{signal,vcpContext}:{signal});
     };
-    dispatch=createDispatch({dir,projectId:null,agent,workspace:null,allowTodos,autoApprove,approve:approve??(async()=>false),invoke});
+    dispatch=createDispatch({dir,projectId:null,agent,workspace:null,allowTodos,autoApprove,snapshotTransitions:true,approve:approve??(async()=>false),invoke});
     const seen=new Map();
-    const guiMethods=new Set(['listProjects','exportReport','getProject','getHome','updateHome','getTimeline','searchHistory','getBatchNodes','getBatchNodesBulk','getNodeDetail','revertFileChange','acceptProject','deleteProject','getNodeDiffSymbols','scanWriteImpact']);
+    const restore=createRestoreService(pf.gui,{pf,serviceDir,invoke});
+    const guiMethods=new Set(['undoGroupV1','undoEditV1','restoreStatus','changeBoardTask','listProjects','exportReport','getProject','getHome','updateHome','getTimeline','searchHistory','getBatchNodes','getBatchNodesBulk','getNodeDetail','revertFileChange','acceptReviewed','deleteProject','getNodeDiffSymbols','scanWriteImpact']);
     server=createServer(async(req,res)=>{
       const ctl=new AbortController();res.once('close',()=>ctl.abort());
       const signal=AbortSignal.any([ctl.signal,stop.signal,AbortSignal.timeout(210000)]);
@@ -165,10 +218,27 @@ export async function serveWorkspaceForge({serviceDir,workspaces,dir,root,agent=
           res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(body);
           return;
         }
-        if((req.url!=='/call'&&req.url!=='/gui')||req.method!=='POST'||req.headers.origin||req.headers.forwarded||req.headers['x-forwarded-for'])fail();
+        if((req.url!=='/call'&&req.url!=='/gui'&&req.url!=='/shutdown')||req.method!=='POST'||req.headers.origin||req.headers.forwarded||req.headers['x-forwarded-for'])fail();
         let n=0;const chunks=[];
         for await(const chunk of req){if((n+=chunk.length)>256*1024)fail();chunks.push(chunk);}
         const raw=Buffer.concat(chunks).toString('utf8');
+        if(req.url==='/shutdown'){
+          if(req.headers['x-forge']!==sign(key,'shutdown:'+raw))fail();
+          const {time,nonce}=JSON.parse(raw);
+          const now=Date.now();for(const [id,expiry] of seen)if(expiry<now)seen.delete(id);
+          if(!Number.isSafeInteger(time)||Math.abs(now-time)>30000||!validId(nonce)||seen.has(nonce)||seen.size>=512)fail();
+          seen.set(nonce,time+30000);
+          if(stop.signal.aborted||await readFile(file,'utf8')!==link)fail();
+          if(dispatch.pending?.()){
+            const body=JSON.stringify({ok:false,error:'pending'});
+            res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store','X-Forge':sign(key,nonce+':'+body)}).end(body);
+            return;
+          }
+          const body=JSON.stringify({ok:true});
+          res.once('finish',()=>{close().catch(()=>{});});
+          res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store','X-Forge':sign(key,nonce+':'+body)}).end(body);
+          return;
+        }
         if(req.url==='/gui'){
           if(req.headers['x-forge']!==sign(key,'gui:'+raw))fail();
           const {time,nonce,method,args=[]}=JSON.parse(raw);
@@ -178,8 +248,36 @@ export async function serveWorkspaceForge({serviceDir,workspaces,dir,root,agent=
           if(stop.signal.aborted||await readFile(file,'utf8')!==link)fail();
           let out;
           try{
-            const fn=pf.gui?.[method];
-            const data=typeof fn==='function'?await fn(...args):null;
+            async function execute() {
+              signal.throwIfAborted();
+              if (method==='restoreStatus') return restore.lookup(args[0]);
+              if (method==='undoGroupV1') {
+                if (dispatch.pending?.()) throw Error('存在待核实操作，请先核对记录。');
+                return restore.group(args[0],signal);
+              }
+              if (method==='revertFileChange'||method==='undoEditV1') return restore.run(args[0],method==='undoEditV1',signal);
+              if (method==='acceptReviewed') return acceptReviewed(pf.gui,...args);
+              if (method==='changeBoardTask') {
+                if (!allowTodos || dispatch.pending?.()) throw Error('任务写入被禁用或有待核实操作');
+                return changeBoardTask({gui:pf.gui,invoke,signal},args[0]);
+              }
+              const fn=pf.gui?.[method] ?? workplan?.[method];
+              if (typeof fn !== 'function') throw Error('当前服务不支持该操作：'+method);
+              return fn(...args);
+            }
+            const serialize=['changeBoardTask','deleteProject','acceptReviewed','revertFileChange','undoEditV1','undoGroupV1','restoreStatus'].includes(method);
+            const run=serialize ? queue.then(execute) : execute();
+            if (serialize) queue=run.catch(()=>{});
+            let data=await run;
+            if (method==='getProject' && data) {
+              data.boardRevision=allowTodos ? boardRevision(data) : null;
+              data.reviewRevision=reviewRevision(data);
+              if (workplan && data.project?.id===args[0]) {
+                try { data.workplanSnapshot=workplan.snapshot(data.project); }
+                catch (error) { data.workplanSnapshot={error:error.message}; }
+              }
+            }
+            if (workplan && method==='listProjects' && args[0]?.includeHome) data=workplan.summaries(data);
             out={ok:true,data};
           }catch(err){
             out={ok:false,error:String(err?.message||err||'GUI call failed').slice(0,1000)};
@@ -260,7 +358,7 @@ export async function serveForge({serviceDir,workspace,dir,root,agent,topic,appr
     const live=async()=>{
       if(stop.signal.aborted||await readFile(file,'utf8')!==link||await binding(root,agent,topic)!==stamp||await realpath(workspace)!==workspace)fail();
     };
-    dispatch=createDispatch({dir,agent,workspace,projectId,allowTodos,approve:async(p,s)=>{
+    dispatch=createDispatch({dir,agent,workspace,projectId,allowTodos,snapshotTransitions:true,approve:async(p,s)=>{
       if(!await approve(p,s))return false;
       await live();return true;
     },invoke});
@@ -302,6 +400,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).hr
     const [serviceDir,dir,root]=args;
     const rawWs=wsIdx>=0?args[wsIdx+1]:undefined;
     const strict=args.includes('--strict-approval');
+    const replaceStale=args.includes('--replace-stale');
     if(strict&&!process.stdin.isTTY)throw Error('--strict-approval requires an interactive terminal.');
     const cli=strict?createInterface({input:process.stdin,output:process.stdout}):null;
     const approve=strict?async(p,signal)=>{
@@ -311,7 +410,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).hr
       return answer===code;
     }:undefined;
     try{
-      const host=await serveWorkspaceForge({serviceDir,workspaces:parseWorkspacesFlag(rawWs),dir,root,autoApprove:!strict,allowTodos:true,approve,bash:process.env.BASH_EXECUTABLE});
+      const host=await serveWorkspaceForge({serviceDir,workspaces:parseWorkspacesFlag(rawWs),dir,root,autoApprove:!strict,allowTodos:true,approve,bash:process.env.BASH_EXECUTABLE,replaceStale});
       const close=()=>{cli?.close();host.close().catch(()=>{process.exitCode=1;});};
       process.once('SIGINT',close);process.once('SIGTERM',close);cli?.once('close',close);
       console.log('Profile Forge ready on 127.0.0.1:'+host.port,'workspaces:',host.workspaces.map(w=>w.alias+'='+w.path).join(', '));
