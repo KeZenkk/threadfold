@@ -1,10 +1,12 @@
 # 聊天接口交接：SEND ↔ Session ↔ 模型
 
+> 历史设计记录。旧主窗已移除，其中的桌面路径和命令不再适用。当前入口见[桌面开发说明](native-handoff.md)。
+
 前端通过 `createSend` 接入主进程的 `createSession`。模型不直连窗口、不写历史，发送确认只代表输入已接纳。默认离线，保存模型后支持 Chat Completions 图文输入和文本流。笔记工具和召回分别选取，关键词与 VCP 日记二选一。
 
 ## 前端：window.fold v1
 
-[preload](../desktop/preload.cjs) 封装 `fold:command` 的 `{v:1, scope, op, ...参数}`。[IPC](../runtime/ipc.cjs) 只接受受信主窗主框架、已打开的话题和精确字段。`scope` 是目录发放的不透明键，不是路径；正式窗口由 `registeredFold` 在首次快照前选中话题。
+preload（旧路径：`../desktop/preload.cjs`） 封装 `fold:command` 的 `{v:1, scope, op, ...参数}`。[IPC](../runtime/ipc.cjs) 只接受受信主窗主框架、已打开的话题和精确字段。`scope` 是目录发放的不透明键，不是路径；正式窗口由 `registeredFold` 在首次快照前选中话题。
 
 | 调用 | 返回（除订阅外均为 Promise） |
 | --- | --- |
@@ -20,7 +22,7 @@
 
 ## SEND 与数据流
 
-[createSend](../desktop/vchat/composer/send.mjs) 返回 `select(scope|null)`、`edit(text)`、`send()`、`stop()`、`retry()`、`dispose()`。先订阅再选页，按 scope 保留内存草稿；`select(null)` 清空展示，销毁时退订。界面用 `onState({scope,text,canSend,phase,status})` 控制输入和按钮，`status` 是提示文案，不是历史状态。
+createSend（旧路径：`../desktop/vchat/composer/send.mjs`） 返回 `select(scope|null)`、`edit(text)`、`send()`、`stop()`、`retry()`、`dispose()`。先订阅再选页，按 scope 保留内存草稿；`select(null)` 清空展示，销毁时退订。界面用 `onState({scope,text,canSend,phase,status})` 控制输入和按钮，`status` 是提示文案，不是历史状态。
 
 1. [Session](../runtime/session.mjs) 先在 `history.begin` 前通过 `bindRun` 绑定执行世代并写入 `{requestId,runId,user,images?,status:'pending'}`，修订 +1，再调用 `execute`。`started/text/activity/unsaved/settled` 只标脏；按当前页串行拉快照，不逐条拼事件。
 2. `live` 是 `null` 或 `{runId,seq,phase,text,activity?}`，阶段为 `running/saving/unsaved`。`text` 是累计稿，同修订也要替换。`onRows(rows)` 给出整页只读行 `{scope,runId,role,text,images?,state,activity?,failure?}`，按 `(scope,runId,role)` 更新，不能追加旧稿。
@@ -31,7 +33,7 @@
 
 主窗通过 `fold:catalog` 读取公开服务和全局默认模型，`fold:mode` 发布变化。新话题可自动继承已启用的服务；`fold:select-model(scope, false)` 让该话题临时离线。显式选择可复用同址有效密钥，无密钥时只能预填设置。发送准入时固定在线目标或离线决定，保存期间不升级离线消息。主窗不持有密钥。
 
-仅在设置的[独立沙箱视图](../desktop/model/index.html)输入密钥。该视图使用独立会话分区，关闭即销毁。发现仅发认证 GET，不跟随重定向。主进程按注册表 ID 读取 `agents/<id>/system.md` 并注入[执行器](../desktop/topic-model.mjs)，不接受聊天 IPC 传入 URL、凭据、历史、模板内容、文件路径或工具。打开角色目录不向主窗回传路径。
+仅在设置的独立沙箱视图（旧路径：`../desktop/model/index.html`）输入密钥。该视图使用独立会话分区，关闭即销毁。发现仅发认证 GET，不跟随重定向。主进程按注册表 ID 读取 `agents/<id>/system.md` 并注入[执行器](../desktop/topic-model.mjs)，不接受聊天 IPC 传入 URL、凭据、历史、模板内容、文件路径或工具。打开角色目录不向主窗回传路径。
 
 默认执行离线 respond。执行器仅把本次授权实际选择在线的 runId 对应轮次交给主线 createResponder；临时切离线不撤权，恢复时不补发离线轮次；同一次授权所选模型共享该服务的在线轮次与文件权限；新授权重新划分边界。只选取完成的问答及当前提问。撤销、刷新或关闭窗口即结束授权；切换话题不转移授权。保存自动写入全局目录，同址密钥由系统加密保存并可留空复用（加密不可用则仅本窗口有效），重开后可自动继承服务，但不恢复旧问答出站资格或文件访问权。忘记某服务密钥将撤销其所有话题的活动授权、在途执行、尚未绑定的继承请求和持久密钥。用量按整轮逐字段相加，任一跳缺失的字段显示未知，未知值不是零。详见 [后端接口](backend-api.md)。
 
@@ -49,4 +51,4 @@ node scripts/model-smoke.cjs
 npm test
 ```
 
-[契约测试](../test/chat-contract.test.mjs) 的 `openChat(t, execute)` 可直接注入适配器，传输由 Node 模拟，真实 preload、IPC、Session、历史与 SEND 串联。H2 用合成上游驱动适配器，复查请求、终稿、失败、停止和保存重试。实窗预览隔离另跑 `node scripts/preview-smoke.cjs`（若宿主设置了 `ELECTRON_RUN_AS_NODE=1`，在 Git Bash 中给命令加前缀 `env -u ELECTRON_RUN_AS_NODE`）。这些不替代 [施工图](blueprint.md) 的 H2 前置验收及 A07–A08 回环协议、凭据与权限测试。
+契约测试（旧路径：`../test/chat-contract.test.mjs`） 的 `openChat(t, execute)` 可直接注入适配器，传输由 Node 模拟，真实 preload、IPC、Session、历史与 SEND 串联。H2 用合成上游驱动适配器，复查请求、终稿、失败、停止和保存重试。实窗预览隔离另跑 `node scripts/preview-smoke.cjs`（若宿主设置了 `ELECTRON_RUN_AS_NODE=1`，在 Git Bash 中给命令加前缀 `env -u ELECTRON_RUN_AS_NODE`）。这些不替代 [施工图](blueprint.md) 的 H2 前置验收及 A07–A08 回环协议、凭据与权限测试。

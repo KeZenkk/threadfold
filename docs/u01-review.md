@@ -1,17 +1,19 @@
 # U01 主窗迁移对照（7d4bd82，历史基线）
 
-> 以下记录属于 #8 切换时的改编界面，非后续三页签主窗的验收结论。现行来源见 [SOURCES](../desktop/vchat/SOURCES.md)。
+> 历史设计记录。旧主窗已移除，其中的桌面路径和命令不再适用。当前入口见[桌面开发说明](native-handoff.md)。
+
+> 以下记录属于 #8 切换时的改编界面，非后续三页签主窗的验收结论。现行来源见 SOURCES（旧路径：`../desktop/vchat/SOURCES.md`）。
 
 ## 当前主窗复验 · 2026-12-27
 
 - Windows、Electron 44.9.3、默认沙箱、125% 缩放。运行 `node scripts/desktop-check.cjs --shots vchat entry` 在独立临时目录启动，宽窄截图保存在工程忽略的 `.local-ui-check/checks-*`。检查 27 套主题、侧栏、切页、草稿、重开与 620 像素窄窗。
 - U01 来源表五项中，当前 VCPChat 工作树三项匹配。缺 `main.html`（5e838f10cfeed857）和 `styles/messageRenderer.css`（b9d9d5d0b2ba7037）。核对本地历史及 reflog 中两路径各 295、89 份候选和行尾差异后仍无匹配。保留待验，需迁移时工作副本或对应的原窗截图。
 - U05 在临时空目录实测原生选图和目录对话框，核对所属测试进程、主窗及唯一标题后取消，两者均返回空路径列表，预览 IPC 返回 null。选定文件后的流程由合成选择结果验证。
-- U06 的 [entry-smoke](../scripts/entry-smoke.cjs) 在临时 profile 下两次经 npm start 打开迁入主窗。重复发送和重开后均只保存同一组问答，revision 为 2。两次各观察到 55 个 file 请求，未观察到外部 HTTP，旧桥不可用。范围为 Electron 会话与 Node HTTP 诊断事件，未做整机抓包。
+- U06 的 entry-smoke（旧路径：`../scripts/entry-smoke.cjs`） 在临时 profile 下两次经 npm start 打开迁入主窗。重复发送和重开后均只保存同一组问答，revision 为 2。两次各观察到 55 个 file 请求，未观察到外部 HTTP，旧桥不可用。范围为 Electron 会话与 Node HTTP 诊断事件，未做整机抓包。
 
 ## 历史基线
 
-来源与裁剪见 [SHELL](../desktop/vchat/SOURCES.md)、[RENDER](../desktop/vchat/render/SOURCES.md)。截图参照为隔离 VCPChat 0e1fd844，不是迁移时带本地改动的 7e73ac54；不可据此证明像素复刻。
+来源与裁剪见 SHELL（旧路径：`../desktop/vchat/SOURCES.md`）、RENDER（旧路径：`../desktop/vchat/render/SOURCES.md`）。截图参照为隔离 VCPChat 0e1fd844，不是迁移时带本地改动的 7e73ac54；不可据此证明像素复刻。
 
 使用青岚、星野和三个话题，选星野的第三个话题，正文含粗体、公式、JS 和禁止加载的外部图片标签。迁入侧 `node scripts/vchat.cjs --check --shots <已有目录>` 使用合成目录，目录增改另由 directory-smoke 验证。175% DPI；深浅各测 1100×760、680×760，成图分别 1924×1330、1189×1330。
 

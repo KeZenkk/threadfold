@@ -1,5 +1,7 @@
 # H2 后端接口 · v1
 
+> 历史设计记录。旧主窗已移除，其中的桌面路径和命令不再适用。当前入口见[桌面开发说明](native-handoff.md)。
+
 [施工图 §5.3、A07–A08](blueprint.md) ｜ 桌面通过[隔离设置视图](chat-contract.md)启用共享服务，资料另按话题授权，不自动外发已保存的离线历史。应用默认仍走 Faux。自动化测试只用合成数据和本机回环；真实通道仅在使用者另行指定并授权后手动验证，禁止使用私人历史。
 
 ## 配置与凭据（Codex Astra · H2-A）
@@ -60,7 +62,7 @@ const session = createSession(history, notify, execute);
 
 ### 单库召回和隔离
 
-[设置桥](../desktop/model-bridge.mjs) 的 `fold:setup` 接受 `{ op: 'allowVcp', port, diary, token, allowSearch }`。点击连接即生效，需当前话题空闲且没有其他记忆来源。allowSearch 是布尔值，默认不勾选。返回 `{ sources }`。通过 `denyRecall` 断开，笔记独立。
+设置桥（旧路径：`../desktop/model-bridge.mjs`） 的 `fold:setup` 接受 `{ op: 'allowVcp', port, diary, token, allowSearch }`。点击连接即生效，需当前话题空闲且没有其他记忆来源。allowSearch 是布尔值，默认不勾选。返回 `{ sources }`。通过 `denyRecall` 断开，笔记独立。
 
 桌面新模型默认上下文 1,000,000，Pi 目录输出 128,000，不向服务强塞输出上限。保存时自动保存全局模型和同址加密密钥。资料选取即生效；留空复用同址密钥且不更换资料时，更新目录保留话题绑定。宿主设置 THREADFOLD_BRAVE_SEARCH_KEY 或 THREADFOLD_URL_FETCH=1 即启用对应网页工具，不再逐次弹窗。查询词会发往 Brave，抓取会访问目标公网 HTTPS 地址。
 

@@ -1,6 +1,6 @@
-# VChat 原生主窗 + Fold/Pi 核心预览（独立桌面配置、极简拆舱与 100x 性能提速版）
+# Threadfold · VChat 原生主窗与 Fold/Pi
 
-本目录提供基于完整 VCPChat（`41464eb6f93c362f196367b6f45b69873e896d40`）还原评审工作树的离线快照。不依赖外部服务、个人配置或预编译产物。
+本目录提供基于完整 VCPChat（`41464eb6f93c362f196367b6f45b69873e896d40`）还原桌面工作树的离线快照。不依赖外部服务、个人配置或预编译产物。
 
 ## 结构与规模
 
@@ -88,14 +88,10 @@ node modules/fold/archive-grant.mjs $profileDir A1 topic_demo on
 ```bash
 P="$PWD/previews/vchat-full"
 node "$P/prepare.mjs" "$VCHAT_REPO" "$OUT"
-cd "$OUT"
-npm ci --offline --ignore-scripts --no-audit --no-fund --no-update-notifier
-bash "$P/test-node.sh"
 ```
 
-- 合并树离线还原与定向 Node 全套回归（`test-node.sh`，含 `native-river.test.mjs`、`forge-host.test.mjs`、`archive.test.mjs`、`compact.test.mjs` 与 PR #36 性能锁定套件）：**900/900**（0 失败、0 取消、0 跳过，`exit 0`，49.6s）。说明：因本地离线 npm 缓存缺 `ws-8.23.0.tgz`，该次实跑复用既有 `.local-ui-check/v2-36a4e1c` 的 `node_modules` 与已编译 `shared_history.node` 跳过 `verify-workspace.mjs` 执行测试本体。
+- 从仓库根启动时使用 `.fold-app` 作为 `OUT`。依赖安装、Electron、winHistory 编译和完整回归见[桌面开发说明](../../docs/native-handoff.md)。
 - VCPToolBox / `ProjectForge` 可选接入步骤见 [`docs/vcp-integration.md`](../../docs/vcp-integration.md)。
-- Threadfold 根自测：`node --test --test-reporter=tap --test-timeout=20000 --test-concurrency=2 test/*.test.mjs` **324/324**（0 失败）。
 
 ### 可选：VCP 日记工具包
 

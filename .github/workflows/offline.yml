@@ -1,13 +1,13 @@
-name: Offline harness
+name: Threadfold offline tests
 on:
   pull_request:
-    branches: [main, next/vchat-native]
+    branches: [main]
 permissions:
   contents: read
 jobs:
   windows:
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
         with:
@@ -16,14 +16,23 @@ jobs:
         with:
           node-version: 24
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: node node_modules/electron/install.js
       - run: npm test
-      - run: node scripts/entry-smoke.cjs
-      - run: node scripts/fold-render-smoke.cjs
-      - run: node scripts/package-win.cjs --check
-      - run: npm run probe
-      - run: npm run smoke
-      - run: node scripts/preview-smoke.cjs
-      - run: node scripts/model-smoke.cjs
-      - run: node scripts/render-check.cjs
-      - run: node scripts/vchat.cjs --check
+      - run: node --test previews/vchat-full/plugins/*.test.mjs
+      - uses: actions/checkout@v5
+        with:
+          repository: lioensky/VCPChat
+          ref: 41464eb6f93c362f196367b6f45b69873e896d40
+          path: .vchat-base
+          persist-credentials: false
+      - run: npm run restore -- .vchat-base .fold-app
+      - name: Install locked desktop dependencies and build the Windows history reader
+        working-directory: .fold-app
+        shell: bash
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org/ --replace-registry-host=always
+          node node_modules/electron/install.js
+          node node_modules/node-gyp/bin/node-gyp.js rebuild --directory=modules/services/winHistory
+      - name: Test restored VChat and Fold
+        working-directory: .fold-app
+        shell: bash
+        run: bash ../previews/vchat-full/test-node.sh

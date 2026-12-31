@@ -5,3 +5,4 @@ history.json
 *.tmp
 /dist/
 /.local-ui-check/
+/.fold-app/

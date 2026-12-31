@@ -5,7 +5,6 @@ import { obj } from '@earendil-works/pi-schema';
 import { createModelProfile } from '../runtime/model-profile.mjs';
 import { createResponder } from '../runtime/agent.mjs';
 import { createSession } from '../runtime/session.mjs';
-import { createSend } from '../desktop/vchat/composer/send.mjs';
 
 test('real retry and reasoning events show only fixed labels up to visible text', async t => {
   let count = 0;
@@ -130,40 +129,3 @@ for (const revoke of [true, false]) {
     assert.equal(post.mock.callCount(), 0);
   });
 }
-
-test('activity alone projects a transient row; replay, clearing and page switches leave no stale rows', async () => {
-  const turn = { runId: 'r', user: '问', status: 'pending' };
-  const live = { runId: 'r', text: '', phase: 'running' };
-  let doc = { revision: 1, turns: [turn], live }, notify;
-  const frames = [];
-  const sender = createSend({
-    snapshot: scope => scope === 'A' ? doc : { revision: 0, turns: [], live: null },
-    subscribe(fn) { notify = fn; return () => {}; },
-  }, () => {}, rows => frames.push(rows));
-  const refresh = async state => {
-    doc = { revision: 1, live: state };
-    await notify({ scope: 'A' });
-    return frames.at(-1);
-  };
-  await sender.select('A');
-  const history = frames.at(-1);
-  assert.equal(history.length, 2);
-  assert.deepEqual(history[1], { scope: 'A', runId: 'r', role: 'assistant', text: '', state: 'running' });
-  assert.equal(await refresh(live), history);
-  const active = { ...live, activity: '正在检索' };
-  const rows = await refresh(active);
-  assert.deepEqual(rows[1], { scope: 'A', runId: 'r', role: 'assistant', text: '', state: 'running', activity: '正在检索' });
-  const count = frames.length;
-  await refresh({ ...active });
-  assert.equal(frames.length, count);
-  assert.deepEqual(await refresh(live), history);
-  await refresh({ ...active, text: '甲' });
-  const cleared = await refresh({ ...live, text: '甲' });
-  assert.equal(Object.hasOwn(cleared[1], 'activity'), false);
-  assert.equal(cleared[1].text, '甲');
-  await refresh(active);
-  await sender.select('B');
-  await notify({ scope: 'A' });
-  assert.deepEqual(frames.at(-1), []);
-  sender.dispose();
-});

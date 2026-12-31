@@ -3,29 +3,23 @@
   "version": "0.1.0-dev.0",
   "private": true,
   "type": "commonjs",
-  "main": "index.cjs",
   "engines": {
     "node": ">=22.19.0"
   },
   "scripts": {
-    "start": "electron .",
-    "shell:test": "electron scripts/shell.cjs",
-    "smoke": "node scripts/smoke.cjs",
-    "test": "node --test test/*.test.mjs",
-    "test:chat": "node scripts/desktop-check.cjs entry smoke fold model",
-    "probe": "electron scripts/probe.cjs"
+    "restore": "node previews/vchat-full/prepare.mjs",
+    "start": "npm --prefix .fold-app run desktop",
+    "test": "node --test test/*.test.mjs"
   },
   "dependencies": {
     "@earendil-works/pi-agent-core": "1.12.0",
     "@earendil-works/pi-ai": "1.12.0",
     "@earendil-works/pi-schema": "1.12.0",
-    "css-tree": "3.2.1",
     "ipaddr.js": "^2.2.0",
     "parse5": "^7.3.0",
     "undici": "7.30.5"
   },
   "devDependencies": {
-    "acorn": "8.15.0",
-    "electron": "44.9.3"
+    "acorn": "8.15.0"
   }
 }

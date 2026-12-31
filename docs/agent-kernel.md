@@ -1,5 +1,7 @@
 # Threadfold · Agent 内核开发指南
 
+> 历史设计记录。旧主窗已移除，其中的桌面路径和命令不再适用。当前入口见[桌面开发说明](native-handoff.md)。
+
 > 实现指南 v0.3 · 面向运行时、桌面端和适配器开发者
 >
 > 本文细化[施工图 §3–§5](./blueprint.md)的实现路径。接口见[后端接口](./backend-api.md)和[聊天合同](./chat-contract.md)。已接入运行绑定、逐跳结束检查、可选资料预算、单库只读召回和旧上下文隔离。
@@ -41,7 +43,7 @@
 | --- | --- | --- |
 | 输入是否已经接纳，能否取消，何时提交 | Session | [session.mjs](../runtime/session.mjs) |
 | 哪些问答已落盘，修订号是多少 | History | [history.mjs](../runtime/history.mjs) |
-| 这个话题能用哪个模型、哪些来源，哪些轮次允许出站 | 桌面宿主 | [topic-model.mjs](../desktop/topic-model.mjs)、[model-bridge.mjs](../desktop/model-bridge.mjs) |
+| 这个话题能用哪个模型、哪些来源，哪些轮次允许出站 | 桌面宿主 | [topic-model.mjs](../desktop/topic-model.mjs)、model-bridge.mjs（旧路径：`../desktop/model-bridge.mjs`） |
 | 这次请求装入哪些信息 | Context | [context.mjs](../runtime/context.mjs)、[prompt](../runtime/prompt/) |
 | 模型何时继续、如何配对工具消息 | Pi，由 Agent 适配 | [agent.mjs](../runtime/agent.mjs) |
 | 这一跳的原始结束信号是否可靠 | 协议适配器 | [chat-provider.mjs](../runtime/chat-provider.mjs) |
@@ -58,7 +60,7 @@ UI 从快照渲染，模型从获准的历史与本轮数据构造输入。两�
 
 ### 3.1 在第一次异步等待前绑定执行环境
 
-[桌面桥](../desktop/model-bridge.mjs) 经 [topic-sessions.mjs](../runtime/topic-sessions.mjs) 向 Session 传入 `{ bindRun }`。[Session.send](../runtime/session.mjs) 仅在校验和去重通过后，同步调用一次 [TopicModel.bindRun](../desktop/topic-model.mjs)。固定执行函数仍可直接注入。以下伪代码展示顺序。
+桌面桥（旧路径：`../desktop/model-bridge.mjs`） 经 [topic-sessions.mjs](../runtime/topic-sessions.mjs) 向 Session 传入 `{ bindRun }`。[Session.send](../runtime/session.mjs) 仅在校验和去重通过后，同步调用一次 [TopicModel.bindRun](../desktop/topic-model.mjs)。固定执行函数仍可直接注入。以下伪代码展示顺序。
 
 ```ts
 type RunBinding = Readonly<{
