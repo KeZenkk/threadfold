@@ -57,7 +57,7 @@ export function createInk(policy, revoked) {
       },
       packet() {
         if (!policy.seal || pending !== draft || signal.aborted || revoked.aborted || !draft.receipts.size) return;
-        const entries = Array.from(draft.receipts.values(), ({ source, text }) => ({tool:source.tool,text}));
+        const entries = Array.from(draft.receipts.values(), ({ source, text }) => ({tool:source.tool,text,callId:source.callId}));
         return policy.seal(runId, entries);
       },
       marked(callId) { return draft.receipts.has(callId); },

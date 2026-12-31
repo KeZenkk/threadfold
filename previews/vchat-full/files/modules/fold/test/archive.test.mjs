@@ -57,7 +57,7 @@ test('only approved, retained completed runs; no other generation or background;
   await store.prune([]);assert.deepEqual(await readdir(dir),[]);
 });
 
-import {openHistory} from '../runtime/history.mjs';
+import {openHistory,coveredHash} from '../runtime/history.mjs';
 test('History is the publish gate; crash before publication, retry and delete never resurrect an orphan',async t=>{
   const root=await mkdtemp(join(tmpdir(),'fold-publish-')),dir=join(root,'history');
   t.after(()=>rm(root,{recursive:true,force:true}));
@@ -88,4 +88,58 @@ test('same-ID history correction retires its receipts; leftover file after inter
   assert.deepEqual(await h.archive.load(id,grant),[]);await assert.rejects(readFile(path),{code:'ENOENT'});
   await writeFile(path,old);const cold=await open();assert.equal(cold.read().turns[0].assistant,'修订后');
   assert.deepEqual(await cold.archive.load(id,grant),[]);
+});
+
+test('cross-turn checkpoints survive reopen, merge C1->C2, recall originals without .gz grant, and invalidate on edit/delete/revoke',async t=>{
+  const root=await mkdtemp(join(tmpdir(),'fold-cp-')),dir=join(root,'topic');
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  async function open(){const h=await openHistory(dir,undefined,{daily:true});await h.bindReplay({binding:'b'.repeat(64),epoch:1,revoked:false});return h;}
+  let h=await open();
+  const r1=randomUUID(),r2=randomUUID(),r3=randomUUID();
+  for(const [rid,u,a] of [[r1,'第一问：协议约定只敲两下门','第一答：记住两下门'],[r2,'第二问：门换三次油漆','第二答：已记录油漆色号'],[r3,'第三问：继续写第十章','第三答：笃，笃。']]){
+    await h.begin({requestId:randomUUID(),user:u,revision:h.revision},rid);
+    await h.finish(rid,h.revision,'completed',a);
+  }
+  const turns=h.read().turns;
+  const cp1={id:randomUUID(),tier:'C1',coveredRuns:[r1,r2],coveredHash:coveredHash(turns,[r1,r2]),
+    summary:'[历史快照] 约定只敲两下门，门改过三次色。',sourceTokens:400,summaryTokens:60,createdAt:Date.now()};
+  await h.commitCheckpoint(h.revision,cp1);
+  // Survives cold reopen
+  h=await open();
+  assert.equal(h.checkpoints().length,1);assert.equal(h.checkpoints()[0].id,cp1.id);
+  // Read-only recall works even with grant=null when checkpoints exist
+  const pending={runId:randomUUID(),user:'现在',status:'pending'};
+  const j=openJournal(null,null,[...h.read().turns,pending],h.checkpoints());
+  assert.equal(j.packet(),undefined);
+  const cpRead=await ask(j,{action:'read',blockId:`cp:${cp1.id}`});
+  assert.equal(cpRead.text,cp1.summary);assert.deepEqual(cpRead.sources,[`b:${r1}:u`,`b:${r1}:a`,`b:${r2}:u`,`b:${r2}:a`]);
+  const origRead=await ask(j,{action:'read',blockId:`b:${r1}:u`});
+  assert.equal(origRead.text,'第一问：协议约定只敲两下门');
+  const searchHit=await ask(j,{action:'search',query:'油漆色号'});
+  assert.equal(searchHit.items[0].blockId,`b:${r2}:a`);assert.equal(searchHit.items[0].shadowedBy,`cp:${cp1.id}`);
+  // Recursive C2 merges cp1 + r3 and replaces cp1 cleanly
+  const cp2={id:randomUUID(),tier:'C2',coveredRuns:[r1,r2,r3],coveredHash:coveredHash(h.read().turns,[r1,r2,r3]),
+    parentIds:[cp1.id],summary:'[历史快照 C2] 敲两下门 + 第十章开端。',sourceTokens:600,summaryTokens:70,createdAt:Date.now()};
+  await h.commitCheckpoint(h.revision,cp2);
+  assert.deepEqual(h.checkpoints().map(c=>c.id),[cp2.id]);
+  // Partial overlap rejected
+  await assert.rejects(()=>h.commitCheckpoint(h.revision,{...cp1,id:randomUUID(),coveredRuns:[r2,r3],coveredHash:coveredHash(h.read().turns,[r2,r3])}),/CHECKPOINT_OVERLAP/);
+  // Editing a covered turn invalidates cp2 immediately (forgetting > cache)
+  const snap=h.read();snap.turns[1].assistant='删去油漆细节';
+  await h.revise(snap.revision,snap.turns);
+  assert.deepEqual(h.checkpoints(),[]);
+  // Re-commit on revised turns, then deleting a covered turn invalidates it
+  const cp3={id:randomUUID(),tier:'C1',coveredRuns:[r1,r2],coveredHash:coveredHash(h.read().turns,[r1,r2]),
+    summary:'[历史快照 C1] 仅保留敲两下门。',sourceTokens:350,summaryTokens:45,createdAt:Date.now()};
+  await h.commitCheckpoint(h.revision,cp3);
+  assert.equal(h.checkpoints().length,1);
+  const snap2=h.read();await h.revise(snap2.revision,snap2.turns.slice(1));
+  assert.deepEqual(h.checkpoints(),[]);
+  // Revoking replay clears checkpoints too
+  const cp4={id:randomUUID(),tier:'C1',coveredRuns:[r2,r3],coveredHash:coveredHash(h.read().turns,[r2,r3]),
+    summary:'[历史快照 C1] 仅二三轮。',sourceTokens:350,summaryTokens:45,createdAt:Date.now()};
+  await h.commitCheckpoint(h.revision,cp4);
+  assert.equal(h.checkpoints().length,1);
+  await h.revokeReplay();
+  assert.deepEqual(h.checkpoints(),[]);
 });

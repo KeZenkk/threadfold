@@ -1,6 +1,6 @@
 import {DatabaseSync} from 'node:sqlite';
 import {join} from 'node:path';
-import {tools,profileTools,actions,validId,hash} from './forge-contract.mjs';
+import {tools,profileTools,actions,validId,hash,cleanProfileArgs} from './forge-contract.mjs';
 const deny=()=>{throw Error('FORGE_DENIED');};
 const plain=o=>o && Object.getPrototypeOf(o)===Object.prototype;
 const truncUtf8=(text,maxBytes)=>{
@@ -73,32 +73,54 @@ function proofOf(request,details,before,failed,profileMode=false){
   }
   return proof;
 }
+function formatReceiptPart(p){
+  if(p?.type==='text')return typeof p.text==='string'?p.text:'';
+  const kind=p?.type||'binary';
+  if(kind==='image'||kind==='image_url'){
+    const url=typeof p.image_url==='string'?p.image_url:typeof p.image_url?.url==='string'?p.image_url.url:'';
+    const data=typeof p.data==='string'?p.data:'';
+    const mime=p.mimeType||(/^data:([^;,]+)/.exec(url)?.[1])||'image';
+    const b64=data||(url.includes(',')?url.slice(url.indexOf(',')+1):'');
+    const bytes=b64?Math.floor(b64.length*3/4):0;
+    const sizeHint=bytes?`, ~${(bytes/1024).toFixed(1)} KB`:'';
+    return `[图片附件: ${mime}${sizeHint} — 当前折页单文本工具通道暂不回传像素；PDF/Word/Excel 自动提取文本]`;
+  }
+  return `[非文本内容: ${kind} — 当前折页单文本工具通道暂不支持直接回传]`;
+}
 function parse(name,args,profileMode=false){
   const table=profileMode?profileTools:tools;
   const bad=msg=>{const e=new Error(msg);e.badArgs=true;throw e;};
   if(!Object.hasOwn(table,name)||!plain(args)) bad('invalid tool or arguments object');
   const {command,parameters}=table[name];
-  for(const k of parameters.required) if(!Object.hasOwn(args,k)) bad(`missing required field: ${k}`);
-  for(const [key,value] of Object.entries(args)){
+  const input=profileMode?cleanProfileArgs(command,args):args;
+  for(const k of parameters.required) if(!Object.hasOwn(input,k)) bad(`missing required field: ${k}`);
+  for(const [key,value] of Object.entries(input)){
     if(!Object.hasOwn(parameters.properties,key)){
-      if(profileMode&&command==='EditCode')continue;
+      if(profileMode&&(command==='EditCode'||command==='CreateFile'))continue;
       bad(`unknown field: ${key}`);
     }
-    const {type,enum:values,maxItems,minimum}=parameters.properties[key];
-    if((values&&!values.includes(value))||(type==='integer'? !Number.isSafeInteger(value)||value<(minimum??1) : type==='object'? !plain(value) : type==='array'? !Array.isArray(value)||(maxItems!==undefined&&value.length>maxItems) : typeof value!==type)) bad(`invalid field type or value: ${key}`);
+    if(!profileMode){
+      const {type,enum:values,maxItems,minimum}=parameters.properties[key];
+      if((values&&!values.includes(value))||(type==='integer'? !Number.isSafeInteger(value)||value<(minimum??1) : type==='object'? !plain(value) : type==='array'? !Array.isArray(value)||(maxItems!==undefined&&value.length>maxItems) : typeof value!==type)) bad(`invalid field type or value: ${key}`);
+    }else{
+      const {enum:values,maxItems}=parameters.properties[key];
+      if(values&&!values.includes(value)) bad(`invalid field value: ${key}`);
+      if(Array.isArray(value)&&maxItems!==undefined&&value.length>maxItems) bad(`too many items in field: ${key}`);
+    }
   }
-  const params=command?args:args.params;
-  if(!command&&!actions.includes(args.command)) bad(`unsupported command: ${args.command}`);
+  if(command==='Query'&&Object.hasOwn(input,'commit')&&typeof input.commit!=='boolean') bad('Query.commit must be a boolean');
+  const params=command?input:input.params;
+  if(!command&&!actions.includes(input.command)) bad(`unsupported command: ${input.command}`);
   const blocked=profileMode
     ? /^(?:command|action|operationid|maid|valet|agent|ink|__proto__|constructor|prototype|mcp)$/i
     : /^(?:command|action|projectid|project|id|projectids|operationid|scope|workspace|maid|valet|agent|__proto__|constructor|prototype|topicid|mode|mcp)$/i;
   const badKey=Object.keys(params).find(k=>!(profileMode&&k==='ink'&&command)&&blocked.test(k.trim()));
   if(badKey) bad(`disallowed field: ${badKey}`);
-  if(command==='UpdateTodos'&&!Object.keys(args).filter(k=>k!=='projectId'&&k!=='ink').length) bad('UpdateTodos requires at least one change field');
-  if(command==='EditCode'&&args.files?.some(f=>!plain(f)||f.edits?.length>8)) bad('invalid files array');
-  const merged={...params,command:command??args.command};
+  if(command==='UpdateTodos'&&!Object.keys(input).filter(k=>k!=='projectId'&&k!=='ink').length) bad('UpdateTodos requires at least one change field');
+  if(command==='EditCode'&&Array.isArray(input.files)&&input.files.some(f=>!plain(f)||f.edits?.length>8)) bad('invalid files array');
+  const merged={...params,command:command??input.command};
   delete merged.ink;
-  if(!command&&profileMode&&args.projectId!==undefined&&merged.projectId===undefined)merged.projectId=args.projectId;
+  if(!command&&profileMode&&input.projectId!==undefined&&merged.projectId===undefined)merged.projectId=input.projectId;
   return merged;
 }
 export function createDispatch({dir,projectId=null,agent,workspace=null,approve=async()=>false,invoke,allowTodos=false,autoApprove=false}){
@@ -136,20 +158,21 @@ export function createDispatch({dir,projectId=null,agent,workspace=null,approve=
         if(!autoApprove&&!passive&&!(allowTodos&&command==='UpdateTodos')&&!await approve({workspace,runId,callId,request,digest},signal)) return {state:'denied',text:'Operator denied this action. Do not retry.'};
         signal.throwIfAborted();
         let before;
+        const meta={topicId:profileMode&&validId(packet.topicId)?packet.topicId:null,agent:effectiveAgent};
         if(command==='UpdateTodos'&&args.done&&targetProjectId){
           try{
-            const prev=await invoke({command:'GetProject',projectId:targetProjectId,maid:effectiveAgent,timeline:1},signal);
+            const prev=await invoke({command:'GetProject',projectId:targetProjectId,maid:effectiveAgent,timeline:1},signal,meta);
             if(!prev?.isError && prev?.details?.project?.id===targetProjectId)before=states(prev.details,targetProjectId);
           }catch{ /* pre-read is best-effort only */ }
           signal.throwIfAborted();
         }
         if(!passive) start.run(op,command,digest,Date.now());
         try{
-          const result=await invoke(request,signal);
+          const result=await invoke(request,signal,meta);
           const parts=result?.content;
           if(!profileMode&&!Array.isArray(parts)) deny();
           const rawText=Array.isArray(parts)
-            ? parts.map(p=>p?.type==='text'?(typeof p.text==='string'?p.text:''):'[binary omitted]').join('\n')
+            ? parts.map(formatReceiptPart).join('\n')
             : typeof parts==='string' ? parts : result?.details ? JSON.stringify(result.details) : '';
           const text=rawText.trim()?rawText:'(empty receipt)';
           const details=result?.details??{};
@@ -159,7 +182,8 @@ export function createDispatch({dir,projectId=null,agent,workspace=null,approve=
             (external&&(timedOut||aborted||cancelled||termination||uncertainStatuses.has(status)));
           if(!profileMode&&(uncertain||(external&&signal.aborted))) deny();
           if(signal.aborted) signal.throwIfAborted();
-          const maskedFail=profileMode&&command==='Bash'&&exitCode===0&&details.truthReceipt?.verdict==='FAIL';
+          const verdict=details.truthReceipt?.verdict;
+          const maskedFail=profileMode&&command==='Bash'&&exitCode===0&&['FAIL','FAKE_GREEN'].includes(verdict);
           const failed=uncertain||maskedFail||
             (command==='Bash'&&(status!=='exited'||exitCode!==0))||
             (command==='EvalSymbol'&&status!==undefined&&!evalOkStatuses.has(status))||
@@ -173,16 +197,21 @@ export function createDispatch({dir,projectId=null,agent,workspace=null,approve=
             if(finish.run(state,receipt,op).changes!==1) deny();
           }
           const warnLabel=[status,timedOut?'timedOut':null,termination?`signal:${termination}`:null].filter(Boolean).join(', ')||'unknown';
-          const warn=uncertain?`\n[status=${warnLabel}; confirm state before retrying mutating actions]`:maskedFail?'\n[truthReceipt=FAIL; script exit 0 masked test failure]':'';
+          const warn=uncertain?`\n[status=${warnLabel}; confirm state before retrying mutating actions]`:maskedFail?`\n[truthReceipt=${verdict}; script exit 0 masked test failure]`:'';
           const header=`${command} ${state} ${op}${warn}\n`;
-          const suffix='\n[TRUNCATED; not verification evidence]';
           const maxBody=Math.max(0,60000-Buffer.byteLength(header,'utf8'));
-          const body=Buffer.byteLength(text,'utf8')<=maxBody?text:truncUtf8(text,Math.max(0,maxBody-Buffer.byteLength(suffix,'utf8')))+suffix;
+          let body=text;
+          if (Buffer.byteLength(text,'utf8')>maxBody) {
+            // Keep the final test receipt / diagnostics as well as the opening context.
+            const tail=text.slice(-2048).replace(/^[\uDC00-\uDFFF]/,'').toWellFormed();
+            const suffix='\n[TRUNCATED; not verification evidence — narrow range with file:M-N, GetProject(timeline=5), or segmented Bash]\n'+tail;
+            body=truncUtf8(text,Math.max(0,maxBody-Buffer.byteLength(suffix,'utf8')))+suffix;
+          }
           return {state,entered,proof,text:header+body};
         }catch(err){
           signal.throwIfAborted();
           if(passive) return {state:'failed',text:command==='GetProject' && profileMode
-            ? 'GetProject failed. Use forge_list_projects to find a valid projectId. If empty, report that no project is registered.'
+            ? 'GetProject failed. Use ListProjects to find a valid projectId. If empty, report that no project is registered.'
             : `${command} failed: ${truncUtf8(err?.message||'no usable service result.',2000)}`};
           if(profileMode && err?.pfCode==='PF_PREFLIGHT_ERROR' && err.code!=='OUTCOME_UNKNOWN'){
             finish.run('failed',JSON.stringify({pfCode:err.pfCode,preflightError:truncUtf8(err.message,300)}),op);

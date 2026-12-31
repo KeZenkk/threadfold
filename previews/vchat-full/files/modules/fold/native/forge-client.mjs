@@ -27,7 +27,7 @@ export async function loadForge(root,{ownerId,topicId},{baseUrl,model,system}){
   return Object.freeze({mode:profileMode?'profile':'single',agent:ownerId,stamp:hash(raw),replayStamp:profileMode ? replayId??hash(raw) : hash(raw),projectId:profileMode?null:projectId,async call(packet,signal){
     signal.throwIfAborted();
     const nonce=randomUUID();
-    const outbound=profileMode?{...packet,agent:ownerId}:packet;
+    const outbound=profileMode?{...packet,agent:ownerId,...(validId(topicId)?{topicId}:{})}:packet;
     const body=JSON.stringify({nonce,time:Date.now(),packet:outbound});
     if(Buffer.byteLength(body)>256*1024)deny();
     const response=await fetch(`http://127.0.0.1:${port}/call`,{method:'POST',signal,redirect:'error',credentials:'omit',body,

@@ -1,3 +1,5 @@
+import { profileEntry } from '../native/forge-contract.mjs';
+import { diaryEntry, directDiary } from '../native/diary.mjs';
 import { isDeepStrictEqual } from 'node:util';
 import { compile } from '@earendil-works/pi-schema';
 import { formats } from '@earendil-works/pi-schema/formats';
@@ -17,29 +19,56 @@ export function bindAbilities(abilities, profile) {
     if (!identifier(id) || catalog.has(id) || typeof version !== 'string' || !version ||
         typeof manual !== 'string' || typeof loaded !== 'boolean' || !Array.isArray(readers)) invalid();
     const guide = profile.desktop && profile.evidence?.ink?.manual;
-    catalog.set(id, { id, version, manual: guide ? guide(id, manual) : manual, loaded, tools: bindReaders(readers, profile) });
+    const notes=[];
+    const tools=bindReaders(readers,profile,notes);
+    const text=[manual,...notes].join('\n');
+    catalog.set(id, {id,version,manual:guide ? guide(id,text) : text,loaded,tools});
   }
   return catalog;
 }
 
-function bindReaders(readers, profile) {
+// Strip schema annotations, not application fields named "description" or literal values.
+function desktopSchema(schema,path,notes) {
+  if (!schema || typeof schema!=='object') return schema;
+  if (Array.isArray(schema)) return schema.map(s=>desktopSchema(s,path,notes));
+  const out={...schema};
+  if(typeof out.description==='string') {
+    if(out.description) notes?.push(`${path}: ${out.description}`);
+    delete out.description;
+  }
+  for(const [key,value] of Object.entries(out)) {
+    if(!value || typeof value!=='object') continue;
+    if(['properties','patternProperties','$defs','definitions','dependentSchemas'].includes(key)) {
+      out[key]=Object.fromEntries(Object.entries(value).map(([k,v])=>[k,desktopSchema(v,`${path}.${k}`,notes)]));
+    } else if(!['default','const','examples','enum','required','dependentRequired'].includes(key)) {
+      out[key]=desktopSchema(value,path,notes);
+    }
+  }
+  return out;
+}
+function bindReaders(readers, profile, notes) {
   const names = new Set(['vability']);
   return Array.from(readers, reader => {
     const { name, description, parameters, read } = reader ?? {};
     if (!identifier(name) || names.has(name) || typeof description !== 'string' ||
         !parameters || typeof read !== 'function') invalid();
     const forge=reader.effect==='forge';
-    if (forge && (!profile.desktop||!name.startsWith('forge_'))) invalid();
-    if (!forge && reader.effect!==undefined && reader.effect!=='review') invalid();
+    if (forge && (!profile.desktop || (name!==profileEntry && !name.startsWith('forge_')))) invalid();
+    if (!forge && name===profileEntry) invalid();
+    const resident=reader.effect==='diary' && profile.desktop && Object.hasOwn(directDiary,name);
+    const diary=resident || (reader.effect==='diary' && profile.desktop && name===diaryEntry);
+    if (!forge && !diary && reader.effect!==undefined && reader.effect!=='review') invalid();
     const review=reader.effect==='review';
     if (review !== (name==='demo_write')) invalid();
     names.add(name);
     const extraInk = profile.desktop && profile.evidence?.ink?.instruction && parameters.type === 'object' && parameters.properties && !Object.hasOwn(parameters.properties,'ink');
-    const schema = extraInk ? {...parameters,properties:{...parameters.properties,ink:entryParameters.properties.ink}} : parameters;
-    return { name, review, [piSource]: reader.pi === true && !!reader.pluginDigest, label: name, description, parameters: schema, check: profile.desktop ? undefined : compile(parameters, { formats }).check,
+    const useManual=profile.desktop && !resident;
+    const base=useManual ? desktopSchema(parameters,name,notes) : parameters;
+    const schema=extraInk ? {...base,properties:{...base.properties,ink:entryParameters.properties.ink}} : base;
+    return { name, review, [pinned]: resident, [piSource]: reader.pi === true && !!reader.pluginDigest, label: name, description: useManual ? '' : description, parameters: schema, check: profile.desktop ? undefined : compile(parameters, { formats }).check,
       async execute(_id, args, parent) {
         if (extraInk && Object.hasOwn(args, 'ink')) { args = {...args}; delete args.ink; }
-        const signal = AbortSignal.any([parent, profileRevocation(profile), AbortSignal.timeout(forge?215000:30000)]);
+        const signal = AbortSignal.any([parent, profileRevocation(profile), AbortSignal.timeout(forge||diary?215000:30000)]);
         signal.throwIfAborted();
         const cancelled = Promise.withResolvers();
         const abort = () => cancelled.reject(new Error('ABORTED'));
@@ -71,13 +100,14 @@ function bindReaders(readers, profile) {
 
 const entryParameters = { type: 'object', properties: {
   action: { type: 'string', enum: ['list', 'get', 'load', 'unload'] }, ref: { type: 'string' },
-  ink: { type: 'string', enum: ['mark_history'], description:'仅标记后续需要准确复用的非敏感结果，普通查询省略。' },
+  ink: { type: 'string', enum: ['mark_history'] },
 }, required: ['action'], additionalProperties: false };
 const checkEntry = compile(entryParameters).check;
 
 // Pi owns the transcript. This Run alone owns accepted wire calls and the
 // current/next capability sets; the binding's catalog is never mutated.
 const piSource = Symbol("bound Pi reader");
+const pinned = Symbol('resident native tool');
 export function createToolRun(catalog, profile, runId, fold, fixedTools = false, limits, extension, compact) {
   if(limits && (!Number.isInteger(limits.hops)||limits.hops<1||limits.hops>32||!Number.isInteger(limits.calls)||limits.calls<1||limits.calls>64)) invalid();
   const revoked = profileRevocation(profile);
@@ -88,7 +118,7 @@ export function createToolRun(catalog, profile, runId, fold, fixedTools = false,
   let loaded = new Set([...catalog.values()].filter(pack => pack.loaded).map(pack => pack.id));
   const entry = {
     name: 'vability', label: 'VAbility',
-    description: 'List granted capability packs, or load/get/unload a pack by ref. Loading a pack returns its manual and activates its tools for the next turn.',
+    description: profile.desktop ? '' : 'List granted capability packs, or load/get/unload a pack by ref. Loading a pack returns its manual and activates its tools for the next turn.',
     parameters: entryParameters, check: checkEntry,
     async execute(_id, { action, ref }, signal) {
       if (profile.checkAbility) await profile.checkAbility();
@@ -124,7 +154,7 @@ export function createToolRun(catalog, profile, runId, fold, fixedTools = false,
     }};
   }
   function snapshot(ids) {
-    const tools = [...catalog.values()].flatMap(pack => ids.has(pack.id) ? pack.tools : []);
+    const tools = [...catalog.values()].flatMap(pack => ids.has(pack.id) ? pack.tools : pack.tools.filter(tool=>tool[pinned]));
     if ((!profile.desktop && tools.length > 16) || new Set(tools.map(tool => tool.name)).size !== tools.length) invalid();
     return fixedTools ? tools.map(guard) : [...tools.map(guard), entry];
   }
@@ -316,17 +346,31 @@ export function createToolRun(catalog, profile, runId, fold, fixedTools = false,
   return { desktop:profile.desktop, get tools() { return tools; }, isPiReader: name => tools.some(t => t.name === name && t[piSource]), capture, accept, result, project, restore,
     observeBudget:compact?.observe,
     projectLeaves:extension && ((body,limit,cuts)=>extension.project(body,limit,cuts,compact?.anchor)),
-    afterBatch:extension && (async()=>{
+    afterBatch:(extension || compact) && (async(items,signal)=>{
       const group=groups.at(-1);
       if(!group)return;
       if(!group.calls || group.calls.length!==group.results.length)invalid();
-      await extension.afterBatch(group.results);
+      if(extension)await extension.afterBatch(group.results);
+      if(compact && !group.archived){
+        revoked.throwIfAborted();
+        let gap=false;
+        if(Array.isArray(items) && groups.length>=2){
+          const prev=groups.at(-2);
+          const prevAt=items.indexOf(prev.message);
+          const curAt=prevAt>=0 ? items.indexOf(group.message, prevAt+1+prev.results.length) : -1;
+          gap=prevAt>=0 && curAt>=0 && curAt!==prevAt+1+prev.results.length;
+        }
+        await compact.closeAsync(group,group.results.map(m=>extension?.proof?.(m.toolCallId)??{}),{
+          signed,seam:extension?.hasLeaf?.(group.results.at(-1).toolCallId),gap,
+        },signal);
+        group.archived=true;
+      }
     }),
     observe(message) {
       const group = groups.at(-1);
       const call = group?.calls[group.results.length];
       if (!call || message.toolCallId !== call.id || message.toolName !== call.name) invalid();
-      if (!fold?.observe || (extension && message.toolName.startsWith('forge_'))) {
+      if (!fold?.observe || (extension && (message.toolName===profileEntry || message.toolName.startsWith('forge_')))) {
         if (!profile.desktop) return;
         const block = group.message?.content?.find(part => part.type === 'toolCall' && part.id === call.id);
         if (block?.arguments && typeof block.arguments === 'object' && block.arguments.ink === 'mark_history') {

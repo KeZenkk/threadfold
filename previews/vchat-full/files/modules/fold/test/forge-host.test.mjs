@@ -78,16 +78,18 @@ test('profile mode: read-only errors and bad arguments return failed instead of 
     }});
   t.after(async()=>{dispatch.close();await rm(dir,{recursive:true,force:true,maxRetries:4});});
   const sig=new AbortController().signal;
-  const search=await dispatch.call({name:'forge_action',runId:'r2',callId:'s1',args:{command:'SearchProjects',params:{query:'x'}}},sig);
-  assert.equal(search.state,'failed');assert.match(search.text,/SearchProjects failed/);
-  const mounts=await dispatch.call({name:'forge_action',runId:'r2',callId:'m1',args:{command:'ListMounts',params:{}}},sig);
+  const search=await dispatch.call({name:'forge_search_projects',runId:'r2',callId:'s1',args:{query:'x'}},sig);
+  assert.equal(search.state,'failed');assert.match(search.text,/missing required field: workspace|SearchProjects failed/);
+  const searchWithWs=await dispatch.call({name:'forge_search_projects',runId:'r2',callId:'s2',args:{workspace:'code',query:'x'}},sig);
+  assert.equal(searchWithWs.state,'failed');assert.match(searchWithWs.text,/SearchProjects failed/);
+  const mounts=await dispatch.call({name:'forge_list_mounts',runId:'r2',callId:'m1',args:{projectId:'p1'}},sig);
   assert.equal(mounts.state,'failed');assert.match(mounts.text,/ListMounts failed/);
-  const outline=await dispatch.call({name:'forge_action',runId:'r2',callId:'o1',args:{command:'Outline',projectId:'p1',params:{path:'a.js'}}},sig);
+  const outline=await dispatch.call({name:'forge_outline',runId:'r2',callId:'o1',args:{projectId:'p1',path:'a.js'}},sig);
   assert.equal(outline.state,'failed');assert.match(outline.text,/Outline failed/);
   const bad=await dispatch.call({name:'forge_action',runId:'r2',callId:'bad1',args:{command:'NoSuchCommand',params:{}}},sig);
   assert.equal(bad.state,'failed');assert.match(bad.text,/Invalid arguments/);
   const missing=await dispatch.call({name:'forge_get_project',runId:'r2',callId:'miss1',args:{}},sig);
-  assert.equal(missing.state,'failed');assert.match(missing.text,/missing required field: projectId/);
+  assert.equal(missing.state,'failed');assert.match(missing.text,/missing required field: projectId|GetProject failed/);
   const readQuery=await dispatch.call({name:'forge_query',runId:'r2',callId:'qread1',args:{projectId:'p1',scope:'workspace',code:'return await q.read("missing.txt");'}},sig);
   assert.equal(readQuery.state,'failed');assert.match(readQuery.text,/Query failed/);
   assert.equal(seen.at(-1).scope,'workspace');
@@ -159,19 +161,19 @@ test('profile mode: all ProjectForge receipt shapes (timeout, killed, eval error
       ['pe1','forge_bash',{projectId:'p1',script:'echo hi',workdir:'missing'}],
       ['pe2','forge_eval_symbol',{projectId:'p1',path:'missing.js#f'}],
       ['pe2b','forge_eval_symbol',{projectId:'p1',path:'nohash.mjs'}],
-      ['pe2c','forge_action',{command:'CopyCode',projectId:'p1',params:{from:'a.js:1-2'}}],
-      ['pe2d','forge_action',{command:'CopyCode',projectId:'p1',params:{from:'a.js:1-2',before:'top'}}],
+      ['pe2c','forge_copy_code',{projectId:'p1',from:'a.js:1-2'}],
+      ['pe2d','forge_copy_code',{projectId:'p1',from:'a.js:1-2',before:'top'}],
       ['pe3','forge_update_todos',{projectId:'no_such',add:'x'}],
       ['pe4','forge_edit_code',{projectId:'no_such',path:'a.txt',target:'a',replace:'b',reason:'r'}],
-      ['pe5','forge_action',{command:'Rollback',params:{projectId:'no_such',batch:'last'}}],
-      ['pe6','forge_action',{command:'RemoveFile',params:{projectId:'no_such',path:'a.txt',reason:'r'}}],
-      ['pe6b','forge_action',{command:'RemoveFile',projectId:'p1',params:{path:'a.txt'}}],
+      ['pe5','forge_rollback',{projectId:'no_such',batch:'last'}],
+      ['pe6','forge_remove_file',{projectId:'no_such',path:'a.txt',reason:'r'}],
+      ['pe6b','forge_remove_file',{projectId:'p1',path:'a.txt'}],
     ]){
       const r=await preErrDispatch.call({runId:'rpre',callId:id,name,args},sig);
       assert.equal(r.state,'failed',`${name} should be failed, got ${r.state}`);
       assert.doesNotMatch(r.text,/^UNKNOWN /);
     }
-    assert.equal((await preErrDispatch.call({runId:'rpre',callId:'pe7',name:'forge_action',args:{command:'RegisterWorkTopic',projectId:'p1',params:{topicId:'topic_ok'}}},sig)).state,'returned');
+    assert.equal((await preErrDispatch.call({runId:'rpre',callId:'pe7',name:'forge_register_work_topic',args:{projectId:'p1',topicId:'topic_ok'}},sig)).state,'returned');
     assert.equal((await preErrDispatch.call({runId:'rpre',callId:'pe8',name:'forge_edit_code',args:{projectId:'p1',capsuleId:'cap_d_1234',fix2:'accept',target2:'old',replace2:'new',mode:'atomic',reason:'calibrate'}},sig)).state,'returned');
     assert.equal((await preErrDispatch.call({runId:'rpre',callId:'pe9',name:'forge_eval_symbol',args:{projectId:'p1',path:'a.js#fib'}},sig)).state,'returned');
     const masked=await preErrDispatch.call({runId:'rpre',callId:'pe10',name:'forge_bash',args:{projectId:'p1',script:'node --test; echo EXIT=0'}},sig);
@@ -208,15 +210,15 @@ test('forge cards persist progress preamble (with code symbols) and bounded disp
   assert.equal(cardArguments(longRun.cards[0]).projectId,'p5z8d');
   assert.equal(cardArguments(longRun.cards[0]).code,'return await q.files();');
   assert.ok(validCards(longRun.cards));
-  // forge_action flattens key fields from params while staying compact.
+  // Named forge_create_project renders compact args cleanly.
   const actRun={text:''};
-  beginCard(actRun,{id:'fc4',name:'forge_action',arguments:{command:'CreateProject',params:{workspace:'code',name:'demo',dir:'sub'}},helium:true});
+  beginCard(actRun,{id:'fc4',name:'forge_create_project',arguments:{workspace:'code',name:'demo',dir:'sub'},helium:true});
   assert.ok(endCard(actRun,'fc4','ok',''));
-  assert.deepEqual(cardArguments(actRun.cards[0]),{command:'CreateProject',workspace:'code',name:'demo',dir:'sub'});
+  assert.deepEqual(cardArguments(actRun.cards[0]),{workspace:'code',name:'demo',dir:'sub'});
   assert.ok(validCards(actRun.cards));
-  // forge_action args cap at 360 chars.
+  // Named forge tool args cap at 360 chars.
   const bigRun={text:''};
-  beginCard(bigRun,{id:'fc5',name:'forge_action',arguments:{command:'CreateProject',params:{workspace:'w'.repeat(90),name:'n'.repeat(90),dir:'d'.repeat(90),path:'p'.repeat(90),query:'q'.repeat(90)}},helium:true});
+  beginCard(bigRun,{id:'fc5',name:'forge_create_project',arguments:{workspace:'w'.repeat(90),name:'n'.repeat(90),dir:'d'.repeat(90),todos:'t'.repeat(160)},helium:true});
   assert.ok(endCard(bigRun,'fc5','ok',''));
   assert.ok(bigRun.cards[0].args.length<=360);
   assert.ok(validCards(bigRun.cards));
@@ -232,4 +234,122 @@ test('forge cards persist progress preamble (with code symbols) and bounded disp
   assert.equal(cardArguments(typedRun.cards[1]).path,'src/new.mjs');
   assert.equal(cardArguments(typedRun.cards[2]).ticketId,'tk_1');
   assert.ok(validCards(typedRun.cards));
+});
+
+test('desktop: every Forge tool keeps full input but no ordinary receipts, even with an Ink request',async()=>{
+  const {profileTools}=await import('../native/forge-contract.mjs');
+  const {beginCard,endCard,validCards,replayProse,cardArguments}=await import('../runtime/tool-cards.mjs');
+  const {toRows}=await import('../native/project-view.mjs');
+  const run={text:'检查中'}, script='echo 1\r\n'+'中文🐳'.repeat(400)+'\n# tail';
+  const args={script,code:script,params:{slot:0,ok:false,files:[{edits:[{replace:'',target:script}]}]},ink:'mark_history'};
+  const names=Object.keys(profileTools);
+  for(const [n,name] of names.entries()){
+    const id='f'+n;
+    beginCard(run,{id,name,arguments:args,helium:true,desktop:true});
+    assert.ok(endCard(run,id,n%2?'failed':'ok',`returned ${id}\n${script}`));
+  }
+  const cards=JSON.parse(JSON.stringify(run.cards));
+  assert.ok(validCards(cards));
+  const turn={cards,runId:'r',requestId:'q',user:'test',status:'completed',assistant:'done'};
+  const projected=toRows([turn],()=>({id:'q'})).at(-1).assistantSegments.flatMap(s=>s.tool_calls??[]);
+  assert.equal(projected.length,names.length);
+  for(const [i,call] of projected.entries()){
+    assert.deepEqual(cardArguments(cards[i]),args);
+    assert.deepEqual(JSON.parse(call.function.arguments),args);
+    assert.equal(cards[i].receipt,null);
+    assert.equal(call.foldReceipt,null);
+    assert.equal(call.foldInk,undefined);
+    assert.equal(call.foldStatus,i%2?'failed':'ok');
+  }
+  assert.equal(replayProse(turn).assistant,'检查中\n\ndone');
+  assert.equal(replayProse(turn).cards,undefined);
+  for (const patch of [{receipt:123},{args:'[]'},{args:'{'},{name:'archive_recall',key:'blocks'}]) assert.ok(!validCards([{...cards[0],...patch}]));
+  const secret={params:{apiKey:'sensitive'},script:'curl -H "Authorization: Bearer sensitive"'};
+  beginCard(run,{desktop:true,name:'forge_bash',arguments:secret,id:'s'});
+  assert.ok(endCard(run,'s','failed','password=sensitive'));
+  assert.equal(run.cards.at(-1).id,'s');
+  assert.equal(run.cards.at(-1).name,'forge_bash');
+  assert.doesNotMatch(JSON.stringify(run.cards.at(-1)),/sensitive/);
+  assert.equal(secret.params.apiKey,'sensitive');
+  // Legacy forge_action cards stay readable in old histories, but cannot start new calls.
+  const legacy=[
+    {id:'leg1',name:'forge_action',key:'project',state:'ok'},
+    {id:'leg2',name:'forge_action',key:'project',state:'ok',args:JSON.stringify({command:'CreateFile',path:'a.js'})},
+    {id:'leg3',name:'forge_action',key:'project',state:'failed',args:JSON.stringify({command:'MoveFile',from:'a.js',to:'b.js'}),receipt:null,progress:'搬移文件'},
+  ];
+  assert.ok(validCards(legacy));
+  assert.deepEqual(cardArguments(legacy[1]),{command:'CreateFile',path:'a.js'});
+  assert.deepEqual(cardArguments(legacy[2]),{command:'MoveFile',from:'a.js',to:'b.js'});
+  assert.equal(toRows([{cards:legacy,runId:'rl',requestId:'ql',user:'u',status:'completed',assistant:'ok'}],()=>({id:'ql'})).at(-1).assistantSegments.flatMap(s=>s.tool_calls??[]).length,3);
+  const blockNew={text:'should ignore'};
+  beginCard(blockNew,{desktop:true,name:'forge_action',arguments:{command:'CreateFile'},id:'new_leg'});
+  assert.equal(blockNew.openCard,undefined);
+  assert.ok(!validCards([{id:'bad_pi',name:'forge_action',key:'{}',state:'ok',pi:true}]));
+});
+
+test('Bash strips empty observation placeholders and keeps truth verdict and tail',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'fold-bash-'));
+  let actual;
+  const d=createDispatch({dir,agent:'test',autoApprove:true,invoke:async req=>{
+    actual=req;
+    return {content:'🐳'.repeat(21000)+'last receipt',details:{status:'exited',exitCode:0,truthReceipt:{verdict:'FAKE_GREEN'}}};
+  }});
+  t.after(async()=>{d.close();await rm(dir,{recursive:true,force:true});});
+  const args={projectId:'p',script:'echo ok',observe:'',probe:'',query:' ',experiment:''};
+  const r=await d.call({name:'forge_bash',args,runId:'r',callId:'b'},new AbortController().signal);
+  assert.equal(r.state,'failed');assert.match(r.text,/FAKE_GREEN/);assert.match(r.text,/last receipt$/);
+  assert.ok(Buffer.byteLength(r.text)<=60000 && r.text.isWellFormed());
+  for(const k of ['observe','probe','query','experiment']) assert.ok(!Object.hasOwn(actual,k));
+  assert.equal(args.observe,'');
+});
+
+test('desktop profile: one command reader, not a params bag; Todo events follow the verified call id',async()=>{
+  const {profileTools,profileName,profileEntry}=await import('../native/forge-contract.mjs');
+  const {openForgeRun}=await import('../native/forge-run.mjs');
+  const log=[],events=[],signal=new AbortController().signal;
+  const run=openForgeRun({mode:'profile',async call(packet){
+    log.push(packet);
+    return {state:'returned',text:'ok',entered:{seq:1,title:'task'}};
+  }},{checkSelection(){}},'run',signal,{async collect(list){events.push(...list);return '';}});
+  assert.deepEqual(run.pack.readers.map(r=>r.name),['project_forge']);
+  assert.equal(Object.keys(profileTools).length,35);
+  for(const [name,t] of Object.entries(profileTools)){
+    assert.equal(profileName(t.command),name);
+    assert.ok(run.pack.manual.includes('\n'+t.command+'('),t.command);
+  }
+  const call=(a,id)=>run.pack.readers[0].read(a,signal,id);
+  for(const args of [{command:'constructor'},{command:'forge_action'},{command:'Query',code:'return 1',commit:'true'},
+    {command:'EditCode',params:{path:'file'}},{command:'PurgeProjects',projectIds:['p'],confirm:false},
+    {command:'ReadCode',params:{path:'file'}},{command:'EditCode',reason:'x',files:Array(5).fill({})}]){
+    assert.equal((await call(args,'rejected')).isError,true);
+  }
+  assert.equal(log.length,0);
+  assert.equal(await call({command:'EditCode',path:'a',target1:'x',replace1:'',reason:'r'},'e'),'ok');
+  assert.equal(log[0].args.replace1,'');
+  assert.equal(await call({command:'UpdateTodos',projectId:'p',doing:'1'},'t'),'ok');
+  await run.afterBatch(['e','t'].map(toolCallId=>({toolName:profileEntry,toolCallId})));
+  assert.deepEqual(events,[{seq:1,title:'task'}]);
+  assert.equal(log[1].name,'forge_update_todos');
+  assert.deepEqual(log[1].args,{projectId:'p',doing:'1'});
+});
+
+
+test('desktop draft: invalid blank selection never becomes a retry; preserve nested choice and revision',async()=>{
+  const {openForgeRun}=await import('../native/forge-run.mjs');
+  const calls=[],signal=new AbortController().signal;
+  const run=openForgeRun({mode:'profile',async call(packet){calls.push(packet);return {state:'returned',text:'ok'};}},{},'draft',signal);
+  const read=run.pack.readers[0].read;
+  assert.match(run.pack.manual,/fixes=.*index.*pick/);
+  const base={command:'EditCode',projectId:'p1',capsuleId:'cap_d_example',reason:'resolve',draftRevision:1};
+  for(const pick of [null,'','  ']){
+    const failure=await read({...base,pick},signal,'invalid');
+    assert.equal(failure.isError,true);
+    assert.match(failure.content[0].text,/pick.*fixes/);
+  }
+  assert.equal(calls.length,0);
+  const fixes=[{index:1,pick:2}];
+  assert.equal(await read({...base,fixes},signal,'selected'),'ok');
+  assert.equal(calls.length,1);
+  assert.equal(calls[0].name,'forge_edit_code');
+  assert.deepEqual(calls[0].args,{projectId:'p1',capsuleId:'cap_d_example',reason:'resolve',draftRevision:1,fixes:[{index:1,pick:2}]});
 });

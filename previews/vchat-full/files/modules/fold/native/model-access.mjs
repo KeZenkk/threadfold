@@ -64,18 +64,20 @@ export function modelAccess(root,issue) {
       // Paired desktop sessions keep their v1 replay identity when switching chat models.
       // The actual model remains in config/preset for the full lifetime of a Run.
       const replayScope=scope.desktop ? (grant.river?.templateModel ?? 'desktop-endpoint-v1') : a.model;
-      const baseBinding=[policy,origin,replayScope,...(grant.keyStamp?[grant.keyStamp]:[])];
+      // Desktop conversations belong to the role and topic, not to a specific
+      // endpoint, model, prompt or replay stamp. Per-run selection remains pinned by preset.
+      const baseBinding=scope.desktop ? [policy] : [policy,origin,replayScope,...(grant.keyStamp?[grant.keyStamp]:[])];
       const editable=scope.desktop && !!grant.river;
-      // A paired desktop card is mutable. Keep it in the in-flight preset only.
-      const binding=digest(editable || !system ? baseBinding : [...baseBinding,system]);
+      const binding=scope.desktop ? digest([policy]) : digest(!system ? baseBinding : [...baseBinding,system]);
       const legacyBinding=editable && system ? digest([...baseBinding,system]) : undefined;
       // Keep existing stream-only queue stamps stable. Credentials and protocol
       // grants are covered by the issuer's policy, mode by the selected preset.
       const preset=digest([binding,...(editable?['card',system]:[]),config,params,...(stream?[]:['json']),...(grant.archive?['archive',grant.archive]:[]),...(grant.forge?.mode==='profile'?['connection',grant.forge.stamp]:[])]);
-      return {name,binding,legacyBinding,preset,config,params,system,key,river:grant.river,forge:grant.forge,archive:grant.archive,transport:Object.freeze({...protocol,stream})};
+      const semanticBatchCompact=scope.desktop && (s.foldSemanticBatchCompact===true || grant.semanticBatchCompact===true);
+      return {name,binding,legacyBinding,preset,config,params,system,key,river:grant.river,forge:grant.forge,archive:grant.archive,semanticBatchCompact,transport:Object.freeze({...protocol,stream})};
     }
     async function resolve() {
-      const {name,preset,binding,legacyBinding,config,params,system,key,transport,river,forge,archive}=await read();
+      const {name,preset,binding,legacyBinding,config,params,system,key,transport,river,forge,archive,semanticBatchCompact}=await read();
       const base=createModelProfile(config,key,{interrupt:transport.interrupt});
       const fingerprint=digest([key,transport]);
       async function checkSelection() {
@@ -86,7 +88,7 @@ export function modelAccess(root,issue) {
       const tools=scope.capabilities?.(config,system,river,forge,archive);
       const profile=Object.freeze({...base,transport,nativeParams:Object.freeze(params),checkSelection,
         ...(dedicated ? {claimRequest:scope.claimRequest,fixedTools:true,helium:scope.helium===true} : {}),
-        ...(scope.desktop ? {desktop:true} : {}),
+        ...(scope.desktop ? {desktop:true,...(semanticBatchCompact?{semanticBatchCompact:true}:{})} : {}),
         ...(tools ? {checkAbility:checkSelection,evidence:tools.evidence} : {})});
       return {displayName:(scope.helium || scope.desktop) ? name : undefined,profile,preset,binding,legacyBinding,...(tools ? tools.bind(profile,prompt,await tools.prepare?.()) : {prompt})};
     }

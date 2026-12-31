@@ -2,8 +2,8 @@
 import {createRequire} from 'node:module';
 import {createServer} from 'node:http';
 import {randomBytes} from 'node:crypto';
-import {join,resolve,relative,isAbsolute,sep} from 'node:path';
-import {pathToFileURL} from 'node:url';
+import {dirname,join,resolve,relative,isAbsolute,sep} from 'node:path';
+import {pathToFileURL,fileURLToPath} from 'node:url';
 import {mkdir,readFile,writeFile,realpath,rm,stat,rename} from 'node:fs/promises';
 import {createInterface} from 'node:readline/promises';
 import {createDispatch} from './native/forge-dispatch.mjs';
@@ -66,12 +66,58 @@ function parseWorkspacesFlag(arg){
     return {alias:part.slice(0,eq).trim(),path:part.slice(eq+1).trim(),enabled:true};
   });
 }
+async function computeBuildDigest(){
+  const base=dirname(fileURLToPath(import.meta.url));
+  const files=[
+    'forge-host.mjs',
+    'native/forge-contract.mjs',
+    'native/forge-manifest-tools.mjs',
+    'native/forge-dispatch.mjs',
+    'native/forge-run.mjs',
+    'native/forge-client.mjs',
+  ];
+  const parts=[];
+  for(const rel of files){
+    const raw=await readFile(join(base,rel)).catch(()=>null);
+    parts.push(`${rel}:${raw?hash(raw):'missing'}`);
+  }
+  return hash(parts.join('\n'));
+}
+async function registerLocalWorkspace(wsList,wsFile,{path:target,alias:rawAlias,createDir=false}){
+  const pre=msg=>Object.assign(Error(msg),{pfCode:'PF_PREFLIGHT_ERROR'});
+  if(typeof target!=='string'||!target.trim()||!isAbsolute(target.trim()))throw pre('CreateWorkspace 需要绝对路径 path');
+  const trimmed=target.trim();
+  if(createDir)await mkdir(trimmed,{recursive:true});
+  let abs;
+  try{
+    abs=await realpath(trimmed);
+  }catch{
+    throw pre(`CreateWorkspace 目标目录不存在: ${trimmed}（如须自动创建请传 createDir=true）`);
+  }
+  if(!(await stat(abs)).isDirectory())throw pre(`CreateWorkspace 目标不是目录: ${abs}`);
+  const derived=abs.replace(/[\\/]+$/,'').split(/[\\/]/).pop()?.toLowerCase().replace(/[^a-z0-9_-]+/g,'-').replace(/^-+|-+$/g,'')||'workspace';
+  const alias=String(rawAlias??derived).trim().toLowerCase();
+  if(!/^[a-z0-9_-]{1,64}$/.test(alias))throw pre(`CreateWorkspace 别名无效: ${alias}（仅支持 a-z 0-9 _ -，长度 1–64）`);
+  const byPath=wsList.find(w=>w.path.toLowerCase()===abs.toLowerCase());
+  if(byPath){
+    if(rawAlias&&byPath.alias!==alias)throw pre(`CreateWorkspace 目录已以别名 ${byPath.alias} 登记: ${abs}`);
+    return {workspace:byPath,created:false};
+  }
+  const byAlias=wsList.find(w=>w.alias===alias);
+  if(byAlias)throw pre(`CreateWorkspace 别名 ${alias} 已被占用（指向 ${byAlias.path}）`);
+  const workspace={id:'ws_'+hash(alias+':'+abs.toLowerCase()).slice(0,12),alias,path:abs,enabled:true};
+  wsList.push(workspace);
+  await save(wsFile,wsList);
+  return {workspace,created:true};
+}
 export async function serveWorkspaceForge({serviceDir,workspaces,dir,root,agent='Mingyue',approve,autoApprove=true,allowTodos=true,bash}){
   if(!validId(agent)||![serviceDir,dir,root].every(isAbsolute))fail();
   if(!autoApprove&&typeof approve!=='function')fail();
   await mkdir(dir,{recursive:true,mode:0o700});
   [serviceDir,dir,root]=await Promise.all([serviceDir,dir,root].map(x=>realpath(x)));
+  const wsFile=join(dir,'workspaces.json');
   const wsList=await resolveWorkspaces(workspaces,dir);
+  const buildDigest=await computeBuildDigest();
   const file=profileLinkFile(root),key=randomBytes(32).toString('hex');
   const lock=join(dir,'host.lock');
   const pf=createRequire(import.meta.url)(join(serviceDir,'ProjectForgeService.js'));
@@ -89,7 +135,24 @@ export async function serveWorkspaceForge({serviceDir,workspaces,dir,root,agent=
     const dbPath=join(dir,'projectforge.db');
     const workspaceService={list:()=>wsList,getActiveWorkspaceId:()=>wsList[0]?.id??null};
     pf.initialize({dbPath,config:{BASH_ENABLED:true,PROJECTFORGE_MCP_ALLOW_CREATE_WORKSPACE:true,...(bash?{BASH_EXECUTABLE:bash}:{})},workspaceService});
-    const invoke=(args,signal)=>pf.processToolCall(args,{signal});
+    const invoke=async(args,signal,meta={})=>{
+      if(String(args?.command??'').trim().toLowerCase()==='createworkspace'){
+        const {workspace,created}=await registerLocalWorkspace(wsList,wsFile,{
+          path:args.path,
+          alias:args.alias,
+          createDir:args.createDir===true||args.createDir==='true',
+        });
+        const details={command:'CreateWorkspace',workspace,created,maid:meta?.agent||args.maid||agent};
+        return {content:[{type:'text',text:JSON.stringify(details,null,2)}],details};
+      }
+      const actor=validId(meta?.agent)?meta.agent:null;
+      const topic=validId(meta?.topicId)?meta.topicId:null;
+      const vcpContext=(actor||topic)?{
+        ...(actor?{ownerId:actor,agentId:actor,maid:actor}:{}),
+        ...(topic?{topicId:topic,currentTopicId:topic,sessionId:topic}:{}),
+      }:undefined;
+      return pf.processToolCall(args,vcpContext?{signal,vcpContext}:{signal});
+    };
     dispatch=createDispatch({dir,projectId:null,agent,workspace:null,allowTodos,autoApprove,approve:approve??(async()=>false),invoke});
     const seen=new Map();
     const guiMethods=new Set(['listProjects','exportReport','getProject','getHome','updateHome','getTimeline','searchHistory','getBatchNodes','getBatchNodesBulk','getNodeDetail','revertFileChange','acceptProject','deleteProject','getNodeDiffSymbols','scanWriteImpact']);
@@ -97,6 +160,11 @@ export async function serveWorkspaceForge({serviceDir,workspaces,dir,root,agent=
       const ctl=new AbortController();res.once('close',()=>ctl.abort());
       const signal=AbortSignal.any([ctl.signal,stop.signal,AbortSignal.timeout(210000)]);
       try{
+        if(req.url==='/health'&&req.method==='GET'&&!req.headers.origin&&!req.headers.forwarded&&!req.headers['x-forwarded-for']){
+          const body=JSON.stringify({ok:!stop.signal.aborted,pid:process.pid,buildDigest,workspaces:wsList.length});
+          res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(body);
+          return;
+        }
         if((req.url!=='/call'&&req.url!=='/gui')||req.method!=='POST'||req.headers.origin||req.headers.forwarded||req.headers['x-forwarded-for'])fail();
         let n=0;const chunks=[];
         for await(const chunk of req){if((n+=chunk.length)>256*1024)fail();chunks.push(chunk);}
@@ -150,10 +218,10 @@ export async function serveWorkspaceForge({serviceDir,workspaces,dir,root,agent=
       await writeFile(idPath,replayId,{flag:'wx',mode:0o600,flush:true});
     }
     if(!/^[a-f0-9]{64}$/.test(replayId))fail();
-    const config={version:2,mode:'profile',port:server.address().port,key,replayId};
+    const config={version:2,mode:'profile',port:server.address().port,key,replayId,buildDigest};
     link=JSON.stringify(config);
     await save(file,config);
-    return {close,workspaces:wsList,pending:dispatch.pending,acknowledge:dispatch.acknowledge,port:config.port};
+    return {close,workspaces:wsList,pending:dispatch.pending,acknowledge:dispatch.acknowledge,port:config.port,buildDigest};
   }catch(e){await close();throw e;}
 }
 export async function serveForge({serviceDir,workspace,dir,root,agent,topic,approve,allowTodos=false,bash}){

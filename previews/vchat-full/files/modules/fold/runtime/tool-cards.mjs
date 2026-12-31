@@ -4,15 +4,27 @@ import {isDesktopTool,validDesktopToolCard,summarizeDesktopToolReceipt} from '..
 export const serviceFile=s=>typeof s==='string' && /^[a-zA-Z0-9_-]{1,40}\.txt$/.test(s);
 export const serviceTerm=s=>typeof s==='string' && /^[a-z]{1,24}$/.test(s);
 export const serviceProject=s=>typeof s==='string' && /^[a-zA-Z0-9_-]{1,40}$/.test(s);
-import {profileTools} from '../native/forge-contract.mjs';
+import {profileTools,profileEntry,profileName} from '../native/forge-contract.mjs';
+import {diaryNames,diaryEntry,retiredDiary} from '../native/diary.mjs';
+const isDiary = name=>Object.hasOwn(diaryNames,name) || retiredDiary.includes(name);
 const keys = new Map([
+  ...Object.keys(diaryNames).map(name=>[name,new Set(['diary'])]),
   ...Object.keys(profileTools).map(name=>[name,new Set(['project'])]),
   ['archive_recall',new Set(['blocks','search','read','user_messages'])],
   ['fold_sample',new Set(['blue','amber','missing','slow'])],
-  ['vability',new Set(['list',...['get','load','unload'].flatMap(a=>['project','memory','proposal','desktop-native','archive'].map(ref=>a+':'+ref))])],
+  ['vability',new Set(['list',...['get','load','unload'].flatMap(a=>['project','memory','proposal','desktop-native','archive','diary'].map(ref=>a+':'+ref))])],
   ['projectforge',new Set(['north.txt','south.txt'])],
   ['rag_lookup',new Set(['tide','wind'])],
   ['demo_write',new Set(['north.txt:blue','north.txt:amber','south.txt:blue','south.txt:amber'])],
+]);
+// Read-only retired Forge names kept solely so pre-migration history files remain readable.
+// Never add them back into profileTools or beginCard().
+const legacyProfileTools = new Set(['forge_action']);
+const isProfileCard = name => Object.hasOwn(profileTools, name) || legacyProfileTools.has(name);
+const historyKeys = new Map([
+  ...keys,
+  ...retiredDiary.map(name=>[name,new Set(['diary'])]),
+  ...[...legacyProfileTools].map(name => [name, new Set(['project'])]),
 ]);
 function cleanDisplayValue(v) {
   if (typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v))) return v;
@@ -71,12 +83,29 @@ function validDisplayArgs(raw) {
     return Object.values(obj).every(v => typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v)) || (typeof v === 'string' && v.isWellFormed() && v.length <= 128));
   } catch { return false; }
 }
-export function cardArguments({name,key,service,args}) {
+// Desktop Forge only: snapshot user-visible FC arguments before dispatch mutates them.
+// Never serialize the tool message itself (signatures, authorization or internal details).
+const privateField = /^(?:password|passwd|secret|api[_-]?key|(?:access[_-]?|refresh[_-]?)?token|authorization|cookie|private[_-]?key)$/i;
+const maskText = s => s.replace(/\b(Bearer\s+)[\w.~+\/-]+=*/gi,'$1[已隐藏]')
+  .replace(/(\b(?:password|passwd|secret|api[_-]?key|(?:access[_-]?|refresh[_-]?)?token|cookie)\b["']?\s*[:=]\s*)(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;&}]+)/gi,'$1[已隐藏]');
+function forgeInput(args) {
+  return JSON.stringify(args,(k,v)=>privateField.test(k) ? '[已隐藏]' : typeof v==='string' ? maskText(v) : v);
+}
+function validForgeDetail(c) {
+  if (typeof c.args!=='string' || !c.args.isWellFormed() ||
+      !(c.receipt===null || (typeof c.receipt==='string' && c.receipt.isWellFormed()))) return false;
+  try {
+    const obj=JSON.parse(c.args);
+    return !!obj && typeof obj==='object' && !Array.isArray(obj);
+  } catch { return false; }
+}
+export function cardArguments({name,key,service,args,receipt}) {
   if (isExperienceTool(name) || isDesktopTool(name)) return JSON.parse(key);
-  if (Object.hasOwn(profileTools,name)) {
-    if (typeof args === 'string' && validDisplayArgs(args)) return JSON.parse(args);
+  if (isProfileCard(name)) {
+    if (receipt!==undefined ? validForgeDetail({args,receipt}) : validDisplayArgs(args)) return JSON.parse(args);
     return {};
   }
+  if (isDiary(name)) return {};
   if (name==='archive_recall') return {action:key};
   if (name==='vability') {
     const [action,ref]=key.split(':');
@@ -101,9 +130,11 @@ const progressText=s=>typeof s==='string' && s.isWellFormed() && !!s.trim() && !
 export const cardProgress = c => c.service?.progress ?? c.progress;
 const labelFor = text => progressText(text) ? text : placeholder;
 export function replayProse(turn) {
-  if (turn.status!=='completed' || !turn.cards?.length) return turn;
-  const parts=turn.cards.map(c=>c.progress).filter(s=>s && s!==placeholder);
-  return parts.length ? {...turn,assistant:[...parts,turn.assistant].join('\n\n')} : turn;
+  if (!turn.cards?.length) return turn;
+  const {cards,...prose}=turn;
+  const parts=cards.map(c=>c.progress).filter(s=>s && s!==placeholder);
+  if (turn.status==='completed' && parts.length) prose.assistant=[...parts,turn.assistant].join('\n\n');
+  return prose;
 }
 function validService(c) {
   const s=c.service;
@@ -118,7 +149,7 @@ function validService(c) {
 }
 // Pi display metadata is never an execution grant. Do not persist arbitrary arguments or receipts.
 const piName = name => typeof name==='string' && /^[A-Za-z0-9_-]{1,64}$/.test(name) &&
-  !keys.has(name) && !isExperienceTool(name) && !isDesktopTool(name);
+  !keys.has(name) && !legacyProfileTools.has(name) && !isExperienceTool(name) && !isDesktopTool(name);
 export function validCards(cards) {
   const ids = new Set();
   return Array.isArray(cards) && cards.length > 0 && (!cards[0]?.service || cards.length<=64) && cards.every(c => {
@@ -142,13 +173,14 @@ export function validCards(cards) {
     const hasValue = c && Object.hasOwn(c, 'value');
     const hasProgress = !!c && !scoped && Object.hasOwn(c, 'progress');
     const hasArgs = !!c && !scoped && Object.hasOwn(c, 'args');
-    const allowsProgress = c && (Object.hasOwn(profileTools, c.name) || c.name === 'archive_recall' || c.name === 'vability');
-    const allowsArgs = c && Object.hasOwn(profileTools, c.name);
+    const allowsProgress = c && (isProfileCard(c.name) || isDiary(c.name) || c.name === 'archive_recall' || c.name === 'vability');
+    const allowsArgs = c && isProfileCard(c.name);
+    const detailed = !!c && Object.hasOwn(c,'receipt');
     const reviewed=c?.name==='demo_write' && c.state==='ok';
     if (!c || (reviewed ? !outcomes.has(c.outcome) : Object.hasOwn(c,'outcome')) ||
         (hasProgress && (!allowsProgress || !progressText(c.progress))) ||
-        (hasArgs && (!allowsArgs || !validDisplayArgs(c.args))) ||
-        Object.keys(c).length !== (hasValue || reviewed ? 5 : 4)+Number(scoped)+Number(hasProgress)+Number(hasArgs) || (scoped?!validService(c):!keys.get(c.name)?.has(c.key)) ||
+        (detailed ? !hasArgs || !allowsArgs || !validForgeDetail(c) : hasArgs && (!allowsArgs || !validDisplayArgs(c.args))) ||
+        Object.keys(c).length !== (hasValue || reviewed ? 5 : 4)+Number(scoped)+Number(hasProgress)+Number(hasArgs)+Number(detailed) || (scoped?!validService(c):!historyKeys.get(c.name)?.has(c.key)) ||
         (hasValue && !['fold_sample','projectforge'].includes(c.name)) ||
         (hasValue && (c.state !== 'ok' || !Number.isInteger(c.value) || c.value < 0 || c.value > 99)) ||
         typeof c.id !== 'string' || !code.test(c.id) || ids.has(c.id) || !states.has(c.state)) return false;
@@ -160,8 +192,21 @@ export function validCards(cards) {
 // Pi emits tool_execution_start before argument validation. An unrenderable
 // request must not prevent Pi from returning its validation result.
 export function beginCard(run, call) {
-  const {name,arguments:a}=call;
+  let {name,arguments:a}=call;
   if (!a || typeof a !== 'object') return;
+  // Project only the display copy. Pi's signed transcript keeps its original envelope.
+  if (name===diaryEntry && call.desktop && !call.pi && !Array.isArray(a)) {
+    const {command,...fields}=a;
+    if(typeof command!=='string' || !Object.hasOwn(diaryNames,'diary_'+command)) return;
+    name='diary_'+command;
+    a=fields;
+  }
+  if (name===profileEntry && call.desktop && !call.pi && !Array.isArray(a)) {
+    const {command,...fields}=a;
+    name=profileName(command);
+    if (!name) return;
+    a=fields;
+  }
   if (call.pi === true && piName(name)) {
     const card={id:call.id,name,key:'{}',state:'cancelled',pi:true};
     if(call.helium && run.text?.trim()) card.progress=labelFor(run.text);
@@ -173,11 +218,14 @@ export function beginCard(run, call) {
   const cleanArgs = (a && typeof a === 'object' && !Array.isArray(a) && Object.hasOwn(a, 'ink'))
     ? Object.fromEntries(Object.entries(a).filter(([k]) => k !== 'ink'))
     : a;
-  const key=Object.hasOwn(profileTools,name) ? 'project' : name==='archive_recall' ? cleanArgs.action :
+  const key=isDiary(name) ? 'diary' : Object.hasOwn(profileTools,name) ? 'project' : name==='archive_recall' ? cleanArgs.action :
     (isExperienceTool(name) || isDesktopTool(name)) ? JSON.stringify(cleanArgs) : name==='vability' ? (cleanArgs.ref ? cleanArgs.action+':'+cleanArgs.ref : cleanArgs.action) :
     name==='demo_write' ? cleanArgs.path+':'+cleanArgs.value : name==='projectforge' ? cleanArgs.path : name==='rag_lookup' ? cleanArgs.query : cleanArgs.key;
   const card = { id:call.id, name, key, state:'cancelled' };
-  if (Object.hasOwn(profileTools, name)) {
+  if (Object.hasOwn(profileTools,name) && call.desktop && !call.pi && !Array.isArray(a)) {
+    card.args=forgeInput(a);
+    card.receipt=null;
+  } else if (Object.hasOwn(profileTools, name)) {
     const summary = summarizeForgeArgs(name, a);
     if (summary) card.args = summary;
   }
@@ -185,7 +233,7 @@ export function beginCard(run, call) {
     card.service={};
     if(name==='projectforge'||name==='demo_write') card.service.projectId=a.projectId;
     if(run.text?.trim()) card.service.progress=labelFor(run.text.trim());
-  } else if(call.helium && (isExperienceTool(name) || isDesktopTool(name) || Object.hasOwn(profileTools,name) || name==='archive_recall' || name==='vability') && run.text?.trim()) {
+  } else if(call.helium && (isDiary(name) || isExperienceTool(name) || isDesktopTool(name) || Object.hasOwn(profileTools,name) || name==='archive_recall' || name==='vability') && run.text?.trim()) {
     card.progress=labelFor(run.text);
   }
   if (!validCards([card])) return;
@@ -218,6 +266,8 @@ export function endCard(run, id, state, receipt) {
     card.value=summarizeDesktopToolReceipt(card.name, receipt);
     if(!validDesktopToolCard({...card,state})) throw Error('INVALID_TOOL_RUN');
   }
+  // The null receipt slot distinguishes full Forge input from legacy summaries.
+  // Result text belongs exclusively to sealed Ink packets.
   // Consume the preamble once, even if the model issued several calls together.
   if(card.service || card.progress) { run.text=''; delete run.prefix; }
   (run.cards ??= []).push({ ...card, state });

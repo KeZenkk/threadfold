@@ -1,7 +1,8 @@
 import {openJournal} from './archive.mjs';
 import {compactor,pressureMeter} from './compact.mjs';
+import {createSemanticSummarizer} from './compact-summary.mjs';
 import { runAgentLoop } from '@earendil-works/pi-agent-core';
-import { pendingTurn, project } from './context.mjs';
+import { estimate, pendingTurn, project } from './context.mjs';
 import { replayProse } from './tool-cards.mjs';
 import { offlineProvider } from './provider.mjs';
 import { chatProvider } from './chat-provider.mjs';
@@ -67,12 +68,19 @@ export function createResponder(profile, prompt, onReport, abilities = [], fold,
       const discovered=await prompt?.discover?.(signal,user,input.runId,activity);
       if(discovered?.optional) snapshot={...snapshot,optional:discovered.optional};
       if (signal.aborted) throw new Error(input.signal.aborted ? 'ABORTED' : 'FORBIDDEN');
-      const journal=prompt?.archive && input.archive && !pending.background && !pending.images
-        ? openJournal(input.archive,prompt.archive,input.history.turns) : null;
-      const packs=extension?[...abilities,extension.pack]:abilities;
-      const allowed=journal||extension ? bindAbilities(journal ? [...packs,{id:'archive',version:'1',manual:journal.reader.description,loaded:!profile.desktop,readers:[journal.reader]}] : packs,profile) : discovered ? bindAbilities(discovered.packs,profile) : catalog;
+      const checkpoints=Array.isArray(input.history.checkpoints)?input.history.checkpoints:[];
+      const journal=(prompt?.archive||checkpoints.length) && input.archive && !pending.background && !pending.images
+        ? openJournal(input.archive,prompt?.archive??null,input.history.turns,checkpoints) : null;
+      const diary=profile.desktop && !pending.background && snapshot?.diary;
+      if (diary) { snapshot={...snapshot}; delete snapshot.diary; }
+      const packs=[...abilities];
+      if (extension) packs.push(extension.pack);
+      if (diary) packs.push(diary);
+      if (journal) packs.push({id:'archive',version:'1',manual:journal.reader.description,loaded:!profile.desktop,readers:[journal.reader]});
+      const allowed=journal||extension||diary ? bindAbilities(packs,profile) : discovered ? bindAbilities(discovered.packs,profile) : catalog;
       const policy=discovered?.fold ?? (fold?.begin ? fold.begin(input.runId) : fold?.resolve ? fold : undefined);
-      const compact=journal && compactor(journal,profile.config.contextWindow);
+      const summarizer=profile.semanticBatchCompact===true ? createSemanticSummarizer(profile) : null;
+      const compact=journal?.hasGrant ? compactor(journal,profile.config.contextWindow,summarizer) : null;
       const pressure=profile.desktop && input.observePressure && pressureMeter(profile.config.contextWindow,compact,input.observePressure);
       toolRun = allowed.size ? createToolRun(allowed,profile,input.runId,policy,extension || profile.desktop ? false : fixedTools,prompt?.services?.limits,extension,compact) : null;
       // Replay prose only to the model. River history stays caption-only.
@@ -80,12 +88,13 @@ export function createResponder(profile, prompt, onReport, abilities = [], fold,
       if (desktop && profile.evidence?.ink?.instruction) {
         snapshot = {...snapshot, system: [snapshot?.system || 'You are a helpful assistant.', profile.evidence.ink.instruction].join('\n\n')};
       }
-      const replay=desktop ? {turns:history.turns.map(replayProse)} : history;
+      input.onSystemTokens?.(estimate(snapshot?.system ?? (profile.config ? 'You are a helpful assistant.' : 'Threadfold offline demo')));
+      const replay=desktop ? {turns:history.turns.map(replayProse),checkpoints} : {...history,checkpoints};
       projection = project(replay, input.runId, profile.config, snapshot, toolRun?.tools, input.ink, desktop);
       meter = measure?.(input.meterScope, input.runId, projection.cuts);
       transport = provider.transport(signal, meter, toolRun, projection, activity,pressure);
       const text = await run({ ...input, signal, activity, helium:profile.helium===true || profile.desktop===true, reasoning:(profile.helium || profile.desktop) ? undefined : input.reasoning }, projection, { model: provider.model, stream: transport.stream }, toolRun, transport.turns);
-      if(journal?.rows.length){
+      if(journal?.hasGrant && journal.rows.length){
         await profile.checkSelection();
         signal.throwIfAborted();
         input.stageArchive(journal.packet());
@@ -123,12 +132,12 @@ async function run({ signal, delta, activity, reasoning, inbox, ink, beginTool, 
     prepareNextTurn: async ({ context }) => {
       visible = thinking = false;
       delta('', toolRun?.desktop ? 'next' : 'replace');
-      await toolRun?.afterBatch?.();
+      await toolRun?.afterBatch?.(context.messages, signal);
       return toolRun?.prepare(context, turns?.shouldWrapUp === true);
     },
   }, event => {
     if (event.type === 'tool_execution_start' && !signal.aborted) {
-      beginTool?.({pi:toolRun?.isPiReader?.(event.toolName), name:event.toolName, id:event.toolCallId, arguments:event.args, serviceLimit:toolRun?.callLimit, helium});
+      beginTool?.({desktop:toolRun?.desktop===true, pi:toolRun?.isPiReader?.(event.toolName), name:event.toolName, id:event.toolCallId, arguments:event.args, serviceLimit:toolRun?.callLimit, helium});
       activity('正在调用工具');
     }
     if (event.type === 'tool_execution_end') activity(event.isError ? '工具调用失败' : '工具调用完成');
@@ -147,7 +156,7 @@ async function run({ signal, delta, activity, reasoning, inbox, ink, beginTool, 
       // A failed desktop call is still a result: Pi pairs it and asks the model to recover.
       if (message.role === 'toolResult') {
         if (message.isError) {
-          endTool?.(message.toolCallId,'failed');
+          endTool?.(message.toolCallId,'failed',message.content?.[0]?.text);
           signal.throwIfAborted();
           if (!toolRun?.desktop || message.details?.unresolved) throw new Error(helium ? 'TOOL_EXECUTION_FAILED' : 'INCOMPLETE');
           toolRun.result(message);

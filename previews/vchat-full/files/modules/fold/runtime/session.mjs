@@ -3,6 +3,7 @@ import {validFiles,sameFiles} from './file-refs.mjs';
 import { hasImages, isId, isReplyText, isText, sameImages } from './history.mjs';
 import { respond } from './agent.mjs';
 import { createInk } from './ink.mjs';
+import { effectiveHistoryTokens, planTurnCompaction } from './compact-summary.mjs';
 
 // Never forward raw exceptions, response bodies or provider diagnostics.
 const publicFailures = new Set(['SERVICE_PROTOCOL','SERVICE_TIMEOUT','SERVICE_UNAVAILABLE','TOOL_LIMIT','TIMEOUT','INVALID_RESPONSE','RESPONSE_LIMIT','STALE_EVIDENCE', 'OUTPUT_LIMIT', 'CONTEXT_LIMIT', 'INVALID_STREAM',
@@ -67,11 +68,125 @@ export function createSession(history, notify = () => {}, executor = respond, de
   // Ephemeral display only. Bound both the per-frame IPC payload and the topic cache.
   const traces = new Map();
   const traceLimit = 65536;
-  let active, lastPressure;
+  let active, lastPressure, idleCompact;
   let closing = false;
   let revising;
+  function cpStats() {
+    const cps = history.checkpoints?.() ?? [];
+    return {
+      list: cps,
+      checkpoints: cps.length,
+      c1: cps.filter(c => c.tier === 'C1').length,
+      c2: cps.filter(c => c.tier === 'C2').length,
+    };
+  }
+  function abortIdleCompact() {
+    idleCompact?.controller.abort('superseded');
+  }
+  function buildIdlePressure(prev, overrides = {}) {
+    if (closing || !history.checkpoints) return undefined;
+    const { list: cps, checkpoints, c1, c2 } = cpStats();
+    const limit = executor.contextWindow ?? prev?.limit;
+    if (!executor.canCompactTurns && !prev && !cps.length) return undefined;
+    const doc = history.peek ? history.peek() : history.read();
+    const eligible = doc.turns.filter(t => !t.background && !t.userRemoved && t.status === 'completed' && !t.images);
+    const sysTokens = executor.systemTokens ?? 0;
+    const estimateTotal = sysTokens + effectiveHistoryTokens(eligible, cps);
+    const plan = executor.canCompactTurns && limit
+      ? planTurnCompaction(eligible, cps, limit, { manual: true, systemTokens: sysTokens })
+      : null;
+    return {
+      limit: limit ?? 32768,
+      estimate: estimateTotal,
+      actual: prev?.actual ?? null,
+      hop: prev?.hop ?? 0,
+      runId: null,
+      active: false,
+      mode: 'idle',
+      enabled: !!executor.canCompactTurns,
+      canRequest: !idleCompact && !!plan,
+      folded: prev?.folded ?? 0,
+      t1: prev?.t1 ?? 0,
+      t2: prev?.t2 ?? 0,
+      checkpoints,
+      c1,
+      c2,
+      manual: prev?.manual ?? null,
+      ...overrides,
+    };
+  }
+  function refreshIdlePressure(overrides) {
+    if (active) return active.pressure;
+    lastPressure = buildIdlePressure(lastPressure, overrides);
+    return lastPressure;
+  }
+  function runIdleCompact(manual = true) {
+    if (closing || active || revising || idleCompact || !history.commitCheckpoint || !executor.compactTurns) {
+      return Promise.resolve({ ok: false, reason: 'BUSY' });
+    }
+    if (!executor.canCompactTurns) return Promise.resolve({ ok: false, reason: 'UNAVAILABLE' });
+    const revision = history.revision;
+    const doc = history.peek ? history.peek() : history.read();
+    const cps = history.checkpoints?.() ?? [];
+    const limit = executor.contextWindow ?? lastPressure?.limit ?? 32768;
+    const sysTokens = executor.systemTokens ?? 0;
+    const plan = planTurnCompaction(doc.turns, cps, limit, { manual, systemTokens: sysTokens });
+    if (!plan) {
+      if (manual) {
+        lastPressure = buildIdlePressure(lastPressure, { manual: 'skipped' });
+        try { notify({ type: 'pressure' }); } catch { /* disposed view */ }
+      }
+      return Promise.resolve({ ok: false, reason: 'NOT_NEEDED' });
+    }
+    const controller = new AbortController();
+    const job = { controller, manual, done: null };
+    idleCompact = job;
+    if (manual) {
+      lastPressure = buildIdlePressure(lastPressure, { manual: 'queued', canRequest: false });
+      try { notify({ type: 'pressure' }); } catch { /* disposed view */ }
+    }
+    job.done = (async () => {
+      try {
+        const res = await executor.compactTurns({
+          history: { turns: doc.turns, checkpoints: cps },
+          manual,
+          systemTokens: sysTokens,
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted || closing || active || revising || history.revision !== revision) {
+          return { ok: false, reason: 'ABORTED' };
+        }
+        if (!res?.ok) {
+          if (manual) {
+            const reason = res?.reason ?? 'FAILED';
+            lastPressure = buildIdlePressure(lastPressure, { manual: ['NO_GAIN', 'NOT_NEEDED'].includes(reason) ? 'skipped' : 'failed' });
+          }
+          return { ok: false, reason: res?.reason ?? 'FAILED' };
+        }
+        await history.commitCheckpoint(revision, res.checkpoint);
+        lastPressure = buildIdlePressure(lastPressure, {
+          actual: null,
+          manual: manual ? 'applied' : lastPressure?.manual ?? null,
+        });
+        return { ok: true, checkpoint: res.checkpoint };
+      } catch {
+        if (manual && !controller.signal.aborted) {
+          lastPressure = buildIdlePressure(lastPressure, { manual: 'failed' });
+        }
+        return { ok: false, reason: controller.signal.aborted ? 'ABORTED' : 'FAILED' };
+      } finally {
+        if (idleCompact === job) idleCompact = undefined;
+        if (!active && !closing) {
+          lastPressure = buildIdlePressure(lastPressure);
+          try { notify({ type: 'pressure' }); } catch { /* disposed view */ }
+        }
+      }
+    })();
+    return job.done;
+  }
   async function revise(revision, turns, admitted, queued) {
     if (active || closing || revising) throw Error('BUSY');
+    abortIdleCompact();
     revising = history.revise(revision, turns, admitted, queued);
     try {
       await revising;
@@ -99,7 +214,8 @@ export function createSession(history, notify = () => {}, executor = respond, de
     } : null;
     if (live && run.phase === 'unsaved') live.storage = run.storage;
     if (live && run.activity) live.activity = run.activity;
-    if (live && run.cards) live.cards = structuredClone(run.cards);
+    // Forge detail strings are immutable; don't re-serialize every receipt on every text delta.
+    if (live && run.cards) live.cards = run.cards.map(c=>Object.hasOwn(c,'receipt') ? {...c} : structuredClone(c));
     if (live && run.reasoning) live.reasoning = run.reasoning;
     return live;
   }
@@ -137,8 +253,10 @@ export function createSession(history, notify = () => {}, executor = respond, de
   async function commit(run) {
     run.phase = 'saving';
     run.compact=undefined;
-    if(run.pressure)lastPressure={...run.pressure,active:false,canRequest:false,
-      manual:run.pressure.manual==='queued'?'expired':run.pressure.manual};
+    if(run.pressure){
+      lastPressure={...run.pressure,active:false,canRequest:false,
+        manual:run.pressure.manual==='queued'?'expired':run.pressure.manual};
+    }
     try {
       await history.finish(run.runId, run.revision, run.status, run.text, run.stopMode, run.cards,run.archivePacket,
         run.status === 'completed' ? run.ink?.packet?.() : undefined);
@@ -164,12 +282,16 @@ export function createSession(history, notify = () => {}, executor = respond, de
       }
       run.commitReplay?.(run.runId);
     } else if (run.replacing) failures.delete(run.runId);
+    if (executor.canCompactTurns) lastPressure = buildIdlePressure(lastPressure);
     if (run.reasoning && run.text && run.status !== 'cancelled' && (!run.replacing || run.status === 'completed')) {
       traces.set(run.runId, run.reasoning);
       if (traces.size > 12) traces.delete(traces.keys().next().value);
     }
     try { run.ink?.settle(run.status === 'completed'); }
     finally { publish(run, 'settled'); }
+    if (run.status === 'completed' && run.modelText === undefined && !run.images && !run.replacing && executor.canCompactTurns && !closing) {
+      void runIdleCompact(false);
+    }
     return true;
   }
   async function drive(run, { execute, revoked }) {
@@ -219,9 +341,11 @@ export function createSession(history, notify = () => {}, executor = respond, de
       const input = { history: history.read(), runId: run.runId, signal, delta, activity, reasoning, meterScope };
       if (run.modelText!==undefined) input.history.turns.at(-1).user=run.modelText;
       else if(history.archive) {
+        if (history.checkpoints) input.history.checkpoints = history.checkpoints();
         input.observePressure=(state,request)=>{
           if(!running(run.runId))return;
-          run.pressure={...state,runId:run.runId,active:true};run.compact=request;
+          const { checkpoints, c1, c2 } = cpStats();
+          run.pressure={...state,runId:run.runId,active:true,mode:'run',checkpoints,c1,c2};run.compact=request;
           try{notify({type:'pressure',runId:run.runId});}catch{/* disposed view */}
         };
         input.archive=history.archive;
@@ -274,6 +398,7 @@ export function createSession(history, notify = () => {}, executor = respond, de
     if (prior) return prior;
     if (active) return { error: active.phase === 'unsaved' ? 'UNSAVED' : 'BUSY' };
     if (revision !== history.revision) return { error: 'STALE' };
+    abortIdleCompact();
     const binding = bindRun();
     if (ink?.policy !== binding.ink || ink?.revoked !== binding.revoked) {
       ink?.clear();
@@ -340,8 +465,10 @@ export function createSession(history, notify = () => {}, executor = respond, de
   }
   async function close() {
     closing = true;
+    abortIdleCompact();
     ink?.clear();
     ink = undefined;
+    if (idleCompact?.done) await idleCompact.done;
     if (revising) await revising;
     const run = active;
     if (!run) return true;
@@ -359,7 +486,10 @@ export function createSession(history, notify = () => {}, executor = respond, de
   return { snapshot, peekSnapshot, send: input => dispatch(input), revise, regenerate, steer, requestContinuation, stop, stopNative, retry, close, resume,
     mailbox: history.mailbox, updateMailbox: history.updateMailbox,
     questionAge(id) { return active?.runId === id && !active.replacing ? Math.max(0, Math.floor(performance.now()-active.admittedAt)) : 30001; },
-    get pressure(){return lastPressure??active?.pressure;},
+    get pressure(){return active?.pressure??lastPressure;},
+    refreshIdlePressure,
+    abortIdleCompact,
+    compactIdle: (manual = true) => runIdleCompact(manual),
     compact(id,hop){return !closing&&running(id)&&active.compact?.(hop)===true;},
     get activeRunId() { return active?.runId; } };
 }

@@ -156,7 +156,7 @@ test('desktop provider runs settings-configured model without 12-turn cap and ex
               {
                 id: 'call_calc_1',
                 type: 'function',
-                function: { name: 'calculator', arguments: JSON.stringify({ op: 'multiply', a: 19, b: 3 }) },
+                function: { name: 'calculator', arguments: JSON.stringify({ op: 'multiply', a: 19, b: 3, ink: 'mark_history' }) },
               },
             ],
           },
@@ -247,13 +247,14 @@ test('desktop provider runs settings-configured model without 12-turn cap and ex
     };
     const event = { sender: wc, senderFrame: wc.mainFrame };
 
-    host = await openConfiguredFold({
+    const open = () => openConfiguredFold({
       root,
       app: { getAppPath: () => root },
       getWindow: () => ({ webContents: wc }),
       safeStorage,
     }, { VCPCHAT_APP_DATA_DIR: root });
 
+    host = await open();
     assert.equal(host?.desktopMode, true);
     assert.equal(host?.dailyOnly, true);
     assert.ok(host?.keyStore);
@@ -331,11 +332,21 @@ test('desktop provider runs settings-configured model without 12-turn cap and ex
     assert.equal(toolCalls.length, 4);
     assert.deepEqual(toolCalls.map((c) => c.function?.name), ['vability', 'read_note', 'memory_search', 'calculator']);
     assert.equal(toolCalls[3].foldValue, 57);
+    assert.ok(toolCalls.every(c=>c.foldInk===undefined), 'no Ink in committed index');
+    const readInk = async () => (await host.readRows({itemType:'agent',itemId:agentId,topicId}))[1].assistantSegments
+      .flatMap(s=>s.tool_calls??[]).filter(c=>c.foldInk!==undefined).map(c=>[c.id,c.foldInk]);
+    const shown = await readInk();
+    assert.equal(shown.length,1);
+    assert.equal(shown[0][0],'call_calc_1');
+    assert.match(shown[0][1],/57/);
 
     // Verify NO 12-request cap exists in formal desktop mode (run 16 total requests!)
     for (let turn = 0; turn < 13; turn += 1) {
       await sendTurn(`连续对话第 ${turn + 2} 轮`);
     }
+    await host.drain();
+    host = await open();
+    assert.deepEqual(await readInk(),shown);
     assert.equal(requests.length, 16);
     assert.ok(requests.every((r) => r.auth === 'Bearer k-desk-99'));
   } finally {

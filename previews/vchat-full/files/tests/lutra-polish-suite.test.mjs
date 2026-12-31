@@ -129,7 +129,7 @@ async function listenLoopback(handler) {
     throw new Error('no loopback port');
 }
 
-test('refinement 4 & 5: desktop ink="mark_history" persists across turns and 48-hop wrap-up forces final prose summary', async t => {
+test('refinement 4 & 5: desktop ink="mark_history" persists across turns and tools remain available beyond 48 hops until model stop', async t => {
     const root = await mkdtemp(join(tmpdir(), 'fold-refine-ink-'));
     const safeStorage = {
         isEncryptionAvailable: () => true,
@@ -138,6 +138,8 @@ test('refinement 4 & 5: desktop ink="mark_history" persists across turns and 48-
     };
     const requests = [];
     let mode = 'ink';
+    const toolSteps = 65;
+    let start = 0;
 
     const { server, origin } = await listenLoopback(async (req, res) => {
         if (req.method === 'HEAD') { res.writeHead(204).end(); return; }
@@ -206,8 +208,8 @@ test('refinement 4 & 5: desktop ink="mark_history" persists across turns and 48-
             return;
         }
 
-        // Wrap-up mode: keep issuing tool calls until tools=[] forces prose
-        if (Array.isArray(body.tools) && body.tools.length > 0) {
+        // Bound the fixture itself: the desktop no longer removes tools to force a stop.
+        if (requests.length - start <= toolSteps && body.tools?.length) {
             const hasTime = body.tools.some(t => t.function?.name === 'current_time');
             res.end(JSON.stringify({
                 id: `cmpl-loop-${requests.length}`,
@@ -233,7 +235,7 @@ test('refinement 4 & 5: desktop ink="mark_history" persists across turns and 48-
         res.end(JSON.stringify({
             id: `cmpl-final-${requests.length}`,
             object: 'chat.completion',
-            choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: '已完成 48 步长循环并输出最终总结正文！' } }],
+            choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: '模型主动结束。' } }],
         }));
     });
 
@@ -297,11 +299,17 @@ test('refinement 4 & 5: desktop ink="mark_history" persists across turns and 48-
     assert.equal(inkMsgs.length, 1, 'marked receipt should persist into follow-up request via threadfold_ink');
     assert.match(inkMsgs[0].content, /432/);
 
-    // Now test 48-hop wrap-up guard: never ends without prose!
-    mode = 'wrapup';
-    const a3 = await submitAndWait('疯狂调工具直到上限');
+    start = requests.length;
+    mode = 'long-chain';
+    const a3 = await submitAndWait('连续调用工具后主动结束');
     assert.equal(a3.finishReason, 'completed');
-    assert.equal(a3.content, '已完成 48 步长循环并输出最终总结正文！');
+    assert.equal(a3.content, '模型主动结束。');
+    assert.equal(requests.length - start, toolSteps + 1);
+    for (const [i, req] of requests.slice(start + 1).entries()) {
+        assert.ok(req.tools?.some(tool => tool.function?.name === 'current_time'));
+        assert.equal(req.messages.at(-1).role, 'tool');
+        assert.equal(req.messages.at(-1).tool_call_id, `c_loop_${start + i + 1}`);
+    }
 });
 
 test('refinement 6 & 7: prompt-manager omits [文本|模块|预制] mode bar and tool status CSS enforces nowrap', async () => {

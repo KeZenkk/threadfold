@@ -43,7 +43,9 @@ export function chatProvider(profile) {
   function transport(signal, meter, toolRun, projection, activity, pressure) {
     // A transport belongs to one bound Run and authorization signal. A tool
     // batch, correction and explicit request can buy only ONE next POST.
-    let remaining = toolRun?.hopLimit ?? (profile.desktop ? 49 : 9);
+    // Desktop ends on model completion or cancellation, not a fixed hop count.
+    // Explicit service grants still take precedence over the desktop default.
+    let remaining = toolRun?.hopLimit ?? (profile.desktop ? Infinity : 9);
     let permit = { reason: 'initial' };
     const turns = {
       get canContinue() { return remaining > 0; },

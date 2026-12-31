@@ -8,8 +8,10 @@ function question(t, identity) {
   return { id, role: 'user', ...delivery?.source, name, timestamp, content: t.user, attachments,
     ...(t.userUpdatedAt ? { updatedAt:t.userUpdatedAt } : {}) };
 }
-function nativeCall({ id, name, key, state, value, outcome, service, args, pi }) {
-  return { id, type:'function', function:{ name, arguments:pi ? '{}' : JSON.stringify(cardArguments({name,key,service,args})) }, foldStatus:state, ...(pi ? {foldPi:true} : {}),
+function nativeCall({ id, name, key, state, value, outcome, service, args, receipt, pi }) {
+  const input = receipt !== undefined ? args : pi ? '{}' : JSON.stringify(cardArguments({name,key,service,args}));
+  return { id, type:'function', function:{ name, arguments:input }, foldStatus:state, ...(pi ? {foldPi:true} : {}),
+    ...(receipt !== undefined ? {foldReceipt:null} : {}),
     ...(outcome ? {foldOutcome:outcome} : {}), ...(value === undefined ? {} : {foldValue:value}) };
 }
 function answer(t, topic) {
@@ -27,6 +29,34 @@ function answer(t, topic) {
     ...(t.assistantStamp ? { timestamp:t.assistantStamp.at } : {}),
     topicId: topic.topicId, content, finishReason: t.status === 'completed' ? 'completed' : t.status === 'cancelled' ? 'cancelled' : 'failed',
     ...(t.assistantUpdatedAt ? { updatedAt:t.assistantUpdatedAt } : {}) } : null;
+}
+// Attach only to a UI copy, never the memoized transcript, title, archive or model input.
+export function inkForDisplay(packets, policy) {
+  if (!packets?.length || !policy?.unseal) return row => row;
+  const byRun = new Map(packets.map(packet => [packet.runId, packet]));
+  return row => {
+    const packet = row?.role === 'assistant' && row.finishReason === 'completed' && byRun.get(row.id);
+    if (!packet) return row;
+    const entries = policy.unseal(packet);
+    if (!entries.length) return row;
+    const remaining = new Set(entries);
+    const segments = (row.assistantSegments ?? [{content:row.content}]).map(segment => {
+      if (!segment.tool_calls) return segment;
+      return {...segment,tool_calls:segment.tool_calls.map(call => {
+        const match = call.foldStatus === 'ok' && entries.find(e => e.callId === call.id &&
+          e.tool === call.function.name && remaining.has(e));
+        if (!match) return call;
+        remaining.delete(match);
+        return {...call,foldInk:match.text};
+      })};
+    });
+    // v1 entries without a call id and tools without a display card: don't guess by name/order.
+    if (remaining.size) segments.unshift({tool_calls:Array.from(remaining,({tool,text},i)=>({
+      id:`ink-${row.id}-${i}`, type:'function', function:{name:tool,arguments:'{}'},
+      foldInkOnly:true, foldInk:text, foldStatus:'ok',
+    }))});
+    return {...row,assistantSegments:segments};
+  };
 }
 const rowCacheByIdentity = new WeakMap();
 const prefixMemoByIdentity = new WeakMap();

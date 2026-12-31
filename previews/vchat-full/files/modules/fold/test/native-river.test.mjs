@@ -172,6 +172,78 @@ test('desktop River reads edited and empty prompts on one pairing with replay af
   assert.ok(x.requests[2].body.messages.some(m=>m.content==='before-card-edit'));
   assert.ok(x.requests[3].body.messages.some(m=>m.content==='with-diary'));
 });
+test('desktop Ink survives model switch, prompt edit, API key change and host restart; edit still drops it',async t=>{
+  const x=await setup(t,1,{
+    answer(n){
+      if(n===1)return {role:'assistant',content:'',tool_calls:[{id:'inkc1',type:'function',function:{name:'vability',arguments:JSON.stringify({action:'get',ref:'desktop-native',ink:'mark_history'})}}]};
+      return {role:'assistant',content:'turn-'+n+'-done'};
+    }
+  });
+  const inkOnWire=body=>body.messages.filter(m=>m.name==='threadfold_ink');
+  const scope={itemId:agent,topicId};
+  const inkCards=rows=>rows.flatMap(r=>r.assistantSegments??[]).flatMap(s=>s.tool_calls??[]).map(c=>c.foldInk).filter(Boolean);
+  // Turn 1: tool marked ink -> sealed into history.inkPackets.
+  await x.send('calc 731');
+  assert.ok(inkCards(await x.window().host.readRows(scope)).some(text=>text.includes('四则运算')),'card shows sealed Ink on run 1');
+
+  // Switch model -> prompt sent to alternate model still carries run 1 Ink.
+  await x.switchModel('alternate/chat');
+  await x.send('after model switch');
+  assert.ok(inkOnWire(x.requests.at(-1).body).some(m=>m.content.includes('四则运算')),'Ink survives model switch');
+
+  // Edit system prompt -> prompt sent with new system still carries run 1 Ink.
+  await x.editCard('彻底改写的角色卡 {{agent:New}}');
+  await x.send('after prompt edit');
+  assert.ok(x.lookups.at(-1).body.template.includes('彻底改写'));
+  assert.ok(inkOnWire(x.requests.at(-1).body).some(m=>m.content.includes('四则运算')),'Ink survives prompt edit');
+
+  // Cold restart of host (re-reads encrypted history.json from disk).
+  await x.reopen();
+  await x.send('after host restart');
+  assert.ok(inkOnWire(x.requests.at(-1).body).some(m=>m.content.includes('四则运算')),'Ink survives cold restart');
+  assert.ok(inkCards(await x.window().host.readRows(scope)).some(text=>text.includes('四则运算')),'card foldInk survives model/prompt changes & restart');
+
+  // Editing turn 1 still drops its Ink by runId on the following turn.
+  const {host}=x.window();
+  const current=await host.readRows(scope);
+  const nextRows=current.map((r,i)=>i===0?{...r,content:'edited question'}:r);
+  await host.replaceRows(current,nextRows,scope);
+  await x.send('after editing turn 1');
+  assert.ok(!inkOnWire(x.requests.at(-1).body).some(m=>m.content.includes('四则运算')),'editing turn 1 drops its Ink');
+});
+
+test('desktop Ink survives endpoint & API key change even when replay.runs is reset',async t=>{
+  const x=await setup(t,1,{
+    answer(n){
+      if(n===1)return {role:'assistant',content:'',tool_calls:[{id:'inkc1',type:'function',function:{name:'vability',arguments:JSON.stringify({action:'get',ref:'desktop-native',ink:'mark_history'})}}]};
+      return {role:'assistant',content:'turn-'+n+'-done'};
+    }
+  });
+  await x.send('calc 863');
+  // Switch to a brand new loopback endpoint with a different API key: binding/keyStamp changes and selectReplay resets runs.
+  const altBodies=[];
+  const alt=createServer((req,res)=>{
+    let s='';
+    req.on('data',c=>{s+=c;});
+    req.on('end',()=>{
+      const body=JSON.parse(s);
+      res.setHeader('content-type','application/json');
+      if(req.url==='/v1/threadfold/context') return res.end(JSON.stringify({version:1,system:'alt',optional:''}));
+      altBodies.push(body);
+      res.end(JSON.stringify({id:'alt',object:'chat.completion',choices:[{index:0,finish_reason:'stop',message:{role:'assistant',content:'alt-reply'}}]}));
+    });
+  });
+  await new Promise(r=>alt.listen(0,'127.0.0.1',r));
+  t.after(()=>new Promise(r=>alt.close(r)));
+  const altOrigin=`http://127.0.0.1:${alt.address().port}`;
+  await writeFile(join(x.root,'settings.json'),JSON.stringify({vcpServerUrl:altOrigin,vcpApiKey:''}));
+  await createModelKeyStore(x.root,safe).saveForServerUrl(altOrigin,'model-key-ALT-888');
+  await forgetRiver(x.root,agent);
+  await x.reopen();
+  await x.send('after endpoint and key change');
+  assert.ok(altBodies.at(-1).messages.some(m=>m.name==='threadfold_ink'&&m.content.includes('四则运算')),'Ink survives endpoint & API key change');
+});
+
 test('explicit one-pair grant sends completed text only; invalid model and changed endpoint rejected',async t=>{
   const {send,lookups,root,origin}=await setup(t,1);
   await send('第一轮');await send('第二轮');await send('第三轮');
@@ -240,6 +312,7 @@ test('Pi changes declarations on load; stable native pairs then one transient To
   const names=i=>requests[i].body.tools.map(t=>t.function.name);
   assert.ok(names(0).includes('vability')&&!names(0).includes('forge_query'));
   assert.ok(names(1).includes('forge_query'));
+  for(const {body} of requests) assert.doesNotMatch(JSON.stringify(body.tools),/"description":"[^"]/);
   const m=requests[2].body.messages;
   assert.deepEqual(m.slice(-4).map(x=>x.role),['tool','tool','tool','user']);
   assert.equal(m.at(-2).tool_call_id,'g1');assert.match(m.at(-1).content,/Todo 专属补充/);
@@ -466,8 +539,8 @@ test('desktop Pi: missing argument, failed lookup and recovery share one turn af
     async bind({root,origin}){await writeFile(profileLinkFile(root),JSON.stringify({version:2,mode:'profile',port:Number(new URL(origin).port),key}));},
     answer(n){
       if(n===1)return forgeAnswer(1);
-      const step=[['forge_get_project',{}],['forge_get_project',{projectId:'gone'}],['forge_list_projects',{}]][n-2];
-      return step?{role:'assistant',content:n===2?'即使参数错误也保留正文。':'',tool_calls:[{id:'try'+n,type:'function',function:{name:step[0],arguments:JSON.stringify(step[1])}}]}:{role:'assistant',content:'工程列表为空'};
+      const step=[['GetProject',{}],['GetProject',{projectId:'gone'}],['ListProjects',{}]][n-2];
+      return step?{role:'assistant',content:n===2?'即使参数错误也保留正文。':'',tool_calls:[{id:'try'+n,type:'function',function:{name:'project_forge',arguments:JSON.stringify({command:step[0],...step[1]})}}]}:{role:'assistant',content:'工程列表为空'};
     },
     handle(req,res,body){
       if(req.url!=='/call')return false;
@@ -479,20 +552,23 @@ test('desktop Pi: missing argument, failed lookup and recovery share one turn af
   await x.switchModel('alternate/chat');
   const rows=await x.send('测试工程');
   assert.equal(rows.at(-1).content,'工程列表为空');
-  assert.deepEqual(calls,['forge_get_project','forge_list_projects']);
+  assert.deepEqual(calls,['forge_get_project','forge_get_project','forge_list_projects']);
   assert.equal(x.requests.length,5);assert.ok(x.requests.every(r=>r.body.model==='alternate/chat'));
   const results=x.requests.at(-1).body.messages.filter(m=>m.role==='tool');
   assert.deepEqual(results.map(m=>m.tool_call_id),['v1','try2','try3','try4']);
-  assert.match(results[1].content,/projectId/);assert.match(results[2].content,/forge_list_projects/);
+  assert.match(results[1].content,/missing project|projectId/);assert.match(results[2].content,/forge_list_projects/);
   await x.reopen();const saved=await x.window().host.inspectRows({itemId:agent,topicId});
   assert.deepEqual(saved.at(-1).assistantSegments.flatMap(s=>s.tool_calls??[]).map(c=>c.foldStatus),['ok','failed','failed','ok']);
   assert.equal(saved.at(-1).assistantSegments.filter(s=>s.content==='即使参数错误也保留正文。').length,1);
 });
 
-test('profile Forge link: auto-loaded on any topic/model/template without vability load or approval gate',async t=>{
+test('profile Forge link: vability loads a single open reader and preserves command cards across reopen',async t=>{
   const {profileLinkFile,sign}=await import('../native/forge-contract.mjs');
   const key='f'.repeat(64),calls=[];
   const prose='先说一句再查工作区。\n'+ '0 < n && n > 1 🐋'.repeat(90)+'正文末尾';
+  const edit={projectId:'p',reason:'test',files:[{path:'a.js',edits:[{target:'erase',replace:''},{op:'insert',after:0,content:'// line\n'}]}]};
+  const query={projectId:'p',commit:false,code:'const p="threadfold-v2/";\n'+'/*完整*/'.repeat(160)+'\nreturn q.files(p+"**");',reason:'UI 入口'};
+  const bash={projectId:'p',script:'echo first\necho last',observe:'',query:' ',probe:'',experiment:''};
   const {send,requests,root,reopen,window}=await setup(t,0,{
     async bind({root:r,origin}){
       await writeFile(profileLinkFile(r),JSON.stringify({version:2,mode:'profile',port:Number(new URL(origin).port),key}));
@@ -500,8 +576,11 @@ test('profile Forge link: auto-loaded on any topic/model/template without vabili
     answer(n){
       if(n===1)return forgeAnswer(1);
       if(n===2)return {role:'assistant',content:prose,tool_calls:[
-        {id:'ws1',index:1,type:'function',function:{name:'forge_list_workspaces',arguments:'{}'}},
-        {id:'ps2',index:2,type:'function',function:{name:'forge_list_projects',arguments:JSON.stringify({workspace:'',workspaceAlias:'',query:'',status:'',search:'',limit:20})}},
+        {id:'ws1',index:1,type:'function',function:{name:'project_forge',arguments:JSON.stringify({command:'ListWorkspaces'})}},
+        {id:'q3',index:2,type:'function',function:{name:'project_forge',arguments:JSON.stringify({command:'Query',...query})}},
+        {id:'b4',index:3,type:'function',function:{name:'project_forge',arguments:JSON.stringify({command:'Bash',...bash})}},
+        {id:'ps2',index:4,type:'function',function:{name:'project_forge',arguments:JSON.stringify({command:'ListProjects',workspace:'',workspaceAlias:'',query:'',status:'',search:'',limit:20})}},
+        {id:'ed5',index:5,type:'function',function:{name:'project_forge',arguments:JSON.stringify({command:'EditCode',...edit})}},
       ]};
       return {role:'assistant',content:'工作区已查'};
     },
@@ -515,21 +594,39 @@ test('profile Forge link: auto-loaded on any topic/model/template without vabili
   const rows=await send('列出工作区');
   assert.equal(rows.at(-1).content,'工作区已查');
   assert.equal(requests.length,3);
-  assert.deepEqual(requests.at(-1).body.messages.filter(m=>m.role==='tool').map(m=>m.tool_call_id),['v1','ws1','ps2']);
+  assert.deepEqual(requests.at(-1).body.messages.filter(m=>m.role==='tool').map(m=>m.tool_call_id),['v1','ws1','q3','b4','ps2','ed5']);
   await reopen();
   const saved=await window().host.inspectRows({itemId:agent,topicId});
-  assert.deepEqual(saved.at(-1).assistantSegments.flatMap(s=>s.tool_calls??[]).map(c=>c.function.name),['vability','forge_list_workspaces','forge_list_projects']);
+  assert.deepEqual(saved.at(-1).assistantSegments.flatMap(s=>s.tool_calls??[]).map(c=>c.function.name),['vability','forge_list_workspaces','forge_query','forge_bash','forge_list_projects','forge_edit_code']);
+  for(const view of [rows,saved]) {
+    const all=view.at(-1).assistantSegments.flatMap(s=>s.tool_calls??[]);
+    for(const [id,expected] of [['q3',query],['b4',bash]]) {
+      const c=all.find(x=>x.id===id);
+      assert.equal(c.foldReceipt,null);
+      assert.deepEqual(JSON.parse(c.function.arguments),expected);
+    }
+  }
+  assert.deepEqual(calls.find(c=>c.name==='forge_bash').args,{projectId:'p',script:bash.script});
   const firstTools=requests[0].body.tools.map(x=>x.function.name);
   assert.deepEqual(firstTools,['vability']);
   const loadReceipt=JSON.parse(requests[1].body.messages.find(m=>m.role==='tool'&&m.tool_call_id==='v1').content);
   assert.equal(loadReceipt.loaded,true);
-  assert.match(loadReceipt.manual,/forge_query/);
+  assert.match(loadReceipt.manual,/project_forge/);
   assert.match(loadReceipt.manual,/q\.stageEdit/);
   assert.match(loadReceipt.manual,/cap_d_\*/);
   assert.match(loadReceipt.manual,/FAKE_GREEN/);
-  const secondTools=requests[1].body.tools.map(x=>x.function.name);
-  assert.ok(secondTools.includes('forge_list_workspaces')&&secondTools.includes('forge_create_file')&&secondTools.includes('forge_resolve_edit')&&secondTools.includes('forge_federated_impact'));
-  assert.deepEqual(calls.map(c=>[c.name,c.agent]),[['forge_list_workspaces',agent],['forge_list_projects',agent]]);
+  const secondTools=requests[1].body.tools.map(x=>x.function);
+  assert.deepEqual(secondTools.map(t=>t.name).sort(),['project_forge','vability']);
+  const wire=secondTools.find(t=>t.name==='project_forge');
+  assert.equal(wire.parameters.additionalProperties,true);
+  assert.deepEqual(wire.parameters.required,['command']);
+  assert.ok(Buffer.byteLength(JSON.stringify(wire))<1024);
+  assert.deepEqual(calls.map(c=>[c.name,c.agent]),[['forge_list_workspaces',agent],['forge_query',agent],['forge_bash',agent],['forge_list_projects',agent],['forge_edit_code',agent]]);
+  assert.deepEqual(calls[1].args,query);
+  assert.deepEqual(calls[4].args,edit);
+  const replay=requests[2].body.messages.flatMap(m=>m.tool_calls??[]).find(c=>c.id==='ed5');
+  assert.equal(replay.function.name,'project_forge');
+  assert.deepEqual(JSON.parse(replay.function.arguments),{command:'EditCode',...edit});
   // Changing system prompt, topic, agent and model does not break profile-wide Forge access.
   const {loadForge}=await import('../native/forge-client.mjs');
   const reopened=await loadForge(root,{ownerId:'OtherAgent',topicId:'brand_new_topic'},{baseUrl:'http://127.0.0.1:9999/v1',model:'other-model',system:'changed-prompt'});
@@ -545,4 +642,87 @@ test('profile Forge link: auto-loaded on any topic/model/template without vabili
   assert.ok(previous.content.endsWith(prose+'\n\n工作区已查'));
   assert.equal(previous.content.split(prose).length,2);
   assert.ok(!history.some(m=>m.role==='tool'||m.tool_calls||JSON.stringify(m).includes('ListWorkspaces returned')));
+});
+
+test('diary: three granted FCs survive load/unload, share cursors and disappear on revocation',async t=>{
+  const required=(...keys)=>keys.map(k=>[k,'string',true,k+' hint']);
+  const fields={diary_create:required('maid','Date','Content'),diary_update:required('folder','target','replace'),
+    diary_recall:required('query','folder'),diary_archive:required('urls')};
+  const update={folder:'作者',target:'private-diary-body',replace:'new private-diary-body'};
+  const recall={folder:'作者',query:'private-recall-query'};
+  let granted=true;
+  const calls=[],auth=[];
+  const entry={maid:'作者',Date:'2026-12-24',Content:'private-diary-body'};
+  const f=await setup(t,0,{
+    handle(req,res,b){
+      if(!req.url.startsWith('/v1/threadfold/context'))return false;
+      auth.push(req.headers.authorization);
+      if(req.url.endsWith('/diary')){
+        calls.push(b);
+        res.end(JSON.stringify(b.name==='diary_archive'?{status:'partial',text:'one path failed'}:{status:'success',text:b.name==='diary_create'?'长🐋'.repeat(11000)+'last-page':'confirmed'}));
+      }else res.end(JSON.stringify({version:1,system:'角色',optional:'',...(granted && req.headers['x-threadfold-diary']==='1'?{diary:fields}:{})}));
+      return true;
+    },
+    answer(n,b){
+      const cursor=/cursor=([a-f0-9-]+)/.exec(b.messages.at(-3)?.content)?.[1];
+      const step=[null,['diary_create',entry],['vability',{action:'load',ref:'diary'}],['diary',{command:'more',cursor}],
+        ['diary',{command:'archive',urls:'作者/a.txt'}],['vability',{action:'unload',ref:'diary'}],['diary_update',update],['diary_recall',recall]][n];
+      return step?{role:'assistant',content:'',tool_calls:[{id:'diary'+n,type:'function',function:{name:step[0],arguments:JSON.stringify(step[1])}}]}:{role:'assistant',content:'完成'};
+    }
+  });
+  const rows=await f.send('测试日记');
+  const wire=f.requests.map(x=>x.body);
+  assert.equal(wire.length,8);
+  const base=['diary_create','diary_recall','diary_update','vability'];
+  for(const [i,{tools}] of wire.entries()) {
+    assert.deepEqual(tools.map(t=>t.function.name).sort(),i>=2 && i<5?['diary',...base]:base);
+    for(const {function:fn} of tools) {
+      if(!fields[fn.name]) { assert.ok(!fn.description);continue; }
+      assert.ok(fn.description);
+      assert.deepEqual(fn.parameters.required,fields[fn.name].map(([k])=>k));
+      for(const [k,,,hint] of fields[fn.name]) assert.equal(fn.parameters.properties[k].description,hint);
+    }
+  }
+  assert.match(wire[1].messages.at(-1).content,/vability load diary/);
+  const manual=JSON.parse(wire[2].messages.at(-1).content).manual;
+  assert.match(manual,/archive\(urls:string\)/);
+  assert.match(manual,/more\(cursor:string\)/);
+  assert.doesNotMatch(manual,/LightMemoAssoc|assoc_recall|tagmemo_ab|discover|(?:create|update|recall)\(/);
+  assert.deepEqual(wire[2].tools.find(t=>t.function.name==='diary').function.parameters.properties.command.enum,['archive','more']);
+  assert.match(wire[3].messages.at(-1).content,/last-page/);
+  assert.match(wire[4].messages.at(-1).content,/partial.*one path failed/s);
+  assert.deepEqual(calls,[{version:1,name:'diary_create',args:entry},{version:1,name:'diary_archive',args:{urls:'作者/a.txt'}},
+    {version:1,name:'diary_update',args:update},{version:1,name:'diary_recall',args:recall}]);
+  assert.equal(new Set(auth).size,1);assert.equal(auth.length,5);
+  assert.ok(!JSON.stringify(wire).includes(auth[0].slice(7)));
+  assert.doesNotMatch(JSON.stringify(rows),/private-diary-body|last-page/);
+  assert.match(JSON.stringify(rows),/diary_create/);
+  granted=false;
+  await f.reopen();await f.send('第二轮');
+  assert.deepEqual(f.requests.at(-1).body.tools.map(x=>x.function.name),['vability']);
+  assert.doesNotMatch(JSON.stringify(f.requests.at(-1).body.messages),/private-diary-body|private-recall-query|last-page/);
+});
+
+test('desktop packs: descriptions live in manuals; preserve user fields and non-desktop schemas',async()=>{
+  const {bindAbilities}=await import('../runtime/run-tools.mjs');
+  const parameters={type:'object',properties:{description:{type:'array',items:{type:'string',description:'item hint'}}}};
+  const packs=[{id:'example',version:'1',manual:'guide',readers:[{name:'example',description:'example hint',parameters,read:async()=>''}]}];
+  const p=bindAbilities(packs,{desktop:true}).get('example');
+  assert.match(p.manual,/example.description: item hint/);
+  assert.equal(p.tools[0].description,'');
+  assert.deepEqual(p.tools[0].parameters.properties.description.items,{type:'string'});
+  assert.equal(parameters.properties.description.items.description,'item hint');
+  assert.equal(bindAbilities(packs,{}).get('example').tools[0].description,'example hint');
+});
+
+test('diary: legacy catalog is narrowed; bad commands, nested params and reused cursors fail locally',async()=>{
+  const {diaryPack}=await import('../native/diary.mjs');
+  const fields=[['query','string',true,'query']];
+  const pack=diaryPack({diary_recall:fields,diary_assoc_recall:fields,diary_tagmemo_ab:fields,diary_discover:fields},'invalid','not-a-real-token');
+  assert.deepEqual(pack.readers.map(r=>r.name),['diary','diary_recall']);
+  await assert.rejects(pack.readers[0].read({command:'recall',query:'fixture'}),/未知日记命令/);
+  assert.doesNotMatch(pack.manual,/assoc_recall|tagmemo_ab|discover/);
+  for(const command of ['assoc_recall','tagmemo_ab','discover','__proto__']) await assert.rejects(pack.readers[0].read({command,query:'fixture'}),/未知日记命令/);
+  await assert.rejects(pack.readers[1].read({params:{query:'fixture'}}),/query/);
+  await assert.rejects(pack.readers[0].read({command:'more',cursor:'old'}),/已过期/);
 });

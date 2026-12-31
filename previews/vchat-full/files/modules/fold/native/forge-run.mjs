@@ -1,45 +1,64 @@
-import {tools,profileTools,manual,profileManual} from './forge-contract.mjs';
+import {validateToolArguments} from '@earendil-works/pi-ai';
+import {tools,profileTools,manual,profileManual,cleanProfileArgs,profileEntry,profileName,profileReader} from './forge-contract.mjs';
 import {wireEstimate} from '../runtime/context.mjs';
 
 const readOnlyActions=new Set(['ListWorkspaces','ListProjects','SearchProjects','ListMounts','Outline','FindSymbol','References','Trace','FederatedImpact','SearchHistory','GetNodeDiff']);
-const isReadOnlyCall=(name,args)=>['forge_list_workspaces','forge_list_projects','forge_search_projects','forge_get_project','forge_read_code','forge_trace','forge_federated_impact'].includes(name)||
+const isReadOnlyCall=(name,args)=>['forge_list_workspaces','forge_list_projects','forge_search_projects','forge_list_mounts','forge_get_project','forge_read_code','forge_outline','forge_find_symbol','forge_references','forge_trace','forge_federated_impact','forge_search_history','forge_get_node_diff'].includes(name)||
   (name==='forge_query'&&args?.commit!==true)||
   (name==='forge_action'&&readOnlyActions.has(args?.command));
 
 // Private to one foreground Run. Never infer transitions from model or tool text.
 export function openForgeRun(client,profile,runId,signal,todo){
   const profileMode=client.mode==='profile';
-  const activeTools=profileMode?profileTools:tools;
+  const activeTools=profileMode?{[profileEntry]:profileReader}:tools;
   const pending=new Map(),seen=new Set(),leaves=[],proofs=new Map();
-  const readers=Object.entries(activeTools).map(([name,{description,parameters}])=>({
-    name,description,parameters,effect:'forge',
+  const readers=Object.entries(activeTools).map(([reader,{description,parameters}])=>({
+    name:reader,description,parameters,effect:'forge',
     async read(args,bound,callId){
+      let name=reader, input=args;
+      if(profileMode){
+        const {command,...fields}=args;
+        name=profileName(command);
+        const invalid=text=>({isError:true,content:[{type:'text',text}],details:{unresolved:false}});
+        if(!name)return invalid('Unknown project_forge command. Use the exact command from the project manual.');
+        if(Object.hasOwn(fields,'params'))return invalid('Pass command fields at the top level, not inside params.');
+        if(command==='Query'&&Object.hasOwn(fields,'commit')&&typeof fields.commit!=='boolean')return invalid('Query.commit must be a JSON boolean.');
+        // Preserve the old per-command Pi checks locally, never send the schema catalog.
+        try {
+          input=validateToolArguments(profileTools[name],{name:command,arguments:cleanProfileArgs(command,fields)});
+        } catch(error) {
+          const message=String(error.message).split('\n\nReceived arguments:')[0];
+          return invalid(message.slice(0,1200));
+        }
+      }
       let result;
-      try { result=await client.call({runId,callId,name,args},bound); }
+      try {
+        result=await client.call({runId,callId,name,args:input},bound);
+      }
       catch {
         bound.throwIfAborted();
-        result=isReadOnlyCall(name,args)
+        result=isReadOnlyCall(name,input)
           ? {state:'failed',text:name==='forge_get_project'&&profileMode
-            ? '工程查询未返回有效结果。请先用 forge_list_projects 获取实际 projectId；列表为空时告知用户，不要猜 ID。'
+            ? '工程查询未返回有效结果。请先用 ListProjects 获取实际 projectId；列表为空时告知用户，不要猜 ID。'
             : `${name} 查询未返回有效结果。请检查参数（例如 SearchProjects 需要 workspace、ListMounts 需要 projectId）后重试。`}
           : {state:'unknown',text:'工程服务未返回可确认的回执，请核对执行状态。'};
       }
       bound.throwIfAborted();
       const pid=result.proof?.projectId??args?.projectId??client.projectId??'';
-      if(result.entered&&todo&&!seen.has(`${pid}:${result.entered.seq}`))pending.set(callId,{key:`${pid}:${result.entered.seq}`,event:{seq:result.entered.seq,title:result.entered.title}});
+      if(name==='forge_update_todos'&&result.entered&&todo&&!seen.has(`${pid}:${result.entered.seq}`))pending.set(callId,{key:`${pid}:${result.entered.seq}`,event:{seq:result.entered.seq,title:result.entered.title}});
       proofs.set(callId,{...result.proof,state:result.state});
       if(result.state==='returned')return result.text;
       return {isError:true,content:[{type:'text',text:result.text}],details:{unresolved:!profileMode&&(result.state==='unknown'||result.state==='denied')}};
     },
   }));
   return {
-    pack:{id:'project',manual:profileMode?profileManual:manual,version:profileMode?'2':'1',loaded:false,readers},
+    pack:{id:'project',manual:profileMode?profileManual:manual,version:profileMode?'3':'1',loaded:false,readers},
     async afterBatch(results){
       if(!pending.size)return;
       const events=[];
       for(const row of results){
         const entry=pending.get(row.toolCallId);
-        if(entry&&row.toolName==='forge_update_todos'&&!seen.has(entry.key)){
+        if(entry&&row.toolName===(profileMode?profileEntry:'forge_update_todos')&&!seen.has(entry.key)){
           seen.add(entry.key);events.push(entry.event);
         }
       }

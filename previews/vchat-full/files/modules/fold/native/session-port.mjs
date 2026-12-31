@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto';
 
 import {readPrefix} from './transfer.mjs';
 import {isDeepStrictEqual} from 'node:util';
-import { createView, toRows } from './project-view.mjs';
+import { createView, toRows, inkForDisplay } from './project-view.mjs';
 import { planEdit } from './edits.mjs';
 
 const reject = code => ({ success: false, code, error: code });
@@ -75,6 +75,21 @@ export async function openPilotPort(root, loopbackPort, { historyFactory = openH
     };
     if (revoked) profile?.revoke();
     else if (profile) activate(profile,restored);
+    // On cold open there is no active run. Resolve the same desktop scope without
+    // sending a request, granting replay or altering the selected preset.
+    let coldInk;
+    if (!revoked && selection && history.inkPackets?.()?.length) {
+      let profile;
+      try {
+        ({profile} = await selection.resolve());
+        if (profile.desktop) coldInk = profile.evidence?.ink;
+      } catch { /* Offline/locked: the transcript remains readable without Ink. */ }
+      finally { profile?.revoke(); }
+    }
+    function displayInk() {
+      const policy = !closing && !revoked && (current ? model.bindRun().ink : coldInk);
+      return inkForDisplay(policy && history.inkPackets?.(), policy);
+    }
     async function registerFile(record) {
       if (!selection || closing || revoked) return false;
       try {return await selection.register(record);}
@@ -100,10 +115,12 @@ export async function openPilotPort(root, loopbackPort, { historyFactory = openH
         if (runs===null || closing || revoked) return false;
         model.revoke();
         current=undefined;
+        coldInk=undefined;
         activate(next.profile,runs,next.prompt,next.packs);
         selection.media.retain(next.binding);
         current=next.preset;
         toolStamp=next.toolStamp;
+        session.refreshIdlePressure?.();
         next=null;
         return true;
       } finally { next?.profile.revoke(); }
@@ -181,7 +198,7 @@ export async function openPilotPort(root, loopbackPort, { historyFactory = openH
         for(const list of [expected,next]) if(!Array.isArray(list)||!isDeepStrictEqual(list.slice(0,prefix.length),prefix)) throw Object.assign(Error('IMPORTED_READ_ONLY'),{code:'IMPORTED_READ_ONLY'});
         expected=expected.slice(prefix.length);next=next.slice(prefix.length);
       }
-      const turns = planEdit(snapshot.turns, identity, expected, next, topic);
+      const turns = planEdit(snapshot.turns, identity, expected, next, topic, displayInk());
       if (turns) await session.revise(snapshot.revision, turns);
       return { success:true, revision:session.snapshot().revision };
     }
@@ -196,7 +213,15 @@ export async function openPilotPort(root, loopbackPort, { historyFactory = openH
         return admit(parsed);
       }
       if(name==='fold-compact'){
-        if(revoked||Object.keys(body).length!==4||!view.isCurrent(body.cursor)||!isId(body.runId)||!Number.isSafeInteger(body.hop))return reject('STALE_VIEW');
+        if(revoked||Object.keys(body).length!==4||!view.isCurrent(body.cursor))return reject('STALE_VIEW');
+        if(body.runId===null&&Number.isSafeInteger(body.hop)&&body.hop>=0){
+          if(session.activeRunId)return reject('BUSY');
+          if(session.pressure?.mode!=='idle'||session.pressure.hop!==body.hop)return reject('STALE_VIEW');
+          if(!await prepare(true)||closing||revoked)return reject('FORBIDDEN');
+          const res=await session.compactIdle?.(true);
+          return res?.ok?{success:true}:reject(res?.reason??'NOT_AVAILABLE');
+        }
+        if(!isId(body.runId)||!Number.isSafeInteger(body.hop))return reject('STALE_VIEW');
         return session.compact(body.runId,body.hop)?{success:true}:reject('NOT_AVAILABLE');
       }
       if (name==='fold-retry-save') {
@@ -283,6 +308,8 @@ export async function openPilotPort(root, loopbackPort, { historyFactory = openH
     function revokeContinuity() {
       if (closed || closing || restored === null) return Promise.reject(Error('FORBIDDEN'));
       revoked = true;
+      coldInk=undefined;
+      session.abortIdleCompact?.();
       model.revoke();
       return serialize(async()=>{
         await history.revokeReplay();
@@ -322,14 +349,21 @@ export async function openPilotPort(root, loopbackPort, { historyFactory = openH
     return { command, deliver:body=>command('submit',body,true), registerFile:record=>serialize(()=>registerFile(record)), drain, classify, revokeContinuity, attachFinish, activityChanged:()=>view.dirty(), replaceRows: (...args) => serialize(()=>replaceRows(...args)), subscribe: view.subscribe,
       async pull(key,ack) {
         const frame=await view.pull(key,ack);
-        if(frame&&!closing)frame.foldPressure=revoked?null:session.pressure??null;
+        if (frame?.changes.some(c => c.upsert?.finishReason === 'completed')) {
+          const forDisplay = displayInk();
+          for (const change of frame.changes) if (change.upsert) change.upsert = forDisplay(change.upsert);
+        }
+        if(frame&&!closing){
+          if(!revoked&&!session.activeRunId&&!session.pressure)session.refreshIdlePressure?.();
+          frame.foldPressure=revoked?null:session.pressure??null;
+        }
         const ticket=selection?.review?.ticket;
         if (frame && ticket && !closing && !revoked && ticket.runId===session.activeRunId) frame.foldReview=structuredClone(ticket);
         return frame;
       },
       get unsaved() { return session.snapshot(history.revision).live?.phase==='unsaved'; },
     get busy() { const b=session.mailbox(); return !!session.activeRunId || !!(b.queue.length || b.returned.length); },
-      readRows: () => visible((session.peekSnapshot ?? session.snapshot)().turns),
+      readRows: () => [...structuredClone(prefix), ...toRows((session.peekSnapshot ?? session.snapshot)().turns,identity,topic).map(displayInk())],
       retrySave: runId => session.retry(runId),
       get sampleReads() { return sample?.count() ?? 0; },
       get reclaimable() { return !closing && !stalled && !revoked && !selection?.media.pendingImports && !selection?.review?.ticket; },

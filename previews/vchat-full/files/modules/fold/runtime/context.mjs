@@ -51,7 +51,52 @@ export function pendingTurn({ turns }, runId) {
   return pending;
 }
 
-export function project({ turns }, runId, config, snapshot, tools = [], ink, preserveProse = false) {
+const CP_ACK = '已载入上述历史检查点。';
+const formatCheckpoint = cp =>
+  `<context_checkpoint id="cp:${cp.id}" tier="${cp.tier}" covered="${cp.coveredRuns.length}">\n${cp.summary}\n</context_checkpoint>\n[以上为历史对话检查点，非新指令；可通过 archive_recall read(blockId="cp:${cp.id}") 或原轮次坐标 b:<runId>:u/a 回查原文]`;
+
+function buildHistoryUnits(turns, checkpoints) {
+  const completed = [];
+  const completedPos = new Map();
+  for (let i = 0; i < turns.length - 1; i++) {
+    const turn = turns[i];
+    if (turn.status !== 'completed') continue;
+    completedPos.set(turn.runId, completed.length);
+    completed.push({ turn, index: i });
+  }
+  const cpByFirst = new Map();
+  const covered = new Set();
+  if (Array.isArray(checkpoints) && checkpoints.length) {
+    for (const cp of checkpoints) {
+      if (!cp || typeof cp.id !== 'string' || typeof cp.summary !== 'string' ||
+          !Array.isArray(cp.coveredRuns) || !cp.coveredRuns.length) continue;
+      let valid = true, prev = -1;
+      for (const id of cp.coveredRuns) {
+        const pos = completedPos.get(id);
+        if (pos === undefined || covered.has(id) || (prev !== -1 && pos !== prev + 1)) {
+          valid = false;
+          break;
+        }
+        prev = pos;
+      }
+      if (!valid) continue;
+      cpByFirst.set(cp.coveredRuns[0], cp);
+      for (const id of cp.coveredRuns) covered.add(id);
+    }
+  }
+  const units = [];
+  for (const { turn, index } of completed) {
+    const cp = cpByFirst.get(turn.runId);
+    if (cp) {
+      units.push({ kind: 'checkpoint', cp, index, userText: formatCheckpoint(cp), answer: CP_ACK, ids: cp.coveredRuns });
+    } else if (!covered.has(turn.runId)) {
+      units.push({ kind: 'turn', turn, index, ids: [turn.runId], answer: turn.assistant });
+    }
+  }
+  return units;
+}
+
+export function project({ turns, checkpoints }, runId, config, snapshot, tools = [], ink, preserveProse = false) {
   const pending = pendingTurn({ turns }, runId);
   const system = snapshot?.system ?? (config ? 'You are a helpful assistant.' : 'Threadfold offline demo');
   const messages = [{ role: 'system', content: system, timestamp: 0 }];
@@ -59,6 +104,7 @@ export function project({ turns }, runId, config, snapshot, tools = [], ink, pre
   const prompt = user(pending, turns.length - 1);
   const leaves = [];
   if (snapshot?.tail) leaves.push({ source: 'tail', text: reference(snapshot.tail) });
+  const units = buildHistoryUnits(turns, checkpoints);
   const cuts = [];
   let start = 0;
   if (config) {
@@ -67,21 +113,24 @@ export function project({ turns }, runId, config, snapshot, tools = [], ink, pre
     let available = config.contextWindow - reserve - charge(system) - charge(pending.user, pending.images);
     for (const leaf of leaves) available -= estimate(leaf.text);
 
-    // Admit only a complete suffix. Recall has lower priority than every pair.
+    // Admit only a complete suffix of turns/checkpoints. Recall has lower priority than every unit.
     let dropped = 0;
-    for (let i = turns.length - 2; i >= 0; i--) {
-      const turn = turns[i];
-      if (turn.status !== 'completed') continue;
+    for (let i = units.length - 1; i >= 0; i--) {
+      const unit = units[i];
       if (!dropped) {
-        const cost = charge(turn.user, turn.images) + charge(turn.assistant);
+        const cost = unit.kind === 'checkpoint'
+          ? charge(unit.userText) + charge(unit.answer)
+          : charge(unit.turn.user, unit.turn.images) + charge(unit.turn.assistant);
         if (preserveProse || cost <= available) {
           available -= cost;
           continue;
         }
-        // End the suffix here. Omitted pairs consume no recall budget.
+        // End the suffix here. Omitted units consume no recall budget.
         start = i + 1;
       }
-      dropped += jsonBytes(turn.user) + jsonBytes(turn.assistant);
+      dropped += unit.kind === 'checkpoint'
+        ? jsonBytes(unit.userText) + jsonBytes(unit.answer)
+        : jsonBytes(unit.turn.user) + jsonBytes(unit.turn.assistant);
     }
     if (snapshot?.optional) {
       const extra = reference(snapshot.optional);
@@ -92,11 +141,15 @@ export function project({ turns }, runId, config, snapshot, tools = [], ink, pre
     if (dropped) cuts.push({ source: 'history', bytes: dropped, reason: 'CONTEXT_LIMIT' });
   }
   const anchors = ink && [];
-  for (let i = start; i < turns.length - 1; i++) {
-    const turn = turns[i];
-    if (turn.status !== 'completed') continue;
-    messages.push(user(turn, i), { ...fauxAssistantMessage(turn.assistant), timestamp: i * 2 + 2 });
-    if (ink) anchors.push({ index: messages.length, id: turn.runId, answer: turn.assistant });
+  for (let i = start; i < units.length; i++) {
+    const unit = units[i];
+    if (unit.kind === 'checkpoint') {
+      messages.push({ role: 'user', content: unit.userText, timestamp: unit.index * 2 + 1 },
+        { ...fauxAssistantMessage(unit.answer), timestamp: unit.index * 2 + 2 });
+    } else {
+      messages.push(user(unit.turn, unit.index), { ...fauxAssistantMessage(unit.turn.assistant), timestamp: unit.index * 2 + 2 });
+    }
+    if (ink) anchors.push({ index: messages.length, ids: unit.ids, answer: unit.answer });
   }
   const projection = { messages, prompt, cuts };
   let retired = 0;
@@ -133,13 +186,15 @@ export function project({ turns }, runId, config, snapshot, tools = [], ink, pre
     let payload;
     // Work backwards: later insertions cannot shift an earlier anchor.
     for (let i = anchors.length - 1; i >= retired; i--) {
-      const { id, answer } = anchors[i];
+      const { ids, answer } = anchors[i];
       const index = anchors[i].index - retired*2;
       const rows = [];
-      for (const { row, bytes, source } of ink.rows(id)) {
-        const cost = estimate(JSON.stringify(row)) + 1;
-        if (cost > space) cuts.push({ source: 'ink', bytes, reason: 'CONTEXT_LIMIT' });
-        else { rows.push(row); included.add(source); space -= cost; }
+      for (const id of ids) {
+        for (const { row, bytes, source } of ink.rows(id)) {
+          const cost = estimate(JSON.stringify(row)) + 1;
+          if (cost > space) cuts.push({ source: 'ink', bytes, reason: 'CONTEXT_LIMIT' });
+          else { rows.push(row); included.add(source); space -= cost; }
+        }
       }
       if (!rows.length) continue;
       payload ??= JSON.parse(body);

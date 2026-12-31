@@ -1,8 +1,9 @@
 import { lightMemo } from './lightmemo.mjs';
 import { modelConfigs } from './model-catalog.mjs';
 import { isDeepStrictEqual } from 'node:util';
-import { validateReasoningEffort } from '../runtime/model-profile.mjs';
+import { validateReasoningEffort, profileRevocation } from '../runtime/model-profile.mjs';
 import { createResponder, respond } from '../runtime/agent.mjs';
+import { createSemanticSummarizer, planTurnCompaction } from '../runtime/compact-summary.mjs';
 
 export function createTopicModel(publish, optionalPacks = []) {
   const grants = new Map();
@@ -187,11 +188,17 @@ export function createTopicModel(publish, optionalPacks = []) {
     // The pending question is a one-run input, not permission to replay it.
     const row = grant.current = { id: input.runId, requests: 0, reads: 0 };
     const signal = AbortSignal.any([input.signal, revoked]);
+    const allowedTurns = input.history.turns.filter(turn => !turn.userRemoved &&
+      (turn.runId === input.runId ? turn.status === 'pending' : !turn.background && grant.runs.has(turn.runId)));
+    const completedIds = new Set(allowedTurns.filter(t => t.status === 'completed').map(t => t.runId));
+    const checkpoints = Array.isArray(input.history.checkpoints)
+      ? input.history.checkpoints.filter(cp => cp?.coveredRuns?.length && cp.coveredRuns.every(id => completedIds.has(id)))
+      : [];
     let answer;
     try {
       answer = await run({
-        ...input, signal, history: { turns: input.history.turns.filter(turn => !turn.userRemoved &&
-          (turn.runId === input.runId ? turn.status === 'pending' : !turn.background && grant.runs.has(turn.runId))) },
+        ...input, signal, history: { turns: allowedTurns, checkpoints },
+        onSystemTokens: n => { if (active === grant && grant.current === row && Number.isFinite(n) && n >= 0) grant.systemTokens = n; },
         delta(chunk, mode) { if (!signal.aborted) input.delta(chunk, mode); },
       });
     } finally {
@@ -220,13 +227,41 @@ export function createTopicModel(publish, optionalPacks = []) {
     return text.trim().split(/[\r\n]/, 1)[0];
   }
 
+  async function compactTurns({ history, manual = false, systemTokens, signal }) {
+    const grant = active;
+    if (!grant?.online || grant.profile.desktop !== true) return { ok: false, reason: 'UNAVAILABLE' };
+    const allowedTurns = (history?.turns ?? []).filter(t => !t.userRemoved && !t.background && t.status === 'completed' && grant.runs.has(t.runId));
+    const completedIds = new Set(allowedTurns.map(t => t.runId));
+    const checkpoints = (history?.checkpoints ?? []).filter(cp => cp?.coveredRuns?.length && cp.coveredRuns.every(id => completedIds.has(id)));
+    const plan = planTurnCompaction(allowedTurns, checkpoints, grant.profile.config.contextWindow, {
+      manual, systemTokens: systemTokens ?? grant.systemTokens ?? 0,
+    });
+    if (!plan) return { ok: false, reason: 'NOT_NEEDED' };
+    const merged = AbortSignal.any([signal, grant.controller.signal, profileRevocation(grant.profile)].filter(Boolean));
+    try {
+      merged.throwIfAborted();
+      if (grant.profile.checkSelection) await grant.profile.checkSelection();
+      merged.throwIfAborted();
+      const res = await createSemanticSummarizer(grant.profile).summarizeTurns(plan, merged);
+      if (active !== grant || merged.aborted) return { ok: false, reason: 'ABORTED' };
+      if (grant.profile.checkSelection) await grant.profile.checkSelection();
+      merged.throwIfAborted();
+      return res;
+    } catch {
+      return { ok: false, reason: merged.aborted ? 'ABORTED' : 'FAILED' };
+    }
+  }
+
   function providers() {
     return Array.from(grants, ([provider, grant]) => ({ provider, modelIds: [...grant.models.keys()],
       efforts: Array.from(grant.models.values(), item => item.reasoningEffort ?? null) }));
   }
 
-  return { bindRun, execute: input => bindRun().execute(input), suggestTitle, activate, select, revoke, revokeProvider,
-    state, configs, providers, sources, setSource, forget,
+  return { activate, select, revokeProvider, revoke, bindRun, suggestTitle, sources, setSource, forget, compactTurns,
+    get contextWindow() { return active?.online ? active.profile.config.contextWindow : null; },
+    get systemTokens() { return active?.online ? (active.systemTokens ?? 0) : 0; },
+    get canCompactTurns() { return !!active?.online && active.profile.desktop === true; },
+    get online() { return !!active?.online; },
     hasGrant: address => grants.has(address),
     retainReplay(ids) {
       for (const grant of grants.values()) {

@@ -4604,10 +4604,10 @@ index 672cea9..e119d48 100644
      return {
          text: state.message || '聊天核心未运行，正在重新启动',
 diff --git a/modules/renderer/composerContextPressure.js b/modules/renderer/composerContextPressure.js
-index e725688..2dce9a2 100644
+index e725688..ddc7d5e 100644
 --- a/modules/renderer/composerContextPressure.js
 +++ b/modules/renderer/composerContextPressure.js
-@@ -393,7 +393,33 @@ export function computeContextPressureSnapshot({
+@@ -393,7 +393,35 @@ export function computeContextPressureSnapshot({
      };
  }
  
@@ -4621,11 +4621,13 @@ index e725688..2dce9a2 100644
 +    const remindTokens = limit ? Math.floor(limit * REMIND_RATIO) : null;
 +    const autoCompactTokens = limit && compactionEnabled ? Math.floor(limit * AUTO_COMPACT_RATIO) : null;
 +    const level = p ? resolvePressureLevel({hasConversation:true,totalTokens,limit,remindTokens,autoCompactTokens,compactionEnabled}) : 'idle';
++    const isIdle = Boolean(p && !p.active && p.mode === 'idle');
 +    const reason = !p ? '等待本话题的模型请求；不会改写聊天记录'
-+        : !p.enabled ? '本轮未启用可逆归档，无法折叠工具回执'
-+        : !p.active ? '本轮已结束，没有待整理的工具批次'
-+        : p.manual === 'queued' ? '已申请，等待下次工具批次完成'
++        : !p.enabled ? (p.active ? '本轮未启用可逆归档，无法折叠工具回执' : '当前话题尚未绑定可压缩的跨轮模型')
++        : p.manual === 'queued' ? (p.active ? '已申请，等待下次工具批次完成' : '正在整理历史对话检查点')
 +        : pending ? '正在提交请求'
++        : isIdle && !p.canRequest ? '暂无可压缩的历史轮次（保留热尾对话）'
++        : !p.active && !isIdle ? '本轮已结束，没有待整理的工具批次'
 +        : !p.canRequest ? '暂无可折叠批次或已到续跳上限' : '';
 +    return {fold:true, itemType:item.type, itemId:item.id, topicId, hasConversation:true,
 +        totalTokens, limit, windowRatio, fillRatio:Math.min(1,windowRatio ?? 0), level,
@@ -4633,7 +4635,7 @@ index e725688..2dce9a2 100644
 +        source: !p ? 'fold_idle' : p.actual == null ? 'fold_estimate' : 'provider_usage',
 +        compactionEnabled, remindTokens, autoCompactTokens, isCompacting:p?.manual==='queued',
 +        isStreaming:Boolean(p?.active), canCompact:!reason, compactDisabledReason:reason,
-+        checkpointCount:p ? p.t1+p.t2 : 0, pressure:p, report:null};
++        checkpointCount:p ? p.t1+p.t2+(p.checkpoints ?? 0) : 0, pressure:p, report:null};
 +}
 +
  function buildButtonSummary(snapshot) {
@@ -4641,7 +4643,7 @@ index e725688..2dce9a2 100644
      if (!snapshot.hasConversation) {
          return '上下文压力：未选择对话（点击查看详情）';
      }
-@@ -519,6 +545,7 @@ export function mountComposerContextPressure({
+@@ -519,6 +547,7 @@ export function mountComposerContextPressure({
      getAttachments = () => [],
      isCompactionBusy = () => false,
      getCompactionBlockReason = () => '',
@@ -4649,32 +4651,38 @@ index e725688..2dce9a2 100644
      onCompact = null,
      watchConversationCurrent = null,
      followConversationSelection = null,
-@@ -641,6 +668,24 @@ export function mountComposerContextPressure({
+@@ -641,6 +670,30 @@ export function mountComposerContextPressure({
              popover.autoTick.hidden = true;
          }
  
-+        popover.fixedVal.previousElementSibling.textContent = snapshot.fold ? '已折叠工具批次' : '固定底噪';
-+        popover.historyVal.previousElementSibling.textContent = snapshot.fold ? '本轮 T1 / T2' : '有效历史';
++        const fp = snapshot.fold ? snapshot.pressure : null;
++        const showCrossTurn = Boolean(fp && (fp.mode === 'idle' || (fp.checkpoints ?? 0) > 0));
++        popover.fixedVal.previousElementSibling.textContent = snapshot.fold ? (showCrossTurn ? '已折批次 / 跨轮点' : '已折叠工具批次') : '固定底噪';
++        popover.historyVal.previousElementSibling.textContent = snapshot.fold ? (showCrossTurn ? 'C1 / C2 · T1 / T2' : '本轮 T1 / T2') : '有效历史';
 +        if (snapshot.fold) {
-+            const p = snapshot.pressure;
-+            const status = {applied:'上次申请已生效', skipped:'未找到可安全缩短的旧批次', expired:'未再续跳，申请已结束'};
-+            popover.budget.textContent = p ? (p.active ? '当前' : '最近') + '输入 · 第 ' + p.hop + ' 跳（不含草稿）' : '尚无请求读数';
++            const p = fp;
++            const isIdle = Boolean(p && !p.active && p.mode === 'idle');
++            const status = {applied:'上次申请已生效', skipped:'未找到可安全缩短的内容', expired:'未再续跳，申请已结束', failed:'压缩失败，已保留原上下文'};
++            popover.budget.textContent = !p ? '尚无请求读数'
++                : isIdle ? '空闲估算 · 跨轮检查点可回查'
++                : (p.active ? '当前' : '最近') + '输入 · 第 ' + p.hop + ' 跳（不含草稿）';
 +            if (!p) { popover.tokensEl.textContent = '—'; popover.percentEl.textContent = ''; }
 +            popover.sourceVal.textContent = !p ? '待命' : p.actual == null ? '出站估算' : '上游实报';
-+            popover.fixedVal.textContent = p ? String(p.folded) : '—';
-+            popover.historyVal.textContent = p ? p.t1 + ' / ' + p.t2 : '—';
++            popover.fixedVal.textContent = !p ? '—' : showCrossTurn ? p.folded + ' / ' + (p.checkpoints ?? 0) : String(p.folded);
++            popover.historyVal.textContent = !p ? '—' : showCrossTurn ? (p.c1 ?? 0) + '/' + (p.c2 ?? 0) + ' · ' + p.t1 + '/' + p.t2 : p.t1 + ' / ' + p.t2;
 +            popover.thresholdVal.textContent = !p ? '—' : p.enabled ? formatTokenCount(snapshot.autoCompactTokens) : '未启用';
-+            popover.extraNote.textContent = [status[p?.manual], snapshot.compactDisabledReason || '在下一次工具续跳前整理旧批次，保留最新回执'].filter(Boolean).join(' · ');
++            const defaultHint = isIdle ? '把较早对话压成可回查检查点，不改写原始记录' : '在下一次工具续跳前整理旧批次，保留最新回执';
++            popover.extraNote.textContent = [status[p?.manual], snapshot.compactDisabledReason || defaultHint].filter(Boolean).join(' · ');
 +            popover.extraNote.hidden = false;
 +            popover.compactBtn.disabled = !snapshot.canCompact;
-+            popover.compactBtn.title = snapshot.compactDisabledReason || '仅整理本轮旧工具批次，不额外请求模型';
-+            popover.compactBtn.textContent = snapshot.isCompacting ? '等待续跳' : '申请压缩';
++            popover.compactBtn.title = snapshot.compactDisabledReason || (isIdle ? '生成可回查的跨轮检查点，保留原始聊天记录' : '仅整理本轮旧工具批次，不额外请求模型');
++            popover.compactBtn.textContent = snapshot.isCompacting ? (isIdle ? '压缩中…' : '等待续跳') : (isIdle ? '立即压缩' : '申请压缩');
 +            return;
 +        }
          popover.sourceVal.textContent = snapshot.source === 'checkpoint' ? '存档后估算'
              : snapshot.source === 'provider_usage' ? '上游实报锚定' : '本地算法估算';
          const cpHint = snapshot.checkpointCount > 0 ? ` · ${snapshot.checkpointCount} 压缩点` : '';
-@@ -704,7 +749,9 @@ export function mountComposerContextPressure({
+@@ -704,7 +757,9 @@ export function mountComposerContextPressure({
          for (const stream of liveStreams.values()) {
              if (matchesLiveConversation(stream, selectedItem, topicId)) liveStream = stream;
          }
@@ -4685,7 +4693,7 @@ index e725688..2dce9a2 100644
              selectedItem,
              topicId,
              history: getHistory?.() || [],
-@@ -799,8 +846,12 @@ export function mountComposerContextPressure({
+@@ -799,8 +854,12 @@ export function mountComposerContextPressure({
      };
  
      const onCompactClick = async () => {
@@ -4699,14 +4707,14 @@ index e725688..2dce9a2 100644
          if (!snap?.canCompact) {
              if (snap?.compactDisabledReason) notify?.(snap.compactDisabledReason, 'info');
              return;
-@@ -808,7 +859,10 @@ export function mountComposerContextPressure({
+@@ -808,7 +867,10 @@ export function mountComposerContextPressure({
          manualCompactRunning = true;
          render();
          try {
 -            await onCompact();
 +            if (snap.fold) {
 +                const result = await entry.request();
-+                if (!disposed && !result?.success && entry === getFoldPressure?.()) notify?.('当前批次已变化，请查看最新状态', 'info');
++                if (!disposed && !result?.success && entry === getFoldPressure?.()) notify?.(snap.pressure?.active ? '当前批次已变化，请查看最新状态' : (result?.message || '当前无需或无法压缩，请查看最新状态'), 'info');
 +            } else await onCompact();
          } catch (error) {
              const detail = error?.message || '未知错误';
@@ -5116,10 +5124,10 @@ index 375c7a6..7e6f7ab 100644
          const item = items[i];
          if (applyMessageFloor(item, item.dataset?.messageId, floorMap)) changed += 1;
 diff --git a/modules/renderer/hostedToolCallRendering.js b/modules/renderer/hostedToolCallRendering.js
-index 0e9b359..586ae9f 100644
+index 0e9b359..04e5f4f 100644
 --- a/modules/renderer/hostedToolCallRendering.js
 +++ b/modules/renderer/hostedToolCallRendering.js
-@@ -47,6 +47,41 @@ function createHostedDailyNoteCard(document, call, args) {
+@@ -47,6 +47,94 @@ function createHostedDailyNoteCard(document, call, args) {
      return card;
  }
  
@@ -5158,10 +5166,63 @@ index 0e9b359..586ae9f 100644
 +    current_time: '当前时间',
 +};
 +
++function formatArgsText(args) {
++    return Object.entries(args).map(([key, value]) => {
++        const text = typeof value === 'string' ? value : (JSON.stringify(value, null, 2) ?? '');
++        return `${key}: ${text.replace(/\r\n?/g, '\n').replace(/\n/g, '\n  ')}`;
++    }).join('\n');
++}
++
++// Built as inert DOM: streaming uses the nodes directly; history round-trips through HTML.
++function foldDetails(doc, block, call, args, receipt) {
++    const name = call.function.name;
++    const forge = /^forge_[a-z_]+$/.test(name);
++    const legacy = forge && call.foldReceipt === undefined && !call.foldInkOnly;
++    if (receipt) block.dataset.foldInk = 'true';
++    const params = args.params && typeof args.params === 'object' ? args.params : args;
++    const hints = forge
++        ? [args.reason, name === 'forge_action' && params.reason]
++        : [args.reason, params.path, params.from, params.glob, params.name, args.title, args.add, params.query, params.search, params.workspace, args.projectId];
++    const hint = hints.find(v => typeof v === 'string' && v.trim());
++    // Keep the empty attribute: the summary must not reparse scripts as targets.
++    block.dataset.forgeHint = hint?.trim().split(/[\r\n]/, 1)[0].slice(0, 180) || '';
++    if (name === 'forge_action' && typeof args.command === 'string') block.dataset.forgeCommand = args.command.slice(0, 120);
++    const panel = doc.createElement('div');
++    panel.className = 'vcp-tool-result-details';
++    const flags = [];
++    if (call.foldInkOnly) flags.push('独立留档 · 未关联调用');
++    else if (legacy) flags.push('旧记录 · 只保存了摘要');
++    if (receipt.includes('[TRUNCATED; not verification evidence]')) flags.push('服务回执已截断');
++    if (receipt.includes('[已隐藏]') || call.function.arguments.includes('[已隐藏]')) flags.push('已遮盖敏感项');
++    if (flags.length) {
++        const note = doc.createElement('div');
++        note.className = 'vcp-tool-result-item-key';
++        note.textContent = flags.join(' · ');
++        panel.append(note);
++    }
++    function section(key, title, value) {
++        const part = doc.createElement('div');
++        part.dataset.forgePart = key;
++        const header = doc.createElement('div');
++        header.className = 'vcp-tool-result-item-key';
++        header.textContent = title;
++        const text = doc.createElement('pre');
++        text.textContent = value;
++        part.append(header, text);
++        panel.append(part);
++    }
++    if (!call.foldInkOnly) {
++        const hasInput = Object.keys(args).length > 0;
++        section('args', legacy ? '参数摘要' : '输入参数', hasInput ? formatArgsText(args) : (legacy ? '此记录未保存参数' : '{}'));
++    }
++    if (receipt) section('ink', 'Ink · 已留档', receipt);
++    return panel;
++}
++
  export function createHostedToolCallCard(document, calls) {
      const batch = document.createElement('div');
      batch.className = 'vcp-hosted-tool-call-batch';
-@@ -56,9 +91,14 @@ export function createHostedToolCallCard(document, calls) {
+@@ -56,36 +144,76 @@ export function createHostedToolCallCard(document, calls) {
          details.className = 'vcp-hosted-tool-call vcp-tool-use-bubble';
          details.dataset.vcpBlockType = 'tool-use';
          details.dataset.vcpToolCallId = call.id;
@@ -5175,12 +5236,24 @@ index 0e9b359..586ae9f 100644
 +                ? `扩展 · ${call.function.name.slice(7)}`
 +                : call.function.name;
          let payloadText = call.function.arguments;
++        let inspector;
          try {
              const args = JSON.parse(payloadText);
-@@ -68,6 +108,15 @@ export function createHostedToolCallCard(document, calls) {
++            const ink = call.foldStatus === 'ok' && typeof call.foldInk === 'string' ? call.foldInk : '';
++            if ((ink || /^forge_[a-z_]+$/.test(call.function.name)) && call.foldStatus && args && typeof args === 'object' && !Array.isArray(args)) {
++                inspector = foldDetails(document, details, call, args, ink);
++            }
+             const diary = createHostedDailyNoteCard(document, call, args);
+             if (diary) {
+                 batch.append(diary);
                  continue;
              }
              if (typeof args?.tool_name === 'string' && args.tool_name.trim()) label = args.tool_name.trim();
+-            if (args && typeof args === 'object' && !Array.isArray(args) && Object.keys(args).length) {
+-                payloadText = Object.entries(args).map(([key, value]) => {
+-                    const text = typeof value === 'string' ? value : JSON.stringify(value, null, 2);
+-                    return `${key}: ${text.replace(/\r\n?/g, '\n').replace(/\n/g, '\n  ')}`;
+-                }).join('\n');
 +            else if (call.function.name === 'forge_action' && typeof args?.command === 'string' && args.command.trim()) {
 +                label = `V工程 · ${args.command.trim()}`;
 +            } else if (call.function.name === 'vability' && typeof args?.action === 'string') {
@@ -5190,10 +5263,11 @@ index 0e9b359..586ae9f 100644
 +                const aMap = { blocks: '枚举归档块', search: '检索归档原文', read: '精读归档分页', user_messages: '回查用户原话' };
 +                if (Object.hasOwn(aMap, args.action)) label = `归档回查 · ${aMap[args.action]}`;
 +            }
-             if (args && typeof args === 'object' && !Array.isArray(args) && Object.keys(args).length) {
-                 payloadText = Object.entries(args).map(([key, value]) => {
-                     const text = typeof value === 'string' ? value : JSON.stringify(value, null, 2);
-@@ -79,6 +128,27 @@ export function createHostedToolCallCard(document, calls) {
++            if (!inspector && args && typeof args === 'object' && !Array.isArray(args) && Object.keys(args).length) {
++                payloadText = formatArgsText(args);
+             }
+         } catch { /* Keep the original text if it is not valid JSON. */ }
+         const title = document.createElement('span');
          title.className = 'vcp-tool-name-highlight';
          title.textContent = label || '未命名';
          summary.append('函数调用 · ', title);
@@ -5202,12 +5276,12 @@ index 0e9b359..586ae9f 100644
 +            const status = document.createElement('span');
 +            status.className = 'vcp-tool-fold-status';
 +            status.dataset.foldStatus = call.foldStatus;
-+            status.dataset.foldStatus = call.foldStatus;
 +            status.textContent = ' · ' + ({ok:'已完成',failed:'失败',cancelled:'已取消'})[call.foldStatus];
 +            if (call.function.name==='demo_write' && call.foldStatus==='ok') {
 +                const outcomes=new Map([['simulated','已模拟，未写入'],['denied','已拒绝'],['expired','审批超时']]);
 +                status.textContent=' · '+(outcomes.get(call.foldOutcome) || '审批结果未知');
 +            }
++            if (details.dataset.foldInk) status.textContent = ' · Ink 已留档';
 +            summary.append(status);
 +            if (call.foldStatus === 'ok' && ['calculator','current_time','sample_lookup'].includes(call.function.name) &&
 +                (Number.isFinite(call.foldValue) || (typeof call.foldValue === 'string' && /^(?:DIVISION_BY_ZERO|OUT_OF_RANGE|[0-9TZ:.\-]{24})$/.test(call.foldValue)))) {
@@ -5221,6 +5295,19 @@ index 0e9b359..586ae9f 100644
          const body = document.createElement('div');
          body.className = 'vcp-tool-details';
          const template = document.createElement('template');
+         template.className = 'vcp-tool-details-template';
+-        const payload = document.createElement('pre');
+-        payload.textContent = payloadText;
+-        template.content.append(payload);
++        if (inspector) template.content.append(inspector);
++        else {
++            const payload = document.createElement('pre');
++            payload.textContent = payloadText;
++            template.content.append(payload);
++        }
+         details.append(summary, body, template);
+         batch.append(details);
+     }
 diff --git a/modules/renderer/mainChatDraftOwner.js b/modules/renderer/mainChatDraftOwner.js
 index 02c48d7..bbff1d4 100644
 --- a/modules/renderer/mainChatDraftOwner.js
@@ -6326,7 +6413,7 @@ index c43310d..50df718 100644
              if (!island) break;
              consumed = island.end;
 diff --git a/modules/renderer/toolPresentation.js b/modules/renderer/toolPresentation.js
-index 1874221..4584438 100644
+index 1874221..e1f484f 100644
 --- a/modules/renderer/toolPresentation.js
 +++ b/modules/renderer/toolPresentation.js
 @@ -6,20 +6,95 @@
@@ -6431,7 +6518,7 @@ index 1874221..4584438 100644
  const PROBLEM_LABELS = { failed: '执行失败', waiting: '待确认', stopped: '已停止', unknown: '状态未知' };
  const RESULT_TEXT_KEYS = ['返回内容', '内容', 'Result', '返回结果', 'output'];
  const ICONS = {
-@@ -102,19 +177,41 @@ function nextBlock(node) {
+@@ -102,19 +177,48 @@ function nextBlock(node) {
      return next?.nodeType === 1 ? next : null;
  }
  function kindFromName(name) {
@@ -6456,6 +6543,13 @@ index 1874221..4584438 100644
 +    return rawName;
 +}
  function requestSummary(block, originalName) {
++    if (block.dataset.forgeHint !== undefined) {
++        const tool = block.dataset.vcpRawToolName || originalName;
++        const command = block.dataset.forgeCommand || '';
++        const name = friendlyHostedName(tool, command, '');
++        const resource = block.dataset.forgeHint;
++        return { name, command, action: name, resource, target: resource, kind: kindFromName(tool) };
++    }
      const raw = readText(block);
 -    // Only protocol fields at line starts; executable snippets are never parsed.
 -    const field = key => raw.match(new RegExp('(?:^|\\n)\\s*'+key+'\\s*:\\s*「始」([\\s\\S]*?)「末」', 'i'))?.[1]?.trim();
@@ -6480,7 +6574,7 @@ index 1874221..4584438 100644
  }
  /** Only the conversation owner (Agent or Group), never a group speaker, overrides tools. */
  export function resolveToolPresentationProfile(globalProfile = {}, config = {}) {
-@@ -202,12 +299,14 @@ export function createToolPresentation({ root, getProfile, getLocalConfig }) {
+@@ -202,12 +306,14 @@ export function createToolPresentation({ root, getProfile, getLocalConfig }) {
              originalHeaders.set(block, { nodes: [...header.childNodes], header, expanded: block.classList.contains('expanded') });
          }
          const original = originalHeaders.get(block);
@@ -6497,7 +6591,7 @@ index 1874221..4584438 100644
          const fingerprint = models.get(block)?.fingerprint || block._vcpLazyMeta?.fingerprint || (result ? block.dataset.vcpToolResultHash || hash(readText(block)) : hash(readText(block)));
          const baseKey = `${kind}:${fingerprint}`;
          const occurrence = occurrences.get(baseKey) || 0;
-@@ -226,12 +325,13 @@ export function createToolPresentation({ root, getProfile, getLocalConfig }) {
+@@ -226,12 +332,14 @@ export function createToolPresentation({ root, getProfile, getLocalConfig }) {
          const title = doc.createElement('span');
          title.className = 'vcp-tool-row-title';
          const request = !result && !summary ? requestSummary(block, name) : null;
@@ -6508,13 +6602,61 @@ index 1874221..4584438 100644
          resource.textContent = summary ? summaryText(block) : request?.resource?.slice(0, 180) || '';
 -        btn.append(chevronIcon(), title, resource);
 -        if (!summary) btn.append(el('span', 'vcp-tool-row-state', block.dataset.fcPhase === 'streaming' ? '生成中' : LABELS[status]));
++        if (block.dataset.forgeHint !== undefined) btn.append(icon(request?.kind));
 +        btn.append(chevronIcon(), title);
 +        if (resource.textContent) btn.append(resource);
-+        if (!summary) btn.append(el('span', 'vcp-tool-row-state', block.dataset.fcPhase === 'streaming' ? '生成中' : (foldBadgeStatus === 'ok' ? '已完成' : LABELS[status])));
++        if (!summary) btn.append(el('span', 'vcp-tool-row-state', block.dataset.fcPhase === 'streaming' ? '生成中' : (block.dataset.foldInk ? 'Ink 已留档' : foldBadgeStatus === 'ok' ? '已完成' : LABELS[status])));
          header.replaceChildren(btn);
          // Keep the real delete button, outside the disclosure button.
          original.extraActions.forEach(n => header.append(n));
-@@ -430,6 +530,9 @@ export function createToolPresentation({ root, getProfile, getLocalConfig }) {
+@@ -246,7 +354,7 @@ export function createToolPresentation({ root, getProfile, getLocalConfig }) {
+             body.id ||= `${prefix}-${++controlSequence}`;
+             btn.setAttribute('aria-controls', body.id);
+         }
+-        const hasRichContent = block._vcpLazyMeta?.rich || !!block.querySelector('.vcp-tool-result-image, img, audio, video, iframe, .message-attachments');
++        const hasRichContent = block.dataset.foldInk === 'true' || block._vcpLazyMeta?.rich || !!block.querySelector('.vcp-tool-result-image, img, audio, video, iframe, .message-attachments');
+         model.rich = hasRichContent;
+         let expanded = state.items.has(key) ? state.items.get(key) : p.expansion === 'all' || p.expansion === 'attention' && ['failed', 'waiting'].includes(status);
+         if ((hasRichContent || block.dataset.fcPhase === 'streaming') && p.expansion !== 'none' && !state.items.has(key)) expanded = true;
+@@ -298,17 +406,18 @@ export function createToolPresentation({ root, getProfile, getLocalConfig }) {
+         if (!btn) return;
+         const info = request ? requestSummary(request.block, request.name) : null;
+         const kind = info?.kind || kindFromName(result.name);
+-        const status = result ? result.status : 'request';
++        const selfContained = request?.block.dataset.vcpFoldSelfContained === 'true';
++        const status = result ? result.status : selfContained ? request.status : 'request';
+         const streaming = !!owner.block.closest('.message-item.streaming');
+         const words = KIND_WORDS[kind];
+         // 没有动作词的工具（插件名本身就是标题）：标题只放名字，命令放进摘要。
+-        const verb = !request ? result.name : !words ? info.name : result ? words[2] : streaming ? words[1] : words[0];
++        const verb = !request ? result.name : selfContained || !words ? info.name : result ? words[2] : streaming ? words[1] : words[0];
+         const preview = result ? resultPreview(result.block) : '';
+         const error = status === 'failed' ? preview : '';
+-        const target = request ? info.target || info.resource || (!words ? info.command : '') : preview;
++        const target = request ? info.target || info.resource || (!words && request.block.dataset.forgeHint === undefined ? info.command : '') : preview;
+         owner.block.dataset.vcpToolKind = kind;
+         owner.block.dataset.vcpToolCallState = status;
+-        if (request && !result) owner.block.dataset.vcpToolPending = 'true';
++        if (request && !result && !selfContained) owner.block.dataset.vcpToolPending = 'true';
+         const diff = kind === 'edit' && status === 'success' ? diffStat(preview) : null;
+         const chevron = chevronIcon();
+         const parts = [];
+@@ -325,12 +434,13 @@ export function createToolPresentation({ root, getProfile, getLocalConfig }) {
+         } else {
+             const leading = el('span', 'vcp-tool-row-leading');
+             leading.append(icon(kind), chevron);
+-            parts.push(leading, el('span', 'vcp-tool-row-title', request && words ? words[0] : verb));
++            parts.push(leading, el('span', 'vcp-tool-row-title', request && words && !selfContained ? words[0] : verb));
+             const summary = error || target;
+             if (summary) parts.push(el('span', 'vcp-tool-row-dot'), el('span', 'vcp-tool-row-resource', summary));
+             if (diff) parts.push(diff);
+             if (PROBLEM_LABELS[status] && !error) parts.push(el('span', 'vcp-tool-row-state', PROBLEM_LABELS[status]));
+         }
++        if (selfContained && status === 'success') parts.push(el('span', 'vcp-tool-row-state', owner.block.dataset.foldInk === 'true' ? 'Ink 已留档' : '已完成'));
+         if (owner.block.dataset.fcPhase === 'streaming') parts.push(el('span', 'vcp-tool-row-state', '生成中'));
+         btn.replaceChildren(...parts);
+         btn.title = [info?.action, info?.action?.includes(target) ? '' : target, error].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join('\n');
+@@ -430,6 +540,9 @@ export function createToolPresentation({ root, getProfile, getLocalConfig }) {
          const state = bucket(content);
          const items = members.map(node => models.get(node)).filter(Boolean);
          if (!items.length) return;
@@ -6524,6 +6666,26 @@ index 1874221..4584438 100644
          const key = (options?.keyPrefix || '') + items[0].key;
          const counts = new Map();
          for (const m of items) counts.set(m.kind, (counts.get(m.kind) || 0) + 1);
+@@ -465,6 +578,8 @@ export function createToolPresentation({ root, getProfile, getLocalConfig }) {
+                 toggle.dataset.vcpBlockType = 'tool-process';
+             }
+         }
++        const retained = items.filter(m => m.block.dataset.foldInk === 'true').length;
++        if (retained) badge.textContent = [`Ink × ${retained}`, badge.textContent].filter(Boolean).join(' · ');
+         const body = doc.createElement('div');
+         body.className = 'vcp-tool-process-body';
+         body.id = `${prefix}-${++controlSequence}`;
+@@ -589,8 +704,8 @@ export function createToolPresentation({ root, getProfile, getLocalConfig }) {
+         const failed = calls.filter(m=>callStatus(m) === 'failed').length;
+         makeGroup(first.parentElement, members, content, p, {
+             variant: 'turn', keyPrefix: 'turn:', title: `已处理 · ${calls.length} 次工具调用`, stats: failed ? `${failed} 个失败` : '',
+-            // 过程默认收起；只有“全部展开”或还有待确认的调用时打开。
+-            expanded: p.expansion === 'all' || calls.some(m=>callStatus(m) === 'waiting'),
++            // 默认让留档可见；显式收起仍优先。
++            expanded: p.expansion === 'all' || calls.some(m=>callStatus(m) === 'waiting' || (p.expansion === 'attention' && m.block.dataset.foldInk === 'true')),
+         });
+     }
+     function changeGroup(group, expanded, touched = true) {
 diff --git a/modules/renderer/visibilityOptimizer.js b/modules/renderer/visibilityOptimizer.js
 index 5ff22d1..97d5639 100644
 --- a/modules/renderer/visibilityOptimizer.js
@@ -10631,10 +10793,10 @@ index b612605..c5111a3 100644
 +    --side-pane-segment-count: 2 !important;
 +}
 diff --git a/styles/messageRenderer.css b/styles/messageRenderer.css
-index 3b7b93f..7a70c03 100755
+index 3b7b93f..a94134b 100755
 --- a/styles/messageRenderer.css
 +++ b/styles/messageRenderer.css
-@@ -201,12 +201,19 @@
+@@ -201,12 +201,67 @@
  .vcp-tool-summary {
      display: flex;
      align-items: center;
@@ -10645,6 +10807,54 @@ index 3b7b93f..7a70c03 100755
      user-select: none;
      min-width: 0;
  }
++/* Fold calls share VCP's icon grid, disclosure and theme. Only the target may elide. */
++.vcp-hosted-tool-call.vcp-tool-presented[data-forge-hint] > .vcp-tool-summary {
++    container: fold-call / inline-size;
++    width: 100%;
++}
++.vcp-hosted-tool-call[data-forge-hint] .vcp-tool-row-icon {
++    display: inline-flex;
++    flex: none;
++    width: 16px;
++    height: 16px;
++    color: var(--vcp-ui-text-secondary, currentColor);
++}
++.vcp-hosted-tool-call[data-forge-hint] .vcp-tool-row-icon svg { width: 100%; height: 100%; }
++html[data-ui-mode] [data-vcp-tool-presentation] .vcp-hosted-tool-call[data-forge-hint] .vcp-tool-summary .vcp-tool-row-toggle .vcp-tool-row-title {
++    flex: none;
++    max-width: 100%;
++    overflow: visible;
++    overflow-wrap: anywhere;
++    white-space: normal;
++    font-weight: 500;
++}
++html[data-ui-mode] [data-vcp-tool-presentation] .vcp-hosted-tool-call[data-forge-hint] .vcp-tool-summary .vcp-tool-row-resource {
++    flex: 0 1 auto;
++    min-width: 0;
++    overflow: hidden;
++    white-space: nowrap;
++    text-overflow: ellipsis;
++    color: var(--vcp-ui-text-3, var(--secondary-text));
++}
++html[data-ui-mode] [data-vcp-tool-presentation] .vcp-hosted-tool-call[data-fold-ink] .vcp-tool-summary .vcp-tool-row-state {
++    color: var(--vcp-ui-accent, var(--highlight-text));
++    font-weight: 500;
++}
++@container fold-call (max-width: 420px) {
++    html[data-ui-mode] [data-vcp-tool-presentation] .vcp-hosted-tool-call[data-forge-hint] .vcp-tool-summary .vcp-tool-row-toggle {
++        width: 100%;
++        flex-wrap: wrap;
++        gap: 2px 8px;
++    }
++    html[data-ui-mode] [data-vcp-tool-presentation] .vcp-hosted-tool-call[data-forge-hint] .vcp-tool-row-toggle .vcp-tool-row-resource {
++        order: 3;
++        box-sizing: border-box;
++        flex-basis: 100%;
++        padding-inline-start: 24px;
++        font-size: var(--vcp-ui-text-sm, 12px);
++    }
++    .vcp-hosted-tool-call[data-forge-hint] .vcp-tool-row-dot { display: none; }
++}
 +.vcp-tool-fold-status {
 +    margin-left: auto;
 +    flex: none;
@@ -10655,7 +10865,7 @@ index 3b7b93f..7a70c03 100755
  .vcp-tool-details {
      display: none;
      max-height: 500px;
-@@ -1442,6 +1449,27 @@ body[data-vcp-theme="light"] {
+@@ -1442,6 +1497,27 @@ body[data-vcp-theme="light"] {
      overflow-wrap: anywhere;
  }
  
@@ -11131,7 +11341,7 @@ index c49004e..3b4fc05 100644
 +    background-image: none;
  }
 diff --git a/styles/ui-system/tool-presentation.css b/styles/ui-system/tool-presentation.css
-index a551b67..516dec3 100644
+index a551b67..4377347 100644
 --- a/styles/ui-system/tool-presentation.css
 +++ b/styles/ui-system/tool-presentation.css
 @@ -66,9 +66,17 @@ html[data-ui-mode="next"] :where(.vcp-ui-scope) .vcp-tool-row-toggle, html[data-
@@ -11163,6 +11373,28 @@ index a551b67..516dec3 100644
  html[data-ui-mode="next"] :where(.vcp-ui-scope) [data-vcp-tool-state="success"] .vcp-tool-row-state { color: var(--vcp-ui-success); }
  html[data-ui-mode="next"] :where(.vcp-ui-scope) [data-vcp-tool-state="failed"] .vcp-tool-row-state { color: var(--vcp-ui-danger, var(--vcp-ui-palette-red)); }
  html[data-ui-mode="next"] :where(.vcp-ui-scope) [data-vcp-tool-state="waiting"] .vcp-tool-row-state,
+@@ -332,6 +340,21 @@ html[data-ui-mode="next"] :where(.vcp-ui-scope) :is([data-vcp-tool-presentation=
+ html[data-ui-mode="next"] :where(.vcp-ui-scope) :is([data-vcp-tool-presentation="grouped"], [data-vcp-tool-presentation="compact"]) .vcp-tool-row-toggle .vcp-tool-row-title { flex: 0 1 auto; max-width: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
+ html[data-ui-mode="next"] :where(.vcp-ui-scope) :is([data-vcp-tool-presentation="grouped"], [data-vcp-tool-presentation="compact"]) .vcp-tool-row-toggle .vcp-tool-row-resource { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; color: var(--vcp-ui-text-3, var(--vcp-ui-text-secondary)); }
+ html[data-ui-mode="next"] :where(.vcp-ui-scope) :is([data-vcp-tool-presentation="grouped"], [data-vcp-tool-presentation="compact"]) .vcp-tool-row-toggle > .vcp-tool-row-state { order: 2; }
++/* Fold: keep the operation readable; only the optional reason may elide. */
++@container fold-call (max-width: 420px) {
++    html[data-ui-mode="next"] :where(.vcp-ui-scope) [data-vcp-tool-presentation] .vcp-hosted-tool-call[data-vcp-raw-tool-name^="forge_"] .vcp-tool-row-toggle {
++        width: 100%;
++        flex-wrap: wrap;
++        row-gap: 2px;
++    }
++}
++html[data-ui-mode="next"] :where(.vcp-ui-scope) [data-vcp-tool-presentation] .vcp-hosted-tool-call[data-vcp-raw-tool-name^="forge_"] .vcp-tool-row-toggle > .vcp-tool-row-title {
++    flex: none;
++    max-width: 100%;
++    overflow: visible;
++    white-space: normal;
++    overflow-wrap: anywhere;
++}
+ html[data-ui-mode="next"] :where(.vcp-ui-scope) :is([data-vcp-tool-presentation="grouped"], [data-vcp-tool-presentation="compact"]) [data-vcp-tool-state="request"] .vcp-tool-row-state { display: none; }
+ html[data-ui-mode="next"] :where(.vcp-ui-scope) :is([data-vcp-tool-presentation="grouped"], [data-vcp-tool-presentation="compact"]) .vcp-tool-presented.expanded > :is(.vcp-tool-details, .vcp-tool-result-collapsible-content, .vcp-tool-call-summary-content) {
+     margin: 0 16px 12px;
 diff --git a/tests/agent-unread-badge.test.cjs b/tests/agent-unread-badge.test.cjs
 index 080f7be..e90e539 100644
 --- a/tests/agent-unread-badge.test.cjs

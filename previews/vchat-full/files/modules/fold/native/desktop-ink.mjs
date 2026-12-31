@@ -39,6 +39,8 @@ export function desktopInk(storage, scope, secrets) {
   });
 }
 
-export function inkScope(policy, keyStamp, system, archive, readers, notePaths) {
-  return digest([policy, keyStamp, system, archive, readers.map(r => [r.name, r.pluginDigest]), notePaths]);
+// Ink belongs to a topic, not to the model, prompt, endpoint credentials or plugins
+// used while collecting it. Switching any of those must not invalidate receipts.
+export function inkScope(topic, role) {
+  return digest(['fold-ink-topic-v1', String(topic ?? ''), String(role ?? '')]);
 }

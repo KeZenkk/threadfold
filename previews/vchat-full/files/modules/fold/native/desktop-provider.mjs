@@ -13,6 +13,7 @@ import {preparePackages} from './pi-packages.mjs';
 import { localReaders, preparePi } from './local-plugins.mjs';
 import { buildDesktopToolReaders } from './desktop-tools.mjs';
 import { loadRiver } from './river.mjs';
+import { diaryNames, diaryEntry, retiredDiary } from './diary.mjs';
 
 const require = createRequire(import.meta.url);
 
@@ -94,6 +95,7 @@ export async function desktopProvider(root, options = {}) {
             models: [model],
             river,
             forge, archive,
+            ...(options.semanticBatchCompact === true ? { semanticBatchCompact: true } : {}),
             keyStamp: digest([origin, storedKey, ...(river ? [river.stamp] : []), ...(forge?['forge',forge.replayStamp]:[])]),
             protocol,
           };
@@ -115,15 +117,16 @@ export async function desktopProvider(root, options = {}) {
                 webSearchOptions: options.webSearchOptions,
               });
               const rawReaders = [...readers, ...pi, ...localReaders(root, pluginRole, [...readers, ...pi])];
-              const reserved = new Set(rawReaders.map(r => r.name));
+              const diaryReserved = new Set([diaryEntry,...Object.keys(diaryNames),...retiredDiary]);
+              const reserved = new Set([...diaryReserved,...rawReaders.map(r => r.name)]);
               const blocked = new Set(packages.filter(r => reserved.has(r.name)).map(r => r.pluginDigest));
               rawReaders.push(...packages.filter(r => !blocked.has(r.pluginDigest)));
-              const allReaders = rawReaders;
+              const allReaders = rawReaders.filter(r=>!diaryReserved.has(r.name));
               const extraTools = allReaders.slice(readers.length);
               const extraManual = extraTools.length
                 ? `\n已启用扩展工具：${extraTools.map(r => `${r.name}（${r.description}）`).join('；')}。`
                 : '';
-              const scope = inkScope(policy, digest([_config.baseUrl, activeModelKey, river?.stamp, forge?.replayStamp]), _system, archive, allReaders, notePaths);
+              const scope = inkScope(topic.topicId, pluginRole);
               _profile.evidence.ink = desktopInk(safeStorage, scope, [activeModelKey, activeBraveKey]);
               return {
                 toolStamp: digest([scope, allReaders.map(r => [r.name, r.pluginDigest, r.description, r.parameters])]),

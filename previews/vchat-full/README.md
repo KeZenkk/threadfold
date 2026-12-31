@@ -89,3 +89,12 @@ bash "$P/test-node.sh"
 - 合并树离线还原与定向 Node 全套回归（`test-node.sh`，含 `native-river.test.mjs`、`forge-host.test.mjs`、`archive.test.mjs`、`compact.test.mjs` 与 PR #36 性能锁定套件）：**900/900**（0 失败、0 取消、0 跳过，`exit 0`，49.6s）。说明：因本地离线 npm 缓存缺 `ws-8.23.0.tgz`，该次实跑复用既有 `.local-ui-check/v2-36a4e1c` 的 `node_modules` 与已编译 `shared_history.node` 跳过 `verify-workspace.mjs` 执行测试本体。
 - VCPToolBox / `ProjectForge` 可选接入步骤见 [`docs/vcp-integration.md`](../../docs/vcp-integration.md)。
 - Threadfold 根自测：`node --test --test-reporter=tap --test-timeout=20000 --test-concurrency=2 test/*.test.mjs` **324/324**（0 失败）。
+
+### 可选：VCP 日记工具包
+
+后端需配套 VCPToolBox `routes/threadfoldContext.js` 与 `routes/threadfoldDiary.js`，启用 DailyNote、DailyNoteManager、DailyNoteSearcher 和 LightMemo。给 `THREADFOLD_CONTEXT_GRANTS` 中**要授权的那个摘要**对应的对象增加 `"diary":true`，保留其余字段。重启 VCP 和折页。撤销时删除该字段并重启 VCP。旧凭据默认不提供此包。不要向模型提供密钥。
+
+这是原生插件级权限，不局限于角色卡的被动召回范围，包含跨库检索、写入、合并和移动到「已整理」。仅为可信角色启用。授权的桌面前台首轮直接提供 `diary_create`、`diary_update`、`diary_recall`（含字段说明，不传 `command`），分别调用 DailyNote 创建、修改及 LightMemo SearchRAG。`vability({action:"load",ref:"diary"})` 返回进阶手册，下一跳增挂 `diary`，`command` 与参数同层（list、organize、archive、associate、search、investigate、memory_ab + 本轮分页 more）。卸载进阶包不移除常驻项。不需要 HumanTool 令牌。长回执在桌面侧按页取回，不会重新执行写入。请求失联须先核对，部分成功看逐项结果。Jev、精排和总结可能发往配置的外部服务。
+
+### 桌面能力包约定
+除上述授权常驻日记工具外，新增工具按任务提供独立能力包，仿照 `project`：默认只挂 `vability`，`load/get` 手册一次给出入口、签名、特殊参数、回执和副作用。多命令使用一个入口，`command` 平铺，内部按命令校验。按需工具及参数的说明文字不随 FC 反复发送；桌面角色仅保留能力路由和角色偏好。

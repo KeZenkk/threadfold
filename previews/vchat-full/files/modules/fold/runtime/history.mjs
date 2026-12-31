@@ -1,5 +1,15 @@
 import { createHash, randomUUID } from 'node:crypto';
 const textVersion=(user,assistant)=>createHash('sha256').update(JSON.stringify([user,assistant])).digest('hex');
+export function coveredHash(turns, runIds) {
+  const byId = new Map(turns.map(t => [t.runId, t]));
+  const rows = [];
+  for (const id of runIds) {
+    const t = byId.get(id);
+    if (!t || !canReplay(t)) return null;
+    rows.push([id, textVersion(t.user, t.assistant)]);
+  }
+  return createHash('sha256').update(JSON.stringify(rows)).digest('hex');
+}
 import {archiveStore} from './archive.mjs';
 import { encode, unpack, takeSeededPageCache } from './history-blocks.mjs';
 import {validFiles,sameFiles} from './file-refs.mjs';
@@ -56,6 +66,65 @@ function eligibleInk(doc, allowed) {
     (bytes += p.data.length) <= 262144 && /^[A-Za-z0-9+/]+=*$/.test(p.data))
     .map(({runId,data})=>({runId,data}));
 }
+// Receipts follow surviving conversation runs, not replay.runs (which may be
+// cleared by endpoint/credential changes). Edit, delete, regenerate and revoke
+// still drop them by runId.
+function survivingInkIds(turns, replacement) {
+  return new Set(turns.filter(t => canReplay(t) && t.runId !== replacement?.target).map(t => t.runId));
+}
+function validCheckpointShape(cp) {
+  if (!cp || typeof cp !== 'object' || Array.isArray(cp)) return false;
+  if (!isId(cp.id) || !['C1', 'C2'].includes(cp.tier)) return false;
+  if (!Array.isArray(cp.coveredRuns) || !cp.coveredRuns.length || cp.coveredRuns.length > 1024) return false;
+  if (!cp.coveredRuns.every(isId) || new Set(cp.coveredRuns).size !== cp.coveredRuns.length) return false;
+  if (typeof cp.coveredHash !== 'string' || !/^[a-f0-9]{64}$/.test(cp.coveredHash)) return false;
+  if (cp.parentIds !== undefined && (!Array.isArray(cp.parentIds) || cp.parentIds.length > 64 || !cp.parentIds.every(isId))) return false;
+  if (typeof cp.summary !== 'string' || !isReplyText(cp.summary) || Buffer.byteLength(cp.summary, 'utf8') > 65536) return false;
+  if (!Number.isSafeInteger(cp.sourceTokens) || cp.sourceTokens < 1 ||
+      !Number.isSafeInteger(cp.summaryTokens) || cp.summaryTokens < 1 || cp.summaryTokens >= cp.sourceTokens) return false;
+  if (!Number.isSafeInteger(cp.createdAt) || cp.createdAt < 1 || cp.createdAt > 8640000000000000) return false;
+  return true;
+}
+function normalizeCheckpoint(cp) {
+  return {
+    id: cp.id,
+    tier: cp.tier,
+    coveredRuns: [...cp.coveredRuns],
+    coveredHash: cp.coveredHash,
+    ...(cp.parentIds?.length ? { parentIds: [...cp.parentIds] } : {}),
+    summary: cp.summary,
+    sourceTokens: cp.sourceTokens,
+    summaryTokens: cp.summaryTokens,
+    createdAt: cp.createdAt,
+  };
+}
+// Derived cross-turn checkpoints never outlive replay authorization, edits, deletes or regeneration.
+function eligibleCheckpoints(list, turns, allowed, edited) {
+  if (!Array.isArray(list) || !list.length) return [];
+  const order = new Map();
+  for (let i = 0; i < turns.length; i++) order.set(turns[i].runId, i);
+  const seen = new Set();
+  const out = [];
+  let bytes = 0;
+  for (const cp of list) {
+    if (!validCheckpointShape(cp)) continue;
+    if (cp.coveredRuns.some(id => !allowed.has(id) || edited?.has(id) || seen.has(id))) continue;
+    let prev = -1, ordered = true;
+    for (const id of cp.coveredRuns) {
+      const idx = order.get(id);
+      if (idx === undefined || idx <= prev) { ordered = false; break; }
+      prev = idx;
+    }
+    if (!ordered) continue;
+    if (coveredHash(turns, cp.coveredRuns) !== cp.coveredHash) continue;
+    const size = Buffer.byteLength(cp.summary, 'utf8');
+    if (out.length >= 16 || bytes + size > 262144) continue;
+    bytes += size;
+    for (const id of cp.coveredRuns) seen.add(id);
+    out.push(normalizeCheckpoint(cp));
+  }
+  return out;
+}
 const verifiedTurns = new WeakSet();
 
 function validateDocument(doc) {
@@ -107,6 +176,10 @@ function validateDocument(doc) {
     const eligible = new Set(doc.turns.filter(canReplay).map(t=>t.runId));
     const waiting = new Set(doc.mailbox?.queue.map(e=>e.requestId));
     if (!r.runs.every(id=>eligible.delete(id)) || !r.queue.every(id=>waiting.delete(id))) throw Error('INVALID_REPLAY');
+  }
+  if (doc.checkpoints !== undefined) {
+    if (doc.version !== 2 || !Array.isArray(doc.checkpoints) || doc.checkpoints.length > 16 ||
+        !doc.checkpoints.every(validCheckpointShape)) throw Error('INVALID_HISTORY');
   }
   if ('replacement' in doc) {
     const r = doc.replacement;
@@ -190,10 +263,28 @@ export async function openHistory(dir, io = fs, {compact=false, assistantName, d
     const admission=change.queued ?? change.admitted ?? doc.admission;
     const record={version:2,revision,turns,replacement,mailbox:box,replay,admission};
     if (replay && !replay.revoked && (doc.inkPackets || change.ink)) {
-      const allowed = new Set(replay.runs);
+      const allowed = survivingInkIds(turns, replacement);
       const packets = eligibleInk(doc, allowed).filter(p=>!change.edited?.has(p.runId));
       if (change.ink && change.ink.runId === change.completed && allowed.has(change.completed)) packets.push(change.ink);
       if (packets.length) record.inkPackets = packets.slice(-128);
+    }
+    if (replay && !replay.revoked && (doc.checkpoints || change.checkpoint)) {
+      const allowed = new Set(replay.runs);
+      let list = eligibleCheckpoints(doc.checkpoints, turns, allowed, change.edited);
+      if (change.checkpoint) {
+        const nextCp = normalizeCheckpoint(change.checkpoint);
+        if (!validCheckpointShape(nextCp)) throw Error('INVALID_CHECKPOINT');
+        const nextSet = new Set(nextCp.coveredRuns);
+        const kept = [];
+        for (const existing of list) {
+          const overlap = existing.coveredRuns.filter(id => nextSet.has(id)).length;
+          if (overlap === 0) kept.push(existing);
+          else if (overlap !== existing.coveredRuns.length) throw Error('CHECKPOINT_OVERLAP');
+        }
+        list = eligibleCheckpoints([...kept, nextCp], turns, allowed, change.edited);
+        if (!list.some(c => c.id === nextCp.id)) throw Error('INVALID_CHECKPOINT');
+      }
+      if (list.length) record.checkpoints = list;
     }
     const packed=compact && turns.length>128 ? await encode(record,doc.turns,pageCache) : null;
     const data=packed?.data ?? JSON.stringify(record);
@@ -304,7 +395,22 @@ export async function openHistory(dir, io = fs, {compact=false, assistantName, d
     },
     inkPackets() {
       if (!bound || doc.replay.revoked) return undefined;
-      return doc.inkPackets ? eligibleInk(doc,new Set(doc.replay.runs)) : [];
+      return doc.inkPackets ? eligibleInk(doc,survivingInkIds(doc.turns,doc.replacement)) : [];
+    },
+    checkpoints() {
+      if (!bound || doc.replay.revoked) return [];
+      return doc.checkpoints ? eligibleCheckpoints(doc.checkpoints, doc.turns, new Set(doc.replay.runs)) : [];
+    },
+    async commitCheckpoint(revision, checkpoint, { allowPendingRunId } = {}) {
+      if (!bound || doc.replay.revoked) throw Error('FORBIDDEN');
+      if (revision !== doc.revision || doc.replacement) throw Error('CONFLICT');
+      const tail = doc.turns.at(-1);
+      if (tail?.status === 'pending') {
+        if (!allowPendingRunId || tail.runId !== allowPendingRunId) throw Error('CONFLICT');
+      }
+      if (allowPendingRunId && checkpoint?.coveredRuns?.includes(allowPendingRunId)) throw Error('INVALID_CHECKPOINT');
+      await commit(doc.turns, undefined, doc.mailbox, doc.revision, { checkpoint });
+      return history.checkpoints();
     },
     get requiresGrant() { return !!doc.replay; },
     permitsQueue(id) { return !doc.replay || (bound && doc.replay.queue.includes(id)); },
@@ -353,7 +459,7 @@ export async function openHistory(dir, io = fs, {compact=false, assistantName, d
         if(queued && (box.paused||box.queue[0]?.requestId!==admitted||!box.queue[0].background||box.queue.shift().user!==turns.at(-1).user))throw Error('QUEUE_ORDER');
       }
       const edited=new Set();
-      if((originals || doc.inkPackets) && admitted===undefined){
+      if((originals || doc.inkPackets || doc.checkpoints) && admitted===undefined){
         const old=new Map(doc.turns.map(t=>[t.runId,t]));
         for(const t of turns){
           const prior=old.get(t.runId);
@@ -435,7 +541,7 @@ export async function openHistory(dir, io = fs, {compact=false, assistantName, d
         {completed:status === 'completed' ? runId : undefined, ink});
     },
   };
-  for (const op of ['begin','revise','regenerate','finish','updateMailbox','bindReplay','selectReplay','revokeReplay']) history[op] = serial(history[op]);
+  for (const op of ['begin','revise','regenerate','finish','updateMailbox','bindReplay','selectReplay','revokeReplay','commitCheckpoint']) history[op] = serial(history[op]);
   if (doc.replacement) await commit(doc.turns);
   const tail = doc.turns.at(-1);
   if (tail?.status === 'pending') await history.finish(tail.runId, doc.revision, 'interrupted');

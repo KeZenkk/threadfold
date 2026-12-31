@@ -4,8 +4,8 @@ import { toRows } from './project-view.mjs';
 
 const fail = code => { throw Object.assign(Error(code), { code }); };
 
-export function planEdit(turns, identity, expected, next, topic) {
-  const rows = toRows(turns, identity, topic);
+export function planEdit(turns, identity, expected, next, topic, forDisplay = row => row) {
+  const rows = toRows(turns, identity, topic).map(forDisplay);
   if (!Array.isArray(expected) || !same(expected, rows)) fail('HISTORY_CONFLICT');
   if (!Array.isArray(next) || next.length > rows.length) fail('UNSUPPORTED_EDIT');
   if (same(rows, next)) return null;
@@ -50,6 +50,6 @@ export function planEdit(turns, identity, expected, next, topic) {
     }
     result.push(t);
   }
-  if (!same(toRows(result, identity, topic), next)) fail('UNSUPPORTED_EDIT');
+  if (!same(toRows(result, identity, topic).map(forDisplay), next)) fail('UNSUPPORTED_EDIT');
   return result;
 }
