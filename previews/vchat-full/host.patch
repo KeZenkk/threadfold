@@ -1,5 +1,5 @@
 diff --git a/ProjectForgemodules/projectforge-layout.js b/ProjectForgemodules/projectforge-layout.js
-index 95b35dfa72ab94464fd40472a909f5bd9112bb9e..185822b93783a1f376815661197abe961aadbc5b 100644
+index 95b35df..185822b 100644
 --- a/ProjectForgemodules/projectforge-layout.js
 +++ b/ProjectForgemodules/projectforge-layout.js
 @@ -23,6 +23,8 @@
@@ -12,7 +12,7 @@ index 95b35dfa72ab94464fd40472a909f5bd9112bb9e..185822b93783a1f376815661197abe96
              width = Math.round(Math.max(min, Math.min(max, preferred)));
              const value = `${width}px`;
 diff --git a/ProjectForgemodules/projectforge-plan.js b/ProjectForgemodules/projectforge-plan.js
-index b46d6adf52f970fccf491f2383e22d9fc8b2a2e7..b5ef653636c7d7eb775c74621a477639aaac145f 100644
+index b46d6ad..b5ef653 100644
 --- a/ProjectForgemodules/projectforge-plan.js
 +++ b/ProjectForgemodules/projectforge-plan.js
 @@ -12,7 +12,7 @@ window.forgePlan = (() => {
@@ -25,7 +25,7 @@ index b46d6adf52f970fccf491f2383e22d9fc8b2a2e7..b5ef653636c7d7eb775c74621a477639
  
      async function read(projectId) {
 diff --git a/ProjectForgemodules/projectforge.css b/ProjectForgemodules/projectforge.css
-index 32365d9365120fe08a1eea4432bc59aab4591bbb..d227cfbd4c79634e6f2f7bb35efae61e67027ade 100644
+index 32365d9..d227cfb 100644
 --- a/ProjectForgemodules/projectforge.css
 +++ b/ProjectForgemodules/projectforge.css
 @@ -205,7 +205,16 @@ select optgroup {
@@ -47,7 +47,7 @@ index 32365d9365120fe08a1eea4432bc59aab4591bbb..d227cfbd4c79634e6f2f7bb35efae61e
  #project-view { display: flex; flex-direction: column; min-height: 0; height: 100%; }
  #project-view[hidden] { display: none; }
 diff --git a/ProjectForgemodules/projectforge.html b/ProjectForgemodules/projectforge.html
-index 329d94636ace48928e3f91cf4d04aed79de2da94..52f0edec871a8d3b828202b8fd24d0d7d72ee2e5 100644
+index 329d946..52f0ede 100644
 --- a/ProjectForgemodules/projectforge.html
 +++ b/ProjectForgemodules/projectforge.html
 @@ -3,8 +3,8 @@
@@ -99,7 +99,7 @@ index 329d94636ace48928e3f91cf4d04aed79de2da94..52f0edec871a8d3b828202b8fd24d0d7
      <script src="projectforge-plan.js"></script>
      <script src="projectforge.js"></script>
 diff --git a/ProjectForgemodules/projectforge.js b/ProjectForgemodules/projectforge.js
-index 615a22e11aa5f2bed078ad779eef025ebc6e0595..918c28ce72344ea31a40ad662beb81533f241e84 100644
+index 615a22e..918c28c 100644
 --- a/ProjectForgemodules/projectforge.js
 +++ b/ProjectForgemodules/projectforge.js
 @@ -31,8 +31,12 @@ function fmtTime(iso) {
@@ -209,7 +209,7 @@ index 615a22e11aa5f2bed078ad779eef025ebc6e0595..918c28ce72344ea31a40ad662beb8153
      }
      try {
 diff --git a/Promptmodules/prompt-manager.js b/Promptmodules/prompt-manager.js
-index e407f8c8c0e284b72e71e602343673f5f406fff2..1d47f27c65dcb56e65a1171c4f89666c57c77457 100644
+index e407f8c..1d47f27 100644
 --- a/Promptmodules/prompt-manager.js
 +++ b/Promptmodules/prompt-manager.js
 @@ -94,8 +94,13 @@ class PromptManager {
@@ -275,7 +275,7 @@ index e407f8c8c0e284b72e71e602343673f5f406fff2..1d47f27c65dcb56e65a1171c4f89666c
    }
  
 diff --git a/backup.py b/backup.py
-index e12d30b01b680ea812b0983d12beedafd1b79401..d85278b0d8b60454a5d370ce629dfaf98a809776 100644
+index e12d30b..d85278b 100644
 --- a/backup.py
 +++ b/backup.py
 @@ -2,6 +2,103 @@ import os
@@ -418,7 +418,7 @@ index e12d30b01b680ea812b0983d12beedafd1b79401..d85278b0d8b60454a5d370ce629dfaf9
      input("\n按回车键退出...")
  
 diff --git a/main.html b/main.html
-index 3a879a9980b1a4a07dc7919a51fe406a29ace474..952af6481012dd41788efa798d863817b273117e 100644
+index 3a879a9..952af64 100644
 --- a/main.html
 +++ b/main.html
 @@ -64,8 +64,6 @@
@@ -554,7 +554,7 @@ index 3a879a9980b1a4a07dc7919a51fe406a29ace474..952af6481012dd41788efa798d863817
      <!-- User Emoticon Panel -->
      <div id="emoticonPanel" class="emoticon-panel"></div>
 diff --git a/main.js b/main.js
-index 1ace50beaf1cb2bff9c996ac901156f9af815b92..e15e720164eb0329ebe9f760b4d921c42fd425bd 100644
+index 1ace50b..e15e720 100644
 --- a/main.js
 +++ b/main.js
 @@ -1,5 +1,11 @@
@@ -2165,7 +2165,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..e15e720164eb0329ebe9f760b4d921c4
              console.warn('VCPLog WebSocket 未连接或未就绪，无法发送消息:', data);
          }
 diff --git a/modules/appFeatures.js b/modules/appFeatures.js
-index 8847688228fcfa9993f274c4c82ecdf14c4116dc..9b55cff5a7f490bd70ed90d961bae75cc3d054bd 100644
+index 8847688..9b55cff 100644
 --- a/modules/appFeatures.js
 +++ b/modules/appFeatures.js
 @@ -107,15 +107,16 @@ function readFeatureManifests({ projectRoot, modulesDir = path.join(projectRoot,
@@ -2189,7 +2189,7 @@ index 8847688228fcfa9993f274c4c82ecdf14c4116dc..9b55cff5a7f490bd70ed90d961bae75c
      }
  
 diff --git a/modules/chat/chatRequestBody.js b/modules/chat/chatRequestBody.js
-index 6da9fd0b8e9005dbf211e626e55dc9e75bdc66aa..a578134f6ad551b1ad8a52a94c0dd467a3112514 100644
+index 6da9fd0..a578134 100644
 --- a/modules/chat/chatRequestBody.js
 +++ b/modules/chat/chatRequestBody.js
 @@ -212,17 +212,7 @@ async function injectMusicInfo(messages, { settings, getMusicState, appDataRoot
@@ -2212,7 +2212,7 @@ index 6da9fd0b8e9005dbf211e626e55dc9e75bdc66aa..a578134f6ad551b1ad8a52a94c0dd467
          // 3. 组合并注入到消息数组
          if (topParts.length > 0 || bottomParts.length > 0) {
 diff --git a/modules/chat/hostedToolFields.js b/modules/chat/hostedToolFields.js
-index 487fa4ebe39b68be6f860b05cdb470164c07b76a..3d9b7f1288570715e6f4e2663a88c03282e4fbb7 100644
+index 487fa4e..3d9b7f1 100644
 --- a/modules/chat/hostedToolFields.js
 +++ b/modules/chat/hostedToolFields.js
 @@ -1,16 +1,43 @@
@@ -2270,7 +2270,7 @@ index 487fa4ebe39b68be6f860b05cdb470164c07b76a..3d9b7f1288570715e6f4e2663a88c032
      return fields?.tool_name?.trim().toLowerCase() || '';
  }
 diff --git a/modules/chatManager.js b/modules/chatManager.js
-index 54b76c8a8a4f6d6c79cc0aeac4700ea958520cb3..93bef286a28189db3229c3fe73b496548fdbbe75 100755
+index 54b76c8..93bef28 100755
 --- a/modules/chatManager.js
 +++ b/modules/chatManager.js
 @@ -1,9 +1,9 @@
@@ -2367,7 +2367,7 @@ index 54b76c8a8a4f6d6c79cc0aeac4700ea958520cb3..93bef286a28189db3229c3fe73b49654
                      if (!isSendContextCurrent() || !currentChatHistoryRef.get().some(message => message.id === userMessage.id)) item?.remove?.();
                  }).catch(error => console.error('[ChatManager] Failed to render outgoing message:', error));
 diff --git a/modules/fileManager.js b/modules/fileManager.js
-index 98f764d63f28300c1d052fe60801862f84679d02..ab798985ed4789c7470c006ed76568a40dfaf996 100644
+index 98f764d..ab79898 100644
 --- a/modules/fileManager.js
 +++ b/modules/fileManager.js
 @@ -57,6 +57,7 @@ const pdfAttachmentService = require('./services/pdfAttachmentService');
@@ -2397,7 +2397,7 @@ index 98f764d63f28300c1d052fe60801862f84679d02..ab798985ed4789c7470c006ed76568a4
      createLiveFileReference,
      readLiveReferenceText,
 diff --git a/modules/ipc/agentHandlers.js b/modules/ipc/agentHandlers.js
-index de66af788dd438fd2bf275b0b047f5de499e3a8f..af7792856a07423a3320468f0300bbecb253df1d 100644
+index de66af7..af77928 100644
 --- a/modules/ipc/agentHandlers.js
 +++ b/modules/ipc/agentHandlers.js
 @@ -4,10 +4,10 @@ const fs = require('fs-extra');
@@ -2471,7 +2471,7 @@ index de66af788dd438fd2bf275b0b047f5de499e3a8f..af7792856a07423a3320468f0300bbec
              await hostHooks.emitAsync('agent:removed', agentId);
              const portraitFiles = (await fs.readdir(agentDir).catch(() => []))
 diff --git a/modules/ipc/chatHandlers.js b/modules/ipc/chatHandlers.js
-index 695c9d8b1ac546bee164968ff61498863d2cd03b..079cb94855b4c53a5cf95d22a4c67721008d4dbd 100644
+index 695c9d8..079cb94 100644
 --- a/modules/ipc/chatHandlers.js
 +++ b/modules/ipc/chatHandlers.js
 @@ -7,7 +7,7 @@ const {
@@ -2645,7 +2645,7 @@ index 695c9d8b1ac546bee164968ff61498863d2cd03b..079cb94855b4c53a5cf95d22a4c67721
              return { success: false, error: '无效的参数' };
          }
 diff --git a/modules/ipc/projectForgeHandlers.js b/modules/ipc/projectForgeHandlers.js
-index a83a582468e59d2bb16d1afcfd3433eadf5a2fb0..d3373ecd286567a9e633d97fad27882202197389 100644
+index a83a582..d3373ec 100644
 --- a/modules/ipc/projectForgeHandlers.js
 +++ b/modules/ipc/projectForgeHandlers.js
 @@ -1,16 +1,22 @@
@@ -2931,7 +2931,7 @@ index a83a582468e59d2bb16d1afcfd3433eadf5a2fb0..d3373ecd286567a9e633d97fad278822
 +    dispose,
 +};
 diff --git a/modules/ipc/settingsHandlers.js b/modules/ipc/settingsHandlers.js
-index 984f52579906e1ee14067e6c0e1ad8275bc940f5..2d841aca7f516db5754447341e17b076a434b03f 100644
+index 984f525..2d841ac 100644
 --- a/modules/ipc/settingsHandlers.js
 +++ b/modules/ipc/settingsHandlers.js
 @@ -21,7 +21,7 @@ function getLiveMainWindow(resolveMainWindow) {
@@ -3095,7 +3095,7 @@ index 984f52579906e1ee14067e6c0e1ad8275bc940f5..2d841aca7f516db5754447341e17b076
          } catch (error) {
              console.error('保存设置失败:', error);
 diff --git a/modules/ipc/sideChatHandlers.js b/modules/ipc/sideChatHandlers.js
-index ac51e205aa08a3c575cb1fd79bc85c083cedd283..d400664b5d02bf87f4743aaa7de268c8314a28f8 100644
+index ac51e20..d400664 100644
 --- a/modules/ipc/sideChatHandlers.js
 +++ b/modules/ipc/sideChatHandlers.js
 @@ -156,6 +156,11 @@ function initialize(paths) {
@@ -3111,7 +3111,7 @@ index ac51e205aa08a3c575cb1fd79bc85c083cedd283..d400664b5d02bf87f4743aaa7de268c8
      });
  
 diff --git a/modules/ipc/terminalHandlers.js b/modules/ipc/terminalHandlers.js
-index 707cf4ad14296265a1e3ca7bec62bdacec5daf37..fb625a2fbb03e1f5304acd86155c969dbfe5eacf 100644
+index 707cf4a..fb625a2 100644
 --- a/modules/ipc/terminalHandlers.js
 +++ b/modules/ipc/terminalHandlers.js
 @@ -41,12 +41,13 @@ const PTY_RUN_STORE_PATH = path.join(__dirname, "..", "..", "VCPDistributedServe
@@ -3141,7 +3141,7 @@ index 707cf4ad14296265a1e3ca7bec62bdacec5daf37..fb625a2fbb03e1f5304acd86155c969d
  
  module.exports = { CHANNELS, initialize, disposeAll, snapshot, buildChangeDirectoryCommand, requestTerminalView };
 diff --git a/modules/ipc/topicLibraryHandlers.js b/modules/ipc/topicLibraryHandlers.js
-index 896f16c8586f90584b2c16ad68e471b1a8dbae7a..529239b8fa621eaed98985e386b09531a3e0f39f 100644
+index 896f16c..529239b 100644
 --- a/modules/ipc/topicLibraryHandlers.js
 +++ b/modules/ipc/topicLibraryHandlers.js
 @@ -88,7 +88,7 @@ function initializeTopicLibrary({ getMainWindow, agentDir, groupDir, userAvatarF
@@ -3154,7 +3154,7 @@ index 896f16c8586f90584b2c16ad68e471b1a8dbae7a..529239b8fa621eaed98985e386b09531
          if (kind === 'classification') return result.config;
          const payload = { itemType, itemId, kind };
 diff --git a/modules/ipc/windowHandlers.js b/modules/ipc/windowHandlers.js
-index 29c4134b65c47a08df20c5c55821162df2818b15..c8fbb2e6687682503f8315d4fb0b8798b12c8424 100644
+index 29c4134..c8fbb2e 100644
 --- a/modules/ipc/windowHandlers.js
 +++ b/modules/ipc/windowHandlers.js
 @@ -64,11 +64,10 @@ function initialize(mainWindow, openChildWindows, options = {}) {
@@ -3372,7 +3372,7 @@ index 29c4134b65c47a08df20c5c55821162df2818b15..c8fbb2e6687682503f8315d4fb0b8798
          const windowService = require('../services/windowService');
          const WINDOW_APP_IDS = require('../services/windowAppIds');
 diff --git a/modules/loom/VCPLoomManager.js b/modules/loom/VCPLoomManager.js
-index 0f25f022de1de9e68999c76b4c10d6eb716bbbf8..f893db5063951fd01bc9417bc1d1d7a8ec43c51d 100644
+index 0f25f02..f893db5 100644
 --- a/modules/loom/VCPLoomManager.js
 +++ b/modules/loom/VCPLoomManager.js
 @@ -2036,17 +2036,12 @@ class VCPLoomManager {
@@ -3398,7 +3398,7 @@ index 0f25f022de1de9e68999c76b4c10d6eb716bbbf8..f893db5063951fd01bc9417bc1d1d7a8
          return {
              success: true,
 diff --git a/modules/messageRenderer.js b/modules/messageRenderer.js
-index 8ef98e99bce00bb3ddd0cf52559e2978541270fa..790d22c079084d4d0185838e95071b7cea498cc1 100644
+index 8ef98e9..790d22c 100644
 --- a/modules/messageRenderer.js
 +++ b/modules/messageRenderer.js
 @@ -10,12 +10,13 @@ import { stripToolBatches, collectToolBatchRanges } from './renderer/toolBatchRe
@@ -3697,7 +3697,7 @@ index 8ef98e99bce00bb3ddd0cf52559e2978541270fa..790d22c079084d4d0185838e95071b7c
      getLazyToolStats: () => ({ entries: lazyToolContents.size }),
      getMathRenderStats: () => contentProcessor.getMathRenderStats?.() || null,
 diff --git a/modules/renderer/animation.js b/modules/renderer/animation.js
-index b7e31ef3941fe38b8104020ebd9e6970b097aa36..f76133b974b2af2d9bbdb268d9ca926c4b6ba4bb 100644
+index b7e31ef..f76133b 100644
 --- a/modules/renderer/animation.js
 +++ b/modules/renderer/animation.js
 @@ -1,5 +1,6 @@
@@ -3734,7 +3734,7 @@ index b7e31ef3941fe38b8104020ebd9e6970b097aa36..f76133b974b2af2d9bbdb268d9ca926c
          .catch(error => {
              if (controller.isCurrent()) failExecution(error);
 diff --git a/modules/renderer/chatCoreClient.js b/modules/renderer/chatCoreClient.js
-index 9d1418d89b7730a69771ee6dcabf0560d243a742..f7882f5ca3741c75f2e7a9f80e2fdaa73d7604db 100644
+index 9d1418d..f7882f5 100644
 --- a/modules/renderer/chatCoreClient.js
 +++ b/modules/renderer/chatCoreClient.js
 @@ -13,6 +13,63 @@ const sameScope = (a, b) => (!a && !b) || (a && b && kindOf(a.itemType) === kind
@@ -3927,7 +3927,7 @@ index 9d1418d89b7730a69771ee6dcabf0560d243a742..f7882f5ca3741c75f2e7a9f80e2fdaa7
          onTurn(listener) {
              turnListeners.add(listener);
 diff --git a/modules/renderer/chatCoreFinishEffects.js b/modules/renderer/chatCoreFinishEffects.js
-index 49b7b57699f711d744cb9150dc1ec9e33ba6986d..4e359c00937336963713cad57dd358994907539d 100644
+index 49b7b57..4e359c0 100644
 --- a/modules/renderer/chatCoreFinishEffects.js
 +++ b/modules/renderer/chatCoreFinishEffects.js
 @@ -16,6 +16,12 @@ export function createChatCoreFinishEffects({
@@ -4004,7 +4004,7 @@ index 49b7b57699f711d744cb9150dc1ec9e33ba6986d..4e359c00937336963713cad57dd35899
      };
  }
 diff --git a/modules/renderer/chatCoreStatus.js b/modules/renderer/chatCoreStatus.js
-index 672cea9bdba054beebb95cbdfc28d44bc39005b0..e119d487f0354ea754adf0d02ff621de00bf9359 100644
+index 672cea9..e119d48 100644
 --- a/modules/renderer/chatCoreStatus.js
 +++ b/modules/renderer/chatCoreStatus.js
 @@ -4,10 +4,18 @@
@@ -4028,7 +4028,7 @@ index 672cea9bdba054beebb95cbdfc28d44bc39005b0..e119d487f0354ea754adf0d02ff621de
      return {
          text: state.message || '聊天核心未运行，正在重新启动',
 diff --git a/modules/renderer/composerContextPressure.js b/modules/renderer/composerContextPressure.js
-index e7256889799bc3ed3a7a982e3636bd7069a037ae..2dce9a2f96f8c801404f7df975cdf156e8c94ef1 100644
+index e725688..2dce9a2 100644
 --- a/modules/renderer/composerContextPressure.js
 +++ b/modules/renderer/composerContextPressure.js
 @@ -393,7 +393,33 @@ export function computeContextPressureSnapshot({
@@ -4136,7 +4136,7 @@ index e7256889799bc3ed3a7a982e3636bd7069a037ae..2dce9a2f96f8c801404f7df975cdf156
              const detail = error?.message || '未知错误';
              notify?.(detail.startsWith('上下文压缩失败') ? detail : `上下文压缩失败：${detail}`, 'error');
 diff --git a/modules/renderer/contentProcessor.js b/modules/renderer/contentProcessor.js
-index 078a537a695d73cb3f936eaac81fe59321dac2f5..4b454365c3e8b1f3097ba24dba7985081ea575a2 100644
+index 078a537..4b45436 100644
 --- a/modules/renderer/contentProcessor.js
 +++ b/modules/renderer/contentProcessor.js
 @@ -733,19 +733,23 @@ function processAllPreBlocksInContentDiv(contentDiv) {
@@ -4229,7 +4229,7 @@ index 078a537a695d73cb3f936eaac81fe59321dac2f5..4b454365c3e8b1f3097ba24dba798508
          ) {
              return;
 diff --git a/modules/renderer/domBuilder.js b/modules/renderer/domBuilder.js
-index abda7ef5d4bf4c7ffdbd142ae7f29b7c276f5bc2..3523ae7ad3e1b15ed4cc31edcb395c60a5ab8b6d 100644
+index abda7ef..3523ae7 100644
 --- a/modules/renderer/domBuilder.js
 +++ b/modules/renderer/domBuilder.js
 @@ -138,6 +138,12 @@ export function createMessageSkeleton(message, globalSettings, currentSelectedIt
@@ -4255,7 +4255,7 @@ index abda7ef5d4bf4c7ffdbd142ae7f29b7c276f5bc2..3523ae7ad3e1b15ed4cc31edcb395c60
              timestampDiv.classList.add('message-timestamp');
              timestampDiv.textContent = formatMessageTimestamp(message.timestamp);
 diff --git a/modules/renderer/floorProjection.js b/modules/renderer/floorProjection.js
-index 375c7a68e35d44de70c06ee99ae471223ad7ed96..7e6f7ab3075f7294dfe39ecd9b153a5cd8510315 100644
+index 375c7a6..7e6f7ab 100644
 --- a/modules/renderer/floorProjection.js
 +++ b/modules/renderer/floorProjection.js
 @@ -14,6 +14,12 @@ const TOOL_PAYLOAD_RE = /^\s*<!--\s*VCP_TOOL_PAYLOAD\s*-->/;
@@ -4480,7 +4480,7 @@ index 375c7a68e35d44de70c06ee99ae471223ad7ed96..7e6f7ab3075f7294dfe39ecd9b153a5c
          const item = items[i];
          if (applyMessageFloor(item, item.dataset?.messageId, floorMap)) changed += 1;
 diff --git a/modules/renderer/hostedToolCallRendering.js b/modules/renderer/hostedToolCallRendering.js
-index 0e9b359ad90b521e0e36e2045ca679f3bb2623ab..4452ff936b94f823c63d30ab1015ef9a97f71e7a 100644
+index 0e9b359..4452ff9 100644
 --- a/modules/renderer/hostedToolCallRendering.js
 +++ b/modules/renderer/hostedToolCallRendering.js
 @@ -47,6 +47,28 @@ function createHostedDailyNoteCard(document, call, args) {
@@ -4573,7 +4573,7 @@ index 0e9b359ad90b521e0e36e2045ca679f3bb2623ab..4452ff936b94f823c63d30ab1015ef9a
          body.className = 'vcp-tool-details';
          const template = document.createElement('template');
 diff --git a/modules/renderer/mainChatDraftOwner.js b/modules/renderer/mainChatDraftOwner.js
-index 02c48d7fe405845910f3a5aad438840bd70001c7..bbff1d47e3c9337fca793d67a7e4a73bd54ab092 100644
+index 02c48d7..bbff1d4 100644
 --- a/modules/renderer/mainChatDraftOwner.js
 +++ b/modules/renderer/mainChatDraftOwner.js
 @@ -301,12 +301,15 @@ export function createMainChatDraftOwner({
@@ -4604,7 +4604,7 @@ index 02c48d7fe405845910f3a5aad438840bd70001c7..bbff1d47e3c9337fca793d67a7e4a73b
          } catch (error) {
              for (const key of batch) if (!pending.has(key)) pending.set(key, drafts.get(key) || null);
 diff --git a/modules/renderer/mainChatPreview.js b/modules/renderer/mainChatPreview.js
-index a68cd6127d01d634538834663d33f7a9ac27d143..638fead0d3962f3c184ef2f96dc13fabbea44467 100644
+index a68cd61..638fead 100644
 --- a/modules/renderer/mainChatPreview.js
 +++ b/modules/renderer/mainChatPreview.js
 @@ -1,3 +1,5 @@
@@ -4630,7 +4630,7 @@ index a68cd6127d01d634538834663d33f7a9ac27d143..638fead0d3962f3c184ef2f96dc13fab
          }
          if (stopping?.id === target.id) stopping.id = turn.id;
 diff --git a/modules/renderer/messageContextMenu.js b/modules/renderer/messageContextMenu.js
-index f5f9dcaacfcfe5544691adc1029f4277e65f8d8d..cc2c4f7e5fede9553ac0c923b239006c7b7896c6 100644
+index f5f9dca..cc2c4f7 100644
 --- a/modules/renderer/messageContextMenu.js
 +++ b/modules/renderer/messageContextMenu.js
 @@ -338,7 +338,8 @@ function showContextMenu(event, messageItem, message) {
@@ -4778,7 +4778,7 @@ index f5f9dcaacfcfe5544691adc1029f4277e65f8d8d..cc2c4f7e5fede9553ac0c923b239006c
          readModeOption.classList.add('context-menu-item', 'info-item');
          readModeOption.innerHTML = `<i class="fas fa-book-reader"></i> 阅读模式`;
 diff --git a/modules/renderer/offscreenDomWindow.js b/modules/renderer/offscreenDomWindow.js
-index 2bc708edd8496eb061257ae8d00223f09e33bb2f..cc441d7b0f2d0fd09e84a8d21db6a3fa2439393a 100644
+index 2bc708e..cc441d7 100644
 --- a/modules/renderer/offscreenDomWindow.js
 +++ b/modules/renderer/offscreenDomWindow.js
 @@ -1,7 +1,7 @@
@@ -4836,7 +4836,7 @@ index 2bc708edd8496eb061257ae8d00223f09e33bb2f..cc441d7b0f2d0fd09e84a8d21db6a3fa
                          item,
                          entry,
 diff --git a/modules/renderer/renderWorkerRuntime.js b/modules/renderer/renderWorkerRuntime.js
-index 1d7bb26f5d488c5eb6648b0d78b42a398de6433e..96a1c6eab3e94efd7111ba6211c73c1ab0378575 100644
+index 1d7bb26..96a1c6e 100644
 --- a/modules/renderer/renderWorkerRuntime.js
 +++ b/modules/renderer/renderWorkerRuntime.js
 @@ -1,4 +1,3 @@
@@ -4845,7 +4845,7 @@ index 1d7bb26f5d488c5eb6648b0d78b42a398de6433e..96a1c6eab3e94efd7111ba6211c73c1a
  import { applyMarkdownPolicy } from './markdownPolicy.js';
  import { createRenderTemplateCompiler, extractTopicRiverQuote, renderTopicRiverQuote } from './renderTemplateCompiler.js';
 diff --git a/modules/renderer/sidePaneLauncherWiring.js b/modules/renderer/sidePaneLauncherWiring.js
-index b3dc71a3c714c2d0a64f7e5e8f071726679e99d6..91332223c3d3e07b3527f236580e086a49ad315f 100644
+index b3dc71a..9133222 100644
 --- a/modules/renderer/sidePaneLauncherWiring.js
 +++ b/modules/renderer/sidePaneLauncherWiring.js
 @@ -4,7 +4,7 @@ import { hasPortraitVariants } from '../emotion/portraitVariants.js';
@@ -4900,7 +4900,7 @@ index b3dc71a3c714c2d0a64f7e5e8f071726679e99d6..91332223c3d3e07b3527f236580e086a
      // 「应用」列表复用托盘目录，米家在右侧工作区内打开。
      // 应用页和「推荐」各自一套动态图标，重画一处不会把另一处的画布停掉
 diff --git a/modules/renderer/sidePaneWiring.js b/modules/renderer/sidePaneWiring.js
-index 0c495230553df9efc95e8c4fc33192e3075dfd7e..48bbc975aaea2d656a0ec851d2d8991e6e3ba17f 100644
+index 0c49523..48bbc97 100644
 --- a/modules/renderer/sidePaneWiring.js
 +++ b/modules/renderer/sidePaneWiring.js
 @@ -5,15 +5,14 @@ import { createSidePaneLauncherWiring } from './sidePaneLauncherWiring.js';
@@ -4964,7 +4964,7 @@ index 0c495230553df9efc95e8c4fc33192e3075dfd7e..48bbc975aaea2d656a0ec851d2d8991e
      // 标签类型都登记完才能认出存档里的标签；放在宿主同步 setParent 之后，存档直接按当前对话投影，
      // 不会先展开、挂上上次话题的激活标签，再被 setParent 收起
 diff --git a/modules/renderer/streamIslandGate.js b/modules/renderer/streamIslandGate.js
-index 66a76057ac89b672acb77a4075dbfdce08b666dc..015bcaf18c5e2020ae02c6a32ea94d4814855c2b 100644
+index 66a7605..015bcaf 100644
 --- a/modules/renderer/streamIslandGate.js
 +++ b/modules/renderer/streamIslandGate.js
 @@ -6,6 +6,75 @@ export const STREAM_ISLAND_COMMIT_INTERVAL_MS = 650;
@@ -5044,7 +5044,7 @@ index 66a76057ac89b672acb77a4075dbfdce08b666dc..015bcaf18c5e2020ae02c6a32ea94d48
  function tagAt(source, start) {
      let quote = null;
 diff --git a/modules/renderer/streamManager.js b/modules/renderer/streamManager.js
-index de802fe82a683247afa9d6aa1d145108a0687f6c..704bd72d5c3941c25169b54619b3660f30de4915 100644
+index de802fe..704bd72 100644
 --- a/modules/renderer/streamManager.js
 +++ b/modules/renderer/streamManager.js
 @@ -3,8 +3,14 @@ import { frameBudget, createPreviewQueue } from './streamBudget.js';
@@ -5577,7 +5577,7 @@ index de802fe82a683247afa9d6aa1d145108a0687f6c..704bd72d5c3941c25169b54619b3660f
                  const timestampDiv = ownerDocument().createElement('div');
                  timestampDiv.classList.add('message-timestamp');
 diff --git a/modules/renderer/strictAnimationIsland.js b/modules/renderer/strictAnimationIsland.js
-index c43310da181c9a708e5707db1f71a9463386e96a..50df718d9fc471854c59278a47f7bac4a3456115 100644
+index c43310d..50df718 100644
 --- a/modules/renderer/strictAnimationIsland.js
 +++ b/modules/renderer/strictAnimationIsland.js
 @@ -13,6 +13,16 @@ const VOID = new Set(['br', 'hr', 'img', 'input', 'wbr']);
@@ -5665,7 +5665,7 @@ index c43310da181c9a708e5707db1f71a9463386e96a..50df718d9fc471854c59278a47f7bac4
              if (!island) break;
              consumed = island.end;
 diff --git a/modules/renderer/toolPresentation.js b/modules/renderer/toolPresentation.js
-index 18742219f7ee901466374ef230af0b0e98de76b5..9128b35fcf389e3331296f59a67d24dddda700ee 100644
+index 1874221..9128b35 100644
 --- a/modules/renderer/toolPresentation.js
 +++ b/modules/renderer/toolPresentation.js
 @@ -6,20 +6,68 @@
@@ -5837,7 +5837,7 @@ index 18742219f7ee901466374ef230af0b0e98de76b5..9128b35fcf389e3331296f59a67d24dd
          const counts = new Map();
          for (const m of items) counts.set(m.kind, (counts.get(m.kind) || 0) + 1);
 diff --git a/modules/renderer/visibilityOptimizer.js b/modules/renderer/visibilityOptimizer.js
-index 5ff22d17590d1f703d621ae0098a01a8973207ec..97d5639ab4e2f3900c7fcdc0afe605bf0a2d2351 100644
+index 5ff22d1..97d5639 100644
 --- a/modules/renderer/visibilityOptimizer.js
 +++ b/modules/renderer/visibilityOptimizer.js
 @@ -58,9 +58,29 @@ const scanTimers = new Map();
@@ -5980,7 +5980,7 @@ index 5ff22d17590d1f703d621ae0098a01a8973207ec..97d5639ab4e2f3900c7fcdc0afe605bf
      releaseElementAnimateInterceptor?.();
      releaseElementAnimateInterceptor = null;
 diff --git a/modules/services/agentTopicTitle.js b/modules/services/agentTopicTitle.js
-index 6be319d6093105f50c8b33d88ba5a58fbb0e1e80..df8eb5442be9b37cb2292cf5432d401990085cb0 100644
+index 6be319d..df8eb54 100644
 --- a/modules/services/agentTopicTitle.js
 +++ b/modules/services/agentTopicTitle.js
 @@ -42,6 +42,9 @@ function createAgentTopicTitleSaver({ agentConfigManager, pathExists = target =>
@@ -5994,7 +5994,7 @@ index 6be319d6093105f50c8b33d88ba5a58fbb0e1e80..df8eb5442be9b37cb2292cf5432d4019
                      updatedConfig.topics[topicIndex] = { ...updatedConfig.topics[topicIndex], name: trimmedTitle };
                      await agentConfigManager.writeAgentConfig(agentId, updatedConfig, { requireExisting: true });
 diff --git a/modules/services/attachmentReferenceIndex.js b/modules/services/attachmentReferenceIndex.js
-index 0bb4ec88ecc2609e116d445c194a14eeee8c05eb..73d1ce660f8d022a33dac1e7b917dfc61b75f81d 100644
+index 0bb4ec8..73d1ce6 100644
 --- a/modules/services/attachmentReferenceIndex.js
 +++ b/modules/services/attachmentReferenceIndex.js
 @@ -137,6 +137,7 @@ function extractAttachmentRowsFromHistory(history, { ownerType, ownerId, topicId
@@ -6078,7 +6078,7 @@ index 0bb4ec88ecc2609e116d445c194a14eeee8c05eb..73d1ce660f8d022a33dac1e7b917dfc6
      normalizePathKey,
      extractHashFromAttachment,
 diff --git a/modules/services/chatCoreEffects.js b/modules/services/chatCoreEffects.js
-index 4f5879965fc982e08519e60a7ab5118645b186df..c912f6e516750c893835d15a131a74cd1dfe86b6 100644
+index 4f58799..c912f6e 100644
 --- a/modules/services/chatCoreEffects.js
 +++ b/modules/services/chatCoreEffects.js
 @@ -21,16 +21,15 @@ function usageOf(turn, message) {
@@ -6101,7 +6101,7 @@ index 4f5879965fc982e08519e60a7ab5118645b186df..c912f6e516750c893835d15a131a74cd
  
  /** 群成员的一次请求只进调用记录（旧行为）：不观察心情，参数只记这三项。 */
 diff --git a/modules/services/chatCoreHost.js b/modules/services/chatCoreHost.js
-index a50ab3227882a6bfcc09498c18d9df1652165216..7f0dd651a42ec96a7ad65079fe8fa7aff2066828 100644
+index a50ab32..7f0dd65 100644
 --- a/modules/services/chatCoreHost.js
 +++ b/modules/services/chatCoreHost.js
 @@ -19,6 +19,7 @@ const SUBMIT_RETRY_MS = [500, 1000, 2000, 5000, 10000, 15000, 30000, 30000];
@@ -6234,7 +6234,7 @@ index a50ab3227882a6bfcc09498c18d9df1652165216..7f0dd651a42ec96a7ad65079fe8fa7af
          state: serviceStateNow,
          stop() { stopped = true; controller?.abort(); runtime?.stop(); },
 diff --git a/modules/services/chatCoreMaterials.js b/modules/services/chatCoreMaterials.js
-index 5ffbef31f4a8a4f3164f7ad803b873b842876afe..8f028dda0b026582f5d1e9b779bff543daed314a 100644
+index 5ffbef3..8f028dd 100644
 --- a/modules/services/chatCoreMaterials.js
 +++ b/modules/services/chatCoreMaterials.js
 @@ -15,7 +15,7 @@ function mainSources() {
@@ -6247,7 +6247,7 @@ index 5ffbef31f4a8a4f3164f7ad803b873b842876afe..8f028dda0b026582f5d1e9b779bff543
      };
  }
 diff --git a/modules/services/chatDataService/client.js b/modules/services/chatDataService/client.js
-index 86215480219975ebbf9da5d6bef823fa1cae073c..bb5ba18d78f9801a13d3f100423997df999ec4c2 100644
+index 8621548..bb5ba18 100644
 --- a/modules/services/chatDataService/client.js
 +++ b/modules/services/chatDataService/client.js
 @@ -103,7 +103,7 @@ async function* decodeNdjsonBody(body, { maxLineBytes }) {
@@ -6289,7 +6289,7 @@ index 86215480219975ebbf9da5d6bef823fa1cae073c..bb5ba18d78f9801a13d3f100423997df
  
      flush(options) {
 diff --git a/modules/services/chatDataService/index.js b/modules/services/chatDataService/index.js
-index 42d3ed43a61e8ae986ac99824c0face5bdc11c65..5e32190cb07e23dbbdbceda11525c74a57fd372c 100644
+index 42d3ed4..5e32190 100644
 --- a/modules/services/chatDataService/index.js
 +++ b/modules/services/chatDataService/index.js
 @@ -9,7 +9,8 @@ const {
@@ -6303,7 +6303,7 @@ index 42d3ed43a61e8ae986ac99824c0face5bdc11c65..5e32190cb07e23dbbdbceda11525c74a
          // 消费者迁移开关随 Electron 持有的共享 facade 注入插件，
          // 不把 CDS 临时令牌或端口写入全局环境变量。
 diff --git a/modules/services/chatDataService/lifecycle.js b/modules/services/chatDataService/lifecycle.js
-index 972cccf75dd5f2bfdb67a4cc314f1895577ecbe0..2c0a53bca6b92f6729744b0c277f51e5057b4108 100644
+index 972cccf..2c0a53b 100644
 --- a/modules/services/chatDataService/lifecycle.js
 +++ b/modules/services/chatDataService/lifecycle.js
 @@ -40,7 +40,7 @@ function describeState(status, code) {
@@ -6479,7 +6479,7 @@ index 972cccf75dd5f2bfdb67a4cc314f1895577ecbe0..2c0a53bca6b92f6729744b0c277f51e5
      if (typeof handshake.viewToken !== 'string' || !handshake.viewToken) {
          throw new ChatDataServiceError('VCP-CDS runtime has no chat core (handshake lacks viewToken).', {
 diff --git a/modules/services/chatReplyFinish.js b/modules/services/chatReplyFinish.js
-index ab30ece47daaa33198c70c7ce1e95ce96d9da2ed..a3253868a2af3ed87b16a93ff409c802e02aeea9 100644
+index ab30ece..a325386 100644
 --- a/modules/services/chatReplyFinish.js
 +++ b/modules/services/chatReplyFinish.js
 @@ -84,7 +84,7 @@ function createChatReplyFinish({ core, ledger, flowlock, autoTitle, notify, read
@@ -6573,7 +6573,7 @@ index ab30ece47daaa33198c70c7ce1e95ce96d9da2ed..a3253868a2af3ed87b16a93ff409c802
  }
  
 diff --git a/modules/services/composerDraftStore.js b/modules/services/composerDraftStore.js
-index f5e529f71ea1d5f9f0c6267e36e9b6bbdb4a0472..23e632aa1025f86ed663f4d41e20a4b2feefb4b4 100644
+index f5e529f..23e632a 100644
 --- a/modules/services/composerDraftStore.js
 +++ b/modules/services/composerDraftStore.js
 @@ -139,6 +139,12 @@ function createComposerDraftStore({ appDataRoot, fileName = 'composer-drafts.jso
@@ -6665,7 +6665,7 @@ index f5e529f71ea1d5f9f0c6267e36e9b6bbdb4a0472..23e632aa1025f86ed663f4d41e20a4b2
      };
  }
 diff --git a/modules/services/embeddedAppSessionManager.js b/modules/services/embeddedAppSessionManager.js
-index b1c7654cd30ad8d0402495e57847152dd53758ea..b6aa570601fea6228e3e093f52f807c568486925 100644
+index b1c7654..b6aa570 100644
 --- a/modules/services/embeddedAppSessionManager.js
 +++ b/modules/services/embeddedAppSessionManager.js
 @@ -200,6 +200,9 @@ function createEmbeddedAppSessionManager({ mainWindow, launchStandalone, powerMo
@@ -6679,7 +6679,7 @@ index b1c7654cd30ad8d0402495e57847152dd53758ea..b6aa570601fea6228e3e093f52f807c5
              if (/^https?:/i.test(url)) shell.openExternal(url).catch(() => {});
              return { action: 'deny' };
 diff --git a/modules/services/historyMutationQueue.js b/modules/services/historyMutationQueue.js
-index 5956513d522d7b3b563b9efd66db73702587d2c1..ca75f36288981e418cefb345bd8a79ea3b182c14 100644
+index 5956513..ca75f36 100644
 --- a/modules/services/historyMutationQueue.js
 +++ b/modules/services/historyMutationQueue.js
 @@ -57,11 +57,16 @@ function clone(value) {
@@ -6777,7 +6777,7 @@ index 5956513d522d7b3b563b9efd66db73702587d2c1..ca75f36288981e418cefb345bd8a79ea
          if (typeof transform !== 'function') {
              throw new TypeError('History mutation requires a transform');
 diff --git a/modules/services/topicArchiveHost.js b/modules/services/topicArchiveHost.js
-index 66d79fa920623ae812deaf9862e15e919b8bf94e..5d4047a3efb056079a2323fa44a791b377f5bd78 100644
+index 66d79fa..5d4047a 100644
 --- a/modules/services/topicArchiveHost.js
 +++ b/modules/services/topicArchiveHost.js
 @@ -47,7 +47,11 @@ function createTopicArchiveHost({ agentDir, groupDir, agentConfigManager, runGro
@@ -6829,7 +6829,7 @@ index 66d79fa920623ae812deaf9862e15e919b8bf94e..5d4047a3efb056079a2323fa44a791b3
 +
 +module.exports = { createTopicArchiveHost, getArchiveFence };
 diff --git a/modules/services/topicLibraryQuery.js b/modules/services/topicLibraryQuery.js
-index f06bd8e3cfd2ac5fef6688d6a0c802a2ae973a49..43464eb2d0940eb0275ec471eeb82aae9c36575b 100644
+index f06bd8e..43464eb 100644
 --- a/modules/services/topicLibraryQuery.js
 +++ b/modules/services/topicLibraryQuery.js
 @@ -77,6 +77,9 @@ function createTopicLibraryQuery({ agentDir, groupDir, historyQueue, inspect = o
@@ -6865,7 +6865,7 @@ index f06bd8e3cfd2ac5fef6688d6a0c802a2ae973a49..43464eb2d0940eb0275ec471eeb82aae
                  const content = await fs.readFile(file, 'utf8').catch(error => {
                      if (error.code === 'ENOENT') return null;
 diff --git a/modules/services/topicSubmission.js b/modules/services/topicSubmission.js
-index 12928f15fc25e91fd5a6e12844e9f43cb0c30970..369df006b3553636fc8da7afa57360b86ec1812e 100644
+index 12928f1..369df00 100644
 --- a/modules/services/topicSubmission.js
 +++ b/modules/services/topicSubmission.js
 @@ -9,7 +9,7 @@ const coreTopic = scope => ({
@@ -6878,7 +6878,7 @@ index 12928f15fc25e91fd5a6e12844e9f43cb0c30970..369df006b3553636fc8da7afa57360b8
              throw new TypeError('Message id and role required');
          }
 diff --git a/modules/services/windowPinService.js b/modules/services/windowPinService.js
-index 8df3e73649c4a50f5110265073e1dbaca64bc9ee..ad173c5395c177711c925214a62aad4a712cb4ad 100644
+index 8df3e73..ad173c5 100644
 --- a/modules/services/windowPinService.js
 +++ b/modules/services/windowPinService.js
 @@ -416,11 +416,7 @@ function isExcludedWindow(win, mainWindow) {
@@ -6895,7 +6895,7 @@ index 8df3e73649c4a50f5110265073e1dbaca64bc9ee..ad173c5395c177711c925214a62aad4a
  		const url = win.webContents?.getURL?.() || "";
  		if (
 diff --git a/modules/settings/schema-surface.js b/modules/settings/schema-surface.js
-index 06bac87d2fe4590272aa2de350af90e012b1dc95..809aa58fbd6d619db0cdb6d92a2a5d183b5eeea7 100644
+index 06bac87..809aa58 100644
 --- a/modules/settings/schema-surface.js
 +++ b/modules/settings/schema-surface.js
 @@ -11,27 +11,19 @@
@@ -6928,7 +6928,7 @@ index 06bac87d2fe4590272aa2de350af90e012b1dc95..809aa58fbd6d619db0cdb6d92a2a5d18
  ]);
  
 diff --git a/modules/settings/schema/advanced-features.js b/modules/settings/schema/advanced-features.js
-index 1ef996a6cf69b7d30bf6cbc0d66c60fd30f29f38..71ea8731f954d831c0a7dadb3b8d00e97a618d69 100644
+index 1ef996a..71ea873 100644
 --- a/modules/settings/schema/advanced-features.js
 +++ b/modules/settings/schema/advanced-features.js
 @@ -1,8 +1,5 @@
@@ -7202,7 +7202,7 @@ index 1ef996a6cf69b7d30bf6cbc0d66c60fd30f29f38..71ea8731f954d831c0a7dadb3b8d00e9
 -    return row;
 -}
 diff --git a/modules/settings/schema/quick-actions.js b/modules/settings/schema/quick-actions.js
-index 2f905fef342ad1137575b02bdab271209275e679..b6edbe5d7cb007157bada9f296d01e7618035bb9 100644
+index 2f905fe..b6edbe5 100644
 --- a/modules/settings/schema/quick-actions.js
 +++ b/modules/settings/schema/quick-actions.js
 @@ -2,29 +2,9 @@
@@ -7247,7 +7247,7 @@ index 2f905fef342ad1137575b02bdab271209275e679..b6edbe5d7cb007157bada9f296d01e76
              { value: 'regenerate', label: '重新回复' },
              { value: 'delete', label: '删除消息' },
 diff --git a/modules/settings/schema/render-settings.js b/modules/settings/schema/render-settings.js
-index 4d1252ada404c88c82220f0a74a5fd22a51b536a..e8704eaa9a2e5057e13e851fedd3aae655a6dc8d 100644
+index 4d1252a..e8704ea 100644
 --- a/modules/settings/schema/render-settings.js
 +++ b/modules/settings/schema/render-settings.js
 @@ -38,7 +38,7 @@ export const renderSettingsSection = section('render-settings', '消息渲染',
@@ -7260,7 +7260,7 @@ index 4d1252ada404c88c82220f0a74a5fd22a51b536a..e8704eaa9a2e5057e13e851fedd3aae6
              select('gpuPreference', {
                  rowId: 'gpuPreferenceSettingsRow',
 diff --git a/modules/settings/schema/server-connection.js b/modules/settings/schema/server-connection.js
-index 6b2fbefa910f59906f01959c1ee5e49b69cc00f3..bd4b628b0fe2d62ef3ad4b6f0d776d43187d241e 100644
+index 6b2fbef..bd4b628 100644
 --- a/modules/settings/schema/server-connection.js
 +++ b/modules/settings/schema/server-connection.js
 @@ -17,13 +17,13 @@ function buildNetworkNotesContainer(doc) {
@@ -7320,7 +7320,7 @@ index 6b2fbefa910f59906f01959c1ee5e49b69cc00f3..bd4b628b0fe2d62ef3ad4b6f0d776d43
              custom('networkNotesPathsContainer', buildNetworkNotesContainer),
              button('addNetworkPathBtn', {
 diff --git a/modules/settings/schema/sidebar-surfaces.js b/modules/settings/schema/sidebar-surfaces.js
-index 77eba70c16e403ef20f2963e914f3e3700bb742d..9742d3384deed8e417176837b000c80926440846 100644
+index 77eba70..9742d33 100644
 --- a/modules/settings/schema/sidebar-surfaces.js
 +++ b/modules/settings/schema/sidebar-surfaces.js
 @@ -31,7 +31,7 @@ const agentFields = Object.freeze([
@@ -7350,7 +7350,7 @@ index 77eba70c16e403ef20f2963e914f3e3700bb742d..9742d3384deed8e417176837b000c809
      form.append(el(doc, 'div', { class: 'form-actions' },
          el(doc, 'div', { id: 'formSaveStateIndicator', class: 'form-save-state-indicator', 'data-state': 'done' },
 diff --git a/modules/settings/schema/user-identity.js b/modules/settings/schema/user-identity.js
-index 156047ab324f1eb7d9ecc3b5a4f8c75e27057965..813680688696db5898e8ef51e62b8ee06cd047ca 100644
+index 156047a..8136806 100644
 --- a/modules/settings/schema/user-identity.js
 +++ b/modules/settings/schema/user-identity.js
 @@ -3,25 +3,12 @@
@@ -7381,7 +7381,7 @@ index 156047ab324f1eb7d9ecc3b5a4f8c75e27057965..813680688696db5898e8ef51e62b8ee0
      // 资料卡内部的用户名与颜色对 + 已退役控件的常量键：
      // userUseThemeColorsInChat 在整个设置表单里没有控件（同名复选框属于
 diff --git a/modules/shared/embeddedAppAllowlist.js b/modules/shared/embeddedAppAllowlist.js
-index fb433794ee24a513dcf923a6075e49797bc1e87b..571e68a78b6767fb1a6884be8fd45e72e858450c 100644
+index fb43379..571e68a 100644
 --- a/modules/shared/embeddedAppAllowlist.js
 +++ b/modules/shared/embeddedAppAllowlist.js
 @@ -3,22 +3,9 @@
@@ -7409,7 +7409,7 @@ index fb433794ee24a513dcf923a6075e49797bc1e87b..571e68a78b6767fb1a6884be8fd45e72
      const byAction = new Map(entries.map(entry => [entry.action, entry]));
      return Object.freeze({
 diff --git a/modules/trayManager.js b/modules/trayManager.js
-index 21fae647c17630ea270391f47f33b23154e82758..61b30c23e6e28adfb0df8f649e9c5512240d7308 100644
+index 21fae64..61b30c2 100644
 --- a/modules/trayManager.js
 +++ b/modules/trayManager.js
 @@ -12,74 +12,34 @@
@@ -7563,7 +7563,7 @@ index 21fae647c17630ea270391f47f33b23154e82758..61b30c23e6e28adfb0df8f649e9c5512
                              <input type="checkbox" name="tray-app" value="${app.id}" ${pinnedAppIds.includes(app.id) ? 'checked' : ''} style="width: 16px; height: 16px;">
                              <span style="font-size: 0.9em; display: flex; align-items: center; gap: 5px;">${SVG_ICONS[app.icon] || ''} ${app.name}</span>
 diff --git a/modules/ui-system/conversation-scope.js b/modules/ui-system/conversation-scope.js
-index e7755500ada6b4401d5f0ebbc3c246abf1e9e789..3d890753fd45dd8007586a7d56dcd8d2ab286d4a 100644
+index e775550..3d89075 100644
 --- a/modules/ui-system/conversation-scope.js
 +++ b/modules/ui-system/conversation-scope.js
 @@ -44,6 +44,8 @@ export const normalizeCommand = (command) => String(command ?? '').trim();
@@ -7586,7 +7586,7 @@ index e7755500ada6b4401d5f0ebbc3c246abf1e9e789..3d890753fd45dd8007586a7d56dcd8d2
              for (const [key, value] of Object.entries(fields)) {
                  if (/^(?:command|powershell)\d*$/i.test(key) && value) commands.add(normalizeCommand(value));
 diff --git a/modules/ui-system/next-shell/creation-controller.js b/modules/ui-system/next-shell/creation-controller.js
-index 09f136c8dcf403faebe9e7623e14357035095696..692725fff97b89d2786fc6d79cb611b6266b61b0 100644
+index 09f136c..692725f 100644
 --- a/modules/ui-system/next-shell/creation-controller.js
 +++ b/modules/ui-system/next-shell/creation-controller.js
 @@ -122,6 +122,7 @@
@@ -7607,7 +7607,7 @@ index 09f136c8dcf403faebe9e7623e14357035095696..692725fff97b89d2786fc6d79cb611b6
                  await disposeDialog('create-modal-failed');
                  throw modalError;
 diff --git a/modules/ui-system/settings-bridge.js b/modules/ui-system/settings-bridge.js
-index dc76ba88b3dfe7b573b134831e50c35362427413..ea94138a209041099a655f9257a8ebf03ad25a59 100644
+index dc76ba8..ea94138 100644
 --- a/modules/ui-system/settings-bridge.js
 +++ b/modules/ui-system/settings-bridge.js
 @@ -226,13 +226,9 @@ function mountGlobalSettingsPathAction(root) {
@@ -7625,7 +7625,7 @@ index dc76ba88b3dfe7b573b134831e50c35362427413..ea94138a209041099a655f9257a8ebf0
  });
  
 diff --git a/modules/ui-system/settings/field-registry.js b/modules/ui-system/settings/field-registry.js
-index 7cd88600f9fd589ae523c084753acba3de875bad..198b49b26ef19367a9fd825e906ca76feff3fc5f 100644
+index 7cd8860..198b49b 100644
 --- a/modules/ui-system/settings/field-registry.js
 +++ b/modules/ui-system/settings/field-registry.js
 @@ -42,11 +42,8 @@ const FIELDS = Object.freeze({
@@ -7641,7 +7641,7 @@ index 7cd88600f9fd589ae523c084753acba3de875bad..198b49b26ef19367a9fd825e906ca76f
  
  function fieldProjection(id) {
 diff --git a/modules/ui-system/settings/section-ownership.js b/modules/ui-system/settings/section-ownership.js
-index eaa56320811ecbb9a1f32fbe0fc441d7372a8056..745d6eca4346d823c43eb9b90ddfdfe8c1dfb300 100644
+index eaa5632..745d6ec 100644
 --- a/modules/ui-system/settings/section-ownership.js
 +++ b/modules/ui-system/settings/section-ownership.js
 @@ -3,13 +3,9 @@
@@ -7659,7 +7659,7 @@ index eaa56320811ecbb9a1f32fbe0fc441d7372a8056..745d6eca4346d823c43eb9b90ddfdfe8
  });
  
 diff --git a/modules/ui-system/side-pane/planDetailSideProvider.js b/modules/ui-system/side-pane/planDetailSideProvider.js
-index b55555c007909e48f86973754c6370e8a622677e..c021ee7774d0f33ee043c268ab469d9b8e3aa754 100644
+index b55555c..c021ee7 100644
 --- a/modules/ui-system/side-pane/planDetailSideProvider.js
 +++ b/modules/ui-system/side-pane/planDetailSideProvider.js
 @@ -425,7 +425,7 @@ export function createPlanDetailSideProvider({
@@ -7681,7 +7681,7 @@ index b55555c007909e48f86973754c6370e8a622677e..c021ee7774d0f33ee043c268ab469d9b
                      text.appendChild(h('div', 'side-plan-todo-sub', sub));
                      if (item.note) text.appendChild(h('div', 'side-plan-todo-note', item.note));
 diff --git a/modules/utils/appSettingsManager.js b/modules/utils/appSettingsManager.js
-index 01e57825aae970f2ab87ca142e25fd4092dfd8f8..83c3268a4eabcf42321723d255873743d83c21cf 100644
+index 01e5782..582704d 100644
 --- a/modules/utils/appSettingsManager.js
 +++ b/modules/utils/appSettingsManager.js
 @@ -316,6 +316,7 @@ class SettingsManager extends EventEmitter {
@@ -7692,8 +7692,17 @@ index 01e57825aae970f2ab87ca142e25fd4092dfd8f8..83c3268a4eabcf42321723d255873743
              enableSmoothStreaming: false,
              streamAnimationPreset: 'slide-left',
              streamAnimationDurationMs: 500,
+@@ -395,7 +396,7 @@ class SettingsManager extends EventEmitter {
+                 providerUrl: '',
+                 providerKey: ''
+             },
+-            enableDistributedServer: true,
++            enableDistributedServer: false,
+             ChatDataServiceNotifyEnabled: true,
+             ChatDataServiceTantivyEnabled: true,
+             MobileSyncUseCentralIndex: true,
 diff --git a/package-lock.json b/package-lock.json
-index 74422b1748561967c967b8bec6c172b430f06bc4..5f56922bdc8f63e3801b6b9c32102bc2b61cb8a8 100644
+index 74422b1..5f56922 100644
 --- a/package-lock.json
 +++ b/package-lock.json
 @@ -9,70 +9,1142 @@
@@ -8912,7 +8921,7 @@ index 74422b1748561967c967b8bec6c172b430f06bc4..5f56922bdc8f63e3801b6b9c32102bc2
        "version": "5.0.0",
        "resolved": "https://registry.npmjs.org/w3c-xmlserializer/-/w3c-xmlserializer-5.0.0.tgz",
 diff --git a/package.json b/package.json
-index 8a9387c36fd3096043b09f2a19a73c49b95a7268..e877813aa07cbef0078a11be737350feda0b9a76 100644
+index 8a9387c..e877813 100644
 --- a/package.json
 +++ b/package.json
 @@ -3,107 +3,17 @@
@@ -9149,7 +9158,7 @@ index 8a9387c36fd3096043b09f2a19a73c49b95a7268..e877813aa07cbef0078a11be737350fe
    }
  }
 diff --git a/preloads/api/chat.js b/preloads/api/chat.js
-index fd2c83bfeaf8befd1ac17f327c9a19c30cc20df3..deba008ecad01d1087e5214ce22807b1be0ae4ed 100644
+index fd2c83b..deba008 100644
 --- a/preloads/api/chat.js
 +++ b/preloads/api/chat.js
 @@ -5,12 +5,11 @@
@@ -9185,7 +9194,7 @@ index fd2c83bfeaf8befd1ac17f327c9a19c30cc20df3..deba008ecad01d1087e5214ce22807b1
  };
 \ No newline at end of file
 diff --git a/preloads/api/desktop.js b/preloads/api/desktop.js
-index d71bcea3ce987af4f8b7977ee3fd6747e06a8a2e..14429d6fac8948a26040d4f8561bbcb7c77274bd 100644
+index d71bcea..14429d6 100644
 --- a/preloads/api/desktop.js
 +++ b/preloads/api/desktop.js
 @@ -45,6 +45,7 @@ module.exports = {
@@ -9197,7 +9206,7 @@ index d71bcea3ce987af4f8b7977ee3fd6747e06a8a2e..14429d6fac8948a26040d4f8561bbcb7
          desktopOpenSystemTool: invoke('desktop-open-system-tool', 'cmd').roles('chat', 'desktop'),
  
 diff --git a/preloads/api/embeddedApps.js b/preloads/api/embeddedApps.js
-index 514e743666d36ed8482c313e8b77b3d5423fbea9..4e3255243d095d2199e2a8ef4839a1dce4825fb1 100644
+index 514e743..4e32552 100644
 --- a/preloads/api/embeddedApps.js
 +++ b/preloads/api/embeddedApps.js
 @@ -12,6 +12,7 @@ module.exports = {
@@ -9209,7 +9218,7 @@ index 514e743666d36ed8482c313e8b77b3d5423fbea9..4e3255243d095d2199e2a8ef4839a1dc
          desktopCloseEmbeddedVchatApp: invoke('embedded-vchat-app:close', withRequest),
          desktopDetachEmbeddedVchatApp: invoke('embedded-vchat-app:detach', (appAction, point, requestId = '') => (
 diff --git a/preloads/api/settings.js b/preloads/api/settings.js
-index 3c91f6c4a9ba70d1d53b0049e2d7341dce7321a0..db88473966108e8cb9df2f1eec711771f29fa03c 100644
+index 3c91f6c..db88473 100644
 --- a/preloads/api/settings.js
 +++ b/preloads/api/settings.js
 @@ -1,11 +1,9 @@
@@ -9238,7 +9247,7 @@ index 3c91f6c4a9ba70d1d53b0049e2d7341dce7321a0..db88473966108e8cb9df2f1eec711771
 \ No newline at end of file
 +};
 diff --git a/preloads/chat.js b/preloads/chat.js
-index 2d02422724f00474402706a3439311a778c2447e..13048ad4af9d57458904f7bdd28c0c25a6cc66f6 100644
+index 2d02422..13048ad 100644
 --- a/preloads/chat.js
 +++ b/preloads/chat.js
 @@ -7,4 +7,38 @@ const { exposeRole } = require('./core/expose');
@@ -9281,7 +9290,7 @@ index 2d02422724f00474402706a3439311a778c2447e..13048ad4af9d57458904f7bdd28c0c25
 +
  console.log('[Preload][chat] loaded');
 diff --git a/renderer.js b/renderer.js
-index 44baf10c121b2343fd6580373ef182ff36c47ca3..155a7d5229518649753ecb066533f3c5fb24b146 100755
+index 44baf10..155a7d5 100755
 --- a/renderer.js
 +++ b/renderer.js
 @@ -9,7 +9,6 @@ import { createOwnedPreloadSubscription } from './modules/renderer/ownedPreloadS
@@ -9372,7 +9381,7 @@ index 44baf10c121b2343fd6580373ef182ff36c47ca3..155a7d5229518649753ecb066533f3c5
  });
  
 diff --git a/rust_chat_data_service/src/config.rs b/rust_chat_data_service/src/config.rs
-index 9b8482348bdb5c8c715b93460a66f1002ec470be..c816a33e979055ee720e905b91947fb6925976e6 100644
+index 9b84823..c816a33 100644
 --- a/rust_chat_data_service/src/config.rs
 +++ b/rust_chat_data_service/src/config.rs
 @@ -17,6 +17,10 @@ pub struct Cli {
@@ -9387,7 +9396,7 @@ index 9b8482348bdb5c8c715b93460a66f1002ec470be..c816a33e979055ee720e905b91947fb6
      #[arg(long, default_value = "127.0.0.1")]
      pub host: String,
 diff --git a/rust_chat_data_service/src/core/history.rs b/rust_chat_data_service/src/core/history.rs
-index 4da1c9dd4260741cd62f235b5ba6362bdd26b896..d2bc1f04e95cf77c0afb1794ab5a03b4f5cbecc7 100644
+index 4da1c9d..d2bc1f0 100644
 --- a/rust_chat_data_service/src/core/history.rs
 +++ b/rust_chat_data_service/src/core/history.rs
 @@ -150,6 +150,9 @@ impl History {
@@ -9411,7 +9420,7 @@ index 4da1c9dd4260741cd62f235b5ba6362bdd26b896..d2bc1f04e95cf77c0afb1794ab5a03b4
          let change = Arc::new(change);
          let began = Instant::now();
 diff --git a/rust_chat_data_service/src/core/tests/review.rs b/rust_chat_data_service/src/core/tests/review.rs
-index a1ebaf57e4763dfc51fa5dc88412854c8289eb65..da09bc7cf0413b295b73c323ffe15c30f6f464a2 100644
+index a1ebaf5..da09bc7 100644
 --- a/rust_chat_data_service/src/core/tests/review.rs
 +++ b/rust_chat_data_service/src/core/tests/review.rs
 @@ -262,8 +262,10 @@ fn the_ready_handshake_lists_what_the_core_can_do() {
@@ -9426,7 +9435,7 @@ index a1ebaf57e4763dfc51fa5dc88412854c8289eb65..da09bc7cf0413b295b73c323ffe15c30
      assert_eq!(handshake["capabilities"], json!(["view", "view.origin", "withdraw.returned", "group.pin", "attachments", "attachments.text", "stop.reply", "stop.round", "materials.ask", "submit.receipt", "history.expect"]));
  }
 diff --git a/rust_chat_data_service/src/ingest.rs b/rust_chat_data_service/src/ingest.rs
-index 1c49a152e38b07cdda223261e6e10bf538df942c..173b7c2ba208c8b3706e6dc561e2c2ee8c5d0936 100644
+index 1c49a15..173b7c2 100644
 --- a/rust_chat_data_service/src/ingest.rs
 +++ b/rust_chat_data_service/src/ingest.rs
 @@ -117,6 +117,11 @@ impl Reconciler {
@@ -9561,7 +9570,7 @@ index 1c49a152e38b07cdda223261e6e10bf538df942c..173b7c2ba208c8b3706e6dc561e2c2ee
                  port: 0,
                  notify_enabled: false,
 diff --git a/rust_chat_data_service/src/main.rs b/rust_chat_data_service/src/main.rs
-index a3f0dc600c29bdbdb308260fd5563d34a2dba6c0..07feca10b58c1f260e2b44d6fc1d00faab302df4 100644
+index a3f0dc6..07feca1 100644
 --- a/rust_chat_data_service/src/main.rs
 +++ b/rust_chat_data_service/src/main.rs
 @@ -4,6 +4,7 @@ mod domain;
@@ -9697,7 +9706,7 @@ index a3f0dc600c29bdbdb308260fd5563d34a2dba6c0..07feca10b58c1f260e2b44d6fc1d00fa
 +    }
 +}
 diff --git a/rust_chat_data_service/src/protocol.rs b/rust_chat_data_service/src/protocol.rs
-index 48149266f9a3aa454a89615cb0f0fa61334471f5..d51b6ff6d8d859bad76567e7c3388aa7d008b191 100644
+index 4814926..d51b6ff 100644
 --- a/rust_chat_data_service/src/protocol.rs
 +++ b/rust_chat_data_service/src/protocol.rs
 @@ -49,7 +49,7 @@ use crate::{
@@ -9780,7 +9789,7 @@ index 48149266f9a3aa454a89615cb0f0fa61334471f5..d51b6ff6d8d859bad76567e7c3388aa7
              .search
              .as_ref()
 diff --git a/rust_chat_data_service/src/sync.rs b/rust_chat_data_service/src/sync.rs
-index 3d8430c87a473788b801a0265e79e29392163741..1b8faee9697c66326ad329b590ca8fd6bbe0d205 100644
+index 3d8430c..1b8faee 100644
 --- a/rust_chat_data_service/src/sync.rs
 +++ b/rust_chat_data_service/src/sync.rs
 @@ -2704,6 +2704,7 @@ mod tests {
@@ -9792,7 +9801,7 @@ index 3d8430c87a473788b801a0265e79e29392163741..1b8faee9697c66326ad329b590ca8fd6
                  port: 0,
                  notify_enabled: false,
 diff --git a/styles/chat.css b/styles/chat.css
-index b612605f9a1f9bda4e192354919c1fc26f4232c2..c5111a3d5544155c88cb9a94871a29bdd6ddecd3 100644
+index b612605..c5111a3 100644
 --- a/styles/chat.css
 +++ b/styles/chat.css
 @@ -165,10 +165,12 @@ body.light-theme #moon-icon {
@@ -9934,7 +9943,7 @@ index b612605f9a1f9bda4e192354919c1fc26f4232c2..c5111a3d5544155c88cb9a94871a29bd
 +    --side-pane-segment-count: 2 !important;
 +}
 diff --git a/styles/messageRenderer.css b/styles/messageRenderer.css
-index 3b7b93f2e61da683a22db5ac1ddc4f2bcea31a27..7a70c03fc33c2749e9dfc99018819420d164b7f4 100755
+index 3b7b93f..7a70c03 100755
 --- a/styles/messageRenderer.css
 +++ b/styles/messageRenderer.css
 @@ -201,12 +201,19 @@
@@ -9987,7 +9996,7 @@ index 3b7b93f2e61da683a22db5ac1ddc4f2bcea31a27..7a70c03fc33c2749e9dfc99018819420
      width: var(--chat-bubble-max-width, 82%);
      max-width: var(--chat-bubble-max-width, 82%);
 diff --git a/styles/themes.css b/styles/themes.css
-index c49004e55b0e228e9e0d94ae4e119f82ccfebc48..3b4fc059d395395f3125844201d9a8c0fbccd1bf 100644
+index c49004e..3b4fc05 100644
 --- a/styles/themes.css
 +++ b/styles/themes.css
 @@ -1,341 +1,112 @@
@@ -10434,7 +10443,7 @@ index c49004e55b0e228e9e0d94ae4e119f82ccfebc48..3b4fc059d395395f3125844201d9a8c0
 +    background-image: none;
  }
 diff --git a/styles/ui-system/tool-presentation.css b/styles/ui-system/tool-presentation.css
-index a551b67c991bdd48e7acab8098cf5178cfe6c852..516dec359398751b7074169db15ff2f9ddd06f6f 100644
+index a551b67..516dec3 100644
 --- a/styles/ui-system/tool-presentation.css
 +++ b/styles/ui-system/tool-presentation.css
 @@ -66,9 +66,17 @@ html[data-ui-mode="next"] :where(.vcp-ui-scope) .vcp-tool-row-toggle, html[data-
@@ -10467,7 +10476,7 @@ index a551b67c991bdd48e7acab8098cf5178cfe6c852..516dec359398751b7074169db15ff2f9
  html[data-ui-mode="next"] :where(.vcp-ui-scope) [data-vcp-tool-state="failed"] .vcp-tool-row-state { color: var(--vcp-ui-danger, var(--vcp-ui-palette-red)); }
  html[data-ui-mode="next"] :where(.vcp-ui-scope) [data-vcp-tool-state="waiting"] .vcp-tool-row-state,
 diff --git a/tests/agent-unread-badge.test.cjs b/tests/agent-unread-badge.test.cjs
-index 080f7beaffd5489e824c5a943c258e52a7d0055d..e90e539008b282984cdc6d69c6cb14789ea15d3f 100644
+index 080f7be..e90e539 100644
 --- a/tests/agent-unread-badge.test.cjs
 +++ b/tests/agent-unread-badge.test.cjs
 @@ -10,7 +10,7 @@ const AgentConfigManager = require('../modules/utils/agentConfigManager');
@@ -10480,7 +10489,7 @@ index 080f7beaffd5489e824c5a943c258e52a7d0055d..e90e539008b282984cdc6d69c6cb1478
      const handlers = new Map();
      const ipcMain = { handle: (name, fn) => handlers.set(name, fn), on() {} };
 diff --git a/tests/chat-core-context-host.test.mjs b/tests/chat-core-context-host.test.mjs
-index 68ec3a6b82541d1f4dde654fbe46b9c86e006582..e98c488200e98009ada6d8b0de793436fbbc8c19 100644
+index 68ec3a6..e98c488 100644
 --- a/tests/chat-core-context-host.test.mjs
 +++ b/tests/chat-core-context-host.test.mjs
 @@ -30,7 +30,6 @@ require.cache[electronFile] = { id: electronFile, filename: electronFile, loaded
@@ -10548,7 +10557,7 @@ index 68ec3a6b82541d1f4dde654fbe46b9c86e006582..e98c488200e98009ada6d8b0de793436
      let checked = 0;
      for (const name of ['sanitizer-on', 'sanitizer-default-depth', 'checkpoint-sanitized']) {
 diff --git a/tests/chat-core-host-aux.test.js b/tests/chat-core-host-aux.test.js
-index 62be2967703cc52ae0dd6224ceb3dc2805a7c6dc..78c88c79ae4b8cf1480528c0c510e9f2dc24d165 100644
+index 62be296..78c88c7 100644
 --- a/tests/chat-core-host-aux.test.js
 +++ b/tests/chat-core-host-aux.test.js
 @@ -20,7 +20,7 @@ function fakeWindow() {
@@ -10597,7 +10606,7 @@ index 62be2967703cc52ae0dd6224ceb3dc2805a7c6dc..78c88c79ae4b8cf1480528c0c510e9f2
 +    assert.deepEqual(h.commands,[]);
 +});
 diff --git a/tests/chat-manager-selection-race.test.js b/tests/chat-manager-selection-race.test.js
-index ccf6cdbbf59bcac8ab27cc5063200eafed199b09..91c1093a668234f40c6726c729ab7e82b0ebbe11 100644
+index ccf6cdb..91c1093 100644
 --- a/tests/chat-manager-selection-race.test.js
 +++ b/tests/chat-manager-selection-race.test.js
 @@ -1838,3 +1838,34 @@ test('switching topics reads history while the selection is still being saved',
@@ -10636,7 +10645,7 @@ index ccf6cdbbf59bcac8ab27cc5063200eafed199b09..91c1093a668234f40c6726c729ab7e82
 +    assert.deepEqual(f.state().attachedFiles, [file]);
 +});
 diff --git a/tests/chat-reply-finish.test.cjs b/tests/chat-reply-finish.test.cjs
-index d9adb2773bd0d4d387c6dbb00b790f1d0b61c1b6..cf967f378be1255ab905d6803dbb14068fb163d5 100644
+index d9adb27..cf967f3 100644
 --- a/tests/chat-reply-finish.test.cjs
 +++ b/tests/chat-reply-finish.test.cjs
 @@ -10,9 +10,6 @@ const test = require('node:test');
@@ -10767,7 +10776,7 @@ index d9adb2773bd0d4d387c6dbb00b790f1d0b61c1b6..cf967f378be1255ab905d6803dbb1406
 +    assert.equal(handlers.has('chat-core:viewing'), false);
  });
 diff --git a/tests/copy-result-feedback.test.mjs b/tests/copy-result-feedback.test.mjs
-index d6719fd51df531f39ca9adeb34a5cc9714cd1625..20ffebf9867b3632afab5eee44718a5761566b9c 100644
+index d6719fd..20ffebf 100644
 --- a/tests/copy-result-feedback.test.mjs
 +++ b/tests/copy-result-feedback.test.mjs
 @@ -19,7 +19,11 @@ for (const [name, write, type] of [
@@ -10804,7 +10813,7 @@ index d6719fd51df531f39ca9adeb34a5cc9714cd1625..20ffebf9867b3632afab5eee44718a57
          assert.deepEqual(notices, [type]);
          assert.equal(doc.getElementById('chatContextMenu'), null);
 diff --git a/tests/history-mutation-queue.test.cjs b/tests/history-mutation-queue.test.cjs
-index 1ff79488539964f0ded1c28e0dab5582209769de..05d9e086e6f2c0de1205b5621245c987e3a7caf6 100644
+index 1ff7948..05d9e08 100644
 --- a/tests/history-mutation-queue.test.cjs
 +++ b/tests/history-mutation-queue.test.cjs
 @@ -10,7 +10,11 @@ async function fixture(t) {
@@ -10821,7 +10830,7 @@ index 1ff79488539964f0ded1c28e0dab5582209769de..05d9e086e6f2c0de1205b5621245c987
      return queue;
  }
 diff --git a/tests/main-close-guard-and-modal-shell.test.mjs b/tests/main-close-guard-and-modal-shell.test.mjs
-index 928afc5988f13592e5ff61d839ede3f86b73f371..dd441e8a0229b29b5a5447ae4b9c2ba8a78b0b73 100644
+index 928afc5..dd441e8 100644
 --- a/tests/main-close-guard-and-modal-shell.test.mjs
 +++ b/tests/main-close-guard-and-modal-shell.test.mjs
 @@ -250,11 +250,11 @@ test('right-corner close atomically hides, asks, or quits in main; errors never
@@ -11033,7 +11042,7 @@ index 928afc5988f13592e5ff61d839ede3f86b73f371..dd441e8a0229b29b5a5447ae4b9c2ba8
      const dom = new JSDOM('<!doctype html><html><body><div id="chatMessages"></div><textarea id="messageInput"></textarea></body></html>', {
          url: 'https://vcpchat.local/',
 diff --git a/tests/message-renderer-animation-island.test.mjs b/tests/message-renderer-animation-island.test.mjs
-index f7e1ce62529cf697d9f2c20c4b7aa0cc1f881e2e..f8721bcced5d102e6d68ec538ade4466b0c9b50e 100644
+index f7e1ce6..f8721bc 100644
 --- a/tests/message-renderer-animation-island.test.mjs
 +++ b/tests/message-renderer-animation-island.test.mjs
 @@ -1476,6 +1476,29 @@ test('closed stable JS island starts early and retains node, timer and initializ
@@ -11067,7 +11076,7 @@ index f7e1ce62529cf697d9f2c20c4b7aa0cc1f881e2e..f8721bcced5d102e6d68ec538ade4466
      const fixture = await createRendererFixture('', null, true);
      try {
 diff --git a/tests/model-trajectory-recorder.test.js b/tests/model-trajectory-recorder.test.js
-index 9bbd9544759675c50f13672738b80d30d221978a..2dc4912836a34c3c78e7f263be43e1cef3280daf 100644
+index 9bbd954..2dc4912 100644
 --- a/tests/model-trajectory-recorder.test.js
 +++ b/tests/model-trajectory-recorder.test.js
 @@ -171,7 +171,7 @@ test('session key and source come from the request context (group beats agent)',
@@ -11080,7 +11089,7 @@ index 9bbd9544759675c50f13672738b80d30d221978a..2dc4912836a34c3c78e7f263be43e1ce
      const recorder = configureSharedRecorder({ rootDir });
      const realFetch = globalThis.fetch;
 diff --git a/tests/topic-archive-host.test.cjs b/tests/topic-archive-host.test.cjs
-index fb2bf1777acf7e364a6091e32eb49761a66e4458..002bc678d2e6577037bbf5975baf5c0c424a295c 100644
+index fb2bf17..002bc67 100644
 --- a/tests/topic-archive-host.test.cjs
 +++ b/tests/topic-archive-host.test.cjs
 @@ -12,7 +12,7 @@ const scope = { itemType: 'group', itemId: 'group-1', topicId: 'topic-1' };
@@ -11093,7 +11102,7 @@ index fb2bf1777acf7e364a6091e32eb49761a66e4458..002bc678d2e6577037bbf5975baf5c0c
      const groupDir = path.join(root, 'AgentGroups');
      const userDataDir = path.join(root, 'UserData');
 diff --git a/tests/topic-archive-transaction.test.cjs b/tests/topic-archive-transaction.test.cjs
-index b4b0e1d6a394ceda5523578e0c16f27e52c12d92..74137866d6e10dcd7de6b42850d9d54a28adc9bb 100644
+index b4b0e1d..7413786 100644
 --- a/tests/topic-archive-transaction.test.cjs
 +++ b/tests/topic-archive-transaction.test.cjs
 @@ -10,7 +10,7 @@ const { topicPaths } = require('../modules/services/topicArchiveLocation');
@@ -11120,7 +11129,7 @@ index b4b0e1d6a394ceda5523578e0c16f27e52c12d92..74137866d6e10dcd7de6b42850d9d54a
      });
  }
 diff --git a/tests/topic-auto-summary-background.test.mjs b/tests/topic-auto-summary-background.test.mjs
-index 4c1eca7242df31670264491615ca5c01f3776314..59059c871fdb8fd7f8e57ee2a4d53cfb89234786 100644
+index 4c1eca7..59059c8 100644
 --- a/tests/topic-auto-summary-background.test.mjs
 +++ b/tests/topic-auto-summary-background.test.mjs
 @@ -389,6 +389,6 @@ test('Windows uppercase _Agent_* directory emits canonical casing and refreshes
@@ -11132,7 +11141,7 @@ index 4c1eca7242df31670264491615ca5c01f3776314..59059c871fdb8fd7f8e57ee2a4d53cfb
      }
  });
 diff --git a/tests/topic-submission.test.cjs b/tests/topic-submission.test.cjs
-index 31e82e9dfdd8ab45bc02935926dfa9559edffef8..54765c6aebc7f979d81d34fcb40bb9ad0fbbaa8d 100644
+index 31e82e9..54765c6 100644
 --- a/tests/topic-submission.test.cjs
 +++ b/tests/topic-submission.test.cjs
 @@ -104,51 +104,6 @@ test('派工带上回执凭据，核心认出重发时如实带回', async () =>
@@ -11188,7 +11197,7 @@ index 31e82e9dfdd8ab45bc02935926dfa9559edffef8..54765c6aebc7f979d81d34fcb40bb9ad
      let push;
      const frames = { async *[Symbol.asyncIterator]() {
 diff --git a/tests/topic-title-input.test.cjs b/tests/topic-title-input.test.cjs
-index d6603a67bd1c4864d2fe50587de68b88ad9bd714..cf2864eb445e2c8af08ae8a9bac1d7d9572c7039 100644
+index d6603a6..cf2864e 100644
 --- a/tests/topic-title-input.test.cjs
 +++ b/tests/topic-title-input.test.cjs
 @@ -3,7 +3,7 @@
@@ -11201,7 +11210,7 @@ index d6603a67bd1c4864d2fe50587de68b88ad9bd714..cf2864eb445e2c8af08ae8a9bac1d7d9
  test('bubble budget preserves exact limits and Unicode code points', () => {
      assert.equal(boundBubbleText('😀'.repeat(500)), '😀'.repeat(500));
 diff --git a/tests/topic-unread-unified.test.js b/tests/topic-unread-unified.test.js
-index 304f64b76048bdecaebcf8ec43393da477a3ec1a..92a98c0250e55d299d7c95a3b322d01f3ac86a11 100644
+index 304f64b..92a98c0 100644
 --- a/tests/topic-unread-unified.test.js
 +++ b/tests/topic-unread-unified.test.js
 @@ -8,8 +8,6 @@ const path = require('node:path');
