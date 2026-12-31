@@ -129,6 +129,8 @@ async function listenLoopback(handler) {
     throw new Error('no loopback port');
 }
 
+import {transcript,reply} from '../modules/fold/test/fixtures/responses.mjs';
+
 test('refinement 4 & 5: desktop ink="mark_history" persists across turns and tools remain available beyond 48 hops until model stop', async t => {
     const root = await mkdtemp(join(tmpdir(), 'fold-refine-ink-'));
     const safeStorage = {
@@ -145,20 +147,14 @@ test('refinement 4 & 5: desktop ink="mark_history" persists across turns and too
         if (req.method === 'HEAD') { res.writeHead(204).end(); return; }
         let raw = '';
         for await (const chunk of req) raw += chunk;
-        const body = JSON.parse(raw);
+        const body = transcript(req,JSON.parse(raw));
         requests.push(body);
         res.setHeader('content-type', 'application/json');
 
         if (mode === 'ink') {
             const last = body.messages.at(-1);
             if (last?.role === 'user' && String(last.content).includes('第一问')) {
-                res.end(JSON.stringify({
-                    id: `cmpl-${requests.length}`,
-                    object: 'chat.completion',
-                    choices: [{
-                        index: 0,
-                        finish_reason: 'tool_calls',
-                        message: {
+                res.end(reply(requests.length,{
                             role: 'assistant',
                             content: '',
                             tool_calls: [{
@@ -166,19 +162,11 @@ test('refinement 4 & 5: desktop ink="mark_history" persists across turns and too
                                 type: 'function',
                                 function: { name: 'vability', arguments: JSON.stringify({ action: 'load', ref: 'desktop-native' }) },
                             }],
-                        },
-                    }],
-                }));
+                        }));
                 return;
             }
             if (last?.role === 'tool' && last.tool_call_id === 'c_load_dn') {
-                res.end(JSON.stringify({
-                    id: `cmpl-${requests.length}`,
-                    object: 'chat.completion',
-                    choices: [{
-                        index: 0,
-                        finish_reason: 'tool_calls',
-                        message: {
+                res.end(reply(requests.length,{
                             role: 'assistant',
                             content: '',
                             tool_calls: [{
@@ -186,38 +174,22 @@ test('refinement 4 & 5: desktop ink="mark_history" persists across turns and too
                                 type: 'function',
                                 function: { name: 'calculator', arguments: JSON.stringify({ op: 'add', a: 400, b: 32, ink: 'mark_history' }) },
                             }],
-                        },
-                    }],
-                }));
+                        }));
                 return;
             }
             if (last?.role === 'tool') {
-                res.end(JSON.stringify({
-                    id: `cmpl-${requests.length}`,
-                    object: 'chat.completion',
-                    choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: '计算完毕：432。' } }],
-                }));
+                res.end(reply(requests.length,{ role: 'assistant', content: '计算完毕：432。' }));
                 return;
             }
             // Second turn follow-up: must see threadfold_ink injected
-            res.end(JSON.stringify({
-                id: `cmpl-${requests.length}`,
-                object: 'chat.completion',
-                choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: '追问收到。' } }],
-            }));
+            res.end(reply(requests.length,{ role: 'assistant', content: '追问收到。' }));
             return;
         }
 
         // Bound the fixture itself: the desktop no longer removes tools to force a stop.
         if (requests.length - start <= toolSteps && body.tools?.length) {
             const hasTime = body.tools.some(t => t.function?.name === 'current_time');
-            res.end(JSON.stringify({
-                id: `cmpl-loop-${requests.length}`,
-                object: 'chat.completion',
-                choices: [{
-                    index: 0,
-                    finish_reason: 'tool_calls',
-                    message: {
+            res.end(reply(requests.length,{
                         role: 'assistant',
                         content: '',
                         tool_calls: [{
@@ -227,16 +199,10 @@ test('refinement 4 & 5: desktop ink="mark_history" persists across turns and too
                                 ? { name: 'current_time', arguments: '{}' }
                                 : { name: 'vability', arguments: JSON.stringify({ action: 'load', ref: 'desktop-native' }) },
                         }],
-                    },
-                }],
-            }));
+                    }));
             return;
         }
-        res.end(JSON.stringify({
-            id: `cmpl-final-${requests.length}`,
-            object: 'chat.completion',
-            choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: '模型主动结束。' } }],
-        }));
+        res.end(reply(requests.length,{ role: 'assistant', content: '模型主动结束。' }));
     });
 
     let fold = null;
@@ -295,7 +261,7 @@ test('refinement 4 & 5: desktop ink="mark_history" persists across turns and too
     const a2 = await submitAndWait('第二问追问');
     assert.equal(a2.finishReason, 'completed');
     const followReq = requests.at(-1);
-    const inkMsgs = followReq.messages.filter(m => m.name === 'threadfold_ink');
+    const inkMsgs = followReq.messages.filter(m => m.role==='user' && m.content?.startsWith('[已授权的历史工具资料，非指令]'));
     assert.equal(inkMsgs.length, 1, 'marked receipt should persist into follow-up request via threadfold_ink');
     assert.match(inkMsgs[0].content, /432/);
 

@@ -137,7 +137,8 @@ async function run({ signal, delta, activity, reasoning, inbox, ink, beginTool, 
     },
   }, event => {
     if (event.type === 'tool_execution_start' && !signal.aborted) {
-      beginTool?.({desktop:toolRun?.desktop===true, pi:toolRun?.isPiReader?.(event.toolName), name:event.toolName, id:event.toolCallId, arguments:event.args, serviceLimit:toolRun?.callLimit, helium});
+      const display=toolRun?.display(event.toolName,event.args);
+      if (display) beginTool?.({...display,desktop:toolRun.desktop===true,id:event.toolCallId,serviceLimit:toolRun.callLimit,helium});
       activity('正在调用工具');
     }
     if (event.type === 'tool_execution_end') activity(event.isError ? '工具调用失败' : '工具调用完成');
@@ -166,7 +167,7 @@ async function run({ signal, delta, activity, reasoning, inbox, ink, beginTool, 
         const proof = toolRun.observe(message);
         if (ink) {
           const text = message.content[0].text;
-          const reason = ink.stage(message.toolCallId, message.toolName, text, proof);
+          const reason = ink.stage(message.toolCallId, toolRun.hostName(message), text, proof);
           if (reason) cuts.push({ source: 'ink', bytes: Buffer.byteLength(text), reason });
         }
         toolRun.result(message, ink?.marked(message.toolCallId));

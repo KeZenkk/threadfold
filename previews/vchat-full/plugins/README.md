@@ -1,6 +1,6 @@
 # vchat-full local plugins CLI (`vcpLite` apiVersion 1)
 
-Minimal CLI manager for trusted local plugins.
+Minimal CLI manager for trusted local plugins. See [折页桌面工具：添加、注册与使用](../../../docs/desktop-tools.md) for the desktop contract, naming rules and examples.
 
 ## Layout
 
@@ -25,7 +25,7 @@ Only enable trusted, reviewed local code. Grants control exposure, NOT OS access
 
 From this directory: `electron manager.cjs <ROOT> <AGENT> <ASSEMBLED_APP_ROOT>`. Use a disposable desktop app data ROOT and its topic.ownerId, not the internal Fold UUID.
 
-Install `demo`, enable for one role, request `plugin_demo_reverse` with text `Sam123`. Verify a tool receipt of `321maS` with the original call ID, not just the final answer. The card shows status, not raw output. Disable and verify the next request omits the tool without restarting.
+Install `demo` and enable it for one role. Discover the target via `vability({action:"get",ref:"desktop-native"})` or call `fc({tool:"plugin_demo_reverse",text:"Sam123"})` directly. Verify the receipt `321maS` with the original call ID, not just the final answer. Disable it: the next turn must omit the target from the VAbility directory and reject a stale call. The outer `fc` declaration stays in place.
 
 ## Optional Pi tool (experimental)
 
@@ -54,6 +54,6 @@ node --test previews/vchat-full/plugins/cli.test.mjs
 
 ## Desktop Extension Center
 
-From the assembled app root install the optional SDK: npm install --no-save --package-lock=false --ignore-scripts @earendil-works/pi-coding-agent@1.12.0. Ensure Node and npm are on PATH. Open Apps > Extension Center to search npm for pi-package tools, install a pinned version, then separately enable it for the current agent across topics. Built-ins win name conflicts. Revoking removes the tool next turn; uninstall affects all agents.
+From the assembled app root install the optional SDK: npm install --no-save --package-lock=false --ignore-scripts @earendil-works/pi-coding-agent@1.12.0. Ensure Node and npm are on PATH. Open Apps > Extension Center to search npm for pi-package tools, install a pinned version, then separately enable it for the current agent across topics. Built-ins win name conflicts. Revoking removes the target from the authorized directory next turn, not the outer `fc` function; uninstall affects all agents.
 
 Only enable trusted packages: extensions execute local code without a sandbox. Integrity checks and role grants are not OS permissions. Only tool extensions returning one text block are targeted, not TUI, commands or lifecycle hooks.

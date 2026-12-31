@@ -117,7 +117,7 @@ export async function desktopProvider(root, options = {}) {
                 webSearchOptions: options.webSearchOptions,
               });
               const rawReaders = [...readers, ...pi, ...localReaders(root, pluginRole, [...readers, ...pi])];
-              const diaryReserved = new Set([diaryEntry,...Object.keys(diaryNames),...retiredDiary]);
+              const diaryReserved = new Set(['fc','vability','project_forge','archive_recall',diaryEntry,...Object.keys(diaryNames),...retiredDiary]);
               const reserved = new Set([...diaryReserved,...rawReaders.map(r => r.name)]);
               const blocked = new Set(packages.filter(r => reserved.has(r.name)).map(r => r.pluginDigest));
               rawReaders.push(...packages.filter(r => !blocked.has(r.pluginDigest)));
@@ -153,9 +153,8 @@ export async function desktopProvider(root, options = {}) {
                 },
                 packs: [{
                   id: 'desktop-native',
-                  version: '1',
-                  manual: `折页原生日常工具：calculator（四则运算 op/a/b）、current_time（宿主当前 UTC 时间）、web_fetch（读取公网 HTTPS 网页 url）、web_search（公网搜索 query，配置密钥后可用）、read_note（列出或读取授权本地笔记 name?）、memory_search（关键词检索授权本地笔记 query）。均走原生 FC，严禁输出文本工具标记。${extraManual}`,
-                  loaded: false,
+                  version: '2',
+                  manual: `折页原生日常工具：calculator（四则运算 op/a/b）、current_time（宿主当前 UTC 时间）、web_fetch（读取公网 HTTPS 网页 url）${readers.some(r=>r.name==='web_search')?'、web_search（公网搜索 query）':''}、read_note（列出或读取授权本地笔记 name?）、memory_search（关键词检索授权本地笔记 query）。使用 fc({tool:"current_time"}) 等原生调用，不输出文本工具标记。${extraManual}`,
                   readers: allReaders,
                 }],
               };

@@ -65,6 +65,7 @@ check('two Pi hops → one trajectory, one refresh, one notice; last usage is no
   assert.equal(f.push[0][3].usage.inputTokens,200);
   const rows=await f.records();assert.equal(rows.length,1);assert.equal(rows[0].response.usage.inputTokens,300);
   assert.equal(rows[0].response.usage.outputTokens,3);assert.equal(rows[0].response.usage.cachedInputTokens,15);
+  assert.deepEqual(rows[0].model.params.hops,[{input:100,output:1,cached:5},{input:200,output:2,cached:10}]);
   assert.doesNotMatch(JSON.stringify(rows),/prompt-|S7-final|ID_TEST|S6_BLUE_41|fold_sample/);
 });
 check('interrupted ledger recovery does not send a new title or notice',async t=>{

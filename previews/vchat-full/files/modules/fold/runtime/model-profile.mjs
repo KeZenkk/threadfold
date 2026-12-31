@@ -3,7 +3,7 @@ import { ownData, plainKeys } from './own-data.mjs';
 
 const REQUIRED_KEYS = ['baseUrl', 'modelId', 'contextWindow'];
 const ALLOWED_KEYS = new Set([...REQUIRED_KEYS, 'temperature', 'maxTokens', 'modelIds', 'reasoningEffort']);
-const MODEL_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
+const MODEL_ID_RE = /^[^\s\p{Cc}](?:[^\p{Cc}]{0,126}[^\s\p{Cc}])?$/u;
 const BASE_URL_RE = /^([Hh][Tt][Tt][Pp][Ss]?):\/\/(\[[0-9a-fA-F:.]+\]|[^/:]+)(?::([1-9][0-9]{0,4}))?(\/v1\/?)$/;
 const HOST_LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
 
@@ -157,6 +157,7 @@ export async function discoverModels(base, key, caller) {
 
 // Keep the controller private and the profile's public three-key contract intact.
 const revocations = new WeakMap();
+export const modelEndpoint = ({config, responses}) => config.baseUrl + (responses === true ? '/responses' : '/chat/completions');
 // Model variants share the same credential closure, not the same config object.
 export const profileRevocation = profile => revocations.get(profile.authorize);
 
@@ -182,7 +183,8 @@ export function createModelProfile(config, apiKey, permission) {
   apiKey = undefined;
 
   const frozenConfig = Object.freeze(normalized);
-  const endpoint = `${baseUrl}/chat/completions`;
+  const responses = Object.hasOwn(permission ?? {}, 'responses') && permission.responses === true;
+  const endpoint = modelEndpoint({config:frozenConfig,responses});
   const control = permission && Object.hasOwn(permission, 'interrupt') && permission.interrupt === true
     ? `${baseUrl}/interrupt` : null;
 
@@ -199,6 +201,7 @@ export function createModelProfile(config, apiKey, permission) {
 
   const profile = Object.freeze({
     config: frozenConfig,
+    ...(responses ? {responses:true} : {}),
     authorize: Object.freeze(authorize),
     revoke: Object.freeze(revoke),
   });

@@ -120,7 +120,7 @@ export function createSession(history, notify = () => {}, executor = respond, de
     lastPressure = buildIdlePressure(lastPressure, overrides);
     return lastPressure;
   }
-  function runIdleCompact(manual = true) {
+  function runIdleCompact(manual = true, throughRunId) {
     if (closing || active || revising || idleCompact || !history.commitCheckpoint || !executor.compactTurns) {
       return Promise.resolve({ ok: false, reason: 'BUSY' });
     }
@@ -130,7 +130,7 @@ export function createSession(history, notify = () => {}, executor = respond, de
     const cps = history.checkpoints?.() ?? [];
     const limit = executor.contextWindow ?? lastPressure?.limit ?? 32768;
     const sysTokens = executor.systemTokens ?? 0;
-    const plan = planTurnCompaction(doc.turns, cps, limit, { manual, systemTokens: sysTokens });
+    const plan = planTurnCompaction(doc.turns, cps, limit, { manual, throughRunId, systemTokens: sysTokens });
     if (!plan) {
       if (manual) {
         lastPressure = buildIdlePressure(lastPressure, { manual: 'skipped' });
@@ -149,7 +149,7 @@ export function createSession(history, notify = () => {}, executor = respond, de
       try {
         const res = await executor.compactTurns({
           history: { turns: doc.turns, checkpoints: cps },
-          manual,
+          manual, throughRunId,
           systemTokens: sysTokens,
           signal: controller.signal,
         });
@@ -489,7 +489,7 @@ export function createSession(history, notify = () => {}, executor = respond, de
     get pressure(){return active?.pressure??lastPressure;},
     refreshIdlePressure,
     abortIdleCompact,
-    compactIdle: (manual = true) => runIdleCompact(manual),
+    compactIdle: runIdleCompact,
     compact(id,hop){return !closing&&running(id)&&active.compact?.(hop)===true;},
     get activeRunId() { return active?.runId; } };
 }

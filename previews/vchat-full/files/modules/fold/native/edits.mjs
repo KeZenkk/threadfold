@@ -19,6 +19,8 @@ export function planEdit(turns, identity, expected, next, topic, forDisplay = ro
       const { content, updatedAt, ...meta } = after;
       const original = { ...before };
       delete original.content; delete original.updatedAt;
+      // The final toRows comparison checks all derived segments including immutable tool calls.
+      delete original.assistantSegments; delete meta.assistantSegments;
       if (!same(meta, original) || !isReplyText(content) || (before.role === 'user' && content.length > 16384) ||
           (updatedAt !== undefined && (!Number.isSafeInteger(updatedAt) || updatedAt < 1))) fail('UNSUPPORTED_EDIT');
     }

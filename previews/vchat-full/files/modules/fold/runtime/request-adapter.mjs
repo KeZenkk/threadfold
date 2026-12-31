@@ -1,7 +1,8 @@
 import {Agent} from 'undici';
 import {randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
-import {profileRevocation} from './model-profile.mjs';
+import {modelEndpoint,profileRevocation} from './model-profile.mjs';
+import {encodeResponses,responsesJSON} from './responses.mjs';
 
 export const HELIUM_LIMITS=Object.freeze({maxRequests:12,maxInput:32768,maxOutput:8192});
 const pool=new Agent({connectTimeout:20000});
@@ -26,8 +27,12 @@ export function encodeRequest(profile,text) {
   const policy=profile.transport ?? defaults;
   const stream=policy.stream!==false;
   const body=JSON.parse(text);
-  if(body.model!==profile.config.modelId || !Array.isArray(body.messages) ||
+  if(body.model!==profile.config.modelId || (!profile.responses && !Array.isArray(body.messages)) ||
      (!stream && policy.json!==true) || Object.hasOwn(body,'requestId')) throw Error('FORBIDDEN');
+  if(profile.responses) {
+    if(policy.interrupt)throw Error('FORBIDDEN');
+    return encodeResponses(body,stream);
+  }
   if(!stream) {body.stream=false;delete body.stream_options;}
   else if(body.stream!==true) throw Error('INVALID_STREAM');
   if (profile.helium) {
@@ -108,7 +113,7 @@ export function openRequest({profile,signal,sdkSignal,wire,reason,activity,prefl
   const {stream,body,requestId}=wire;
   const local=new AbortController(),revoked=profileRevocation(profile);
   const bound=AbortSignal.any([signal,sdkSignal,revoked,local.signal].filter(Boolean));
-  const url=profile.config.baseUrl+'/chat/completions';
+  const url=modelEndpoint(profile);
   let active=false,total,phase,reader,size=0,closed=false,started=false;
   const fail=code=>{onFailure(code);throw Error(code);};
   function timeout() {
@@ -182,7 +187,7 @@ export function openRequest({profile,signal,sdkSignal,wire,reason,activity,prefl
           clearTimeout(phase);
           bound.throwIfAborted();
           if(part.done){
-            if(!stream) controller.enqueue(completion(Buffer.concat(chunks,size),fail));
+            if(!stream) controller.enqueue((profile.responses ? responsesJSON : completion)(Buffer.concat(chunks,size),fail));
             finish();controller.close();return;
           }
           size+=part.value.byteLength;

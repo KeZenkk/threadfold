@@ -5,9 +5,9 @@ const count = n => Number.isSafeInteger(n) && n >= 0 ? n : null;
 // Streaming usage frames are snapshots, never billable increments. Missing is
 // distinct from a reported zero. Do not infer cache writes from misses.
 export function readUsage(raw) {
-  const input = count(raw?.prompt_tokens);
-  const output = count(raw?.completion_tokens);
-  const details = raw?.prompt_tokens_details;
+  const input = count(raw?.input_tokens ?? raw?.prompt_tokens);
+  const output = count(raw?.output_tokens ?? raw?.completion_tokens);
+  const details = raw?.input_tokens_details ?? raw?.prompt_tokens_details;
   const hit = raw?.prompt_cache_hit_tokens;
   const miss = raw?.prompt_cache_miss_tokens;
   const cached = details?.cached_tokens;
@@ -31,7 +31,8 @@ export function createRequestMeter(report) {
     let settled = false;
     return {
       request(body, foldedGroups, estimatedInputTokens) {
-        const { messages } = JSON.parse(body);
+        const payload = JSON.parse(body);
+        const messages = payload.input ?? payload.messages;
         const hashes = messages.map(row => createHmac('sha256', key).update(JSON.stringify(row)).digest('hex'));
         const prior = request?.hashes ?? previous.get(scope);
         let common = 0;

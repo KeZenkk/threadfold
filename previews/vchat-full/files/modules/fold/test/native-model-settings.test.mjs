@@ -135,7 +135,7 @@ check('title generation cannot use stale settings even before a new submit',asyn
 });
 check('two distinct high loopback ports, IDs and synthetic key formats required',()=>{
   const a={port:2020,models:['x'],key:key()}, b={port:2021,models:['y'],key:key()};
-  for (const spec of [[a],[a,a],[a,{...b,port:80}],[a,{...b,key:'other'}],[a,{...b,models:['a b']}],[a,{...b,key:a.key}]])
+  for (const spec of [[a],[a,a],[a,{...b,port:80}],[a,{...b,key:'other'}],[a,{...b,models:['a\nb']}],[a,{...b,key:a.key}]])
     assert.throws(()=>fixtureModels('unused',JSON.stringify(spec)),/FOLD_MODEL_DENIED/);
 });
 
@@ -205,7 +205,7 @@ mediaTest('image alone, retry id, regenerate and remove user side',async t=>{
   assert((await f.p.command('submit',{topic,trigger:'reply',immediate:true,removeFrom:id})).success);await f.idle();
   assert.equal(f.requests.length,2);assert.deepEqual(contents(f.requests[1]),contents(f.requests[0]));
   const before=f.p.readRows();await f.p.replaceRows(before,before.slice(1));await f.open();assert.deepEqual(f.p.readRows(),before.slice(1));
-  assert.deepEqual(contents(await f.send(2)),['Q2']);
+  assert.deepEqual(contents(await f.send(2)),['A2','Q2']);
 });
 mediaTest('role changes and service switches isolate imports, old pairs and regeneration',async t=>{
   const f=await setup(t);const a=await store(f);assert((await attach(f,1,[a])).success);await f.idle();const id=f.p.readRows()[1].id;

@@ -261,7 +261,7 @@ test('desktop: every Forge tool keeps full input but no ordinary receipts, even 
     assert.equal(call.foldInk,undefined);
     assert.equal(call.foldStatus,i%2?'failed':'ok');
   }
-  assert.equal(replayProse(turn).assistant,'检查中\n\ndone');
+  assert.equal(replayProse(turn).assistant,'检查中done');
   assert.equal(replayProse(turn).cards,undefined);
   for (const patch of [{receipt:123},{args:'[]'},{args:'{'},{name:'archive_recall',key:'blocks'}]) assert.ok(!validCards([{...cards[0],...patch}]));
   const secret={params:{apiKey:'sensitive'},script:'curl -H "Authorization: Bearer sensitive"'};

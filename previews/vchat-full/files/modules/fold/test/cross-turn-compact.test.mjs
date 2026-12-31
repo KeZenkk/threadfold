@@ -1,3 +1,4 @@
+import {transcript,reply} from './fixtures/responses.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, readFile, readdir, rm } from 'node:fs/promises';
@@ -23,19 +24,19 @@ async function setupCrossTurn(t, { contextTokenLimit = 4096, answer, compactAnsw
   const server = createServer(async (req, res) => {
     let raw = '';
     for await (const chunk of req) raw += chunk;
-    const body = JSON.parse(raw);
+    const body = transcript(req,JSON.parse(raw));
     res.setHeader('content-type', 'application/json');
     const sys = body.messages?.[0]?.content ?? '';
     const isCompact = typeof sys === 'string' && sys.includes('无损上下文状态压缩引擎');
     if (isCompact) {
       compactRequests.push(body);
       const text = compactAnswer ? compactAnswer(compactRequests.length, body) : `目标：保持跨轮连续性。\n已确认：第${compactRequests.length}次压缩快照。`;
-      res.end(JSON.stringify({ id: `cp-${compactRequests.length}`, object: 'chat.completion', choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: text } }] }));
+      res.end(reply('cp-'+compactRequests.length,{content:text}));
       return;
     }
     chatRequests.push(body);
     const message = answer ? answer(chatRequests.length, body) : { role: 'assistant', content: `回复#${chatRequests.length}` };
-    res.end(JSON.stringify({ id: `m-${chatRequests.length}`, object: 'chat.completion', choices: [{ index: 0, finish_reason: message.tool_calls ? 'tool_calls' : 'stop', message }] }));
+    res.end(reply(chatRequests.length,message));
   });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   t.after(async () => {
@@ -107,6 +108,83 @@ async function setupCrossTurn(t, { contextTokenLimit = 4096, answer, compactAnsw
   };
 }
 
+test('Fold reader navigates real message IDs without a legacy topic directory',async t=>{
+  const fx=await setupCrossTurn(t);
+  const rows=await fx.send('reader test');
+  const {HistoryMutationQueue}=await import('../../services/historyMutationQueue.js');
+  const reader=await import('../../services/textViewerSession.js');
+  const queue=new HistoryMutationQueue({foldHost:fx.host(),userDataDir:fx.root});
+  const result=await reader.readHistorySafely({queue,scope:reader.createReaderScope(fx.scope),userDataDir:fx.root});
+  assert.deepEqual(result.history,rows);
+  const index=await reader.getFloorIndex(result.history);
+  assert.equal(index.byMessageId.get(rows[1].id),1);
+});
+
+test('Fold menu edits only final text, uses the displayed floor and explains missing question',async t=>{
+  const {createMessageContextMenu}=await import('../../renderer/messageContextMenu.js');
+  const {window}=new JSDOM('<main><article class="message-item" data-message-id="a"><div class="md-content">final</div></article></main>');
+  t.after(()=>window.close());
+  const doc=window.document, node=doc.querySelector('article');
+  const segments=[{content:'progress'},{tool_calls:[{id:'one',foldStatus:'ok'}]},{content:'final'}];
+  let rows=[{id:'a',role:'assistant',content:'final',assistantSegments:segments}];
+  let shown=structuredClone(rows),floor,notice;
+  window.openSideChatWithSelection=()=>assert.fail('old side chat');
+  window.chatCoreClient={foldPressure:()=>({through:id=>{floor=id;return {success:true}}})};
+  const menu=createMessageContextMenu();
+  menu.initializeContextMenu({chatMessagesDiv:node.parentNode,currentChatHistoryRef:{get:()=>shown,set:v=>shown=v},
+    currentTopicIdRef:{get:()=>topicId},currentSelectedItemRef:{get:()=>({id:agent,type:'agent'})},globalSettingsRef:{get:()=>({})},
+    uiHelper:{showToastNotification:text=>notice=text},electronAPI:{chatCoreCommand:async()=>({success:false,code:'QUESTION_REMOVED'})},
+    historyMutationAuthority:{mutate:async(_,fn)=>({history:rows=fn(rows)})}},
+    {compactContext:()=>assert.fail('legacy'),renderMessage:()=>{},updateMessageContent:()=>{}});
+  function button(text){
+    menu.showContextMenu({clientX:20,clientY:10,target:node},node,shown[0]);
+    assert.doesNotMatch(doc.querySelector('#chatContextMenu').textContent,/侧栏提问/);
+    return [...doc.querySelectorAll('.context-menu-item')].find(el=>el.textContent.includes(text));
+  }
+  await button('压缩前文').onclick();assert.equal(floor,'a');
+  button('编辑消息').click();node.querySelector('textarea').value='new answer';
+  await node.querySelector('.message-edit-controls button').onclick();
+  assert.deepEqual(rows[0].assistantSegments,[...segments.slice(0,2),{content:'new answer'}]);
+  await menu.handleRegenerateResponse(shown[0]);assert.match(notice,/原提问已删除/);
+  assert(!node.classList.contains('regenerate-hidden'));menu.dispose();
+});
+
+for (const removed of [2,3]) test('compact after one-sided delete preserves independent row and uses checkpoint in next prompt '+removed, async t=>{
+  const fx=await setupCrossTurn(t,{contextTokenLimit:16384,answer:n=>({role:'assistant',content:`reply-${n}:`+'答'.repeat(140)})});
+  for(const n of [1,2,3])await fx.send(`ask-${n}:`+'问'.repeat(140));
+  const rows=await fx.readRows();
+  await fx.replaceRows(rows,rows.filter((_,i)=>i!==removed));
+  const {pilot:cursor}=await fx.host().view(fx.event,undefined,0,fx.topic);
+  const result=await fx.host().route(fx.event,'fold-compact',{topic:fx.topic,cursor,throughMessageId:rows[5].id},()=>assert.fail('legacy'));
+  assert.deepEqual(result,{success:true});
+  await fx.reopen();
+  await fx.send('continue');
+  const text=JSON.stringify(fx.chatRequests.at(-1).messages);
+  assert.ok(!text.includes(rows[removed].content));
+  const single=text.indexOf(rows[removed===2?3:2].content);
+  assert.ok(single>=0);
+  const marker=text.indexOf('第1次压缩快照');
+  assert.ok(marker>=0,'saved summary must actually reach next request');
+  assert.ok(single < marker && text.indexOf('ask-1:') < single);
+  assert.ok(!text.includes('ask-3:'));
+});
+
+for (const floor of [1,2]) test('Fold menu compact through row '+floor+' does not include following answer', async t=>{
+  const fx=await setupCrossTurn(t,{answer:n=>({role:'assistant',content:'answer-'+n+'原文'.repeat(80)})});
+  await fx.send('first-floor'+'原文'.repeat(60));
+  await fx.send('second-floor'+'原文'.repeat(60));
+  const rows=await fx.readRows();
+  const {pilot:cursor}=await fx.host().view(fx.event,undefined,0,fx.topic);
+  const invoke=id=>fx.host().route(fx.event,'fold-compact',{topic:fx.topic,cursor,throughMessageId:id},()=>assert.fail('legacy'));
+  assert.equal((await invoke(rows[0].id)).code,'NOT_NEEDED');
+  assert.equal((await invoke('missing')).code,'STALE_VIEW');
+  assert.deepEqual(await invoke(rows[floor].id),{success:true});
+  assert.equal(fx.compactRequests.length,1);
+  assert.doesNotMatch(JSON.stringify(fx.compactRequests[0]),/second-floor/);
+  await fx.reopen();
+  assert.deepEqual((await fx.readHistoryFile()).checkpoints[0].coveredRuns,[rows[1].id]);
+});
+
 test('cross-turn compaction end-to-end: idle pressure UI -> C1 -> archive_recall without .gz -> C2 -> reopen -> edit invalidates checkpoint', async t => {
   const html = await readFile(new URL('../../../main.html', import.meta.url), 'utf8');
   const mark = html.match(/<button id="contextPressureBtn"[\s\S]*?<\/button>/)?.[0];
@@ -131,13 +209,13 @@ test('cross-turn compaction end-to-end: idle pressure UI -> C1 -> archive_recall
       if (n === 5) {
         const cpMsg = body.messages.find(m => typeof m.content === 'string' && m.content.includes('<context_checkpoint id="cp:'));
         cpBlockId = cpMsg?.content.match(/id="(cp:[^"]+)"/)?.[1] ?? null;
-        return call('vability', { action: 'load', ref: 'archive' });
+        return call('vability', { action: 'get', ref: 'archive' });
       }
-      if (n === 6) return call('archive_recall', { action: 'read', blockId: cpBlockId });
+      if (n === 6) return call('fc', { tool: 'archive_recall', action: 'read', blockId: cpBlockId });
       if (n === 7) {
         const parsed = JSON.parse(body.messages.at(-1).content);
         recalledSourceId = parsed.sources?.[0] ?? null;
-        return call('archive_recall', { action: 'read', blockId: recalledSourceId });
+        return call('fc', { tool: 'archive_recall', action: 'read', blockId: recalledSourceId });
       }
       if (n === 8) {
         recalledOriginalText = JSON.parse(body.messages.at(-1).content).text;

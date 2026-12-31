@@ -15,10 +15,10 @@ async function temp(t) {
   t.after(()=>fs.rm(dir,{recursive:true,force:true,maxRetries:4}));
   return dir;
 }
-async function setup(t,extra) {
+async function setup(t,extra,continuity) {
   const root=await temp(t);
   const {requests,profile}=await loopback(t,(res,n)=>n>2&&extra ? extra(res,n) : res.end(frame('A'+n,'stop')+done));
-  const open=()=>openPilotPort(root,Number(new URL(profile('synthetic').config.baseUrl).port));
+  const open=()=>openPilotPort(root,Number(new URL(profile('synthetic').config.baseUrl).port),{continuity});
   const p=await open();
   const idle=()=>t.waitFor(()=>assert(!p.active),{timeout:4000,interval:5});
   for(const n of [1,2]) { assert((await p.command('submit',question(n))).success); await idle(); }
@@ -41,6 +41,18 @@ test('S3 edit stable IDs, reject stale or forged rows, single-side deletion and 
   await reopened.replaceRows(reopened.readRows(),[]);assert.deepEqual(reopened.readRows(),[]);
   assert.equal((await reopened.command('submit',question(1))).code,'UNRESOLVED');
   assert.equal(requests.length,2);assert(await reopened.drain());
+});
+test('independent message deletion survives reopening and retains the original roles',async t=>{
+  const {isModelId}=await import('../runtime/model-profile.mjs');
+  assert(isModelId('aws/claude-5.5 opus-high'));
+  const {p,open,requests}=await setup(t,null,{enabled:true,epoch:1,serviceId:randomUUID()});
+  const rows=p.readRows();await p.replaceRows(rows,rows.slice(1,3));await p.drain();
+  const cold=await open();
+  assert.equal((await cold.command('submit',again(rows[1].id))).code,'QUESTION_REMOVED');
+  assert((await cold.command('submit',question(3))).success);
+  await t.waitFor(()=>assert(!cold.active));
+  assert.deepEqual(requests[2].messages.filter(m=>m.role!=='system').map(m=>[m.role,m.content]),[['assistant','A1'],['user','U2'],['user','U3']]);
+  await cold.drain();
 });
 test('S3 regeneration changes answer ID but keeps question, prompt excludes removed suffix',async t=>{
   const {p,open,idle,requests}=await setup(t);const before=p.readRows();

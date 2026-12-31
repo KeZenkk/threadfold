@@ -16,11 +16,38 @@ const policy = desktopInk(store, 'scope-A', ['canary-value']);
 const signal = new AbortController().signal;
 const proof = {ink:'mark_history'};
 
-test('VAbility: every desktop get/load manual teaches inline ink, including future packs', async () => {
+test('reopened Ink keeps exact progress boundaries; parallel receipts, legacy, budget, checkpoint', async () => {
+  const {project,wireEstimate}=await import('../runtime/context.mjs');
+  const {replayProse}=await import('../runtime/tool-cards.mjs');
+  const runId=randomUUID(), next=randomUUID();
+  const cards=['a','b','c','d'].map((id,i)=>({id,state:'ok',progress:['A🐋\n',' B',undefined,'C'][i]}));
+  const turn=replayProse({runId,status:'completed',user:'ask',assistant:'D',cards});
+  assert.equal(turn.assistant,'A🐋\n BCD');
+  const packet=policy.seal(runId,['b','c','d',undefined].map((callId,i)=>({tool:'calculator',callId,text:'R'+i})));
+  const ink=createInk(policy,signal).begin(next,signal,[packet]);
+  const turns=[turn,{runId:next,status:'pending',user:'next'}];
+  const replay=project({turns},next,null,null,[],ink,true);
+  const input=JSON.stringify({messages:[{role:'system'},{role:'user',content:'ask'},{role:'assistant',content:turn.assistant},{role:'user',content:'next'}]});
+  const flat=rows=>rows.map(r=>r.name==='threadfold_ink'?JSON.parse(r.content.split('\n')[1]).text:r.content);
+  const expanded=replay.attachInk(input,4000);
+  assert.deepEqual(flat(JSON.parse(expanded).messages).slice(1),['ask','A🐋\n B','R0','R1','C','R2','D','R3','next']);
+  assert.equal(replay.attachInk(input,4000),expanded);
+  assert.equal(replay.attachInk(input,wireEstimate(input)),input);
+  for(let n=wireEstimate(input);n<wireEstimate(expanded)+4;n++)assert.ok(wireEstimate(replay.attachInk(input,n))<=n);
+  const checkpoints=[{id:'k',tier:1,coveredRuns:[runId],summary:'compressed'}];
+  const cp=project({turns,checkpoints},next,null,null,[],ink,true);
+  const body=JSON.stringify({messages:[{role:'system'},{role:'user'},{role:'assistant',content:'已载入上述历史检查点。'}]});
+  assert.deepEqual(flat(JSON.parse(cp.attachInk(body,4000)).messages).slice(2),['已载入上述历史检查点。','R0','R1','R2','R3']);
+  ink.settle(false);
+  assert.throws(()=>replay.checkInk(),/STALE_EVIDENCE/);
+});
+
+test('VAbility: every desktop get manual teaches inline ink, including future packs', async () => {
   const profile = {...createModelProfile({baseUrl:'https://example.org/v1',modelId:'test',contextWindow:32768},'model-key-test'), desktop:true,evidence:{ink:policy}};
   const refs = ['project','desktop-native','memory','proposal','archive','future-pack'];
   const catalog = bindAbilities(refs.map(id=>({id,version:'1',manual:id,readers:[]})),profile);
-  for (const ref of refs) for (const action of ['get','load']) {
+  for (const ref of refs) {
+    const action='get';
     const run = createToolRun(catalog,profile,randomUUID());
     const result = await run.tools.find(t=>t.name==='vability').execute('1',{ref,action},signal);
     const {manual} = JSON.parse(result.content[0].text);
@@ -29,6 +56,25 @@ test('VAbility: every desktop get/load manual teaches inline ink, including futu
     assert.match(manual,/"ink":"mark_history"/);
     assert.match(manual,/普通探路.*不要标记/);
   }
+});
+
+test('desktop FC: guide never activates a tool; reserved extension fields and live revocation',async()=>{
+  const profile={...createModelProfile({baseUrl:'https://example.org/v1',modelId:'test',contextWindow:32768},'model-key-test'),desktop:true,evidence:{ink:policy}};
+  const seen=[];
+  const reader={name:'paint',description:'sample',parameters:{type:'object',properties:{tool:{type:'string'},ink:{type:'string'}},required:['tool','ink'],additionalProperties:false},read:async input=>{seen.push(input);return 'ok';}};
+  const catalog=bindAbilities([{id:'extension',version:'1',manual:'demo',readers:[reader]}],profile);
+  const run=createToolRun(catalog,profile,randomUUID());
+  const [guide,fc]=run.tools;
+  assert.deepEqual(guide.parameters.properties.action.enum,['list','get']);
+  for(const action of ['load','unload'])await assert.rejects(guide.execute('bad',{ref:'extension',action},signal),/list\/get/);
+  const args={tool:'paint',arguments:{tool:'brush',ink:'blue'},ink:'mark_history'};
+  await fc.execute('1',args,signal);
+  assert.deepEqual(seen,[args.arguments]);
+  assert.match(catalog.get('extension').manual,/arguments/);
+  await assert.rejects(fc.execute('2',{...args,extra:1},signal),/invalid arguments/);
+  profile.revoke();
+  await assert.rejects(fc.execute('3',args,signal));
+  assert.equal(seen.length,1);
 });
 
 test('desktop ink: explicit only, scoped, bounded, no failed or sensitive payloads', () => {

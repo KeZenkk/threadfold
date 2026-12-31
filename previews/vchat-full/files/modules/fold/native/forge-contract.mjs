@@ -32,7 +32,7 @@ function relaxSchemaForGateway(def){
   return {...def,parameters:{...def.parameters,properties,additionalProperties:true}};
 }
 export const profileTools=Object.fromEntries(Object.entries(manifestToolDefinitions).map(([name,def])=>[name,relaxSchemaForGateway(def)]));
-export const manual='Independent ProjectForge. Load project before use. Single authorized project; no projectId, maid, operationId or scope arguments. Get project first. Separate investigation, edits and verification. Pending actions require terminal approval. Never repeat an unknown action; reconcile it with the owner. Only an actual switch into doing can add one batch of optional Todo notes.';
+export const manual='Independent ProjectForge. Use fc with tool set to the listed reader name. Single authorized project; no projectId, maid, operationId or scope arguments. Get project first. Separate investigation, edits and verification. Pending actions require terminal approval. Never repeat an unknown action; reconcile it with the owner. Only an actual switch into doing can add one batch of optional Todo notes.';
 // Wire names and durable card names are different contracts. Only the desktop
 // profile exposes this reader; the private host protocol stays command-specific.
 export const profileEntry='project_forge';
@@ -52,7 +52,7 @@ function signature({command,parameters:{properties,required}}){
 const signatures=Object.values(profileTools).map(signature).join('\n');
 export const profileManual=`# V工程协作与代码施工（ProjectForge · 折页桌面档案）
 
-唯一入口 project_forge：command 区分大小写，其余参数同层平铺，不用 params，不拼接工具名。示例：{"command":"Query","projectId":"p1","code":"return await q.files()"}（p1 换成真实 ID）。? 表示可选或依其他字段而定，布尔值必须使用 JSON true/false，省略不用的字段。
+使用 fc，tool="project_forge"：command 区分大小写，其余参数同层平铺，不用 params，不拼接工具名。示例：{"tool":"project_forge","command":"Query","projectId":"p1","code":"return await q.files()"}（p1 换成真实 ID）。? 表示可选或依其他字段而定，布尔值必须使用 JSON true/false，省略不用的字段。
 
 ${signatures}
 

@@ -3974,7 +3974,7 @@ index 0f25f02..f893db5 100644
          return {
              success: true,
 diff --git a/modules/messageRenderer.js b/modules/messageRenderer.js
-index 8ef98e9..790d22c 100644
+index 8ef98e9..5ef19e0 100644
 --- a/modules/messageRenderer.js
 +++ b/modules/messageRenderer.js
 @@ -10,12 +10,13 @@ import { stripToolBatches, collectToolBatchRanges } from './renderer/toolBatchRe
@@ -4023,7 +4023,47 @@ index 8ef98e9..790d22c 100644
      invalidateRenderSession(root);
      await renderTaskOwner.dispose(root);
      root.querySelectorAll('.message-item').forEach(item => cleanupMessageDomResources(item, item.dataset?.messageId || null));
-@@ -2985,6 +2994,7 @@ function clearChat(root = mainRendererReferences.chatMessagesDiv) {
+@@ -2938,6 +2947,15 @@ function cleanupMessageDomResources(messageItem, messageId = null, cleanupOption
+ }
+ 
+ function removeMessageById(messageId, saveHistory = false, root = mainRendererReferences.chatMessagesDiv) {
++    if (saveHistory) {
++        const refs = mainRendererReferences;
++        const selected = refs.currentSelectedItemRef.get();
++        const scope = {itemId:selected.id, itemType:selected.type, topicId:refs.currentTopicIdRef.get(), category:'message-remove'};
++        return refs.historyMutationAuthority.mutate(scope, latest => latest.filter(row => row.id !== messageId)).then(() => {
++            const now = refs.currentSelectedItemRef.get();
++            if (now?.id === scope.itemId && now.type === scope.itemType && refs.currentTopicIdRef.get() === scope.topicId) removeMessageById(messageId, false, root);
++        }, error => refs.uiHelper.showToastNotification('删除未保存：' + error.message, 'error'));
++    }
+     projectForgeTopicSurface.remove(root, messageId);
+     const item = root?.querySelector?.(`.message-item[data-message-id="${messageId}"]`);
+     if (item) {
+@@ -2958,22 +2976,7 @@ function removeMessageById(messageId, saveHistory = false, root = mainRendererRe
+         mainRendererReferences.currentChatHistoryRef.set(currentChatHistoryArray);
+         mainRendererReferences.messageCommands.updateSendButtonState?.();
+ 
+-        if (saveHistory) {
+-            const currentSelectedItemVal = mainRendererReferences.currentSelectedItemRef.get();
+-            const currentTopicIdVal = mainRendererReferences.currentTopicIdRef.get();
+-            if (currentSelectedItemVal.id && currentTopicIdVal) {
+-                void mainRendererReferences.historyMutationAuthority?.mutate({
+-                    itemId: currentSelectedItemVal.id,
+-                    itemType: currentSelectedItemVal.type,
+-                    topicId: currentTopicIdVal,
+-                    category: 'message-remove',
+-                }, latest => latest.filter(message => message.id !== messageId))
+-                    .catch(error => {
+-                        console.error('[MessageRenderer] history mutation failed:', error);
+-                        mainRendererReferences.uiHelper?.showToastNotification?.('消息删除未保存，请刷新后重试', 'error');
+-                    });
+-            }
+-        }
++
+     }
+ }
+ 
+@@ -2985,6 +2988,7 @@ function clearChat(root = mainRendererReferences.chatMessagesDiv) {
      autoRepairedMermaidKeys.clear();
      summaryViewer?.closeAll?.();
      projectForgeTopicSurface.clear(root);
@@ -4031,7 +4071,7 @@ index 8ef98e9..790d22c 100644
      invalidateRenderSession(root);
      chartEmbedHost?.clear();
      mainRendererReferences.uiHelper.resetChatScrollFollow?.();
-@@ -4851,7 +4861,9 @@ async function renderMessage(message, isInitialLoad = false, appendToDom = true,
+@@ -4851,7 +4855,9 @@ async function renderMessage(message, isInitialLoad = false, appendToDom = true,
      );
      applyKnownMessageHeight(messageItem, message, renderRoot, renderContext.expectedShellWidth);
      if (floorProjectionEnabled) {
@@ -4042,7 +4082,7 @@ index 8ef98e9..790d22c 100644
      }
      renderContext.batchOwned?.add(messageItem);
      // DOM 气泡拥有只用于交互解析的消息快照。JEV 的历史同步可能在右键事件
-@@ -5368,7 +5380,9 @@ async function renderMessage(message, isInitialLoad = false, appendToDom = true,
+@@ -5368,7 +5374,9 @@ async function renderMessage(message, isInitialLoad = false, appendToDom = true,
          // uiHelper 会取消该请求，不会把用户重新拉回底部。
          const shouldReengageBottomFollow = message.role === 'user' && !isInitialLoad;
          mainRendererReferences.uiHelper.scrollToBottom({
@@ -4053,7 +4093,7 @@ index 8ef98e9..790d22c 100644
          });
      }
      return messageItem;
-@@ -5671,8 +5685,141 @@ function prepareUserMessageText(text) {
+@@ -5671,8 +5679,141 @@ function prepareUserMessageText(text) {
   * @param {number} options.batchSize - Size of subsequent batches (default: 10)
   * @param {number} options.batchDelay - Delay between batches in ms (default: 100)
   */
@@ -4195,7 +4235,7 @@ index 8ef98e9..790d22c 100644
      cachedShellWidth = renderRoot?.clientWidth || cachedShellWidth;
      renderRoot.setAttribute('data-vcp-projectforge-root', '');
      projectForgeTopicSurface.replaceHistory(renderRoot, history || []);
-@@ -5693,8 +5840,12 @@ async function renderHistory(history, options = {}) {
+@@ -5693,8 +5834,12 @@ async function renderHistory(history, options = {}) {
          const {
              initialBatch = 5,
              batchSize = 10,
@@ -4209,7 +4249,7 @@ index 8ef98e9..790d22c 100644
          const lockHistoryPhase = renderRoot === mainRendererReferences.chatMessagesDiv
              && history?.length > initialBatch;
  
-@@ -5791,21 +5942,36 @@ async function renderHistory(history, options = {}) {
+@@ -5791,21 +5936,36 @@ async function renderHistory(history, options = {}) {
          };
          console.debug(`[MessageRenderer] 首批 ${latestMessages.length} 条最新消息已渲染`);
  
@@ -4259,7 +4299,7 @@ index 8ef98e9..790d22c 100644
              }
          }
  
-@@ -6125,6 +6291,12 @@ const messageRenderer = {
+@@ -6125,6 +6285,12 @@ const messageRenderer = {
          return release;
      },
      getOffscreenStats: () => offscreenWindow?.getStats() || null,
@@ -4310,7 +4350,7 @@ index b7e31ef..f76133b 100644
          .catch(error => {
              if (controller.isCurrent()) failExecution(error);
 diff --git a/modules/renderer/chatCoreClient.js b/modules/renderer/chatCoreClient.js
-index 9d1418d..f7882f5 100644
+index 9d1418d..8fc87d9 100644
 --- a/modules/renderer/chatCoreClient.js
 +++ b/modules/renderer/chatCoreClient.js
 @@ -13,6 +13,63 @@ const sameScope = (a, b) => (!a && !b) || (a && b && kindOf(a.itemType) === kind
@@ -4428,7 +4468,7 @@ index 9d1418d..f7882f5 100644
              const result = await command('confirm-returned', { topic, ids });
              if (!result?.success) throw new Error(result?.error || '签收失败');
          } catch (error) {
-@@ -308,7 +373,64 @@ export function createChatCoreClient({
+@@ -308,7 +373,67 @@ export function createChatCoreClient({
          const live = () => mine === generation && !disposed;
          for (let attempt = 0; mine === generation && !disposed;) {
              try {
@@ -4444,7 +4484,10 @@ index 9d1418d..f7882f5 100644
 +                        if (last === key) return;
 +                        last = key;
 +                        const {runId, hop} = state || {};
-+                        const entry = { state, request: () => {
++                        const entry = { state, through: throughMessageId => {
++                            if (!live() || signal.aborted || !sameScope(scope, getScope())) return {success:false, code:'STALE_VIEW'};
++                            return command('fold-compact', {topic:target,cursor:endpoint.pilot,throughMessageId});
++                        }, request: () => {
 +                            if (!live() || signal.aborted || pressure !== entry || !sameScope(scope, getScope()) || !state?.canRequest) return false;
 +                            return command('fold-compact', { topic: target, cursor: endpoint.pilot, runId, hop });
 +                        }};
@@ -4494,7 +4537,7 @@ index 9d1418d..f7882f5 100644
                  if (!endpoint?.success) throw new Error(endpoint?.error || '聊天核心未启动');
                  const response = await fetch(endpoint.url, {
                      method: 'POST', signal,
-@@ -357,6 +479,7 @@ export function createChatCoreClient({
+@@ -357,6 +482,7 @@ export function createChatCoreClient({
      return {
          watch,
          command,
@@ -5366,10 +5409,70 @@ index a68cd61..638fead 100644
          }
          if (stopping?.id === target.id) stopping.id = turn.id;
 diff --git a/modules/renderer/messageContextMenu.js b/modules/renderer/messageContextMenu.js
-index f5f9dca..cc2c4f7 100644
+index f5f9dca..29d4021 100644
 --- a/modules/renderer/messageContextMenu.js
 +++ b/modules/renderer/messageContextMenu.js
-@@ -338,7 +338,8 @@ function showContextMenu(event, messageItem, message) {
+@@ -53,6 +53,15 @@ function closeContextMenuOnClickOutside(event) {
+     }
+ }
+ 
++// Fold stores the final prose separately; progress belongs to the preceding calls.
++function editedSegments(row, content) {
++    const segments = row.assistantSegments;
++    if (segments.at(-1)?.content === row.content && segments.some(s => s.tool_calls?.some(c => c.foldStatus))) {
++        return [...segments.slice(0,-1), {...segments.at(-1), content}];
++    }
++    return reconcileEditedAssistantSegments(segments, content);
++}
++
+ function showContextMenu(event, messageItem, message) {
+     closeContextMenu();
+     closeTopicContextMenu();
+@@ -66,19 +75,6 @@ function showContextMenu(event, messageItem, message) {
+     menu.id = 'chatContextMenu';
+     menu.classList.add('context-menu');
+ 
+-    const activeSel = ownerWindow?.getSelection ? ownerWindow.getSelection() : null;
+-    let selectedTextSnapshot = '';
+-    if (activeSel && !activeSel.isCollapsed && activeSel.rangeCount > 0) {
+-        try {
+-            const range = activeSel.getRangeAt(0);
+-            if (messageItem.contains(range.commonAncestorContainer) || messageItem.contains(range.startContainer)) {
+-                selectedTextSnapshot = activeSel.toString().trim();
+-            }
+-        } catch {
+-            // ignore range errors
+-        }
+-    }
+-
+     const isThinkingOrStreaming = message.isThinking || messageItem.classList.contains('streaming');
+     const isError = message.finishReason === 'error';
+ 
+@@ -308,11 +304,22 @@ function showContextMenu(event, messageItem, message) {
+             const compactOption = ownerDocument.createElement('div');
+             compactOption.className = 'context-menu-item';
+             compactOption.innerHTML = '<i class="fas fa-compress-alt" aria-hidden="true"></i> 压缩前文';
+-            compactOption.title = '压缩截至本楼层（含本条）的前文，在本楼层后插入压缩点，后续消息保持不变';
++            const scope = {itemId:currentSelectedItemVal.id,itemType:'agent',topicId:currentTopicIdVal};
++            const fold = ownerWindow.chatCoreClient?.foldPressure?.(scope);
++            compactOption.title = fold ? (message.role === 'user' ? '压缩此提问之前的完整文字问答' : '压缩截至此回复的完整文字问答') : '压缩截至本楼层（含本条）的前文，在本楼层后插入压缩点，后续消息保持不变';
+             compactOption.onclick = async () => {
+                 closeContextMenu();
+                 try {
+                     if (!message.id) throw new Error('该楼层缺少消息标识，无法定位压缩点');
++                    if (fold) {
++                        const result = await fold.through(message.id);
++                        if (!result.success) {
++                            const reason = {NOT_NEEDED:'此前没有可新增压缩的完整文字问答',BUSY:'话题正在处理消息',STALE_VIEW:'话题已变化，请重新选择楼层',NO_GAIN:'摘要不比原文短，保留原文',UNAVAILABLE:'当前模型未启用跨轮压缩'};
++                            throw Error(reason[result.code] || result.error || result.code);
++                        }
++                        uiHelper.showToastNotification('已压缩此前的完整文字问答，原文仍保留', 'success');
++                        return;
++                    }
+                     await contextMenuDependencies.compactContext({
+                         scope: { itemId: currentSelectedItemVal.id, itemType: currentSelectedItemVal.type, topicId: currentTopicIdVal },
+                         throughMessageId: message.id,
+@@ -338,7 +345,8 @@ function showContextMenu(event, messageItem, message) {
          const copyOption = ownerDocument.createElement('div');
          copyOption.classList.add('context-menu-item');
          copyOption.innerHTML = `<i class="fas fa-copy"></i> 复制文本`;
@@ -5379,7 +5482,7 @@ index f5f9dca..cc2c4f7 100644
              const { uiHelper } = mainRefs;
              const contentDiv = messageItem.querySelector('.md-content');
              const textToCopy = extractCopyableMessageText({
-@@ -348,13 +349,30 @@ function showContextMenu(event, messageItem, message) {
+@@ -348,13 +356,30 @@ function showContextMenu(event, messageItem, message) {
  
              closeContextMenu();
              try {
@@ -5412,7 +5515,7 @@ index f5f9dca..cc2c4f7 100644
          menu.appendChild(copyOption);
          const ownerCommands = ownerWindow?.VCPContributions?.commands;
          for (const command of ownerCommands?.list(entry => entry.id.startsWith('message-menu.') && entry.label) || []) {
-@@ -395,19 +413,6 @@ function showContextMenu(event, messageItem, message) {
+@@ -395,110 +420,6 @@ function showContextMenu(event, messageItem, message) {
              menu.appendChild(pasteOption);
          }
  
@@ -5429,13 +5532,23 @@ index f5f9dca..cc2c4f7 100644
 -            menu.appendChild(createBranchOption);
 -        }
 -
-         if (currentSelectedItemVal.type === 'agent' && typeof ownerWindow?.openSideChatWithSelection === 'function') {
-             const sideChatOption = ownerDocument.createElement('div');
-             sideChatOption.classList.add('context-menu-item');
-@@ -425,80 +430,6 @@ function showContextMenu(event, messageItem, message) {
-             menu.appendChild(sideChatOption);
-         }
- 
+-        if (currentSelectedItemVal.type === 'agent' && typeof ownerWindow?.openSideChatWithSelection === 'function') {
+-            const sideChatOption = ownerDocument.createElement('div');
+-            sideChatOption.classList.add('context-menu-item');
+-            sideChatOption.innerHTML = `<i class="fas fa-columns"></i> 侧栏提问`;
+-            sideChatOption.onclick = async () => {
+-                closeContextMenu();
+-                if (typeof ownerWindow?.openSideChatWithSelection === 'function') {
+-                    await ownerWindow.openSideChatWithSelection({
+-                        messageItem,
+-                        message,
+-                        selectedText: selectedTextSnapshot || null
+-                    });
+-                }
+-            };
+-            menu.appendChild(sideChatOption);
+-        }
+-
 -        const forwardOption = ownerDocument.createElement('div');
 -        forwardOption.classList.add('context-menu-item');
 -        forwardOption.innerHTML = `<i class="fas fa-share"></i> 转发消息`;
@@ -5513,6 +5626,45 @@ index f5f9dca..cc2c4f7 100644
          const readModeOption = ownerDocument.createElement('div');
          readModeOption.classList.add('context-menu-item', 'info-item');
          readModeOption.innerHTML = `<i class="fas fa-book-reader"></i> 阅读模式`;
+@@ -578,7 +499,10 @@ function showContextMenu(event, messageItem, message) {
+             }
+ 
+             if (await uiHelper.showConfirmDialog(`确定要删除此消息吗？\n"${textForConfirm.substring(0, 50)}${textForConfirm.length > 50 ? '...' : ''}"`, '删除确认', '删除', '取消', true)) {
+-                contextMenuDependencies.removeMessageById(message.id, true); // Pass true to save history
++                const active = mainRefs.currentSelectedItemRef.get();
++                if (active?.id === currentSelectedItemVal.id && active.type === currentSelectedItemVal.type && mainRefs.currentTopicIdRef.get() === currentTopicIdVal) {
++                    await contextMenuDependencies.removeMessageById(message.id, true);
++                }
+             }
+             closeContextMenu();
+         };
+@@ -847,7 +771,7 @@ function toggleEditMode(messageItem, message) {
+                 content: newContent,
+                 ...(attachmentsChanged && Array.isArray(nextAttachments) ? { attachments: nextAttachments } : {}),
+                 ...(Array.isArray(liveMessage.assistantSegments) ? {
+-                    assistantSegments: reconcileEditedAssistantSegments(liveMessage.assistantSegments, newContent),
++                    assistantSegments: editedSegments(liveMessage, newContent),
+                 } : {}),
+             };
+             const isTopicCurrent = () => {
+@@ -949,7 +873,7 @@ function toggleEditMode(messageItem, message) {
+                                 attachments: nextAttachments,
+                             } : {}),
+                             ...(Array.isArray(previous.assistantSegments) ? {
+-                                assistantSegments: reconcileEditedAssistantSegments(previous.assistantSegments, newContent),
++                                assistantSegments: editedSegments(previous, newContent),
+                             } : {}),
+                             updatedAt
+                         };
+@@ -1235,7 +1159,7 @@ async function handleRegenerateResponse(originalAssistantMessage) {
+         }
+         if (!accepted?.success) {
+             preview?.restore();
+-            uiHelper.showToastNotification(`话题暂不可重新回复：${accepted?.error || accepted?.code || '占用中'}`, 'info');
++            uiHelper.showToastNotification(accepted?.code === 'QUESTION_REMOVED' ? '原提问已删除，请重新输入问题' : `话题暂不可重新回复：${accepted?.error || accepted?.code || '占用中'}`, 'info');
+             return;
+         }
+         preview?.accepted();
 diff --git a/modules/renderer/offscreenDomWindow.js b/modules/renderer/offscreenDomWindow.js
 index 2bc708e..cc441d7 100644
 --- a/modules/renderer/offscreenDomWindow.js
@@ -8170,7 +8322,7 @@ index 6b2fbef..bd4b628 100644
              custom('networkNotesPathsContainer', buildNetworkNotesContainer),
              button('addNetworkPathBtn', {
 diff --git a/modules/settings/schema/sidebar-surfaces.js b/modules/settings/schema/sidebar-surfaces.js
-index 77eba70..9742d33 100644
+index 77eba70c16e403ef20f2963e914f3e3700bb742d..c133f76c0bc106507fda59081f961e295e556996 100644
 --- a/modules/settings/schema/sidebar-surfaces.js
 +++ b/modules/settings/schema/sidebar-surfaces.js
 @@ -31,7 +31,7 @@ const agentFields = Object.freeze([
@@ -8191,14 +8343,91 @@ index 77eba70..9742d33 100644
          fields: agentFields,
      }),
      group: Object.freeze({
-@@ -507,7 +507,6 @@ export function renderAgentSettingsSurface(host, doc = host?.ownerDocument || do
+@@ -414,6 +414,19 @@ function renderAgentPortrait(doc) {
+         height);
+ }
+ 
++function renderAgentModel(d) {
++    const picker = el(d, 'button', { type: 'button', id: 'openModelSelectBtn', class: 'small-button model-picker-toggle-btn', title: '选择模型', 'aria-label': '选择模型' },
++        el(d, 'span', { class: 'vcp-ui-icon', 'aria-hidden': 'true' }, 'expand_more'));
++    const model = el(d, 'div', { 'data-schema-field': agentFields[1].id },
++        el(d, 'div', { class: 'model-input-container' }, renderControl(d, agentFields[1]), picker));
++    const protocol = el(d, 'div', { class: 'form-group-inline agent-stream-mode-group' },
++            el(d, 'span', { class: 'agent-stream-mode-title', id: 'foldProtocolLabel' }, 'API 协议', makeHelpBadge(d, '按当前助手和模型分别保存。仅支持旧接口时选 Chat Completions，失败不会自动切换协议。')),
++            el(d, 'div', { class: 'agent-stream-mode-segmented', role: 'group', 'aria-labelledby': 'foldProtocolLabel' },
++                el(d, 'label', { class: 'agent-stream-mode-option', for: 'foldResponses', title: '/v1/responses' }, el(d, 'input', { id: 'foldResponses', type: 'radio', name: 'foldProtocol', value: 'responses', checked: true }), 'Responses'),
++                el(d, 'label', { class: 'agent-stream-mode-option', for: 'foldChat', title: '/v1/chat/completions' }, el(d, 'input', { id: 'foldChat', type: 'radio', name: 'foldProtocol', value: 'chat' }), 'Chat Completions')));
++    return el(d, 'div', { class: 'agent-settings-card-shell' }, model, protocol);
++}
++
+ function renderAgentParams(doc) {
+     const content = el(doc, 'div', { class: 'params-content', id: 'paramsContent' });
+     agentFields.slice(2, 7).forEach(spec => content.append(renderField(doc, spec)));
+@@ -505,9 +518,8 @@ export function renderAgentSettingsSurface(host, doc = host?.ownerDocument || do
+     form.append(el(doc, 'input', { type: 'hidden', id: 'editingAgentId', name: 'agentId' }));
+     form.append(renderSection(doc, { kind: 'agent', key: 'identity', title: '基础信息', summaryId: 'identitySummary', content: renderAgentIdentity }));
      form.append(renderSection(doc, { kind: 'agent', key: 'prompt', title: '系统提示词', tooltip: '三个模块独立编辑后，注意保存以生效', summaryId: 'promptSummary', content: d => el(d, 'div', { class: 'agent-settings-card-shell' }, el(d, 'div', { id: 'systemPromptContainer', class: 'system-prompt-container' })) }));
-     form.append(renderSection(doc, { kind: 'agent', key: 'model', title: '模型设置', summaryId: 'modelSummary', content: d => el(d, 'div', { class: 'agent-settings-card-shell' }, el(d, 'div', { 'data-schema-field': agentFields[1].id }, el(d, 'div', { class: 'model-input-container' }, renderControl(d, agentFields[1]), el(d, 'button', { type: 'button', id: 'openModelSelectBtn', class: 'small-button model-picker-toggle-btn', title: '选择模型', 'aria-label': '选择模型' }, el(d, 'span', { class: 'vcp-ui-icon', 'aria-hidden': 'true' }, 'expand_more'))))) }));
+-    form.append(renderSection(doc, { kind: 'agent', key: 'model', title: '模型设置', summaryId: 'modelSummary', content: d => el(d, 'div', { class: 'agent-settings-card-shell' }, el(d, 'div', { 'data-schema-field': agentFields[1].id }, el(d, 'div', { class: 'model-input-container' }, renderControl(d, agentFields[1]), el(d, 'button', { type: 'button', id: 'openModelSelectBtn', class: 'small-button model-picker-toggle-btn', title: '选择模型', 'aria-label': '选择模型' }, el(d, 'span', { class: 'vcp-ui-icon', 'aria-hidden': 'true' }, 'expand_more'))))) }));
++    form.append(renderSection(doc, { kind: 'agent', key: 'model', title: '模型设置', summaryId: 'modelSummary', content: renderAgentModel }));
      form.append(renderSection(doc, { kind: 'agent', key: 'params', title: '模型参数配置', summaryId: 'paramsSummary', content: renderAgentParams }));
 -    form.append(renderSection(doc, { kind: 'agent', key: 'tts', title: '语音设置', summaryId: 'ttsSummary', content: renderAgentTts }));
      form.append(renderRegexSection(doc));
      form.append(el(doc, 'div', { class: 'form-actions' },
          el(doc, 'div', { id: 'formSaveStateIndicator', class: 'form-save-state-indicator', 'data-state': 'done' },
+diff --git a/modules/settingsManager.js b/modules/settingsManager.js
+index ceb5736fd72852d6cc4b85165061e598cd6bf7e8..c5f282125e9d59d36eb44b325165c93db8b1e208 100644
+--- a/modules/settingsManager.js
++++ b/modules/settingsManager.js
+@@ -75,6 +75,22 @@ const settingsManager = (() => {
+     // save). Like per-scope composer drafts, the draft comes back when that
+     // Agent is shown again; Save or delete clears it.
+     const unsavedAgentDrafts = new Map();
++    // A form draft owns only the explicit Chat overrides; model changes never copy a protocol.
++    let foldChatModels = new Set();
++    function syncModelProtocol(event) {
++        const chat = getAgentControl('foldChat');
++        const responses = getAgentControl('foldResponses');
++        if (!chat || !responses || !agentModelInput) return;
++        const id = agentModelInput.value.trim();
++        if (event && event.target !== agentModelInput && event.target !== chat && event.target !== responses) return;
++        if (id && (event?.target === chat || event?.target === responses)) {
++            if (chat.checked) foldChatModels.add(id);
++            else foldChatModels.delete(id);
++        }
++        chat.disabled = responses.disabled = !id;
++        chat.checked = foldChatModels.has(id);
++        responses.checked = !chat.checked;
++    }
+     // The Agent whose values the form fully holds. Cleared while a populate is
+     // writing the form, so a half-written form is never kept as a draft.
+     let settledAgentId = '';
+@@ -359,6 +375,8 @@ const settingsManager = (() => {
+         if (agentNameInput) agentNameInput.value = agentConfig.name || agentId;
+ 
+         if (agentModelInput) agentModelInput.value = agentConfig.model || '';
++        foldChatModels = new Set(Array.isArray(agentConfig.foldChatModels) ? agentConfig.foldChatModels : []);
++        syncModelProtocol();
+         if (agentTemperatureInput) agentTemperatureInput.value = agentConfig.temperature === null ? '' : (agentConfig.temperature !== undefined ? agentConfig.temperature : 0.7);
+         if (agentContextTokenLimitInput) agentContextTokenLimitInput.value = agentConfig.contextTokenLimit === null ? '' : (agentConfig.contextTokenLimit ?? '');
+         if (agentMaxOutputTokensInput) agentMaxOutputTokensInput.value = agentConfig.maxOutputTokens === null ? '' : (agentConfig.maxOutputTokens ?? '');
+@@ -547,6 +565,7 @@ const settingsManager = (() => {
+             name: agentNameInput?.value?.trim?.() || (currentConfig ? currentConfig.name : agentId),
+             ...systemPromptData,
+             model: resolvedModel || 'gemini-pro',
++            foldChatModels: [...foldChatModels],
+             temperature: parseOptionalNumberInput(agentTemperatureInput, Number.parseFloat),
+             contextTokenLimit: parseOptionalNumberInput(agentContextTokenLimitInput, value => Number.parseInt(value, 10)),
+             contextMessageWindowSize: parseOptionalNumberInput(getAgentControl('agentContextMessageWindowSize'), Number),
+@@ -1296,6 +1315,9 @@ const settingsManager = (() => {
+                         }
+                     }
+                 });
++                // Capture before draft/summary listeners, including composer quick-switch change events.
++                agentSettingsForm.addEventListener('input', syncModelProtocol, true);
++                agentSettingsForm.addEventListener('change', syncModelProtocol, true);
+                 agentSettingsForm.addEventListener('input', markAgentSettingsDirty);
+                 agentSettingsForm.addEventListener('change', markAgentSettingsDirty);
+             }
 diff --git a/modules/settings/schema/user-identity.js b/modules/settings/schema/user-identity.js
 index 156047a..8136806 100644
 --- a/modules/settings/schema/user-identity.js
@@ -12262,3 +12491,52 @@ index 304f64b..92a98c0 100644
  test('TopicListManager short-circuits unread filter IO, updates background dispatched topics live, and hides unread menu on groups', async () => {
      const repoRoot = path.resolve(__dirname, '..');
      const dom = new JSDOM(`<!DOCTYPE html><html><body>
+diff --git a/modules/messageImage/renderer/index.js b/modules/messageImage/renderer/index.js
+index e7210ef..4ecd75c 100644
+--- a/modules/messageImage/renderer/index.js
++++ b/modules/messageImage/renderer/index.js
+@@ -359,7 +359,7 @@ function registerCommands() {
+     if (commands.get('message-menu.message-image-copy-image')) return;
+     const owner = { ownerId: 'MessageImage' };
+     commands.register({ id: 'message-menu.message-image-copy-image', label: '复制为图片', icon: 'fas fa-image', handler: ({ messageItem } = {}) => copyOne(messageItem) }, owner);
+-    commands.register({ id: 'message-menu.message-image-pick', label: '多选', icon: 'fas fa-check-double', handler: ({ messageItem } = {}) => startPicking(messageItem) }, owner);
++    commands.register({ id: 'message-menu.message-image-pick', label: '多选拼图', icon: 'fas fa-check-double', handler: ({ messageItem } = {}) => startPicking(messageItem) }, owner);
+ }
+ 
+ export function install(context = {}) {
+diff --git a/modules/services/textViewerSession.js b/modules/services/textViewerSession.js
+index 819d881..8b60b6c 100644
+--- a/modules/services/textViewerSession.js
++++ b/modules/services/textViewerSession.js
+@@ -327,6 +327,11 @@ async function readHistorySafely({ queue, scope, userDataDir }) {
+         return { ok: false, code: 'QUEUE_UNAVAILABLE', error: '历史读取队列不可用' };
+     }
+ 
++    // A Fold topic lives in the topic router, not the legacy history.json tree.
++    if (scope.itemType === 'agent' && queue.foldHost?.classify?.({ownerType:'agent',ownerId:scope.itemId,topicId:scope.topicId}) === 'pilot') {
++        try { return {ok:true, history:await queue.readCached(scope,{clone:false})}; }
++        catch (error) { return classifyHistoryReadError(error); }
++    }
+     const pathCheck = await validateScopePaths(scope, userDataDir);
+     if (!pathCheck.ok) return pathCheck;
+ 
+diff --git a/modules/ui-system/side-pane/modelTrajectorySideProvider.js b/modules/ui-system/side-pane/modelTrajectorySideProvider.js
+index d553e5e..f847b0a 100644
+--- a/modules/ui-system/side-pane/modelTrajectorySideProvider.js
++++ b/modules/ui-system/side-pane/modelTrajectorySideProvider.js
+@@ -1125,6 +1125,15 @@ export function createModelTrajectorySideProvider({
+             }
+ 
+             function buildBody(item, record, status, body, rows, subRounds) {
++                if (record.model?.params?.fold) {
++                    const hops = record.model.params.hops;
++                    if (Array.isArray(hops) && hops.length) {
++                        const usage = section('逐跳用量 · Token', 'input');
++                        hops.forEach(({input, cached, output}, i) => usage.appendChild(h('div','side-traj-call-note',
++                            `第 ${i+1} 跳　输入 ${input ?? '—'}　缓存 ${cached ?? '—'}　输出 ${output ?? '—'}`)));
++                        body.appendChild(usage);
++                    } else if (status !== 'running') body.appendChild(h('div','side-traj-call-note','本次记录没有逐跳用量，详见上方汇总。'));
++                }
+                 const omitted = record.request?.omittedMessages;
+                 if (omitted) body.appendChild(h('div', 'side-traj-call-note', `记录文件只读到了尾部，这次调用更早的 ${omitted} 条上下文没能还原`));
+                 if (item.inputMessages.length) {

@@ -132,8 +132,16 @@ const labelFor = text => progressText(text) ? text : placeholder;
 export function replayProse(turn) {
   if (!turn.cards?.length) return turn;
   const {cards,...prose}=turn;
-  const parts=cards.map(c=>c.progress).filter(s=>s && s!==placeholder);
-  if (turn.status==='completed' && parts.length) prose.assistant=[...parts,turn.assistant].join('\n\n');
+  if (turn.status !== 'completed') return prose;
+  // Transient offsets into public prose, never card arguments or tool output.
+  const offsets = new Map();
+  let prefix = '';
+  for (const card of cards) {
+    if (card.progress && card.progress !== placeholder) prefix += card.progress;
+    if (card.state === 'ok' && card.id) offsets.set(card.id, offsets.has(card.id) ? null : prefix.length);
+  }
+  prose.assistant = prefix + turn.assistant;
+  prose.inkOffsets = offsets;
   return prose;
 }
 function validService(c) {

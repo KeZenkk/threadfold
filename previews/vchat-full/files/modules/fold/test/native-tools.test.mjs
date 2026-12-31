@@ -92,7 +92,10 @@ check('two distinct calls preserve pairing; replay and later edits do not execut
   const forged=structuredClone(before);forged[1].assistantSegments[0].tool_calls[0].foldValue=12;
   await assert.rejects(f.p.replaceRows(before,forged),{code:'UNSUPPORTED_EDIT'});
   const p=await f.open();assert.deepEqual(p.readRows(),before);
-  await p.replaceRows(before,[before[0]]);assert.equal((await f.disk()).turns[0].cards,undefined);
+  const edited=structuredClone(before);
+  edited[1].assistantSegments.at(-1).content=edited[1].content='Edited answer';
+  await p.replaceRows(before,edited);assert.deepEqual(p.readRows(),edited);
+  await p.replaceRows(edited,[edited[0]]);assert.equal((await f.disk()).turns[0].cards,undefined);
   assert.equal(p.sampleReads,0);assert.equal(f.requests.length,2);
 });
 check('grant revoked during delayed read cannot deliver tool data or a second request',async t=>{

@@ -69,6 +69,7 @@ export function createTopicModel(publish, optionalPacks = []) {
         row.total[key] = a == null || b == null || !Number.isSafeInteger(a + b) ? null : a + b;
       }
       row.last = usage;
+      (row.hops ??= []).push({input:usage.input,output:usage.output,cached:usage.cacheRead});
       row.requests++;
       if (estimatedInputTokens !== undefined) (row.budget ??= []).push({foldedGroups,requestBytes,estimatedInputTokens});
     }, abilities, profile.evidence, grant.fixedTools);
@@ -188,8 +189,8 @@ export function createTopicModel(publish, optionalPacks = []) {
     // The pending question is a one-run input, not permission to replay it.
     const row = grant.current = { id: input.runId, requests: 0, reads: 0 };
     const signal = AbortSignal.any([input.signal, revoked]);
-    const allowedTurns = input.history.turns.filter(turn => !turn.userRemoved &&
-      (turn.runId === input.runId ? turn.status === 'pending' : !turn.background && grant.runs.has(turn.runId)));
+    const allowedTurns = input.history.turns.filter(turn =>
+      turn.runId === input.runId ? turn.status === 'pending' : !turn.background && grant.runs.has(turn.runId));
     const completedIds = new Set(allowedTurns.filter(t => t.status === 'completed').map(t => t.runId));
     const checkpoints = Array.isArray(input.history.checkpoints)
       ? input.history.checkpoints.filter(cp => cp?.coveredRuns?.length && cp.coveredRuns.every(id => completedIds.has(id)))
@@ -227,14 +228,14 @@ export function createTopicModel(publish, optionalPacks = []) {
     return text.trim().split(/[\r\n]/, 1)[0];
   }
 
-  async function compactTurns({ history, manual = false, systemTokens, signal }) {
+  async function compactTurns({ history, manual = false, throughRunId, systemTokens, signal }) {
     const grant = active;
     if (!grant?.online || grant.profile.desktop !== true) return { ok: false, reason: 'UNAVAILABLE' };
-    const allowedTurns = (history?.turns ?? []).filter(t => !t.userRemoved && !t.background && t.status === 'completed' && grant.runs.has(t.runId));
+    const allowedTurns = (history?.turns ?? []).filter(t => !t.background && grant.runs.has(t.runId));
     const completedIds = new Set(allowedTurns.map(t => t.runId));
     const checkpoints = (history?.checkpoints ?? []).filter(cp => cp?.coveredRuns?.length && cp.coveredRuns.every(id => completedIds.has(id)));
     const plan = planTurnCompaction(allowedTurns, checkpoints, grant.profile.config.contextWindow, {
-      manual, systemTokens: systemTokens ?? grant.systemTokens ?? 0,
+      manual, throughRunId, systemTokens: systemTokens ?? grant.systemTokens ?? 0,
     });
     if (!plan) return { ok: false, reason: 'NOT_NEEDED' };
     const merged = AbortSignal.any([signal, grant.controller.signal, profileRevocation(grant.profile)].filter(Boolean));
@@ -272,7 +273,7 @@ export function createTopicModel(publish, optionalPacks = []) {
     runUsage(id) {
       const row=active?.current;
       if (!row || row.id !== id) return null;
-      return {requests:row.requests, reads:row.reads, ...(row.budget ? {budget:structuredClone(row.budget)} : {}), total:row.total && {...row.total}, last:row.last && {...row.last}};
+      return {requests:row.requests, reads:row.reads, hops:row.hops?.slice(), ...(row.budget ? {budget:structuredClone(row.budget)} : {}), total:row.total && {...row.total}, last:row.last && {...row.last}};
     },
     get identity() { return active?.controller.signal; }, get config() { return active?.profile.config; } };
 }

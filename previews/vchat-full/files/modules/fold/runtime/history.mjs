@@ -48,7 +48,9 @@ function validUserTurn(t) {
   return isText(t.user) || (withImages && t.user === '');
 }
 
-const canReplay = t => !t.background && t.status === 'completed' && !t.userRemoved && !t.images && !t.partial;
+// Text replay follows the surviving messages; receipts and summaries need an intact pair.
+const replayableText = t => !t.background && !t.images && !t.partial && (t.status === 'completed' || t.status === 'unanswered');
+const canReplay = t => replayableText(t) && !t.userRemoved && t.status === 'completed';
 export {parse as parseHistory};
 function parse(raw) {
   return validateDocument(unpack(JSON.parse(raw)));
@@ -173,7 +175,7 @@ function validateDocument(doc) {
         typeof r.binding !== 'string' || !/^[a-f0-9]{64}$/.test(r.binding) || typeof r.revoked !== 'boolean' ||
         !Array.isArray(r.runs) || !Array.isArray(r.queue) || (r.revoked && (r.runs.length || r.queue.length))) throw Error('INVALID_REPLAY');
     if (r.policy!==undefined && ![r.policy,r.preset].every(v=>typeof v==='string' && /^[a-f0-9]{64}$/.test(v))) throw Error('INVALID_REPLAY');
-    const eligible = new Set(doc.turns.filter(canReplay).map(t=>t.runId));
+    const eligible = new Set(doc.turns.filter(replayableText).map(t=>t.runId));
     const waiting = new Set(doc.mailbox?.queue.map(e=>e.requestId));
     if (!r.runs.every(id=>eligible.delete(id)) || !r.queue.every(id=>waiting.delete(id))) throw Error('INVALID_REPLAY');
   }
@@ -250,7 +252,7 @@ export async function openHistory(dir, io = fs, {compact=false, assistantName, d
     if (bound && addedRun) keep.add(addedRun);
     if (bound && addedQueue) waiting.add(addedQueue);
     const runs = turns.filter(t=>{
-      if (!keep.has(t.runId) || !canReplay(t)) return false;
+      if (!keep.has(t.runId) || !replayableText(t)) return false;
       const old = before?.get(t.runId);
       return !before || (old?.user === t.user && old.assistant === t.assistant && sameFiles(old.files,t.files));
     }).map(t=>t.runId);
@@ -341,7 +343,7 @@ export async function openHistory(dir, io = fs, {compact=false, assistantName, d
     // A deletion filter only. Never grant access to IDs by enumerating this set.
     retainedIds({replayOnly = false} = {}) {
       const ids = new Set();
-      for (const t of doc.turns) if (!replayOnly || canReplay(t)) ids.add(t.runId);
+      for (const t of doc.turns) if (!replayOnly || replayableText(t)) ids.add(t.runId);
       return ids;
     },
     // Bounded projections for post-commit effects. Never expose the live document.

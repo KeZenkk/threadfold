@@ -1,6 +1,6 @@
 import {validateToolArguments} from '@earendil-works/pi-ai';
 import {tools,profileTools,manual,profileManual,cleanProfileArgs,profileEntry,profileName,profileReader} from './forge-contract.mjs';
-import {wireEstimate} from '../runtime/context.mjs';
+import {wireEstimate, assistantText} from '../runtime/context.mjs';
 
 const readOnlyActions=new Set(['ListWorkspaces','ListProjects','SearchProjects','ListMounts','Outline','FindSymbol','References','Trace','FederatedImpact','SearchHistory','GetNodeDiff']);
 const isReadOnlyCall=(name,args)=>['forge_list_workspaces','forge_list_projects','forge_search_projects','forge_list_mounts','forge_get_project','forge_read_code','forge_outline','forge_find_symbol','forge_references','forge_trace','forge_federated_impact','forge_search_history','forge_get_node_diff'].includes(name)||
@@ -52,7 +52,7 @@ export function openForgeRun(client,profile,runId,signal,todo){
     },
   }));
   return {
-    pack:{id:'project',manual:profileMode?profileManual:manual,version:profileMode?'3':'1',loaded:false,readers},
+    pack:{id:'project',manual:profileMode?profileManual:manual,version:profileMode?'4':'2',readers},
     async afterBatch(results){
       if(!pending.size)return;
       const events=[];
@@ -73,14 +73,15 @@ export function openForgeRun(client,profile,runId,signal,todo){
     hasLeaf:id=>leaves.some(x=>!x.dropped&&x.anchor===id),
     project(body,limit,cuts,anchor){
       if(!leaves.length)return body;
-      const data=JSON.parse(body),rows=data.messages;
+      const data=JSON.parse(body),rows=data.input ?? data.messages;
+      const receipt=row=>data.input ? row?.type==='function_call_output' : row?.role==='tool';
       for(const leaf of leaves){
         if(leaf.dropped)continue;
         const text=anchor?.(leaf.anchor);
-        const match=text ? row=>row.role==='assistant'&&!row.tool_calls&&row.content===text : row=>row.role==='tool'&&row.tool_call_id===leaf.anchor;
+        const match=text ? row=>row.role==='assistant'&&!row.tool_calls&&assistantText(row)===text : row=>receipt(row)&&(row.call_id ?? row.tool_call_id)===leaf.anchor;
         const at=rows.findIndex(match);
         if(at!==rows.findLastIndex(match))throw Error('INVALID_PREFIX');
-        if(at<0||rows[at+1]?.role==='tool')throw Error('INVALID_PREFIX');
+        if(at<0||receipt(rows[at+1]))throw Error('INVALID_PREFIX');
         rows.splice(at+1,0,{role:'user',content:leaf.content});
         const candidate=JSON.stringify(data);
         if(wireEstimate(candidate)<=limit)body=candidate;

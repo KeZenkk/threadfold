@@ -4,7 +4,9 @@ import { createModels, createProvider } from '@earendil-works/pi-ai';
 import * as completions from '@earendil-works/pi-ai/api/openai-completions';
 
 import { encodeRequest, openRequest } from './request-adapter.mjs';
-import { profileRevocation } from './model-profile.mjs';
+import { modelEndpoint, profileRevocation } from './model-profile.mjs';
+import * as responses from '@earendil-works/pi-ai/api/openai-responses';
+import { responseEvents } from './responses.mjs';
 
 const providerId = 'threadfold-chat';
 
@@ -26,8 +28,8 @@ export function chatProvider(profile) {
   const { baseUrl, modelId, contextWindow, temperature } = profile.config;
   const reasoningEffort = Object.hasOwn(profile.config, 'reasoningEffort') ? profile.config.reasoningEffort : undefined;
   const models = createModels();
-  models.setProvider(createProvider({ id: providerId, api: completions, auth, models: [{
-    id: modelId, name: modelId, provider: providerId, api: 'openai-completions', baseUrl,
+  models.setProvider(createProvider({ id: providerId, api: profile.responses ? responses : completions, auth, models: [{
+    id: modelId, name: modelId, provider: providerId, api: profile.responses ? 'openai-responses' : 'openai-completions', baseUrl,
     input: ['text', 'image'], reasoning: false, contextWindow,
     // Pi catalog metadata only. Never pass maxTokens as a stream option.
     maxTokens: 128_000,
@@ -69,7 +71,7 @@ export function chatProvider(profile) {
     let failure;
     async function post(url, init) {
       if (projection?.failure) throw new Error(projection.failure);
-      if (!permit || init?.method !== 'POST' || String(url) !== `${baseUrl}/chat/completions` ||
+      if (!permit || init?.method !== 'POST' || String(url) !== modelEndpoint(profile) ||
           typeof init.body !== 'string') throw new Error('FORBIDDEN');
       const limit = contextWindow - (toolRun ? 64 : 0);
       const wire=encodeRequest(profile,init.body);
@@ -120,10 +122,27 @@ export function chatProvider(profile) {
       // Pi keeps the last finish_reason. Validate each hop before Pi consumes
       // the delta, allowing repeated empty markers and trailing usage frames.
       let finish;
+      const observe = usage => {
+        const sample=readUsage(usage);
+        toolRun?.observeBudget?.(undefined,sample);
+        pressure?.usage(sample);
+        meter?.event({usage});
+      };
+      const receive = profile.responses && responseEvents(toolRun?.captureResponse,observe,code=>{
+        failure ??= code;
+        throw Error(code);
+      });
       return models.stream(model, context, {
         fetch: post, signal, maxRetries: 0, cacheRetention: 'none',
         onPayload(payload) {
           toolRun?.restore(payload);
+          if(profile.responses){
+            const {top_p,max_tokens}=profile.nativeParams ?? {};
+            if(top_p!==undefined) payload.top_p=top_p;
+            if(max_tokens!==undefined) payload.max_output_tokens=max_tokens;
+            if(reasoningEffort!==undefined) payload.reasoning={effort:reasoningEffort};
+            return;
+          }
           if (profile.nativeParams) {
             for (const [key,value] of Object.entries(profile.nativeParams)) if (value!==undefined) payload[key]=value;
             if (temperature!==undefined) payload.temperature=temperature;
@@ -131,6 +150,7 @@ export function chatProvider(profile) {
           if (reasoningEffort !== undefined) payload.reasoning_effort = reasoningEffort;
         },
         onProviderStreamEvent(chunk) {
+          if(receive) return receive(chunk);
           if (chunk?.error || chunk?.vcp_incomplete === true ||
               (typeof chunk?.id === 'string' && gatewayErrorId.test(chunk.id))) {
             failure = 'GATEWAY_ERROR';
@@ -154,12 +174,7 @@ export function chatProvider(profile) {
           }
           finish ??= reason;
           toolRun?.capture(chunk);
-          if(chunk.usage!=null){
-            const usage=readUsage(chunk.usage);
-            toolRun?.observeBudget?.(undefined,usage);
-            if(pressure)pressure.usage(usage);
-          }
-          meter?.event(chunk);
+          if(chunk.usage!=null) observe(chunk.usage);
         },
         temperature,
       });

@@ -69,13 +69,17 @@ export function effectiveHistoryTokens(turns, checkpoints = []) {
   return total;
 }
 
-export function planTurnCompaction(turns, checkpoints = [], contextWindow = 32768, { manual = false, systemTokens = 0, hotTail } = {}) {
+export function planTurnCompaction(turns, checkpoints = [], contextWindow = 32768, { manual = false, systemTokens = 0, hotTail, throughRunId } = {}) {
   const eligible = turns.filter(t => !t.background && !t.userRemoved && t.status === 'completed' && !t.images);
-  if (eligible.length < 2) return null;
+  if (throughRunId !== undefined) {
+    const end = eligible.findIndex(t => t.runId === throughRunId);
+    if (end < 0) return null;
+    eligible.length = end + 1;
+  } else if (eligible.length < 2) return null;
   const coveredSet = new Set();
   for (const cp of checkpoints) for (const id of cp.coveredRuns) coveredSet.add(id);
   const uncovered = eligible.filter(t => !coveredSet.has(t.runId));
-  const keepTail = Number.isInteger(hotTail) && hotTail >= 1
+  const keepTail = throughRunId !== undefined ? 0 : Number.isInteger(hotTail) && hotTail >= 1
     ? hotTail
     : (uncovered.length >= 3 ? 2 : 1);
   if (uncovered.length <= keepTail) return null;
@@ -87,7 +91,18 @@ export function planTurnCompaction(turns, checkpoints = [], contextWindow = 3276
   const cutoffIdx = eligible.findIndex(t => t.runId === cutoffId);
   if (cutoffIdx < 0) return null;
 
-  const targetSlice = eligible.slice(0, cutoffIdx + 1);
+  // A surviving single message must stay between the summaries on either side.
+  // Compress one contiguous span per request, ending at the selected cutoff.
+  let first = 0;
+  for (let i = turns.findIndex(t => t.runId === cutoffId) - 1; i >= 0; i--) {
+    const t = turns[i];
+    if (!t.background && (t.userRemoved || t.status === 'unanswered' || t.images)) {
+      first = i + 1;
+      break;
+    }
+  }
+  const targetSlice = turns.slice(first, turns.indexOf(eligible[cutoffIdx]) + 1)
+    .filter(t => !t.background && t.status === 'completed' && !t.userRemoved && !t.images);
   const targetIdSet = new Set(targetSlice.map(t => t.runId));
   const parentCheckpoints = checkpoints.filter(cp => cp.coveredRuns.every(id => targetIdSet.has(id)));
   // Never split an existing checkpoint across the boundary.

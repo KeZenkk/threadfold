@@ -107,7 +107,7 @@ export async function loadRiver(root, storage, agent, {baseUrl,model,system}) {
       let response;
       try {
         response = await fetch(url, {method:'POST', body, signal:bound, redirect:'error', credentials:'omit',
-          headers:{authorization:`Bearer ${token}`, 'content-type':'application/json','x-threadfold-diary':'1'}});
+          headers:{authorization:`Bearer ${token}`, 'content-type':'application/json','x-threadfold-diary':'1','x-threadfold-clock-tail':'1'}});
         if (response.status!==200 || !response.body || Number(response.headers.get('content-length'))>limit ||
             !/^application\/json(?:\s*;|$)/i.test(response.headers.get('content-type') ?? '')) throw Error();
         const chunks=[];
@@ -119,13 +119,17 @@ export async function loadRiver(root, storage, agent, {baseUrl,model,system}) {
         }
         const result=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));
         const diary = result?.diary === undefined ? {} : {diary:diaryPack(result.diary,url,token)};
-        if (result?.version!==1 || Object.keys(result).length!==(todo?4:3)+Object.keys(diary).length ||
-            ![result.system,result.optional].every(s=>typeof s==='string' && s.isWellFormed() && !s.includes(token))) throw Error();
+        if (result?.version!==1) throw Error();
+        const {system:role,optional,tail,ticket}=result;
+        const hasTail=Object.hasOwn(result,'tail');
+        if (Object.keys(result).length!==3+Number(todo)+Object.keys(diary).length+Number(hasTail) ||
+            (hasTail && (typeof tail!=='string' || !tail.trim() || tail.length>512)) ||
+            ![role,optional,tail ?? ''].every(s=>typeof s==='string' && s.isWellFormed() && !s.includes(token))) throw Error();
         bound.throwIfAborted();
-        const {system:role,optional,ticket}=result;
         if(todo && ticket!==null && !(typeof ticket==='string' && /^[a-f0-9]{64}$/.test(ticket)))throw Error();
-        if(!todo||!ticket)return {system:role,optional,...diary};
-        if(role.includes(ticket)||optional.includes(ticket))throw Error();
+        const snapshot={system:role,optional,...(hasTail?{tail}:{}),...diary};
+        if(!todo||!ticket)return snapshot;
+        if(role.includes(ticket)||optional.includes(ticket)||tail?.includes(ticket))throw Error();
         async function request(data,abort){
           const r=await fetch(url+'/todo',{method:'POST',signal:abort,redirect:'error',credentials:'omit',
             headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify({version:1,ticket,...data})});
@@ -140,7 +144,7 @@ export async function loadRiver(root, storage, agent, {baseUrl,model,system}) {
             return d;
           }finally{if(r.body&&!r.bodyUsed)await r.body.cancel().catch(()=>{});}
         }
-        return {system:role,optional,...diary,todo:{
+        return {...snapshot,todo:{
           collect:events=>request({events},AbortSignal.any([signal,AbortSignal.timeout(5500)])),
           close:()=>request({close:true},AbortSignal.timeout(1000)).catch(()=>{}),
         }};

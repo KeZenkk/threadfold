@@ -1,3 +1,4 @@
+import {transcript,reply} from './fixtures/responses.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
@@ -103,94 +104,62 @@ test('desktop provider runs settings-configured model without 12-turn cap and ex
     }
     let raw = '';
     for await (const chunk of req) raw += chunk;
-    const body = JSON.parse(raw);
+    const body = transcript(req,JSON.parse(raw));
     requests.push({ auth: req.headers.authorization, url: req.url, body });
 
     const last = body.messages.at(-1);
     res.setHeader('content-type', 'application/json');
     if (last?.role === 'user' && String(last.content).includes('查笔记')) {
-      assert.deepEqual(body.tools.map((t) => t.function.name), ['vability']);
-      res.end(JSON.stringify({
-        id: `cmpl-${requests.length}`,
-        object: 'chat.completion',
-        choices: [{
-          index: 0,
-          finish_reason: 'tool_calls',
-          message: {
+      assert.deepEqual(body.tools.map((t) => t.function.name), ['vability','fc']);
+      res.end(reply(requests.length,{
             role: 'assistant',
-            content: '先装载桌面日常工具包…',
+            content: '先查桌面日常工具手册…',
             tool_calls: [{
               id: 'call_vab_1',
               type: 'function',
-              function: { name: 'vability', arguments: JSON.stringify({ action: 'load', ref: 'desktop-native' }) },
+              function: { name: 'vability', arguments: JSON.stringify({ action: 'get', ref: 'desktop-native' }) },
             }],
-          },
-        }],
-      }));
+          }));
       return;
     }
     if (last?.role === 'tool' && last.tool_call_id === 'call_vab_1') {
       const loadPayload = JSON.parse(last.content);
-      assert.equal(loadPayload.loaded, true);
+      assert.ok(loadPayload.tools.includes('calculator'));assert.deepEqual(body.tools,requests.at(-2).body.tools);
       assert.match(loadPayload.manual, /read_note/);
-      res.end(JSON.stringify({
-        id: `cmpl-${requests.length}`,
-        object: 'chat.completion',
-        choices: [{
-          index: 0,
-          finish_reason: 'tool_calls',
-          message: {
+      res.end(reply(requests.length,{
             role: 'assistant',
             content: '正在查阅本地笔记本与计算器…',
             tool_calls: [
               {
                 id: 'call_note_1',
                 type: 'function',
-                function: { name: 'read_note', arguments: JSON.stringify({ name: '航行手册.md' }) },
+                function: { name: 'fc', arguments: JSON.stringify({ tool: 'read_note', name: '航行手册.md' }) },
               },
               {
                 id: 'call_mem_1',
                 type: 'function',
-                function: { name: 'memory_search', arguments: JSON.stringify({ query: '灯塔频率' }) },
+                function: { name: 'fc', arguments: JSON.stringify({ tool: 'memory_search', query: '灯塔频率' }) },
               },
               {
                 id: 'call_calc_1',
                 type: 'function',
-                function: { name: 'calculator', arguments: JSON.stringify({ op: 'multiply', a: 19, b: 3, ink: 'mark_history' }) },
+                function: { name: 'fc', arguments: JSON.stringify({ tool: 'calculator', op: 'multiply', a: 19, b: 3, ink: 'mark_history' }) },
               },
             ],
-          },
-        }],
-      }));
+          }));
       return;
     }
     if (last?.role === 'tool') {
       const toolTexts = body.messages.filter((m) => m.role === 'tool').map((m) => m.content).join('\n');
       assert.ok(toolTexts.includes('东海七号灯塔频率为 432Hz'));
       assert.ok(toolTexts.includes('57'));
-      res.end(JSON.stringify({
-        id: `cmpl-${requests.length}`,
-        object: 'chat.completion',
-        choices: [{
-          index: 0,
-          finish_reason: 'stop',
-          message: {
+      res.end(reply(requests.length,{
             role: 'assistant',
             content: '已查明笔记本：东海七号灯塔频率为 432Hz，19×3=57。',
-          },
-        }],
-      }));
+          }));
       return;
     }
-    res.end(JSON.stringify({
-      id: `cmpl-${requests.length}`,
-      object: 'chat.completion',
-      choices: [{
-        index: 0,
-        finish_reason: 'stop',
-        message: { role: 'assistant', content: `收到第 ${requests.length} 次对话` },
-      }],
-    }));
+    res.end(reply(requests.length,{ role: 'assistant', content: `收到第 ${requests.length} 次对话` }));
   });
 
   let host = null;

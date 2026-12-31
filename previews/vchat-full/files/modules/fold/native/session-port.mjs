@@ -213,7 +213,20 @@ export async function openPilotPort(root, loopbackPort, { historyFactory = openH
         return admit(parsed);
       }
       if(name==='fold-compact'){
-        if(revoked||Object.keys(body).length!==4||!view.isCurrent(body.cursor))return reject('STALE_VIEW');
+        if(revoked||!view.isCurrent(body.cursor))return reject('STALE_VIEW');
+        if (typeof body.throughMessageId === 'string') {
+          if (session.activeRunId) return reject('BUSY');
+          const {turns}=session.snapshot();
+          const at=turns.findIndex(t=>t.runId===body.throughMessageId || (!t.userRemoved && identity(t).id===body.throughMessageId));
+          if (at<0) return reject('STALE_VIEW');
+          const end=at+Number(turns[at].runId===body.throughMessageId);
+          const last=turns.slice(0,end).findLast(t=>t.status==='completed' && !t.background && !t.userRemoved && !t.images);
+          if (!last) return reject('NOT_NEEDED');
+          if(!await prepare(true)||closing||revoked)return reject('FORBIDDEN');
+          const result=await session.compactIdle(true,last.runId);
+          return result.ok ? {success:true} : reject(result.reason);
+        }
+        if(Object.keys(body).length!==4)return reject('STALE_VIEW');
         if(body.runId===null&&Number.isSafeInteger(body.hop)&&body.hop>=0){
           if(session.activeRunId)return reject('BUSY');
           if(session.pressure?.mode!=='idle'||session.pressure.hop!==body.hop)return reject('STALE_VIEW');
@@ -263,10 +276,11 @@ export async function openPilotPort(root, loopbackPort, { historyFactory = openH
         if (body.trigger !== 'reply' || body.immediate !== true ||
             Object.keys(body).some(k => !['topic','removeFrom','trigger','immediate'].includes(k))) return reject('UNSUPPORTED');
         if (session.mailbox().queue.length || session.activeRunId) return reject('BUSY');
-        if (!await prepare(true) || revoked || !model.permitsReplay(body.removeFrom)) return reject('FORBIDDEN');
         const s = session.snapshot();
         const old = s.turns.find(t => t.runId === body.removeFrom);
-        if (!old || old.background || old.userRemoved || old.status !== 'completed') return reject('CONFLICT');
+        if (old?.userRemoved) return reject('QUESTION_REMOVED');
+        if (!old || old.background || old.status !== 'completed') return reject('CONFLICT');
+        if (!await prepare(true) || revoked || !model.permitsReplay(body.removeFrom)) return reject('FORBIDDEN');
         const ack = await session.regenerate(body.removeFrom, s.revision);
         if (ack.error) return reject(ack.error);
         return { success:true, id:old.requestId, messageId:owner.identity(old).id, queued:false };

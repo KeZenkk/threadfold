@@ -29,8 +29,8 @@ export function createInk(policy, revoked) {
       for (const packet of packets) {
         if (saved.has(packet.runId)) continue;
         const rows = new Map();
-        for (const {tool, text} of policy.unseal(packet)) {
-          const source = {runId: packet.runId, tool, proof: {ink:'mark_history'}};
+        for (const {tool, text, callId} of policy.unseal(packet)) {
+          const source = {runId: packet.runId, tool, callId, proof: {ink:'mark_history'}};
           const item = itemFor(source,text);
           if (used + item.bytes > capacity || !resend(source)) continue;
           rows.set(rows.size,item);

@@ -35,6 +35,10 @@ export function modelAccess(root,issue) {
           ![undefined,true,'true',false,'false'].includes(a.streamOutput) ||
           !Array.isArray(a.topics) || a.topics.filter(t=>t?.id===topic.topicId).length!==1) deny();
       const stream=a.streamOutput!==false && a.streamOutput!=='false';
+      // Desktop defaults to Responses; only explicit Chat overrides are persisted.
+      const chatModels=scope.desktop && a.foldChatModels!==undefined ? a.foldChatModels : [];
+      if (!Array.isArray(chatModels) || !chatModels.every(id=>typeof id==='string')) deny();
+      const chatOverride=chatModels.includes(a.model);
       const raw=a.systemPrompt ?? '',name=a.name || topic.ownerId;
       const system=agentTemplate(raw,name);
       if ((scope.helium || scope.desktop) && (s.enableDistributedServer || s.assistantEnabled)) deny();
@@ -72,13 +76,13 @@ export function modelAccess(root,issue) {
       const legacyBinding=editable && system ? digest([...baseBinding,system]) : undefined;
       // Keep existing stream-only queue stamps stable. Credentials and protocol
       // grants are covered by the issuer's policy, mode by the selected preset.
-      const preset=digest([binding,...(editable?['card',system]:[]),config,params,...(stream?[]:['json']),...(grant.archive?['archive',grant.archive]:[]),...(grant.forge?.mode==='profile'?['connection',grant.forge.stamp]:[])]);
+      const preset=digest([binding,...(editable?['card',system]:[]),config,params,...(chatOverride?['chat-completions']:[]),...(stream?[]:['json']),...(grant.archive?['archive',grant.archive]:[]),...(grant.forge?.mode==='profile'?['connection',grant.forge.stamp]:[])]);
       const semanticBatchCompact=scope.desktop && (s.foldSemanticBatchCompact===true || grant.semanticBatchCompact===true);
-      return {name,binding,legacyBinding,preset,config,params,system,key,river:grant.river,forge:grant.forge,archive:grant.archive,semanticBatchCompact,transport:Object.freeze({...protocol,stream})};
+      return {name,binding,legacyBinding,preset,config,params,system,key,river:grant.river,forge:grant.forge,archive:grant.archive,semanticBatchCompact,transport:Object.freeze({...protocol,stream}),responses:scope.desktop===true && !chatOverride};
     }
     async function resolve() {
-      const {name,preset,binding,legacyBinding,config,params,system,key,transport,river,forge,archive,semanticBatchCompact}=await read();
-      const base=createModelProfile(config,key,{interrupt:transport.interrupt});
+      const {name,preset,binding,legacyBinding,config,params,system,key,transport,river,forge,archive,semanticBatchCompact,responses}=await read();
+      const base=createModelProfile(config,key,{interrupt:transport.interrupt,responses});
       const fingerprint=digest([key,transport]);
       async function checkSelection() {
         const now=await read();

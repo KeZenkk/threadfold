@@ -10,7 +10,7 @@
 
 ## 桌面 ink 与近期修复
 
-- 由桌面 VAbility 为每本手册的 `get` / `load` 附上用途和调用示例；常驻提示只引导选择性使用。比如 `calculator` 的参数 `{"op":"add","a":400,"b":32,"ink":"mark_history"}`。普通探路请省略 ink，不标记隐私、密钥或长篇原始数据。
+- 由桌面 VAbility 为每本手册的 `get` 附上用途和调用示例；常驻提示只引导选择性使用。比如 `fc` 的参数 `{"tool":"calculator","op":"add","a":400,"b":32,"ink":"mark_history"}`。普通探路请省略 ink，不标记隐私、密钥或长篇原始数据。
 - 仅成功的显式标记回执，在本话题及相同授权内可用。32 KiB 逻辑容量、最多保留 128 个轮次，受实际上下文剩余空间约束。使用系统 safeStorage 封存，与该轮正文一起提交；密钥库不可用时不写明文。编辑、删除、替换对应轮次或撤销重放授权后清理。敏感模式过滤不能替代使用者判断。
 - 保留最新正文回放；恢复 V工程完整施工台、侧栏计划与扩展中心入口，修复工具状态折行、长链收尾和启动通道重复注册。原生终端需可用的本地 shell，交互能力视 node-pty 而定。V工程需要独立授权的本机服务，未附任何本机配置。
 
@@ -53,7 +53,7 @@ $profileDir = Join-Path $env:LOCALAPPDATA 'Threadfold-Desktop-v1' # 自定义时
 node modules/fold/forge-host.mjs 'C:\Apps\VCPChat\VCPDistributedServer\Plugin\ProjectForge' 'D:\src\demo' 'D:\FoldPrivate\demo' $profileDir A1 topic_demo
 ```
 
-- 启动即为该角色、话题、模板和模型目标授权该工程的 GetProject / ReadCode；从空状态目录建项目，再次启动恢复同一项目。折页按 Run 暴露原生 `vability`；先 list/get、load ref=project，下一跳才声明 `forge_get_project`、`forge_update_todos`、`forge_read_code`、`forge_query`、`forge_edit_code`、`forge_eval_symbol`、`forge_bash`、`forge_action`（固定单工程命令枚举）。禁止同批偷用，不允许模型注册新工作区、替换项目或切换身份。默认不跨 Run 重放原生 FC；另行开启归档后可主动调阅当时的回执文本。终稿可能引用其中内容。
+- 启动即为该角色、话题、模板和模型目标授权该工程的 GetProject / ReadCode；从空状态目录建项目，再次启动恢复同一项目。桌面固定 `vability`（list/get 查目录或手册）和 `fc`（执行，tool 与其参数同层）；授权后可直接使用，单工程模式的 tool 可取 `forge_get_project`、`forge_update_todos`、`forge_read_code`、`forge_query`、`forge_edit_code`、`forge_eval_symbol`、`forge_bash`、`forge_action`（固定单工程命令枚举）。查阅手册不授予新权限，不允许模型注册新工作区、替换项目或切换身份。默认不跨 Run 重放原生 FC；另行开启归档后可主动调阅当时的回执文本。终稿可能引用其中内容。
 - 除上述两项读取外，默认逐次核对终端参数并输入本次随机确认码。**Query 可写，Bash/EvalSymbol 等能以当前用户权限运行，不是沙箱，命令可越出项目目录**。不审清不批准。工程启动命令可另加 `--todos` 授权自动变更本工程 Todo（含删除），与记忆授权 `--todo` 无关。主机 210 秒期限含审批。未决动作在 operations.sqlite 留 pending，阻止后续非只读命令；核对文件、批次、外部效果和操作标识后，重启按提示人工确认，不自动重发。并非所有命令都有服务端幂等保证。
 - Ctrl+C 关闭独立服务、撤销临时绑定。异常退出须确认原进程已退出并人工核对专库、host.lock 与档案 fold-keys 下对应 forge-*.json，勿直接重试写入。临时绑定含本机会话密钥，不可复制或提交；重新启动会改变授权世代，旧问答仍可本地查看，不保证自动出站。
 - 同时配对 `--todo` 且有有效 `[[…日记本::RiverMemo…]]` 时，仅采信 UpdateTodos 成功回执的单项新进入 doing 与最终标题；整批 FC 配齐后，序号和标题合并发到 VCP 的 /v1/threadfold/context/todo，不传代码、工具正文、项目路径或模型凭据。沿用本轮角色获准库和 RoleValve，直接召回 k=6、关闭联想；增量在本批末个工具结果后以非指令参考出现，不占新用户轮、不另买续跳、不跨轮。票据最多 10 分钟；超时、无命中、重复或预算不足可无增量，不重做工程。旧配对不扩权。
@@ -73,7 +73,7 @@ node modules/fold/archive-grant.mjs $profileDir A1 topic_demo on
 - **授权含义**：从启用后开始，在本地保留该话题前台文本 Run 的实际工具返回文本（含没有被折叠的批次，可能含源码、笔记或命令输出），并允许模型主动调阅同一有效回放范围内的内容。按 Run 写入话题历史目录下 `fold-original-*.gz`，gzip 不是加密。保护好目录和备份。移除原笔记或修改源文件不会改写历史证据；需要清除副本时用 off，清理报错请在排除文件占用后重试。
 - **输入栏压力环**：点开原有「上下文压力」浮卡，查看当前话题本次或最近一次请求的输入量（出站估算 / 上游实报，不含草稿）、已折叠工具批次与 T1/T2 次数。已授权的活动轮有可申请的旧批次时可点「申请压缩」。请求只在下一次自然工具续跳前尝试，不增加模型请求；没有续跳则过期，受保护或无收益时跳过。切换话题不沿用旧读数，未启用归档时不能从浮卡授权，不改写聊天历史。
 - **触发与保护**：已知活跃 Todo 真实转入 done，或无 Todo 时也可由输入压力触发 T1。结合上跳 usage（缺失则本地估算）、本批回执体积及缓存命中率；收益不足不折。T2 对同轮邻接检查点按结构化事实递归归并，不读回执首行生成事实。仅在完整原生批次边界替换模型投影，保护最新批、混合正文、换装、回读、已识别签名链，保留插话及 Todo 资料边界；退出码不代表验收。没有新模型循环、自动续跑或增购跳数。
-- **原生 FC**：`archive_recall`：`{"action":"blocks"}` 枚举块；`{"action":"search","query":"字面量"}` 查原文；`{"action":"user_messages"}` 只列真实提问；`{"action":"read","blockId":"sb:<runId>:<序号>"}` 返回摘要与 sources，沿来源对 b: 块使用 read 读原文。沿用动作和参数，把 nextOffset 传作 offset 直到 null；NOT_AVAILABLE 表示不可用。只读当时交给 Pi 的文本，不能还原上游已截断内容、二进制或工具参数，不能证明当前文件仍一致。
+- **桌面 FC**：`fc` 指定 `tool:"archive_recall"`，其余字段同层：`{"action":"blocks"}` 枚举块；`{"action":"search","query":"字面量"}` 查原文；`{"action":"user_messages"}` 只列真实提问；`{"action":"read","blockId":"sb:<runId>:<序号>"}` 返回摘要与 sources，沿来源对 b: 块使用 read 读原文。沿用动作和参数，把 nextOffset 传作 offset 直到 null；NOT_AVAILABLE 表示不可用。只读当时交给 Pi 的文本，不能还原上游已截断内容、二进制或工具参数，不能证明当前文件仍一致。
 - **隔离**：归档不复制系统提示、自动召回和 Todo 增量、模型协议签名、私有推理、VAbility 或回读结果。用户原文及终稿取自获准历史；成功提交才发布，取消、失败或撤权不扩大可见范围。改写问答后原回执失效，删除、重生成替换及回放资格丧失时清退相关侧档。重新绑定工程或模型可能改变回放范围。摘要不会自动常驻下一轮，也不会替代真实聊天。仅迁移确定性回执折叠与可逆查读，不是完整 DSH 事件存储或语义摘要服务。
 
 ## 还原与离线验证
@@ -94,7 +94,9 @@ bash "$P/test-node.sh"
 
 后端需配套 VCPToolBox `routes/threadfoldContext.js` 与 `routes/threadfoldDiary.js`，启用 DailyNote、DailyNoteManager、DailyNoteSearcher 和 LightMemo。给 `THREADFOLD_CONTEXT_GRANTS` 中**要授权的那个摘要**对应的对象增加 `"diary":true`，保留其余字段。重启 VCP 和折页。撤销时删除该字段并重启 VCP。旧凭据默认不提供此包。不要向模型提供密钥。
 
-这是原生插件级权限，不局限于角色卡的被动召回范围，包含跨库检索、写入、合并和移动到「已整理」。仅为可信角色启用。授权的桌面前台首轮直接提供 `diary_create`、`diary_update`、`diary_recall`（含字段说明，不传 `command`），分别调用 DailyNote 创建、修改及 LightMemo SearchRAG。`vability({action:"load",ref:"diary"})` 返回进阶手册，下一跳增挂 `diary`，`command` 与参数同层（list、organize、archive、associate、search、investigate、memory_ab + 本轮分页 more）。卸载进阶包不移除常驻项。不需要 HumanTool 令牌。长回执在桌面侧按页取回，不会重新执行写入。请求失联须先核对，部分成功看逐项结果。Jev、精排和总结可能发往配置的外部服务。
+这是原生插件级权限，不局限于角色卡的被动召回范围，包含跨库检索、写入、合并和移动到「已整理」。仅为可信角色启用。授权的桌面前台首轮直接提供 `diary_create`、`diary_update`、`diary_recall`（含字段说明，不传 `command`），分别调用 DailyNote 创建、修改及 LightMemo SearchRAG。`vability({action:"get",ref:"diary"})` 返回进阶手册，`fc` 中指定 `tool:"diary"`，`command` 与参数同层（list、organize、archive、associate、search、investigate、memory_ab + 本轮分页 more）。查手册不改变工具声明。不需要 HumanTool 令牌。长回执在桌面侧按页取回，不会重新执行写入。请求失联须先核对，部分成功看逐项结果。Jev、精排和总结可能发往配置的外部服务。
 
 ### 桌面能力包约定
-除上述授权常驻日记工具外，新增工具按任务提供独立能力包，仿照 `project`：默认只挂 `vability`，`load/get` 手册一次给出入口、签名、特殊参数、回执和副作用。多命令使用一个入口，`command` 平铺，内部按命令校验。按需工具及参数的说明文字不随 FC 反复发送；桌面角色仅保留能力路由和角色偏好。
+
+[折页工具开发指南：添加、注册、授权、使用与验收](../../docs/desktop-tools.md)（含可运行的本地插件、Pi 命名规则与内置 Reader 接线示例）。
+桌面前台的 `vability` 只查知识：`list` 返回当前授权目录，`get` 返回手册和参数签名。`fc({tool:"project_forge",command:"ListProjects"})` 为档案级调用示例。扩展自带 tool 或 ink 字段时以 arguments 对象传业务参数。无需 load/unload，重开后授权仍有效就能直接执行；历史手册不是凭证。宿主逐次校验真实目标、授权和参数。非桌面测试协议不变。

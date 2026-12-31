@@ -108,7 +108,7 @@ export function compactor(journal,window,summarizer=null){
     const previous=active;
     for(const proof of proofs)if(proof?.active!==undefined)active=proof.active;
     const task=previous??active;
-    const sources=journal.capture(group.results);
+    const sources=journal.capture(group.hostResults ?? group.results);
     const manual=requested;requested=false;
     locked ||= signed;
     const keep=group.keep||sources.length>16||sources.length!==group.results.length;

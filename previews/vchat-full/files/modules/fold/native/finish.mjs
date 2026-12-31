@@ -100,15 +100,18 @@ async function installOne({host,router,dataRoot,dir,agentConfigManager,recorder,
         onFrame({turns:[{id,topic,phase:'streaming'}]});
         // A single logical trajectory per answer. No messages, raw tool frames or prompts.
         try {
-          trace.set(id,recorder.begin({sessionKey:key,requestId:id,model:modelId(),
-            source:trajectory.sourceFromContext({agentId,topicId}),params:{fold:true},messages:[]}));
+          const hops=[];
+          const call=recorder.begin({sessionKey:key,requestId:id,model:modelId(),
+            source:trajectory.sourceFromContext({agentId,topicId}),params:{fold:true,hops},messages:[]});
+          trace.set(id,{call,hops});
         } catch(error) { report('begin trajectory',error); }
         return;
       }
       if (event.type!=='settled' || ledger.isDone(id)) return;
       const phase=event.retracted?'retracted':event.status;
       const meter=stats(id), total=meter?.total, last=meter?.last;
-      const call=trace.get(id);trace.delete(id);
+      const {call,hops}=trace.get(id) ?? {};trace.delete(id);
+      if (meter?.hops) hops?.push(...meter.hops);
       if (call) {
         try {
           if (total?.input!=null && total.output!=null) call.chunk({usage:{prompt_tokens:total.input,

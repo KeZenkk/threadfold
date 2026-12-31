@@ -1,9 +1,10 @@
 import { profileEntry } from '../native/forge-contract.mjs';
 import { diaryEntry, directDiary } from '../native/diary.mjs';
 import { isDeepStrictEqual } from 'node:util';
+import { validateToolArguments } from '@earendil-works/pi-ai';
 import { compile } from '@earendil-works/pi-schema';
 import { formats } from '@earendil-works/pi-schema/formats';
-import { profileRevocation } from './model-profile.mjs';
+import { modelEndpoint, profileRevocation } from './model-profile.mjs';
 
 // Local control only, never parsed from model text or tool content.
 export class ReaderStop extends Error {}
@@ -21,8 +22,17 @@ export function bindAbilities(abilities, profile) {
     const guide = profile.desktop && profile.evidence?.ink?.manual;
     const notes=[];
     const tools=bindReaders(readers,profile,notes);
+    if (profile.desktop) {
+      notes.unshift('通过 fc 调用，tool 为目录中的工具名，参数与 tool 同层。已授权即可直调，查手册不改变权限。');
+      for (const tool of tools) if (!tool[pinned]) {
+        const nested = needsArguments(tool);
+        const route = 'fc({tool:'+JSON.stringify(tool.name)+', …})';
+        const hint = nested ? '业务参数统一放在 arguments 对象内，留档标记在外层。' : '';
+        notes.push(route+' '+hint+JSON.stringify(tool.parameters));
+      }
+    }
     const text=[manual,...notes].join('\n');
-    catalog.set(id, {id,version,manual:guide ? guide(id,text) : text,loaded,tools});
+    catalog.set(id, {id,version,manual:guide ? guide(id,text) : text,...(!profile.desktop && {loaded}),tools});
   }
   return catalog;
 }
@@ -47,7 +57,7 @@ function desktopSchema(schema,path,notes) {
   return out;
 }
 function bindReaders(readers, profile, notes) {
-  const names = new Set(['vability']);
+  const names = new Set(profile.desktop ? ['vability','fc'] : ['vability']);
   return Array.from(readers, reader => {
     const { name, description, parameters, read } = reader ?? {};
     if (!identifier(name) || names.has(name) || typeof description !== 'string' ||
@@ -65,7 +75,7 @@ function bindReaders(readers, profile, notes) {
     const useManual=profile.desktop && !resident;
     const base=useManual ? desktopSchema(parameters,name,notes) : parameters;
     const schema=extraInk ? {...base,properties:{...base.properties,ink:entryParameters.properties.ink}} : base;
-    return { name, review, [pinned]: resident, [piSource]: reader.pi === true && !!reader.pluginDigest, label: name, description: useManual ? '' : description, parameters: schema, check: profile.desktop ? undefined : compile(parameters, { formats }).check,
+    return { name, review, [nestedFields]: profile.desktop && ['tool','ink'].some(k=>Object.hasOwn(parameters.properties ?? {},k)), [pinned]: resident, [piSource]: reader.pi === true && !!reader.pluginDigest, label: name, description: useManual ? '' : description, parameters: schema, check: profile.desktop ? undefined : compile(parameters, { formats }).check,
       async execute(_id, args, parent) {
         if (extraInk && Object.hasOwn(args, 'ink')) { args = {...args}; delete args.ink; }
         const signal = AbortSignal.any([parent, profileRevocation(profile), AbortSignal.timeout(forge||diary?215000:30000)]);
@@ -77,7 +87,7 @@ function bindReaders(readers, profile, notes) {
           const output = await Promise.race([cancelled.promise, Promise.resolve().then(async () => {
             if (profile.checkAbility) await profile.checkAbility();
             signal.throwIfAborted();
-            profile.authorize(`${profile.config.baseUrl}/chat/completions`);
+            profile.authorize(modelEndpoint(profile));
             return review || forge || reader.pi === true ? read(args,signal,_id) : read(args,signal);
           })]);
           signal.throwIfAborted();
@@ -104,8 +114,49 @@ const entryParameters = { type: 'object', properties: {
 }, required: ['action'], additionalProperties: false };
 const checkEntry = compile(entryParameters).check;
 
-// Pi owns the transcript. This Run alone owns accepted wire calls and the
-// current/next capability sets; the binding's catalog is never mutated.
+const nestedFields = Symbol('reader owns a routing field');
+const needsArguments = reader => reader[nestedFields] === true;
+const guideParameters = { ...entryParameters, properties: { ...entryParameters.properties,
+  action: {type:'string',enum:['list','get']},
+} };
+// Desktop tools are executable from the first hop. Only host grants supply readers.
+// Wire envelopes remain intact for Pi replay; UI and evidence use the inner identity.
+function desktopDispatch(catalog, entry, guard) {
+  const direct = [], targets = new Map(), names = new Set(['fc','vability']);
+  for (const pack of catalog.values()) for (const reader of pack.tools) {
+    if (names.has(reader.name)) invalid();
+    names.add(reader.name);
+    if (reader[pinned]) direct.push(reader);
+    else targets.set(reader.name, guard(reader));
+  }
+  function resolve(args) {
+    if (!args || typeof args !== 'object' || Array.isArray(args) || !Object.hasOwn(args,'tool')) return;
+    const {tool:name,...fields} = args;
+    const reader = targets.get(name);
+    if (!reader) return;
+    // Readers with reserved business fields receive only the nested arguments.
+    let input = fields;
+    if (needsArguments(reader)) {
+      const {arguments: nested, ink, ...other} = fields;
+      if (!nested || typeof nested!=='object' || Array.isArray(nested) || Object.keys(other).length) return;
+      input = nested;
+    }
+    return {reader,name,input};
+  }
+  const fc = { name:'fc', label:'FC', description:'按 vability 手册调用已授权工具。tool 与参数平铺，无需加载。',
+    parameters:{type:'object',properties:{tool:{type:'string'},ink:entryParameters.properties.ink},required:['tool'],additionalProperties:true},
+    async execute(id,args,signal) {
+      const target = resolve(args);
+      if (!target) throw Error('Tool not found or invalid arguments. Use vability list/get to check authorized tools.');
+      const {reader,name,input} = target;
+      let checked;
+      try { checked = validateToolArguments(reader,{name,arguments:input}); }
+      catch (err) { throw Error(String(err.message).split('\n\nReceived arguments:')[0].slice(0,1200)); }
+      return reader.execute(id,checked,signal);
+    },
+  };
+  return {tools:[...direct,entry,fc],resolve};
+}
 const piSource = Symbol("bound Pi reader");
 const pinned = Symbol('resident native tool');
 export function createToolRun(catalog, profile, runId, fold, fixedTools = false, limits, extension, compact) {
@@ -115,18 +166,24 @@ export function createToolRun(catalog, profile, runId, fold, fixedTools = false,
   const groups = [];
   let folded = 0;
   let signed = false;
-  let loaded = new Set([...catalog.values()].filter(pack => pack.loaded).map(pack => pack.id));
+  let loaded = profile.desktop ? undefined : new Set([...catalog.values()].filter(pack => pack.loaded).map(pack => pack.id));
   const entry = {
     name: 'vability', label: 'VAbility',
     description: profile.desktop ? '' : 'List granted capability packs, or load/get/unload a pack by ref. Loading a pack returns its manual and activates its tools for the next turn.',
-    parameters: entryParameters, check: checkEntry,
+    parameters: profile.desktop ? guideParameters : entryParameters, check: checkEntry,
     async execute(_id, { action, ref }, signal) {
       if (profile.checkAbility) await profile.checkAbility();
       signal.throwIfAborted();
-      profile.authorize(`${profile.config.baseUrl}/chat/completions`);
+      profile.authorize(modelEndpoint(profile));
       const describe = ({ id, version }) => ({ ref: id, version, loaded: loaded.has(id) });
       const pack = catalog.get(ref);
       if (action !== 'list' && !pack) throw Error('Unknown capability. Use vability list to see available refs.');
+      if (profile.desktop) {
+        const describeGuide = ({id,version,tools}) => ({ref:id,version,tools:tools.map(t=>t.name)});
+        if (action !== 'list' && action !== 'get') throw Error('Use list/get; no activation required.');
+        const value = action === 'list' ? [...catalog.values()].map(describeGuide) : {...describeGuide(pack),manual:pack.manual};
+        return {content:[{type:'text',text:JSON.stringify(value)}],details:{}};
+      }
       const wasLoaded = !!pack && loaded.has(ref);
       let isLoaded = wasLoaded;
       if (action === 'load' || action === 'unload') {
@@ -137,7 +194,7 @@ export function createToolRun(catalog, profile, runId, fold, fixedTools = false,
       }
       const value = action === 'list' ? [...catalog.values()].map(describe) : action === 'get'
         ? { ...describe(pack), manual: pack.manual }
-        : { ref, version: pack.version, loaded: isLoaded, ...(profile.desktop && action === 'load' ? { manual: pack.manual } : {}), ...(wasLoaded && action === 'load' ? { alreadyLoaded: true } : {}), next: action };
+        : { ref, version: pack.version, loaded: isLoaded, ...(wasLoaded && action === 'load' ? { alreadyLoaded: true } : {}), next: action };
       return { content: [{ type: 'text', text: JSON.stringify(value) }], details: {} };
     },
   };
@@ -158,10 +215,18 @@ export function createToolRun(catalog, profile, runId, fold, fixedTools = false,
     if ((!profile.desktop && tools.length > 16) || new Set(tools.map(tool => tool.name)).size !== tools.length) invalid();
     return fixedTools ? tools.map(guard) : [...tools.map(guard), entry];
   }
-  let tools = snapshot(loaded);
+  const desktop = profile.desktop && desktopDispatch(catalog,entry,guard);
+  let tools = desktop ? desktop.tools : snapshot(loaded);
   let next;
   const pending = new Map();
   let fields = {};
+  function captureResponse(index,item) {
+    if(item.type==='reasoning') signed=true;
+    if(item.type!=='function_call')return;
+    const {call_id:id,id:itemId,name,arguments:args}=item;
+    if(!identifier(id)||pending.has(index)|| (itemId!=null && (typeof itemId!=='string'||itemId.includes('|'))))invalid();
+    pending.set(index,{id,name,args,itemId});
+  }
   function capture(chunk) {
     const delta = chunk?.choices?.[0]?.delta;
     if (!delta) return;
@@ -207,7 +272,7 @@ export function createToolRun(catalog, profile, runId, fold, fixedTools = false,
       fields = {};
       return;
     }
-    if (!blocks.length || message.rawStopReason !== 'tool_calls' || message.stopReason !== 'toolUse' ||
+    if (!blocks.length || message.rawStopReason !== (profile.responses ? 'completed' : 'tool_calls') || message.stopReason !== 'toolUse' ||
         blocks.length !== pending.size) invalid();
     if(!canContinue || seen.size+blocks.length>(limits?.calls ?? (profile.desktop ? Infinity : 16))) {
       if(limits) throw Error('TOOL_LIMIT');
@@ -222,7 +287,12 @@ export function createToolRun(catalog, profile, runId, fold, fixedTools = false,
     if (byId.size !== blocks.length) invalid();
     const calls = [];
     for (const block of blocks) {
-      const call = byId.get(block.id);
+      // Keep Pi's compound output identifier out of the history and Forge keys.
+      const call = byId.get(profile.responses ? block.id.split('|',1)[0] : block.id);
+      if(profile.responses){
+        if(!call || block.id!==call.id+'|'+call.itemId)invalid();
+        block.id=call.id;
+      }
       const tool = tools.find(item => item.name === block.name);
       if (!call || seen.has(call.id) || call.name !== block.name) invalid();
       byId.delete(block.id);
@@ -230,10 +300,12 @@ export function createToolRun(catalog, profile, runId, fold, fixedTools = false,
       // the original wire bytes for signed replay, not a second parser.
       if (!profile.desktop && (!tool || block.argumentsError || !tool.check(block.arguments) ||
           !isDeepStrictEqual(JSON.parse(call.args), block.arguments))) invalid();
-      if (tool?.review) {
+      const target = desktop && block.name==='fc' ? desktop.resolve(block.arguments) : undefined;
+      if (target) call.hostName = target.name;
+      if (tool?.review || target?.reader.review) {
         if (issued || blocks.length!==1) invalid();
         issued=true;
-        proposal={id:call.id,args:Object.freeze({...block.arguments})};
+        proposal={id:call.id,args:Object.freeze({...(target?.input ?? block.arguments)})};
       }
       if (!profile.desktop && tool === entry) {
         const { action, ref } = block.arguments;
@@ -244,7 +316,7 @@ export function createToolRun(catalog, profile, runId, fold, fixedTools = false,
     }
     signed ||= calls.some(call => call.signature) || Object.keys(fields).length > 0;
     groups.push({ message, calls, fields, results: [], bytes: 0,
-      keep: message.content.length !== blocks.length || calls.some(call => call.name === entry.name || call.name === 'archive_recall') });
+      keep: message.content.length !== blocks.length || calls.some(call => call.name === entry.name || (call.hostName ?? call.name) === 'archive_recall') });
 
     pending.clear();
     fields = {};
@@ -255,6 +327,7 @@ export function createToolRun(catalog, profile, runId, fold, fixedTools = false,
     if (!call || message.toolCallId !== call.id || message.toolName !== call.name) invalid();
     group.keep ||= message.isError || !!marked || call.name === 'demo_write';
     group.results.push(message);
+    if (desktop) (group.hostResults ??= []).push(call.hostName ? {...message,toolName:call.hostName} : message);
     if (fold) group.bytes += Buffer.byteLength(message.content[0].text);
   }
   // Pi may synthesize missing results in convertToLlm. Check identity here,
@@ -324,6 +397,26 @@ export function createToolRun(catalog, profile, runId, fold, fixedTools = false,
   function restore(payload) {
     const active = groups.filter(group => !group.summary && compact?.replacement(group)===undefined);
     let index = 0;
+    if(profile.responses){
+      const expected=active.flatMap(group=>group.calls.map((call,j)=>({call,result:group.results[j]})));
+      let received=0;
+      for(const item of payload.input){
+        if(item.type==='function_call'){
+          const call=expected[index++]?.call;
+          if(!call||item.call_id!==call.id||item.name!==call.name)invalid();
+          item.arguments=call.args;
+          if(call.itemId?.startsWith('fc_'))item.id=call.itemId;
+        } else if(item.type==='function_call_output'){
+          const entry=expected[received++];
+          if(!entry||received>index||item.call_id!==entry.call.id)invalid();
+          const text=entry.result.content[0].text.toWellFormed();
+          if(item.output!==(text.trim()?text:'(no tool output)'))invalid();
+          item.output=text;
+        }
+      }
+      if(index!==expected.length||received!==index)invalid();
+      return;
+    }
     const rows = payload.messages;
     for (let i = 0; i < rows.length; i++) {
       const row = rows[i];
@@ -343,14 +436,26 @@ export function createToolRun(catalog, profile, runId, fold, fixedTools = false,
     }
     if (index !== active.length) invalid();
   }
-  return { desktop:profile.desktop, get tools() { return tools; }, isPiReader: name => tools.some(t => t.name === name && t[piSource]), capture, accept, result, project, restore,
+  return { desktop:profile.desktop, get tools() { return tools; }, isPiReader: name => tools.some(t => t.name === name && t[piSource]), capture, captureResponse, accept, result, project, restore,
+    display(name,args) {
+      if (desktop && !tools.some(t=>t.name===name)) return;
+      if (!desktop || name!=='fc') return {name,arguments:args,pi:tools.some(t=>t.name===name && t[piSource])};
+      const target=desktop.resolve(args);
+      if(target) return {name:target.name,arguments:target.input,pi:target.reader[piSource]};
+    },
+    hostName(message) {
+      const group=groups.at(-1);
+      const call=group?.calls[group.results.length];
+      if (!call || message.toolCallId!==call.id || message.toolName!==call.name) invalid();
+      return call.hostName ?? call.name;
+    },
     observeBudget:compact?.observe,
     projectLeaves:extension && ((body,limit,cuts)=>extension.project(body,limit,cuts,compact?.anchor)),
     afterBatch:(extension || compact) && (async(items,signal)=>{
       const group=groups.at(-1);
       if(!group)return;
       if(!group.calls || group.calls.length!==group.results.length)invalid();
-      if(extension)await extension.afterBatch(group.results);
+      if(extension)await extension.afterBatch(group.hostResults ?? group.results);
       if(compact && !group.archived){
         revoked.throwIfAborted();
         let gap=false;
@@ -370,7 +475,8 @@ export function createToolRun(catalog, profile, runId, fold, fixedTools = false,
       const group = groups.at(-1);
       const call = group?.calls[group.results.length];
       if (!call || message.toolCallId !== call.id || message.toolName !== call.name) invalid();
-      if (!fold?.observe || (extension && (message.toolName===profileEntry || message.toolName.startsWith('forge_')))) {
+      const name=call.hostName ?? call.name;
+      if (!fold?.observe || (extension && (name===profileEntry || name.startsWith('forge_')))) {
         if (!profile.desktop) return;
         const block = group.message?.content?.find(part => part.type === 'toolCall' && part.id === call.id);
         if (block?.arguments && typeof block.arguments === 'object' && block.arguments.ink === 'mark_history') {

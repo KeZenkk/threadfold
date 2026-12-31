@@ -71,12 +71,12 @@ check('revocation cancels live, denies old token on restart and stale queue on f
   assert((await p.command('withdraw',{topic,id:q.id})).success);await f.send(4);assert.deepEqual(f.wire()[2],['U4']);
   p=await f.open(f.grant);assert.equal((await p.command('submit',question(5))).code,'FORBIDDEN');assert.equal(f.requests.length,3);
 });
-check('persisted edits replace prior text; one-sided deletes and stopped partial never enter next request',async t=>{
+check('persisted edits replace prior text; one-sided deletion preserves answer but never replays stopped partial',async t=>{
   const f=await fixture(t,3);const p=await f.open(f.grant);await f.send(1);await f.send(2);
   const base=p.readRows(),next=structuredClone(base);next[1].content='updated';next.splice(2,1);await p.replaceRows(base,next);
   assert((await p.command('submit',question(3))).success);await t.waitFor(()=>assert(f.held()));
   assert((await p.command('stop',{topic,reply:p.active,retractWithinMs:0})).success);
-  await f.open(f.grant);await f.send(4);assert.deepEqual(f.wire()[3],['U1','updated','U4']);
+  await f.open(f.grant);await f.send(4);assert.deepEqual(f.wire()[3],['U1','updated','A2','U4']);
 });
 check('matching grant does not auto-send queue; resume uses authorized pairs only',async t=>{
   const f=await fixture(t,2);let p=await f.open(f.grant);await f.send(1);

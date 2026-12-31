@@ -47,7 +47,7 @@ test('real ProjectForge -> one native aggregate scope -> one Todo delta -> relea
   assert.equal(rows.at(-1).content,'工程回答');
   await forge.close();await reopen();await send('收工');
   assert.equal(paths.length,4);assert.ok(!paths.at(-1)[1].includes('todo'));
-  assert.doesNotMatch(JSON.stringify(requests[4].body),/目标命中|forge_update_todos|vability/);
+  assert.doesNotMatch(JSON.stringify(requests[4].body.messages),/目标命中|forge_update_todos|tool_calls/);
 });
 
 test('real Forge closes Todo; native FC folds the old batch, keeps both Todo leaves, reopens original by ID',async t=>{
@@ -56,7 +56,7 @@ test('real Forge closes Todo; native FC folds the old batch, keeps both Todo lea
   const tmp=await mkdtemp(join(tmpdir(),'fold-origin-')),workspace=join(tmp,'src');
   await mkdir(workspace);await writeFile(join(workspace,'report.txt'),'OLD_REPORT_76\n'+'水'.repeat(2500));
   const events=[];let forge,id;
-  const batch=(...tools)=>({role:'assistant',content:'',tool_calls:tools.map(([id,name,args])=>({id,type:'function',function:{name,arguments:JSON.stringify(args)}}))});
+  const batch=(...tools)=>({role:'assistant',content:'',tool_calls:tools.map(([id,name,args])=>({id,type:'function',function:{name:'fc',arguments:JSON.stringify({tool:name,...args})}}))});
   const scenario={todo:true,
     async close(){await forge?.close();await rm(tmp,{recursive:true,force:true,maxRetries:4});},
     async enrolled({root,agent,topic}){forge=await serveForge({serviceDir:process.env.FOLD_PF_MODULE,workspace,dir:join(tmp,'state'),root,agent,topic,allowTodos:true,approve:async()=>false});},

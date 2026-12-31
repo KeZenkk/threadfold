@@ -18,16 +18,20 @@ function wireUnits(body) {
   if (!body.includes('image_url')) return unitsOf(body);
   const payload = JSON.parse(body);
   let images = 0;
-  for (const row of payload.messages) {
+  for (const row of payload.input ?? payload.messages) {
     if (row.role !== 'user' || !Array.isArray(row.content)) continue;
     for (const part of row.content) {
-      if (part.type !== 'image_url' || !part.image_url?.url?.startsWith('data:image/')) continue;
-      part.image_url.url = '';
+      if (part.type === 'input_image' && part.image_url?.startsWith('data:image/')) part.image_url = '';
+      else if (part.type === 'image_url' && part.image_url?.url?.startsWith('data:image/')) part.image_url.url = '';
+      else continue;
       images++;
     }
   }
   return unitsOf(JSON.stringify(payload)) + images * IMAGE_TOKEN_ESTIMATE * 4;
 }
+
+export const assistantText = row => typeof row.content === 'string' ? row.content :
+  row.content?.length===1 && row.content[0]?.type==='output_text' ? row.content[0].text : undefined;
 
 function toBlocks(text, images) {
   if (!images?.length) return text;
@@ -60,7 +64,7 @@ function buildHistoryUnits(turns, checkpoints) {
   const completedPos = new Map();
   for (let i = 0; i < turns.length - 1; i++) {
     const turn = turns[i];
-    if (turn.status !== 'completed') continue;
+    if (turn.background || (turn.status !== 'completed' && turn.status !== 'unanswered')) continue;
     completedPos.set(turn.runId, completed.length);
     completed.push({ turn, index: i });
   }
@@ -120,7 +124,7 @@ export function project({ turns, checkpoints }, runId, config, snapshot, tools =
       if (!dropped) {
         const cost = unit.kind === 'checkpoint'
           ? charge(unit.userText) + charge(unit.answer)
-          : charge(unit.turn.user, unit.turn.images) + charge(unit.turn.assistant);
+          : (unit.turn.userRemoved ? 0 : charge(unit.turn.user, unit.turn.images)) + (unit.answer ? charge(unit.answer) : 0);
         if (preserveProse || cost <= available) {
           available -= cost;
           continue;
@@ -130,7 +134,7 @@ export function project({ turns, checkpoints }, runId, config, snapshot, tools =
       }
       dropped += unit.kind === 'checkpoint'
         ? jsonBytes(unit.userText) + jsonBytes(unit.answer)
-        : jsonBytes(unit.turn.user) + jsonBytes(unit.turn.assistant);
+        : (unit.turn.userRemoved ? 0 : jsonBytes(unit.turn.user)) + (unit.answer ? jsonBytes(unit.answer) : 0);
     }
     if (snapshot?.optional) {
       const extra = reference(snapshot.optional);
@@ -147,9 +151,11 @@ export function project({ turns, checkpoints }, runId, config, snapshot, tools =
       messages.push({ role: 'user', content: unit.userText, timestamp: unit.index * 2 + 1 },
         { ...fauxAssistantMessage(unit.answer), timestamp: unit.index * 2 + 2 });
     } else {
-      messages.push(user(unit.turn, unit.index), { ...fauxAssistantMessage(unit.turn.assistant), timestamp: unit.index * 2 + 2 });
+      if (!unit.turn.userRemoved) messages.push(user(unit.turn, unit.index));
+      if (unit.answer) messages.push({ ...fauxAssistantMessage(unit.answer), timestamp: unit.index * 2 + 2 });
     }
-    if (ink) anchors.push({ index: messages.length, ids: unit.ids, answer: unit.answer });
+    if (ink) anchors.push({ index: messages.length, ids: unit.answer && !unit.turn?.userRemoved ? unit.ids : [], answer: unit.answer,
+      offsets: preserveProse ? unit.turn?.inkOffsets : undefined });
   }
   const projection = { messages, prompt, cuts };
   let retired = 0;
@@ -164,18 +170,17 @@ export function project({ turns, checkpoints }, runId, config, snapshot, tools =
     let count = 0;
     while (count < anchors.length && (count < retired || units > limit*4)) {
       const {index,answer} = anchors[count];
-      const u = rows[index-2], a = rows[index-1];
-      if (index !== count*2+3 || u?.role !== 'user' || a?.role !== 'assistant' || a.tool_calls ||
-          a.content !== answer) throw Error('INVALID_PREFIX');
-      const pair = JSON.stringify({messages:[u,a]});
-      // Subtract exactly two message rows including the two separating commas.
+      const from = count ? anchors[count-1].index : 1;
+      const part = rows.slice(from,index);
+      if (answer && (part.at(-1)?.role !== 'assistant' || part.at(-1).content !== answer)) throw Error('INVALID_PREFIX');
+      const pair = JSON.stringify({messages:part});
       const envelope = '{"messages":[]}';
       units -= wireUnits(pair) - unitsOf(envelope) + 1;
       if (count >= retired) cuts.push({source:'history',bytes:Buffer.byteLength(pair)-Buffer.byteLength(envelope)+1,reason:'CONTEXT_LIMIT'});
       count++;
     }
     retired = count;
-    rows.splice(1,retired*2);
+    if (retired) rows.splice(1,anchors[retired-1].index-1);
     return JSON.stringify(payload);
   };
   if (anchors?.length) projection.checkInk = () => {
@@ -186,21 +191,40 @@ export function project({ turns, checkpoints }, runId, config, snapshot, tools =
     let payload;
     // Work backwards: later insertions cannot shift an earlier anchor.
     for (let i = anchors.length - 1; i >= retired; i--) {
-      const { ids, answer } = anchors[i];
-      const index = anchors[i].index - retired*2;
-      const rows = [];
-      for (const id of ids) {
-        for (const { row, bytes, source } of ink.rows(id)) {
-          const cost = estimate(JSON.stringify(row)) + 1;
-          if (cost > space) cuts.push({ source: 'ink', bytes, reason: 'CONTEXT_LIMIT' });
-          else { rows.push(row); included.add(source); space -= cost; }
-        }
-      }
-      if (!rows.length) continue;
+      const { ids, answer, offsets } = anchors[i];
+      const index = anchors[i].index - (retired ? anchors[retired-1].index-1 : 0);
+      const entries = ids.flatMap(id => ink.rows(id).map(item => ({
+        ...item, at: offsets?.get(item.source.callId) ?? answer.length,
+      })));
+      if (!entries.length) continue;
       payload ??= JSON.parse(body);
-      const anchor = payload.messages[index - 1];
-      if (anchor?.role !== 'assistant' || anchor.content !== answer) throw new Error('INVALID_PREFIX');
-      payload.messages.splice(index, 0, ...rows);
+      const items = payload.input ?? payload.messages;
+      const anchor = items[index - 1];
+      if (anchor?.role !== 'assistant' || assistantText(anchor) !== answer) throw new Error('INVALID_PREFIX');
+      // Both APIs accept plain assistant input. Keep the original Pi ID only on
+      // the final piece. Budget the new envelope, not the already charged text.
+      const rows = [], legacy = [];
+      let cursor = 0;
+      for (const { row, bytes, source, at } of entries.sort((a,b) => a.at-b.at)) {
+        const split = at > cursor && at < answer.length;
+        const receipt = payload.input ? {role:row.role,content:row.content} : row;
+        const cost = estimate(JSON.stringify(receipt)) + 1 +
+          (split ? estimate(JSON.stringify({role:'assistant',content:''})) + 1 : 0);
+        if (cost > space) { cuts.push({ source:'ink', bytes, reason:'CONTEXT_LIMIT' }); continue; }
+        if (split) {
+          rows.push({role:'assistant',content:answer.slice(cursor,at)});
+          cursor = at;
+        }
+        // Checkpoints and pre-callId receipts have no trustworthy insertion point.
+        (at === answer.length ? legacy : rows).push(receipt);
+        included.add(source);
+        space -= cost;
+      }
+      if (!rows.length && !legacy.length) continue;
+      const text = answer.slice(cursor);
+      rows.push(!cursor ? anchor : {...anchor, content: typeof anchor.content === 'string'
+        ? text : [{...anchor.content[0],text}]}, ...legacy);
+      items.splice(index - 1, 1, ...rows);
     }
     return payload ? JSON.stringify(payload) : body;
   };
@@ -218,13 +242,14 @@ export function project({ turns, checkpoints }, runId, config, snapshot, tools =
     projection.dropOptional = (body, limit) => {
       if (wireEstimate(body) <= limit) return body;
       const payload = JSON.parse(body);
-      const row = payload.messages[messages.length];
+      const row = (payload.input ?? payload.messages)[messages.length];
       if (row?.role !== 'user') throw new Error('INVALID_PREFIX');
       const text = pending.user + leaves.map(item => item.text).join('');
       wire = withLeaves(leaves.filter(item => item !== optional));
       if (Array.isArray(row.content)) {
-        if (row.content[0]?.type !== 'text' || row.content[0].text !== text) throw new Error('INVALID_PREFIX');
-        if (wire.content[0]?.type === 'text') row.content[0].text = wire.content[0].text;
+        if (row.content[0]?.type !== (payload.input ? 'input_text' : 'text') || row.content[0].text !== text) throw new Error('INVALID_PREFIX');
+        if (typeof wire.content === 'string') row.content[0].text = wire.content;
+        else if (wire.content[0]?.type === 'text') row.content[0].text = wire.content[0].text;
         else row.content.shift();
       } else {
         if (row.content !== text) throw new Error('INVALID_PREFIX');
