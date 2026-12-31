@@ -1,7 +1,7 @@
 {
   "vcpchat": "41464eb6f93c362f196367b6f45b69873e896d40",
   "patchSha256": "629d24c181569c10d6359ec104c25e2d3c62162883f22037ba4e01dc42cc2161",
-  "tree": "42e6eaafd1f06ad792d2d180af60f7a2826febee",
+  "tree": "20e40bb55441cd3059a3a321c181fd7684b47e72",
   "removed": [
     "Agenttaskmodules/task.css",
     "Agenttaskmodules/task.html",
@@ -3616,7 +3616,7 @@
     {
       "path": "modules/fold/forge-host.mjs",
       "baseBlob": null,
-      "sha256": "b9c2099007cf2c89c901666a65baa5f959e64aaaabed3fcf1addd0c209650537"
+      "sha256": "8fb34e1a1eda7008a8919fb4d3fe3069167d4683587756cb03ae7b830ec46e83"
     },
     {
       "path": "modules/fold/helium-chat.cjs",
@@ -4149,7 +4149,7 @@
     {
       "path": "modules/fold/test/integration/forge-workplan-real.mjs",
       "baseBlob": null,
-      "sha256": "33e2e6fcb8e19b24ed767b5c555453fb4e3810fe5eb3dd36f46989f4e747e689"
+      "sha256": "4b38ba56062c8a7921cb25bc5f82eac934ead93d0aa67e2d94e124eded26eddb"
     },
     {
       "path": "modules/fold/test/integration/helium-electron.cjs",

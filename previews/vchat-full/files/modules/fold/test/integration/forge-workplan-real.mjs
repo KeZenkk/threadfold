@@ -54,7 +54,11 @@ test('desktop workplan → signed local host → temporary real project → rest
     assert.equal((await read()).todos[0].status,'done');
     assert.equal((await task(one.boardRevision,{seq,op:'status',status:'blocked'})).success,false);
     const save=(value,rev)=>call('update-home',id,'当前工作',value,rev);
-    assert.equal((await save('检查界面',0)).versions['当前工作'],1);
+    const writes=await Promise.allSettled([save('检查界面',0),save('检查界面',0)]);
+    assert.equal(writes.filter(w=>w.status==='fulfilled').length,1,JSON.stringify(writes));
+    assert.match(writes.find(w=>w.status==='rejected').reason.message,/修改/);
+    const revision=writes.find(w=>w.status==='fulfilled').value.versions['当前工作'];
+    assert.ok(revision);
     await assert.rejects(save('过期',0),/修改/);
     assert.equal((await call('list-projects',{includeHome:true}))[0].home.current,'检查界面');
     await assert.rejects(call('revert-file',{projectId:id,nodeId:1,force:true}),/预检/);
@@ -72,7 +76,10 @@ test('desktop workplan → signed local host → temporary real project → rest
     await host.close();host=await open();
     assert.equal((await read()).todos[0].status,'done');
     assert.equal((await call('get-home',id)).sections['当前工作'],'检查界面');
-    assert.equal((await save('测试完成',1)).versions['当前工作'],2);
+    assert.equal((await call('get-home',id)).versions['当前工作'],revision);
+    const next=(await save('测试完成',revision)).versions['当前工作'];
+    assert.ok(next);assert.notEqual(next,revision);
+    await assert.rejects(save('过期',revision),/修改/);
     assert.equal((await read()).workplanSnapshot.sections['当前工作'],'测试完成');
     const writer=await loadForge(root,{ownerId:'Mingyue',topicId:'temporary_workplan'},{});
     const submit=async conclusion=>{

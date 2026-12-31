@@ -187,6 +187,17 @@ export async function serveWorkspaceForge({serviceDir,workspaces,dir,root,agent=
     const workspaceService={list:()=>wsList,getActiveWorkspaceId:()=>wsList[0]?.id??null};
     pf.initialize({dbPath,config:{BASH_ENABLED:true,PROJECTFORGE_MCP_ALLOW_CREATE_WORKSPACE:true,...(bash?{BASH_EXECUTABLE:bash}:{})},workspaceService});
     if (pf.gui && !pf.gui.getHome && !pf.gui.updateHome) workplan=openWorkplan(dbPath,pf.gui);
+    const nativePlan = typeof pf.gui?.getHome === 'function' && typeof pf.gui?.updateHome === 'function';
+    // Legacy Forge stores Markdown, returns null for a new project and ignores revision arguments.
+    // Keep one source of truth; content stamps survive restarts without a second database.
+    function planView(home) {
+      if (home === null) home = { sections: {}, mainTopicIds: [] };
+      if (!home?.sections || typeof home.sections !== 'object' || Array.isArray(home.sections)) throw Error('工作计划格式异常');
+      if (home.versioned) return home;
+      const versions = Object.fromEntries(Object.entries(home.sections).map(([key,body]) => [key, hash(JSON.stringify([key,body]))]));
+      return { ...home, versions, versioned: true };
+    }
+    const readPlan = async id => planView(await pf.gui.getHome(id));
     const invoke=async(args,signal,meta={})=>{
       if(String(args?.command??'').trim().toLowerCase()==='createworkspace'){
         const {workspace,created}=await registerLocalWorkspace(wsList,wsFile,{
@@ -261,19 +272,27 @@ export async function serveWorkspaceForge({serviceDir,workspaces,dir,root,agent=
                 if (!allowTodos || dispatch.pending?.()) throw Error('任务写入被禁用或有待核实操作');
                 return changeBoardTask({gui:pf.gui,invoke,signal},args[0]);
               }
+              if (nativePlan && method==='getHome') return readPlan(args[0]);
+              if (nativePlan && method==='updateHome') {
+                const [id,key,body,expected]=args;
+                const current=await readPlan(id);
+                if (expected !== (current.versions[key] ?? 0)) throw Error('本节已被其他窗口修改，请刷新后合并。');
+                signal.throwIfAborted();
+                return planView(await pf.gui.updateHome(id,key,body,expected));
+              }
               const fn=pf.gui?.[method] ?? workplan?.[method];
               if (typeof fn !== 'function') throw Error('当前服务不支持该操作：'+method);
               return fn(...args);
             }
-            const serialize=['changeBoardTask','deleteProject','acceptReviewed','revertFileChange','undoEditV1','undoGroupV1','restoreStatus'].includes(method);
+            const serialize=['updateHome','changeBoardTask','deleteProject','acceptReviewed','revertFileChange','undoEditV1','undoGroupV1','restoreStatus'].includes(method);
             const run=serialize ? queue.then(execute) : execute();
             if (serialize) queue=run.catch(()=>{});
             let data=await run;
             if (method==='getProject' && data) {
               data.boardRevision=allowTodos ? boardRevision(data) : null;
               data.reviewRevision=reviewRevision(data);
-              if (workplan && data.project?.id===args[0]) {
-                try { data.workplanSnapshot=workplan.snapshot(data.project); }
+              if ((workplan || nativePlan) && data.project?.id===args[0]) {
+                try { data.workplanSnapshot=workplan ? workplan.snapshot(data.project) : await readPlan(args[0]); }
                 catch (error) { data.workplanSnapshot={error:error.message}; }
               }
             }
