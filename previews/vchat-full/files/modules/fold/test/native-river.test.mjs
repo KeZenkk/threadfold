@@ -865,6 +865,97 @@ for(const legacy of [false,true]) test('desktop failed regeneration restores tai
   await f.send('新的追问');assert.doesNotMatch(JSON.stringify(wire.at(-1)),/之后的提问|旧半答/);
 });
 
+test('desktop regenerate: stop before headers keeps tail, stop mid-stream commits partial and a crash can recover it',async t=>{
+  const {readFile,readdir,copyFile,access}=await import('node:fs/promises');
+  const {dirname}=await import('node:path');
+  const {openHistory}=await import('../runtime/history.mjs');
+  const wait=async probe=>{
+    for(let i=0;i<300;i++){const value=await probe();if(value)return value;await new Promise(r=>setTimeout(r,20));}
+    assert.fail('timed out');
+  };
+  let phase='reject',held,last;
+  const f=await setup(t,0,{stream:true,handle(req,res,body){
+    if(req.url!=='/v1/chat/completions')return false;
+    last=body.messages;
+    if(phase==='reject'){res.writeHead(429).end('private');return true;}
+    if(phase==='headers'){held=res;return true;}
+    res.writeHead(200,{'content-type':'text/event-stream'});
+    const delta={role:'assistant',content:phase==='partial'?'半句进度':'普通回答'};
+    res.write('data: '+JSON.stringify({id:'chatcmpl-1',model,choices:[{index:0,delta,finish_reason:phase==='partial'?null:'stop'}]})+'\n\n');
+    if(phase==='partial')held=res;else res.end('data: [DONE]\n\n');
+    return true;
+  }});
+  await f.chatModels([model]);
+  const target=(await f.send('目标原问题')).at(-1);assert.equal(target.finishReason,'failed');
+  phase='ok';const before=await f.send('原来的后续');
+  const topic={ownerType:'agent',ownerId:agent,topicId},scope={itemId:agent,topicId};
+  const {host,event}=f.window();
+  const route=(name,args)=>host.route(event,name,{topic,...args},()=>assert.fail('legacy'));
+  const retry=async mode=>{
+    held=null;phase=mode;
+    assert.ok((await route('submit',{trigger:'reply',immediate:true,removeFrom:target.id})).success);
+    await wait(()=>held);return host.activity()[0].id;
+  };
+  const stop=async reply=>{
+    const r=await route('stop',{reply,retractWithinMs:30000});held.end();assert.ok(r.success);assert.equal(r.retracted,false);
+    await wait(()=>!host.active);
+  };
+  const first=await retry('headers');await stop(first);
+  assert.deepEqual(await host.readRows(scope),before);
+  const id=await retry('partial');assert.notEqual(id,first);
+  assert.ok((await route('stop',{reply:first,retractWithinMs:0})).stale);
+  const file=join(f.root,(await readdir(f.root,{recursive:true})).find(n=>n.endsWith('history.json')&&n.includes('topic-')));
+  const draft=join(dirname(file),'reply.recovery.json');
+  await wait(()=>readFile(draft,'utf8').then(text=>text.includes('半句进度'),()=>false));
+  const clone=join(f.root,'crash-copy');await mkdir(clone);
+  for(const name of ['history.json','reply.recovery.json'])await copyFile(join(dirname(file),name),join(clone,name));
+  await stop(id);
+  const rows=await host.readRows(scope);assert.equal(rows.length,2);assert.equal(rows[1].id,id);
+  assert.equal(rows[1].finishReason,'cancelled');assert.equal(rows[1].content,'半句进度');
+  await assert.rejects(access(draft),{code:'ENOENT'});
+  const recovered=(await openHistory(clone)).read().turns;
+  assert.equal(recovered.length,1);assert.equal(recovered[0].partial,'半句进度');assert.equal(recovered[0].runId,id);
+  await assert.rejects(access(join(clone,'reply.recovery.json')),{code:'ENOENT'});
+  assert.doesNotMatch(JSON.stringify(last),/原来的后续/);
+  assert.ok(JSON.parse(await readFile(join(clone,'history.json'),'utf8')).replay.runs.includes(id));
+  phase='ok';
+  for(const prompt of ['继续','冷开追问']){
+    await f.send(prompt);
+    assert.equal(last[1].content,'目标原问题');assert.match(last[2].content,/半句进度.*已中止/s);
+    assert.doesNotMatch(JSON.stringify(last),/原来的后续|private/);await f.reopen();
+  }
+  const current=f.window().host,all=await current.readRows(scope);
+  await current.replaceRows(all,all.filter(r=>r.id!==id),scope);
+  await f.reopen();await f.send('单删答复后');assert.doesNotMatch(JSON.stringify(last),/半句进度|已中止/);
+});
+
+for(const marked of [false,true])test('desktop stop after tool: prose once, only explicit Ink, cold-open and forget; ink='+marked,async t=>{
+  const waiting=Promise.withResolvers();let hops=0;
+  const f=await setup(t,1,{
+    handle(req,res){
+      if(req.url!=='/v1/responses'||++hops!==2)return false;
+      res.writeHead(200);res.flushHeaders();waiting.resolve(res);return true;
+    },
+    answer(n){return n===1?{role:'assistant',content:'工具前的公开进度。',tool_calls:[{id:'ink1',type:'function',function:{name:'vability',arguments:JSON.stringify({action:'get',ref:'desktop-native',...(marked?{ink:'mark_history'}:{})})}}]}:{role:'assistant',content:'收到'};},
+  });
+  const scope={itemId:agent,topicId},topic={ownerType:'agent',ownerId:agent,topicId};
+  const run=f.send('工具停止测试'),res=await waiting.promise;
+  const {host,event}=f.window();
+  const r=await host.route(event,'stop',{topic,reply:host.activity()[0].id,retractWithinMs:0},()=>assert.fail('legacy'));
+  res.end();assert.ok(r.success);const row=(await run).at(-1);assert.equal(row.finishReason,'cancelled');
+  assert.equal(row.assistantSegments[0].content,'工具前的公开进度。');
+  for(const prompt of ['为什么这样做','重开继续']){
+    await f.send(prompt);const wire=JSON.stringify(f.requests.at(-1).raw.input);
+    assert.equal(wire.match(/工具前的公开进度/g)?.length,1);assert.match(wire,/工具停止测试.*已中止/s);
+    assert.equal(wire.includes('四则运算'),marked);assert.doesNotMatch(wire,/function_call|ink1/);
+    assert.doesNotMatch(JSON.stringify(f.lookups.at(-1).body),/工具前的公开进度/);
+    await f.reopen();
+  }
+  const current=f.window().host,all=await current.readRows(scope);
+  await current.replaceRows(all,all.slice(2),scope);
+  await f.reopen();await f.send('删后继续');assert.doesNotMatch(JSON.stringify(f.requests.at(-1).raw.input),/工具停止测试|工具前的公开进度|四则运算|已中止/);
+});
+
 test('failed tool diagnostics survive edits without becoming prose and leave with their answer',async()=>{
   const {planEdit}=await import('../native/edits.mjs');
   const {toRows}=await import('../native/project-view.mjs');
@@ -1045,12 +1136,80 @@ test('diary: three granted FCs survive guide reads, share cursors and disappear 
     {version:1,name:'diary_update',args:update},{version:1,name:'diary_recall',args:recall}]);
   assert.equal(new Set(auth).size,1);assert.equal(auth.length,5);
   assert.ok(!JSON.stringify(wire).includes(auth[0].slice(7)));
-  assert.doesNotMatch(JSON.stringify(rows),/private-diary-body|last-page/);
-  assert.match(JSON.stringify(rows),/diary_create/);
+  // UI cards carry the write/update input so native diary cards render after reopen;
+  // receipts (including paginated tails like last-page) never land in cards or rows.
+  assert.match(JSON.stringify(rows),/private-diary-body/);
+  assert.doesNotMatch(JSON.stringify(rows),/last-page/);
+  const writeCalls = rows.flatMap(r => r.assistantSegments ?? []).flatMap(s => s.tool_calls ?? []).filter(c => ['diary_create','diary_update'].includes(c.function.name));
+  assert.equal(writeCalls.length, 2);
+  assert.equal(JSON.parse(writeCalls[0].function.arguments).Content, entry.Content);
+  assert.equal(JSON.parse(writeCalls[1].function.arguments).replace, update.replace);
+  // Also persist receipt metadata shape when the receipt is a real DailyNote envelope.
   granted=false;
-  await f.reopen();await f.send('第二轮');
+  const beforeReopen=JSON.stringify(await f.window().host.inspectRows({itemId:agent,topicId}));
+  await f.reopen();
+  const coldRows=await f.window().host.inspectRows({itemId:agent,topicId});
+  assert.equal(JSON.stringify(coldRows),beforeReopen,'cold reopen keeps diary display cards identical');
+  await f.send('第二轮');
   assert.deepEqual(f.requests.at(-1).body.tools.map(x=>x.function.name),['vability','fc']);
   assert.doesNotMatch(JSON.stringify(f.requests.at(-1).body.messages),/private-diary-body|private-recall-query|last-page/);
+});
+
+test('diary cards: whitelist args, receipt filename/folder meta, replayProse and model-wire isolation', async () => {
+  const {beginCard,endCard,validCards,cardArguments,replayProse}=await import('../runtime/tool-cards.mjs');
+  const {answer}=await import('../native/project-view.mjs');
+  // Direct diary_create on desktop: store whitelisted display args, strip ink.
+  const run={id:'r1',text:''};
+  beginCard(run,{id:'dc1',name:'diary_create',desktop:true,arguments:{maid:'溟月',folder:'溟月',Date:'2027-01-01',fileName:'后缀',Content:'新年正文\nTag: 测试',Tag:'测试',preserveFileUrls:true,ink:'mark_history'}});
+  endCard(run,'dc1','ok','diary_create success\n'+JSON.stringify({message:'已保存',folder:'溟月',fileName:'2027-01-01-01_20_00-后缀.txt',indexStatus:'queued'}));
+  assert.equal(validCards(run.cards),true);
+  assert.equal(cardArguments(run.cards[0]).Content,'新年正文\nTag: 测试');
+  assert.equal('ink' in JSON.parse(run.cards[0].args),false);
+  assert.deepEqual(run.cards[0].diary,{fileName:'2027-01-01-01_20_00-后缀.txt',folder:'溟月'});
+  assert.doesNotMatch(JSON.stringify(run.cards),/indexStatus|message/);
+
+  // Legacy diary entry with command update maps to diary_update.
+  const run2={id:'r2',text:''};
+  beginCard(run2,{id:'du1',name:'diary',desktop:true,arguments:{command:'update',folder:'日常',target:'旧段落',replace:'新段落'}});
+  endCard(run2,'du1','ok','diary_update success\n{"folder":"日常","fileName":"2027-01-01.txt"}');
+  assert.equal(run2.cards[0].name,'diary_update');
+  assert.equal(validCards(run2.cards),true);
+  assert.deepEqual(JSON.parse(run2.cards[0].args),{folder:'日常',target:'旧段落',replace:'新段落'});
+
+  // Non-desktop or pi calls do not persist diary bodies into cards.
+  const nonDesktop={id:'r3',text:''};
+  beginCard(nonDesktop,{id:'nd1',name:'diary_create',desktop:false,arguments:{maid:'m',Date:'2027-01-01',Content:'secret-body'}});
+  endCard(nonDesktop,'nd1','ok','diary_create success\n{"fileName":"a.txt"}');
+  assert.equal(nonDesktop.cards[0].args,undefined);
+  assert.equal(cardArguments(nonDesktop.cards[0]).Content,undefined);
+  assert.equal(validCards(nonDesktop.cards),true);
+
+  // Failed writes do not attach receipt meta; replayProse strips cards for cross-turn model replay.
+  const failedRun={id:'r4',text:''};
+  beginCard(failedRun,{id:'f1',name:'diary_update',desktop:true,arguments:{target:'x',replace:'y'}});
+  endCard(failedRun,'f1','failed','diary_update error\nTarget content not found');
+  assert.equal(failedRun.cards[0].diary,undefined);
+  assert.equal(validCards(failedRun.cards),true);
+  const replayed=replayProse({status:'completed',user:'写吧',assistant:'写好了',cards:run.cards});
+  assert.equal(replayed.cards,undefined);
+  assert.doesNotMatch(JSON.stringify(replayed),/新年正文/);
+
+  // Malformed or tampered persisted args are rejected by validCards.
+  assert.equal(validCards([{...run.cards[0],args:'{"unknown":1}'}]),false);
+  assert.equal(validCards([{...run.cards[0],args:'{"Content":123}'}]),false);
+  assert.equal(validCards([{...run.cards[0],diary:{fileName:'bad\nname'}}]),false);
+
+  // Real VCPToolBox normalizeToolResultEnvelope emits pretty multi-line JSON from result object.
+  const prettyRun={id:'r5',text:''};
+  beginCard(prettyRun,{id:'p1',name:'diary_create',desktop:true,arguments:{maid:'溟月',folder:'日常',Date:'2027-01-01',Content:'真实多行正文'}});
+  endCard(prettyRun,'p1','ok','diary_create success\n'+JSON.stringify({message:'已保存',folder:'日常',fileName:'2027-01-01-02_05_00-元旦.txt',indexStatus:'queued'},null,2));
+  assert.equal(validCards(prettyRun.cards),true);
+  assert.deepEqual(prettyRun.cards[0].diary,{folder:'日常',fileName:'2027-01-01-02_05_00-元旦.txt'});
+  const {toRows}=await import('../native/project-view.mjs');
+  const viewRow=toRows([{runId:'rundiaryview1',requestId:'reqdiaryview1',user:'写',status:'completed',assistant:'好了',cards:prettyRun.cards}],t=>({id:`${t.runId}-a`,timestamp:1798800000000}),{topicId:'t',ownerId:'a'},true).find(r=>r.role==='assistant');
+  const dCall=viewRow.assistantSegments.flatMap(s=>s.tool_calls??[])[0];
+  assert.equal(dCall.foldDiary.fileName,'2027-01-01-02_05_00-元旦.txt');
+  assert.match(dCall.function.arguments,/真实多行正文/);
 });
 
 test('desktop packs: descriptions live in manuals; preserve user fields and non-desktop schemas',async()=>{

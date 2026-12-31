@@ -22,7 +22,7 @@ node --test --test-reporter=tap \
   tests/composer-draft-store.test.mjs \
   tests/main-chat-draft-owner.test.mjs \
   tests/hosted-fc-rendering.test.mjs \
-  tests/live-fc.test.mjs \
+  tests/live-fc.test.mjs tests/diary-fc-card.test.mjs \
   tests/agent-unread-badge.test.cjs \
   tests/desktop-task-notification.test.mjs \
   tests/model-trajectory-recorder.test.js \

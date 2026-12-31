@@ -152,7 +152,9 @@ test('Fold menu edits only final text, uses the displayed floor and explains mis
   assert.match(warning,/工具可能再次执行/);assert.deepEqual(submitted,['a']);
   shown.push({id:'later',role:'user',content:'后来'});
   await menu.handleRegenerateResponse(shown[0]);
-  assert.match(warning,/成功后将清除后续 1 条/);assert.deepEqual(submitted,['a']);
+  assert.match(warning,/成功响应头后即替换本条回复并清除后续 1 条/);assert.deepEqual(submitted,['a']);
+  shown[0].finishReason='cancelled';warning='';await menu.handleRegenerateResponse(shown[0]);
+  assert.match(warning,/工具可能再次执行.*不恢复旧记录/);assert.deepEqual(submitted,['a']);
   allow=true;await menu.handleRegenerateResponse(shown[0]);assert.deepEqual(submitted,['a','a']);
   assert(!node.classList.contains('regenerate-hidden'));menu.dispose();
 });

@@ -1,3 +1,4 @@
+import { replayProse } from '../runtime/tool-cards.mjs';
 import { lightMemo } from './lightmemo.mjs';
 import { modelConfigs } from './model-catalog.mjs';
 import { isDeepStrictEqual } from 'node:util';
@@ -176,7 +177,7 @@ export function createTopicModel(publish, optionalPacks = []) {
     if (!grant?.online) return { mode: 'offline', execute: respond };
     // Source changes mutate the grant in place. Pin this generation before begin.
     const { run, controller: { signal: revoked } } = grant;
-    return { mode: 'online', revoked, ink:grant.profile.evidence?.ink, replayFailure:grant.profile.desktop===true,
+    return { mode: 'online', revoked, ink:grant.profile.evidence?.ink, desktop:grant.profile.desktop===true,
       execute: input => online(input, grant, run, revoked),
       commitReplay(id) {
         if (!revoked.aborted && grant.controller.signal === revoked) grant.runs.add(id);
@@ -192,7 +193,14 @@ export function createTopicModel(publish, optionalPacks = []) {
     const allowedTurns = [];
     for (const turn of input.history.turns) {
       if (turn.runId === input.runId ? turn.status !== 'pending' : turn.background || !grant.runs.has(turn.runId)) continue;
-      if (turn.status !== 'failed') allowedTurns.push(turn);
+      if (turn.status === 'cancelled') {
+        if (grant.profile.desktop && !turn.userRemoved && turn.user.trim()) {
+          const {assistant,inkOffsets} = replayProse(turn);
+          const text = assistant ?? turn.partial ?? '';
+          allowedTurns.push({runId:turn.runId,user:turn.user,status:'unanswered',inkOffsets,
+            assistant:text + (text ? '\n' : '') + '[上一轮回复已中止，工具可能已执行，请先核对进度。]'});
+        }
+      } else if (turn.status !== 'failed') allowedTurns.push(turn);
       // Sanitize before media loading, River pairs, and model projection. Never synthesize a completed pair.
       else if (grant.profile.desktop && !turn.userRemoved && turn.user.trim()) {
         allowedTurns.push({runId:turn.runId, user:turn.user, status:'unanswered',

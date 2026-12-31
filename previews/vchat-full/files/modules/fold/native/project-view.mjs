@@ -8,10 +8,11 @@ function question(t, identity) {
   return { id, role: 'user', ...delivery?.source, name, timestamp, content: t.user, attachments,
     ...(t.userUpdatedAt ? { updatedAt:t.userUpdatedAt } : {}) };
 }
-function nativeCall({ id, name, key, state, value, outcome, service, args, receipt, pi }) {
+function nativeCall({ id, name, key, state, value, outcome, service, args, receipt, pi, diary }) {
   const input = receipt !== undefined ? args : pi ? '{}' : JSON.stringify(cardArguments({name,key,service,args}));
   return { id, type:'function', function:{ name, arguments:input }, foldStatus:state, ...(pi ? {foldPi:true} : {}),
     ...(receipt !== undefined ? {foldReceipt:null} : {}),
+    ...(diary ? {foldDiary:diary} : {}),
     ...(outcome ? {foldOutcome:outcome} : {}), ...(value === undefined ? {} : {foldValue:value}) };
 }
 function answer(t, topic, desktop) {
@@ -44,7 +45,7 @@ export function inkForDisplay(packets, policy) {
   if (!packets?.length || !policy?.unseal) return row => row;
   const byRun = new Map(packets.map(packet => [packet.runId, packet]));
   return row => {
-    const packet = row?.role === 'assistant' && row.finishReason === 'completed' && byRun.get(row.id);
+    const packet = row?.role === 'assistant' && (row.finishReason === 'completed' || row.finishReason === 'cancelled') && byRun.get(row.id);
     if (!packet) return row;
     const entries = policy.unseal(packet);
     if (!entries.length) return row;
@@ -60,7 +61,8 @@ export function inkForDisplay(packets, policy) {
       })};
     });
     // v1 entries without a call id and tools without a display card: don't guess by name/order.
-    if (remaining.size) segments.unshift({tool_calls:Array.from(remaining,({tool,text},i)=>({
+    if (row.finishReason === 'cancelled' && remaining.size === entries.length) return row;
+    if (row.finishReason === 'completed' && remaining.size) segments.unshift({tool_calls:Array.from(remaining,({tool,text},i)=>({
       id:`ink-${row.id}-${i}`, type:'function', function:{name:tool,arguments:'{}'},
       foldInkOnly:true, foldInk:text, foldStatus:'ok',
     }))});

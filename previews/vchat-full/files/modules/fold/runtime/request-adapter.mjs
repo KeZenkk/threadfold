@@ -161,9 +161,16 @@ export function openRequest({profile,signal,sdkSignal,wire,reason,activity,prefl
         headers:{authorization,'content-type':'application/json',accept:stream?'text/event-stream':'application/json'}});
       clearTimeout(phase);
       const type=stream?/^text\/event-stream(?:\s*;|$)/i:/^application\/json(?:\s*;|$)/i;
+      // A successful HTTP response starts a new desktop reply even if parsing later fails.
+      if (profile.desktop && r.ok) {
+        bound.throwIfAborted();
+        try { await delivered(); }
+        catch (error) { await r.body?.cancel().catch(()=>{}); throw error; }
+        bound.throwIfAborted();
+      }
       if(r.status===200 && r.body && type.test(r.headers.get('content-type')??'') && r.headers.get('x-vcp-tool-loop-handoff')!=='1') {
         bound.throwIfAborted();
-        delivered();
+        if (!profile.desktop) delivered();
         reader=r.body.getReader();
         return;
       }

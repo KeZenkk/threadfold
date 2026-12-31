@@ -42,7 +42,7 @@ export function chatProvider(profile) {
   if (!model) throw new Error('INVALID_PROFILE');
 
   // One transport closure per run: the same profile may serve concurrent topics.
-  function transport(signal, meter, toolRun, projection, activity, pressure) {
+  function transport(signal, meter, toolRun, projection, activity, pressure, arrived) {
     // A transport belongs to one bound Run and authorization signal. A tool
     // batch, correction and explicit request can buy only ONE next POST.
     // Desktop ends on model completion or cancellation, not a fixed hop count.
@@ -115,7 +115,10 @@ export function chatProvider(profile) {
             batch?.dispatched();
           } else meter?.retry();
         },
-        delivered(){batch?.delivered();},
+        delivered(){
+          batch?.delivered();
+          if (reason === 'initial') return arrived?.();
+        },
       });
     }
     function stream(_model, context) {

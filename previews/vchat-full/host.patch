@@ -6056,7 +6056,7 @@ index 0f25f022de1de9e68999c76b4c10d6eb716bbbf8..f893db5063951fd01bc9417bc1d1d7a8
          return {
              success: true,
 diff --git a/modules/messageImage/renderer/index.js b/modules/messageImage/renderer/index.js
-index e7210ef..4ecd75c 100644
+index e7210efa4e794b6c291ff17f261999b7c80b2427..4ecd75cc8de8dea1761233d6e9c625e4be60f887 100644
 --- a/modules/messageImage/renderer/index.js
 +++ b/modules/messageImage/renderer/index.js
 @@ -359,7 +359,7 @@ function registerCommands() {
@@ -6069,7 +6069,7 @@ index e7210ef..4ecd75c 100644
  
  export function install(context = {}) {
 diff --git a/modules/messageRenderer.js b/modules/messageRenderer.js
-index 8ef98e9..5ef19e0 100644
+index 8ef98e99bce00bb3ddd0cf52559e2978541270fa..5ef19e05a86c79c353b1e7d3c780290d9cef5735 100644
 --- a/modules/messageRenderer.js
 +++ b/modules/messageRenderer.js
 @@ -10,12 +10,13 @@ import { stripToolBatches, collectToolBatchRanges } from './renderer/toolBatchRe
@@ -6445,7 +6445,7 @@ index b7e31ef3941fe38b8104020ebd9e6970b097aa36..f76133b974b2af2d9bbdb268d9ca926c
          .catch(error => {
              if (controller.isCurrent()) failExecution(error);
 diff --git a/modules/renderer/chatCoreClient.js b/modules/renderer/chatCoreClient.js
-index 9d1418d..8fc87d9 100644
+index 9d1418d89b7730a69771ee6dcabf0560d243a742..8fc87d9376cc9c83890d47c9a5b52e81f0bfc7be 100644
 --- a/modules/renderer/chatCoreClient.js
 +++ b/modules/renderer/chatCoreClient.js
 @@ -13,6 +13,63 @@ const sameScope = (a, b) => (!a && !b) || (a && b && kindOf(a.itemType) === kind
@@ -7262,10 +7262,143 @@ index 375c7a68e35d44de70c06ee99ae471223ad7ed96..7e6f7ab3075f7294dfe39ecd9b153a5c
          const item = items[i];
          if (applyMessageFloor(item, item.dataset?.messageId, floorMap)) changed += 1;
 diff --git a/modules/renderer/hostedToolCallRendering.js b/modules/renderer/hostedToolCallRendering.js
-index 0e9b359ad90b521e0e36e2045ca679f3bb2623ab..04e5f4f617599893c017ee7598fb7afa807b216c 100644
+index 0e9b359ad90b521e0e36e2045ca679f3bb2623ab..6639e297c46db50a7b97ca8c5a1b4f4a41e03e7b 100644
 --- a/modules/renderer/hostedToolCallRendering.js
 +++ b/modules/renderer/hostedToolCallRendering.js
-@@ -47,6 +47,94 @@ function createHostedDailyNoteCard(document, call, args) {
+@@ -8,45 +8,203 @@ import { escapeHtml } from '../ui-system/text-escape.js';
+ 
+ const textField = (...values) => values.find(value => typeof value === 'string' && value.trim()) ?? '';
+ 
++function renderDiaryBody(document, text) {
++    const marked = document.defaultView?.marked;
++    const markedOptions = { mangle: false, headerIds: false, gfm: true, breaks: true };
++    try {
++        const parser = typeof marked?.Marked === 'function'
++            ? applyMarkdownPolicy(new marked.Marked(markedOptions))
++            : marked;
++        const { text: latexProtectedText, map: latexMap } = protectLatexBlocks(text);
++        const html = parser?.parse?.(latexProtectedText, markedOptions);
++        if (typeof html === 'string') return restoreLatexBlocks(sanitizeToolDataHtml(html, document), latexMap);
++    } catch { /* Fall back to plain text if Markdown cannot be parsed. */ }
++    return escapeHtml(text).replace(/\r\n?|\n/g, '<br>');
++}
++
++// Only calls that actually carry write arguments become diary cards. Old fold
++// history projected `{}` for diary cards; those fall back to a normal tool bubble.
++function diaryWriteSpec(name, args) {
++    if (!args || typeof args !== 'object' || Array.isArray(args)) return null;
++    if (name === 'diary_create') {
++        const content = typeof args.Content === 'string' ? args.Content : typeof args.content === 'string' ? args.content : null;
++        if (!content?.trim()) return null;
++        return { update: false, content, target: null, replace: null };
++    }
++    if (name === 'diary_update') {
++        if (typeof args.target !== 'string' || !args.target.trim() || typeof args.replace !== 'string') return null;
++        return { update: true, content: '', target: args.target, replace: args.replace };
++    }
++    return null;
++}
++
+ function createHostedDailyNoteCard(document, call, args) {
+-    if (call.function.name !== 'vcptools' || textField(args?.tool_name).trim().toLowerCase() !== 'dailynote') return null;
+-    const command = textField(args.command).trim().toLowerCase();
+-    const content = textField(args.Content, args.content);
+-    const target = textField(args.target);
+-    const replace = typeof args.replace === 'string' ? args.replace : null;
+-    const update = command === 'update' || (!command && target && replace !== null);
+-    if (update ? !target || replace === null : !content || (command && command !== 'create')) return null;
++    const rawName = call?.function?.name || '';
++    const foldSpec = diaryWriteSpec(rawName, args);
++    let update, content, target, replace;
++    if (foldSpec) {
++        ({ update, content, target, replace } = foldSpec);
++    } else {
++        if (rawName !== 'vcptools' || textField(args?.tool_name).trim().toLowerCase() !== 'dailynote') return null;
++        const command = textField(args.command).trim().toLowerCase();
++        content = textField(args.Content, args.content);
++        target = textField(args.target);
++        replace = typeof args.replace === 'string' ? args.replace : null;
++        update = command === 'update' || (!command && target && replace !== null);
++        if (update ? !target || replace === null : !content || (command && command !== 'create')) return null;
++    }
++
++    const meta = call.foldDiary && typeof call.foldDiary === 'object' ? call.foldDiary : {};
++    const maid = textField(args.maid, args.maidName);
++    const folder = textField(meta.folder, args.folder);
++    // Prefer the confirmed on-disk filename returned by DailyNote over the raw suffix.
++    const fileName = textField(meta.fileName, args.fileName);
++    const date = textField(args.Date, args.date);
++    const tag = foldSpec ? (typeof args.Tag === 'string' ? args.Tag : typeof args.tag === 'string' ? args.tag : '') : textField(args.Tag, args.tag);
+ 
+     const template = document.createElement('template');
+-    const marked = document.defaultView?.marked;
+-    const markedOptions = { mangle: false, headerIds: false, gfm: true, breaks: true };
+-    let parser;
+     template.innerHTML = renderDailyNoteCard({
+         command: update ? 'update' : 'create',
+-        maid: textField(args.maid, args.maidName),
++        maid,
+         valet: textField(args.valet, args.valetName),
+-        date: textField(args.Date, args.date),
+-        fileName: textField(args.fileName),
+-        folder: textField(args.folder),
+-        content, tag: textField(args.Tag, args.tag), target, replace,
+-    }, text => {
+-        try {
+-            if (!parser) {
+-                parser = typeof marked?.Marked === 'function'
+-                    ? applyMarkdownPolicy(new marked.Marked(markedOptions))
+-                    : marked;
+-            }
+-            const { text: latexProtectedText, map: latexMap } = protectLatexBlocks(text);
+-            const html = parser?.parse?.(latexProtectedText, markedOptions);
+-            if (typeof html === 'string') return restoreLatexBlocks(sanitizeToolDataHtml(html, document), latexMap);
+-        } catch { /* Fall back to plain text if Markdown cannot be parsed. */ }
+-        return escapeHtml(text).replace(/\r\n?|\n/g, '<br>');
+-    });
++        date,
++        fileName,
++        folder,
++        content,
++        tag, target, replace,
++    }, text => renderDiaryBody(document, text));
+     const card = template.content.firstElementChild;
+     card.dataset.vcpToolCallId = call.id;
++
++    if (foldSpec) {
++        card.dataset.foldDiary = update ? 'update' : 'create';
++        const status = ['ok', 'failed', 'cancelled'].includes(call.foldStatus) ? call.foldStatus : '';
++        const header = card.querySelector(update ? '.diary-update-header' : '.diary-header');
++        if (header) {
++            const right = document.createElement('span');
++            right.className = 'diary-header-side';
++            for (const node of [...header.children].slice(1)) right.append(node);
++            if (status) {
++                const badge = document.createElement('span');
++                badge.className = 'diary-fold-status';
++                badge.dataset.foldStatus = status;
++                badge.textContent = ({
++                    ok: update ? '已更新' : '已保存',
++                    failed: update ? '修改失败' : '保存失败',
++                    cancelled: '已取消',
++                })[status];
++                right.append(badge);
++            }
++            header.append(right);
++        }
++        if (update && (fileName || folder)) {
++            const metaBox = card.querySelector('.diary-update-meta');
++            if (metaBox && fileName) {
++                const sep = metaBox.childNodes.length ? document.createElement('span') : null;
++                if (sep) { sep.className = 'diary-meta-separator'; sep.textContent = '·'; }
++                const fileSpan = document.createElement('span');
++                fileSpan.className = 'diary-folder-name diary-update-file';
++                fileSpan.textContent = fileName;
++                if (sep) metaBox.append(sep);
++                metaBox.append(fileSpan);
++            }
++        }
++    }
      return card;
  }
  
@@ -7293,6 +7426,10 @@ index 0e9b359ad90b521e0e36e2045ca679f3bb2623ab..04e5f4f617599893c017ee7598fb7afa
 +    forge_mount_repo: 'V工程 · 挂载只读仓',
 +    forge_trace: 'V工程 · 追踪调用链',
 +    forge_federated_impact: 'V工程 · 跨仓协议影响',
++    diary_create: '日记 · 新建',
++    diary_update: '日记 · 修改',
++    diary_recall: '日记 · 语义回忆',
++    diary: '日记 · 进阶操作',
 +    forge_action: 'V工程 · 工程操作',
 +    vability: '能力手册',
 +    archive_recall: '归档记忆回查',
@@ -7360,7 +7497,7 @@ index 0e9b359ad90b521e0e36e2045ca679f3bb2623ab..04e5f4f617599893c017ee7598fb7afa
  export function createHostedToolCallCard(document, calls) {
      const batch = document.createElement('div');
      batch.className = 'vcp-hosted-tool-call-batch';
-@@ -56,36 +144,76 @@ export function createHostedToolCallCard(document, calls) {
+@@ -56,36 +214,80 @@ export function createHostedToolCallCard(document, calls) {
          details.className = 'vcp-hosted-tool-call vcp-tool-use-bubble';
          details.dataset.vcpBlockType = 'tool-use';
          details.dataset.vcpToolCallId = call.id;
@@ -7400,6 +7537,10 @@ index 0e9b359ad90b521e0e36e2045ca679f3bb2623ab..04e5f4f617599893c017ee7598fb7afa
 +            } else if (call.function.name === 'archive_recall' && typeof args?.action === 'string') {
 +                const aMap = { blocks: '枚举归档块', search: '检索归档原文', read: '精读归档分页', user_messages: '回查用户原话' };
 +                if (Object.hasOwn(aMap, args.action)) label = `归档回查 · ${aMap[args.action]}`;
++            } else if (call.function.name === 'diary' && typeof args?.command === 'string') {
++                const dMap = { create: '新建', update: '修改', list: '列出目录', organize: '整理合并', archive: '归档', associate: '联想', search: '检索', investigate: '多线调查', recall: '语义回忆' };
++                const cmd = args.command.trim();
++                label = Object.hasOwn(dMap, cmd) ? `日记 · ${dMap[cmd]}` : `日记 · ${cmd.slice(0, 24)}`;
 +            }
 +            if (!inspector && args && typeof args === 'object' && !Array.isArray(args) && Object.keys(args).length) {
 +                payloadText = formatArgsText(args);
@@ -7446,6 +7587,52 @@ index 0e9b359ad90b521e0e36e2045ca679f3bb2623ab..04e5f4f617599893c017ee7598fb7afa
          details.append(summary, body, template);
          batch.append(details);
      }
+diff --git a/modules/renderer/liveFcCards.js b/modules/renderer/liveFcCards.js
+index 91ae6dd5bb416e7ff0a60392eee2d3c4e9547707..b12369b49b7cb03b57f1a5481207ee1b41fe0f34 100644
+--- a/modules/renderer/liveFcCards.js
++++ b/modules/renderer/liveFcCards.js
+@@ -103,8 +103,9 @@ function appendRun(node, value, animate) {
+ function paint(doc, card, animate) {
+     const { box, parser } = card, get = parser.get;
+     const name = get('tool_name') || card.name || 'FC';
+-    const diary = name.toLowerCase() === 'dailynote';
+-    const update = get('command').toLowerCase() === 'update';
++    const directDiary = card.name === 'diary_create' || card.name === 'diary_update';
++    const diary = directDiary || name.toLowerCase() === 'dailynote';
++    const update = directDiary ? card.name === 'diary_update' : get('command').toLowerCase() === 'update';
+     const kind = diary ? JSON.stringify([update, get('valet'), get('maid'), get('folder'), get('Date'), get('fileName')]) : `tool:${name}`;
+     const changed = kind !== card.kind;
+     if (changed) {
+@@ -133,22 +134,25 @@ function paint(doc, card, animate) {
+     for (let i = start; i < parser.rows.length; i++) {
+         const row = parser.rows[i];
+         // Diary cards do not display metadata rows; skip them before any DOM lookup.
+-        if (diary && !['Content','content','target','replace','Tag','tag'].includes(row.key)) {
++        // For A→B updates only route matching sides; stray Content never lands in B.
++        if (diary && (!['Content','content','target','replace','Tag','tag'].includes(row.key) || (update && ['Content','content','Tag','tag'].includes(row.key)) || (!update && ['target','replace'].includes(row.key)))) {
+             row.node = null;
+             continue;
+         }
+         if (changed || !row.node) {
+             if (row.sealed) { row.value = row.sealed.join('') + row.value; row.sealed = null; }
+             row.offset = 0;
++            const tagRow = diary && !update && (row.key === 'Tag' || row.key === 'tag');
+             const target = diary ? box.querySelector(update ? (row.key === 'target' ? '.diary-update-before .diary-update-content' : '.diary-update-after .diary-update-content') : '.diary-content') : box.querySelector('.vcp-tool-details');
+             row.node = doc.createElement(diary ? 'div' : 'pre');
+-            row.node.style.cssText = 'white-space:pre-wrap;overflow-wrap:anywhere;margin:0';
+-            if (!diary) row.node.append(row.key + ': ');
++            row.node.style.cssText = tagRow ? 'white-space:pre-wrap;overflow-wrap:anywhere;margin-top:8px;opacity:.82;font-size:.9em' : 'white-space:pre-wrap;overflow-wrap:anywhere;margin:0';
++            if (tagRow) row.node.append('Tag:');
++            else if (!diary) row.node.append(row.key + ': ');
+             target.append(row.node);
+         }
+         if (row.offset === row.value.length) continue;
+         const chunk = row.value.slice(row.offset);
+-        if (diary && !update) {
++        if (diary && !update && !(row.key === 'Tag' || row.key === 'tag')) {
+             row.tail ??= doc.createElement('span');
+             const added = chunk.slice(row.painted || 0);
+             if (!changed && row.tail.parentNode === row.node && chunk.length <= 512 && !/[\n*`#]/.test(added) && !chunk.startsWith('#')) {
 diff --git a/modules/renderer/mainChatDraftOwner.js b/modules/renderer/mainChatDraftOwner.js
 index 02c48d7fe405845910f3a5aad438840bd70001c7..bbff1d47e3c9337fca793d67a7e4a73bd54ab092 100644
 --- a/modules/renderer/mainChatDraftOwner.js
@@ -7504,7 +7691,7 @@ index a68cd6127d01d634538834663d33f7a9ac27d143..638fead0d3962f3c184ef2f96dc13fab
          }
          if (stopping?.id === target.id) stopping.id = turn.id;
 diff --git a/modules/renderer/messageContextMenu.js b/modules/renderer/messageContextMenu.js
-index f5f9dca..b4f5e20 100644
+index f5f9dcaacfcfe5544691adc1029f4277e65f8d8d..cd8c2d6547eae02c92471f43199c94bdc554ccc1 100644
 --- a/modules/renderer/messageContextMenu.js
 +++ b/modules/renderer/messageContextMenu.js
 @@ -53,6 +53,15 @@ function closeContextMenuOnClickOutside(event) {
@@ -7757,11 +7944,11 @@ index f5f9dca..b4f5e20 100644
          const tailState = evaluateRegenerateTailState(history, target.id);
 -        if (mainRefs.globalSettingsRef.get()?.enableRegenerateConfirmation !== false && !tailState.isLatestSubstantive) {
 -            // 后面还有对话：确认之后再收起。
-+        const failed = target.finishReason === 'failed';
++        const incomplete = target.finishReason === 'failed' || target.finishReason === 'cancelled';
 +        const hasTail = !tailState.isLatestSubstantive;
-+        if (failed || (hasTail && mainRefs.globalSettingsRef.get()?.enableRegenerateConfirmation !== false)) {
-+            const warning = failed ? '将用当前模型从原提问重新开始，已执行的工具可能再次执行。请先核对工具结果。' : '';
-+            const tail = hasTail ? `新回复成功后将清除后续 ${tailState.subsequentCount} 条对话记录；失败则保留原记录。` : '';
++        if (incomplete || (hasTail && mainRefs.globalSettingsRef.get()?.enableRegenerateConfirmation !== false)) {
++            const warning = incomplete ? '将从原提问重新开始，已执行的工具可能再次执行。' : '';
++            const tail = `收到成功响应头后即替换本条回复${hasTail ? `并清除后续 ${tailState.subsequentCount} 条对话记录` : ''}，无需等到正文生成。此后停止将保留新回复的已收内容，不恢复旧记录。`;
              const confirmed = await uiHelper.showConfirmDialog(
 -                `该消息后还有 ${tailState.subsequentCount} 条对话记录，重新回复将一并清除后续内容并重新生成。是否继续？`,
 +                warning + tail + '是否重新回复？',
@@ -8743,7 +8930,7 @@ index c43310da181c9a708e5707db1f71a9463386e96a..50df718d9fc471854c59278a47f7bac4
              if (!island) break;
              consumed = island.end;
 diff --git a/modules/renderer/toolPresentation.js b/modules/renderer/toolPresentation.js
-index 18742219f7ee901466374ef230af0b0e98de76b5..e1f484f19984b7aa379298d1eab1a11e3fd8acfb 100644
+index 18742219f7ee901466374ef230af0b0e98de76b5..0c18a016d51287ba577c91d67e9919b1f1545f3a 100644
 --- a/modules/renderer/toolPresentation.js
 +++ b/modules/renderer/toolPresentation.js
 @@ -6,20 +6,95 @@
@@ -9005,7 +9192,36 @@ index 18742219f7ee901466374ef230af0b0e98de76b5..e1f484f19984b7aa379298d1eab1a11e
          const body = doc.createElement('div');
          body.className = 'vcp-tool-process-body';
          body.id = `${prefix}-${++controlSequence}`;
-@@ -589,8 +704,8 @@ export function createToolPresentation({ root, getProfile, getLocalConfig }) {
+@@ -527,7 +642,27 @@ export function createToolPresentation({ root, getProfile, getLocalConfig }) {
+         blocks.forEach(block=>decorate(block, content, p, occurrences));
+         if (p.style === 'inline' || p.style === 'process') presentCalls(blocks, content, p.style);
+         if (p.style === 'inline') { new Set(blocks.map(n=>n.parentElement)).forEach(parent=>groupFamilies(parent, content, p)); finishApply(content); return; }
+-        if (p.style === 'process') { foldTurn(content, blocks, p); finishApply(content); return; }
++        if (p.style === 'process') {
++            // Diary cards are visible prose, never folded inside a tool-process group.
++            let segment = [];
++            const flushDiaryBoundary = () => { foldTurn(content, segment, p); segment = []; };
++            const boundary = '[data-fold-diary], .maid-diary-bubble, .maid-diary-update-bubble';
++            for (const block of blocks) {
++                if (block.matches(boundary)) { flushDiaryBoundary(); continue; }
++                const prev = segment.at(-1);
++                if (prev) {
++                    let between = prev.nextSibling;
++                    while (between && between !== block) {
++                        if (between.nodeType === 1 && between.matches(boundary)) { flushDiaryBoundary(); break; }
++                        between = between.nextSibling;
++                    }
++                }
++                segment.push(block);
++            }
++            flushDiaryBoundary();
++            finishApply(content);
++            return;
++        }
+         if (p.style !== 'grouped') { finishApply(content); return; }
+         for (const parent of new Set(blocks.map(n=>n.parentElement))) {
+             let members = [];
+@@ -589,8 +724,8 @@ export function createToolPresentation({ root, getProfile, getLocalConfig }) {
          const failed = calls.filter(m=>callStatus(m) === 'failed').length;
          makeGroup(first.parentElement, members, content, p, {
              variant: 'turn', keyPrefix: 'turn:', title: `已处理 · ${calls.length} 次工具调用`, stats: failed ? `${failed} 个失败` : '',
@@ -9967,7 +10183,7 @@ index 5956513d522d7b3b563b9efd66db73702587d2c1..ca75f36288981e418cefb345bd8a79ea
          if (typeof transform !== 'function') {
              throw new TypeError('History mutation requires a transform');
 diff --git a/modules/services/textViewerSession.js b/modules/services/textViewerSession.js
-index 819d881..8b60b6c 100644
+index 819d88122e5352e5b1c8d37e9dce51bfec383118..8b60b6cbe71ca08b600ea1e2f4b77c8c9d0c4c6b 100644
 --- a/modules/services/textViewerSession.js
 +++ b/modules/services/textViewerSession.js
 @@ -327,6 +327,11 @@ async function readHistorySafely({ queue, scope, userDataDir }) {
@@ -10939,7 +11155,7 @@ index eaa56320811ecbb9a1f32fbe0fc441d7372a8056..745d6eca4346d823c43eb9b90ddfdfe8
  });
  
 diff --git a/modules/ui-system/side-pane/modelTrajectorySideProvider.js b/modules/ui-system/side-pane/modelTrajectorySideProvider.js
-index d553e5e..f847b0a 100644
+index d553e5ea4b42d857777e73059e11d7ae0cbba42e..f847b0a48ff6520ea6d9e2a8138bbb24a11e4533 100644
 --- a/modules/ui-system/side-pane/modelTrajectorySideProvider.js
 +++ b/modules/ui-system/side-pane/modelTrajectorySideProvider.js
 @@ -1125,6 +1125,15 @@ export function createModelTrajectorySideProvider({
@@ -13661,7 +13877,7 @@ index b612605f9a1f9bda4e192354919c1fc26f4232c2..c5111a3d5544155c88cb9a94871a29bd
 +    --side-pane-segment-count: 2 !important;
 +}
 diff --git a/styles/messageRenderer.css b/styles/messageRenderer.css
-index 3b7b93f2e61da683a22db5ac1ddc4f2bcea31a27..a94134bec8158e1171ed1a3e43de4252ecfcecc0 100755
+index 3b7b93f2e61da683a22db5ac1ddc4f2bcea31a27..513902ee525a0c151ec6e5af6c0668f7470fcd3f 100755
 --- a/styles/messageRenderer.css
 +++ b/styles/messageRenderer.css
 @@ -201,12 +201,67 @@
@@ -13761,6 +13977,96 @@ index 3b7b93f2e61da683a22db5ac1ddc4f2bcea31a27..a94134bec8158e1171ed1a3e43de4252
  .message-item .md-content.contains-vcp-tool-result {
      width: var(--chat-bubble-max-width, 82%);
      max-width: var(--chat-bubble-max-width, 82%);
+@@ -3585,3 +3661,89 @@ body[data-vcp-theme="light"] .vcp-flowlock-bubble.state-prompt .vcp-flowlock-ico
+ .message-item.regenerate-hidden {
+     display: none !important;
+ }
++
++/* --- Threadfold Native Diary FC Cards (scoped to [data-fold-diary]) --- */
++
++[data-fold-diary] {
++    box-sizing: border-box;
++    max-width: 100%;
++}
++
++[data-fold-diary] .diary-header-side {
++    display: inline-flex;
++    align-items: center;
++    justify-content: flex-end;
++    flex-wrap: wrap;
++    gap: 10px;
++    min-width: 0;
++}
++
++[data-fold-diary] .diary-fold-status {
++    display: inline-flex;
++    align-items: center;
++    flex: none;
++    padding: 2px 9px;
++    border: 1px solid transparent;
++    border-radius: 999px;
++    font-family: inherit;
++    font-size: 11.5px;
++    font-style: normal;
++    font-weight: 600;
++    line-height: 1.4;
++    letter-spacing: 0.02em;
++}
++
++[data-fold-diary] .diary-fold-status[data-fold-status="ok"] {
++    color: #2e7d32;
++    background: rgb(102 187 106 / 14%);
++    border-color: rgb(102 187 106 / 35%);
++}
++
++[data-fold-diary] .diary-fold-status[data-fold-status="failed"] {
++    color: #c62828;
++    background: rgb(239 83 80 / 13%);
++    border-color: rgb(239 83 80 / 36%);
++}
++
++[data-fold-diary] .diary-fold-status[data-fold-status="cancelled"] {
++    color: #6b6b6b;
++    background: rgb(158 158 158 / 14%);
++    border-color: rgb(158 158 158 / 32%);
++}
++
++[data-fold-diary] .diary-update-file {
++    font-size: 0.86em;
++    font-style: normal;
++}
++
++body[data-vcp-theme="dark"] [data-fold-diary] .diary-fold-status[data-fold-status="ok"] {
++    color: #a5d6a7;
++    background: rgb(102 187 106 / 16%);
++    border-color: rgb(129 199 132 / 38%);
++}
++
++body[data-vcp-theme="dark"] [data-fold-diary] .diary-fold-status[data-fold-status="failed"] {
++    color: #ef9a9a;
++    background: rgb(239 83 80 / 16%);
++    border-color: rgb(239 83 80 / 38%);
++}
++
++body[data-vcp-theme="dark"] [data-fold-diary] .diary-fold-status[data-fold-status="cancelled"] {
++    color: #bdbdbd;
++    background: rgb(158 158 158 / 16%);
++    border-color: rgb(158 158 158 / 34%);
++}
++
++@media (width <= 480px) {
++    [data-fold-diary] .diary-header,
++    [data-fold-diary] .diary-update-header {
++        flex-wrap: wrap;
++        gap: 6px 10px;
++    }
++
++    [data-fold-diary] .diary-header-side {
++        justify-content: flex-start;
++        width: 100%;
++        gap: 6px 8px;
++    }
++}
 diff --git a/styles/themes.css b/styles/themes.css
 index c49004e55b0e228e9e0d94ae4e119f82ccfebc48..3b4fc059d395395f3125844201d9a8c0fbccd1bf 100644
 --- a/styles/themes.css

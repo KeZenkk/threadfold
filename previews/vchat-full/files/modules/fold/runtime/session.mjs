@@ -204,7 +204,7 @@ export function createSession(history, notify = () => {}, executor = respond, de
       if (run.stopMode === 'retract') event.retracted = run.requestId;
     }
     if (run.replacing && type === 'started') event.replacing = true;
-    if (run.replacing && type === 'settled' && run.status !== 'completed') event.restored = true;
+    if (run.replacing && !run.arrived && type === 'settled' && run.status !== 'completed') event.restored = true;
     try { notify(event); } catch { /* A disposed window is not a failed run. */ }
   }
   function buildLive() {
@@ -252,7 +252,8 @@ export function createSession(history, notify = () => {}, executor = respond, de
   }
   async function commit(run) {
     run.phase = 'saving';
-    const failedQuestion = run.status === 'failed' && !run.replacing && run.replayFailure;
+    const replayIncomplete = run.desktop && !run.images && (!run.replacing || run.arrived) &&
+      (run.status === 'failed' || run.stopMode === 'stop');
     run.compact=undefined;
     if(run.pressure){
       lastPressure={...run.pressure,active:false,canRequest:false,
@@ -260,7 +261,7 @@ export function createSession(history, notify = () => {}, executor = respond, de
     }
     try {
       await history.finish(run.runId, run.revision, run.status, run.text, run.stopMode, run.cards,run.archivePacket,
-        run.status === 'completed' ? run.ink?.packet?.() : undefined, failures.get(run.runId), failedQuestion);
+        run.status === 'completed' ? run.ink?.packet?.() : run.stoppedInk, failures.get(run.runId), replayIncomplete);
       run.archivePacket=undefined;
 
     } catch (error) {
@@ -271,7 +272,7 @@ export function createSession(history, notify = () => {}, executor = respond, de
       return false;
     }
     active = undefined;
-    if (run.status === 'completed') {
+    if (run.status === 'completed' || run.arrived) {
       if (run.replacing && executor.retainReplay) {
         // Regeneration leaves an unchanged prefix. Drop only superseded IDs,
         // including transient UI state, never errors on earlier retained turns.
@@ -281,9 +282,8 @@ export function createSession(history, notify = () => {}, executor = respond, de
           for (const id of cache.keys()) if (!ids.has(id)) cache.delete(id);
         }
       }
-      run.commitReplay?.(run.runId);
     } else if (run.replacing) failures.delete(run.runId);
-    else if (failedQuestion) run.commitReplay?.(run.runId);
+    if (run.status === 'completed' || replayIncomplete) run.commitReplay?.(run.runId);
     if (executor.canCompactTurns) lastPressure = buildIdlePressure(lastPressure);
     if (run.reasoning && run.text && run.status !== 'cancelled' && (!run.replacing || run.status === 'completed')) {
       traces.set(run.runId, run.reasoning);
@@ -322,6 +322,31 @@ export function createSession(history, notify = () => {}, executor = respond, de
         ? next.slice(0, traceLimit).toWellFormed() + '\n…（思考内容过长，已截断）' : next;
       publish(run, 'text');
     }
+    let arrival, flush, dirty = false, saving = false;
+    function scheduleDraft() {
+      if (!run.desktop || !history.saveDraft || !running(run.runId)) return;
+      dirty = true;
+      if (flush || saving) return;
+      flush = setTimeout(async () => {
+        flush = undefined;
+        if (!running(run.runId)) return;
+        saving = true;
+        dirty = false;
+        try {
+          // A card consumes its preamble once. Never serialize the live run.
+          const copy = {text:run.text, cards:run.cards?.slice(), openCard:run.openCard};
+          if (copy.openCard) endCard(copy,copy.openCard.id,'cancelled');
+          await history.saveDraft(run.runId,run.revision,copy.text.toWellFormed(),copy.cards,run.ink?.packet?.());
+        } catch {
+          dirty = true;
+          console.warn('[Fold] reply recovery write pending');
+        } finally {
+          saving = false;
+          if (dirty) scheduleDraft();
+        }
+      },1000);
+      flush.unref?.();
+    }
     function delta(chunk, mode) {
       if (!running(run.runId)) return;
       if (typeof chunk !== 'string') return run.controller.abort('invalid');
@@ -336,6 +361,7 @@ export function createSession(history, notify = () => {}, executor = respond, de
         if (run.text === chunk) return;
         run.text = chunk;
       } else run.text += chunk;
+      scheduleDraft();
       publish(run, 'text');
     }
     try {
@@ -353,9 +379,13 @@ export function createSession(history, notify = () => {}, executor = respond, de
         input.archive=history.archive;
         input.stageArchive=packet=>{if(!signal.aborted && active===run)run.archivePacket=packet;};
       }
-      input.beginTool = call => { if (running(run.runId)) beginCard(run, call); };
+      if (run.desktop && run.replacing) input.arrived = () => {
+        if (!running(run.runId)) throw Error('ABORTED');
+        return arrival ??= history.arrived(run.runId,run.revision).then(()=>{ run.arrived = true; });
+      };
+      input.beginTool = call => { if (running(run.runId)) { beginCard(run,call); scheduleDraft(); } };
       input.endTool = (id, state, receipt) => {
-        if (running(run.runId) && endCard(run,id,state,receipt)) publish(run,'receipt');
+        if (running(run.runId) && endCard(run,id,state,receipt)) { scheduleDraft(); publish(run,'receipt'); }
       };
       if (run.inbox) input.inbox = run.inbox;
       if (ink) input.ink = run.ink = ink.begin(run.runId, signal, history.inkPackets?.());
@@ -373,8 +403,13 @@ export function createSession(history, notify = () => {}, executor = respond, de
           failures.set(run.runId, code);
         }
       }
+      if (run.desktop && closing && !revoked?.aborted && run.status === 'cancelled') run.stopMode ??= 'stop';
       if ((run.status === 'cancelled' && run.stopMode !== 'stop') || !isReplyText(run.text)) run.text = '';
+      else run.text = run.text.toWellFormed();
     } finally {
+      clearTimeout(flush);
+      // Abort can win Promise.race while a successful header is being published.
+      if (arrival) await arrival.catch(()=>{});
       if (run.openCard) endCard(run, run.openCard.id, signal.aborted ? 'cancelled' : 'failed');
       if (run.status === 'cancelled' && run.stopMode !== 'stop') delete run.cards;
       run.inbox?.close();
@@ -410,9 +445,9 @@ export function createSession(history, notify = () => {}, executor = respond, de
       revision: revision + 1, phase: 'starting', seq: 0, text: '', admittedAt:performance.now() };
     run.modelText=input.modelText;
     run.replacing = !!target;
+    run.desktop = binding.desktop === true && run.modelText === undefined;
     if (run.modelText === undefined && !images) {
       run.commitReplay = binding.commitReplay;
-      run.replayFailure = binding.replayFailure === true;
     }
     lastPressure=undefined;
     active = run;
@@ -455,6 +490,7 @@ export function createSession(history, notify = () => {}, executor = respond, de
     if (!run || run.runId !== runId || !running(runId)) return { success:true, stale:true };
     const retract = run.modelText===undefined && !run.replacing && within > 0 && performance.now()-run.admittedAt <= within;
     run.stopMode = retract ? 'retract' : 'stop';
+    if (!retract && run.desktop && !run.images) run.stoppedInk = run.ink?.packet?.();
     run.controller.abort('stop');
     if (!await run.done) return { success:false, code:'UNSAVED', error:'UNSAVED' };
     return { success:true, stale:false, retracted:retract };
@@ -471,6 +507,7 @@ export function createSession(history, notify = () => {}, executor = respond, de
   async function close() {
     closing = true;
     abortIdleCompact();
+    if (active?.desktop && !active.images && running(active.runId)) active.stoppedInk = active.ink?.packet?.();
     ink?.clear();
     ink = undefined;
     if (idleCompact?.done) await idleCompact.done;

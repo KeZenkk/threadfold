@@ -280,7 +280,7 @@ export async function openPilotPort(root, loopbackPort, { historyFactory = openH
         const s = session.snapshot();
         const old = s.turns.find(t => t.runId === body.removeFrom);
         if (old?.userRemoved) return reject('QUESTION_REMOVED');
-        if (!canRegenerate(old) || (old.status === 'failed' && (!desktop || !selection))) return reject('CONFLICT');
+        if (!canRegenerate(old) || (old.status !== 'completed' && (!desktop || !selection))) return reject('CONFLICT');
         if (!await prepare(true) || revoked || closing) return reject('FORBIDDEN');
         // Explicitly resubmit just the chosen text. Never backfill prior grants or reauthorize files.
         if (!model.permitsReplay(body.removeFrom) && (old.status !== 'failed' || old.files)) return reject('FORBIDDEN');

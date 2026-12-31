@@ -7,6 +7,67 @@ export const serviceProject=s=>typeof s==='string' && /^[a-zA-Z0-9_-]{1,40}$/.te
 import {profileTools,profileEntry,profileName} from '../native/forge-contract.mjs';
 import {diaryNames,diaryEntry,retiredDiary} from '../native/diary.mjs';
 const isDiary = name=>Object.hasOwn(diaryNames,name) || retiredDiary.includes(name);
+const DIARY_WRITE_FIELDS = Object.freeze({
+  diary_create: new Set(['maid','folder','Date','fileName','Content','Tag','preserveFileUrls']),
+  diary_update: new Set(['maid','folder','fileName','target','replace']),
+});
+const isDiaryWrite = name => Object.hasOwn(DIARY_WRITE_FIELDS, name);
+const DIARY_ARGS_MAX = 65536;
+function cleanDiaryArgs(name, value) {
+  if (!isDiaryWrite(name) || !value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const allowed = DIARY_WRITE_FIELDS[name], out = {};
+  for (const [k, v] of Object.entries(value)) {
+    if (k === 'ink') continue;
+    if (!allowed.has(k)) continue;
+    if (k === 'preserveFileUrls' && typeof v === 'boolean') out[k] = v;
+    else if (k !== 'preserveFileUrls' && typeof v === 'string') out[k] = v;
+    else return undefined;
+  }
+  const json = JSON.stringify(out);
+  return json.isWellFormed() && json.length <= DIARY_ARGS_MAX ? json : undefined;
+}
+function validDiaryArgs(name, raw) {
+  if (!isDiaryWrite(name) || typeof raw !== 'string' || !raw.isWellFormed() || raw.length > DIARY_ARGS_MAX) return false;
+  try {
+    const obj = JSON.parse(raw);
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return false;
+    return cleanDiaryArgs(name, obj) === raw;
+  } catch { return false; }
+}
+const cleanMetaText = v => {
+  if (typeof v !== 'string') return undefined;
+  const s = v.trim();
+  return s && s.length <= 260 && s.isWellFormed() && !/[^\P{Cc}]/u.test(s) && ![...s].some(ch => { const n = ch.codePointAt(0); return n < 32 || (n >= 127 && n <= 159); }) ? s : undefined;
+};
+// Receipt text itself is never stored. Extract only confirmed folder/fileName
+// fields; any unparsable or legacy text simply yields undefined.
+function diaryReceiptMeta(receipt) {
+  if (typeof receipt !== 'string' || !/^[a-z_]+ success\r?\n/.test(receipt)) return undefined;
+  const body = receipt.replace(/^[a-z_]+ success\r?\n/, '');
+  const meta = {};
+  try {
+    const obj = JSON.parse(body);
+    if (obj && typeof obj === 'object' && !Array.isArray(obj)) {
+      const fileName = cleanMetaText(obj.fileName), folder = cleanMetaText(obj.folder);
+      if (fileName) meta.fileName = fileName;
+      if (folder) meta.folder = folder;
+    }
+  } catch { /* Non-JSON receipt: fall back to quoted filename scan. */ }
+  if (!meta.fileName) {
+    const m = body.slice(0, 2000).match(/([A-Za-z0-9_\u3000-\u9fff.()-]{1,200}\.(?:txt|md))(?=["'\s，,。)]|$)/i);
+    const fileName = m ? cleanMetaText(m[1]) : undefined;
+    if (fileName) meta.fileName = fileName;
+  }
+  return meta.fileName || meta.folder ? meta : undefined;
+}
+function validDiaryMeta(value) {
+  if (value === undefined) return true;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const keys = Object.keys(value);
+  if (keys.some(k => k !== 'fileName' && k !== 'folder') || !keys.length) return false;
+  return (!('fileName' in value) || cleanMetaText(value.fileName) === value.fileName) &&
+    (!('folder' in value) || cleanMetaText(value.folder) === value.folder);
+}
 const keys = new Map([
   ...Object.keys(diaryNames).map(name=>[name,new Set(['diary'])]),
   ...Object.keys(profileTools).map(name=>[name,new Set(['project'])]),
@@ -105,7 +166,7 @@ export function cardArguments({name,key,service,args,receipt}) {
     if (receipt!==undefined ? validForgeDetail({args,receipt}) : validDisplayArgs(args)) return JSON.parse(args);
     return {};
   }
-  if (isDiary(name)) return {};
+  if (isDiary(name)) return isDiaryWrite(name) && validDiaryArgs(name, args) ? JSON.parse(args) : {};
   if (name==='archive_recall') return {action:key};
   if (name==='vability') {
     const [action,ref]=key.split(':');
@@ -132,15 +193,16 @@ const labelFor = text => progressText(text) ? text : placeholder;
 export function replayProse(turn) {
   if (!turn.cards?.length) return turn;
   const {cards,...prose}=turn;
-  if (turn.status !== 'completed') return prose;
+  if (turn.status !== 'completed' && turn.status !== 'cancelled') return prose;
   // Transient offsets into public prose, never card arguments or tool output.
   const offsets = new Map();
   let prefix = '';
   for (const card of cards) {
-    if (card.progress && card.progress !== placeholder) prefix += card.progress;
+    const progress = cardProgress(card);
+    if (progress && progress !== placeholder) prefix += progress;
     if (card.state === 'ok' && card.id) offsets.set(card.id, offsets.has(card.id) ? null : prefix.length);
   }
-  prose.assistant = prefix + turn.assistant;
+  prose.assistant = prefix + (turn.status === 'cancelled' ? turn.partial ?? '' : turn.assistant);
   prose.inkOffsets = offsets;
   return prose;
 }
@@ -182,13 +244,16 @@ export function validCards(cards) {
     const hasProgress = !!c && !scoped && Object.hasOwn(c, 'progress');
     const hasArgs = !!c && !scoped && Object.hasOwn(c, 'args');
     const allowsProgress = c && (isProfileCard(c.name) || isDiary(c.name) || c.name === 'archive_recall' || c.name === 'vability');
-    const allowsArgs = c && isProfileCard(c.name);
+    const diaryWrite = c && isDiaryWrite(c.name);
+    const allowsArgs = c && (isProfileCard(c.name) || diaryWrite);
+    const hasDiaryMeta = c && Object.hasOwn(c, 'diary');
     const detailed = !!c && Object.hasOwn(c,'receipt');
     const reviewed=c?.name==='demo_write' && c.state==='ok';
     if (!c || (reviewed ? !outcomes.has(c.outcome) : Object.hasOwn(c,'outcome')) ||
         (hasProgress && (!allowsProgress || !progressText(c.progress))) ||
-        (detailed ? !hasArgs || !allowsArgs || !validForgeDetail(c) : hasArgs && (!allowsArgs || !validDisplayArgs(c.args))) ||
-        Object.keys(c).length !== (hasValue || reviewed ? 5 : 4)+Number(scoped)+Number(hasProgress)+Number(hasArgs)+Number(detailed) || (scoped?!validService(c):!historyKeys.get(c.name)?.has(c.key)) ||
+        (hasDiaryMeta && (!diaryWrite || c.state !== 'ok' || !validDiaryMeta(c.diary))) ||
+        (detailed ? !hasArgs || !allowsArgs || !validForgeDetail(c) : hasArgs && (!allowsArgs || (diaryWrite ? !validDiaryArgs(c.name, c.args) : !validDisplayArgs(c.args)))) ||
+        Object.keys(c).length !== (hasValue || reviewed ? 5 : 4)+Number(scoped)+Number(hasProgress)+Number(hasArgs)+Number(detailed)+Number(hasDiaryMeta) || (scoped?!validService(c):!historyKeys.get(c.name)?.has(c.key)) ||
         (hasValue && !['fold_sample','projectforge'].includes(c.name)) ||
         (hasValue && (c.state !== 'ok' || !Number.isInteger(c.value) || c.value < 0 || c.value > 99)) ||
         typeof c.id !== 'string' || !code.test(c.id) || ids.has(c.id) || !states.has(c.state)) return false;
@@ -236,6 +301,9 @@ export function beginCard(run, call) {
   } else if (Object.hasOwn(profileTools, name)) {
     const summary = summarizeForgeArgs(name, a);
     if (summary) card.args = summary;
+  } else if (isDiaryWrite(name) && call.desktop === true && call.pi !== true) {
+    const clean = cleanDiaryArgs(name, a);
+    if (clean !== undefined) card.args = clean;
   }
   if(call.serviceLimit) {
     card.service={};
@@ -273,6 +341,9 @@ export function endCard(run, id, state, receipt) {
   } else if (state==='ok' && isDesktopTool(card.name)) {
     card.value=summarizeDesktopToolReceipt(card.name, receipt);
     if(!validDesktopToolCard({...card,state})) throw Error('INVALID_TOOL_RUN');
+  } else if (state==='ok' && isDiaryWrite(card.name)) {
+    const meta = diaryReceiptMeta(receipt);
+    if (meta) card.diary = meta;
   }
   // The null receipt slot distinguishes full Forge input from legacy summaries.
   // Result text belongs exclusively to sealed Ink packets.

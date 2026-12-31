@@ -187,7 +187,11 @@ test('UI shows only sealed Ink for this run and call, not requested, failed, leg
   assert.doesNotMatch(JSON.stringify(toRows(turns,identity)),/exact|foldInk|old ordinary/);
   assert.deepEqual(rows.map(inkForDisplay([],policy)),rows);
   assert.deepEqual(rows.map(inkForDisplay(packets,desktopInk(store,'other',[]))),rows);
-  for(const patch of [{id:randomUUID()},{finishReason:'cancelled'},{finishReason:'failed'}]){
+  const stopped={...rows[1],finishReason:'cancelled'};
+  assert.deepEqual(display(stopped).assistantSegments,shown[1].assistantSegments);
+  const wrong=policy.seal(runId,[{tool:'forge_query',callId:'fail',text:'not a success'}]);
+  assert.equal(inkForDisplay([wrong],policy)(stopped),stopped);
+  for(const patch of [{id:randomUUID()},{finishReason:'failed'}]){
     const row={...rows[1],...patch};assert.equal(display(row),row);
   }
   const old=policy.seal(runId,[{tool:'calculator',text:'1357'}]);

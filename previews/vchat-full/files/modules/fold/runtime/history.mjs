@@ -49,11 +49,12 @@ function validUserTurn(t) {
 }
 
 // Text replay follows the surviving messages; receipts and summaries need an intact pair.
+const stoppedReply = t => t.status === 'cancelled' && !!(t.partial || t.cards?.length);
 const replayableText = t => !t.background && !t.images && (
-  t.status === 'failed' ? !t.userRemoved : !t.partial && (t.status === 'completed' || t.status === 'unanswered'));
+  t.status === 'failed' || stoppedReply(t) ? !t.userRemoved : !t.partial && (t.status === 'completed' || t.status === 'unanswered'));
 const canReplay = t => replayableText(t) && !t.userRemoved && t.status === 'completed';
 export function canRegenerate(t) {
-  return !!t && !t.background && !t.userRemoved && !t.images && (t.status === 'completed' || t.status === 'failed');
+  return !!t && !t.background && !t.userRemoved && !t.images && (t.status === 'completed' || t.status === 'failed' || stoppedReply(t));
 }
 // Never project the previous answer, its tool calls or diagnostics into a replacement.
 function replacementBase(turn) {
@@ -81,7 +82,7 @@ function eligibleInk(doc, allowed) {
 // cleared by endpoint/credential changes). Edit, delete, regenerate and revoke
 // still drop them by runId.
 function survivingInkIds(turns, replacement) {
-  return new Set(turns.filter(t => canReplay(t) && t.runId !== replacement?.target).map(t => t.runId));
+  return new Set(turns.filter(t => (canReplay(t) || (stoppedReply(t) && replayableText(t))) && t.runId !== replacement?.target).map(t => t.runId));
 }
 function validCheckpointShape(cp) {
   if (!cp || typeof cp !== 'object' || Array.isArray(cp)) return false;
@@ -245,6 +246,7 @@ export async function openHistory(dir, io = fs, {compact=false, assistantName, d
   };
   // No restored permissions unless the trusted host explicitly opens this binding.
   let bound = false;
+  let recoveringRun;
   const originals=daily && io===fs ? archiveStore(dir) : null;
   if(originals)await originals.prune(doc.replay?.runs??[]);
   const archive=originals && {
@@ -261,7 +263,7 @@ export async function openHistory(dir, io = fs, {compact=false, assistantName, d
     if (!prior || prior.revoked) return prior;
     const keep = new Set(prior.runs), waiting = new Set(prior.queue);
     const before = !bound && turns !== doc.turns ? new Map(doc.turns.map(t=>[t.runId,t])) : null;
-    if (bound && addedRun) keep.add(addedRun);
+    if (addedRun && (bound || addedRun === recoveringRun)) keep.add(addedRun);
     if (bound && addedQueue) waiting.add(addedQueue);
     const runs = turns.filter(t=>{
       if (!keep.has(t.runId) || !replayableText(t)) return false;
@@ -272,14 +274,16 @@ export async function openHistory(dir, io = fs, {compact=false, assistantName, d
   }
   async function commit(turns, replacement, box = doc.mailbox, revision = doc.revision + 1, change = {}) {
     if (writing) throw new Error('BUSY');
-    const replay = change.grant ?? retain(turns, box, change.completed ?? change.failedQuestion, change.queued);
+    const replay = change.grant ?? retain(turns, box, change.completed ?? change.incomplete, change.queued);
     // Enqueue and direct begin are admission points. Queue promotion is not a second admission.
     const admission=change.queued ?? change.admitted ?? doc.admission;
     const record={version:2,revision,turns,replacement,mailbox:box,replay,admission};
     if (replay && !replay.revoked && (doc.inkPackets || change.ink)) {
-      const allowed = survivingInkIds(turns, replacement);
+      // Until headers arrive the old reply still owns its evidence.
+      const allowed = survivingInkIds(turns);
       const packets = eligibleInk(doc, allowed).filter(p=>!change.edited?.has(p.runId));
-      if (change.ink && change.ink.runId === change.completed && allowed.has(change.completed)) packets.push(change.ink);
+      const owner = change.completed ?? change.incomplete;
+      if (change.ink && change.ink.runId === owner && allowed.has(owner)) packets.push(change.ink);
       if (packets.length) record.inkPackets = packets.slice(-128);
     }
     if (replay && !replay.revoked && (doc.checkpoints || change.checkpoint)) {
@@ -337,8 +341,10 @@ export async function openHistory(dir, io = fs, {compact=false, assistantName, d
       }
       // Retain only removes IDs, except for one new completion (including regeneration).
       const prune=originals && doc.replay?.runs.length && (change.edited?.size || replay.runs.length < doc.replay.runs.length + Number(!!change.completed));
+      const finalized = doc.turns.at(-1)?.status === 'pending' && next.turns.at(-1)?.status !== 'pending';
       raw = data;
       doc = next;
+      if (finalized) await clearRecovery();
       // Publication cannot be rolled back by a failed unlink. Retry cleanup on open.
       if(prune)await originals.prune(replay.runs.filter(id=>!change.edited?.has(id))).catch(()=>console.warn('[Fold] original cleanup pending'));
       pageCache=packed?.cache ?? [];
@@ -348,8 +354,40 @@ export async function openHistory(dir, io = fs, {compact=false, assistantName, d
       writing = false;
     }
   }
+  // Do not repack the conversation or advance the UI revision on each flush.
+  const recovery = join(dir, 'reply.recovery.json');
+  async function clearRecovery() {
+    await io.rm(recovery,{force:true}).catch(()=>console.warn('[Fold] reply cleanup pending'));
+  }
+  async function readRecovery(tail) {
+    let row;
+    try { row = JSON.parse(await load(recovery)); }
+    catch (e) {
+      if (e.code === 'ENOENT') return;
+      if (!(e instanceof SyntaxError)) throw e;
+    }
+    if (tail?.status === 'pending' && row?.runId === tail.runId && row.revision === doc.revision &&
+        typeof row.text === 'string' && (row.cards === undefined || validCards(row.cards))) return row;
+    await clearRecovery();
+  }
   const history = {
     archive,
+    async arrived(runId, revision) {
+      if (revision !== doc.revision || doc.replacement?.runId !== runId) throw Error('CONFLICT');
+      // Publish the already visible pending projection, not another admission.
+      await commit(history.read().turns, undefined, doc.mailbox, revision);
+    },
+    async saveDraft(runId, revision, text, cards, ink) {
+      const tail = doc.turns.at(-1);
+      if (doc.replacement || doc.revision !== revision || tail?.status !== 'pending' || tail.runId !== runId) return;
+      const grant = bound && !doc.replay?.revoked && !tail.images && !tail.background ? doc.replay : null;
+      const data = JSON.stringify({runId,revision,text,cards,...(grant && {binding:grant.binding,epoch:grant.epoch,ink})});
+      const tmp = recovery + '.' + randomUUID() + '.tmp';
+      try {
+        await io.writeFile(tmp,data,{flag:'wx',mode:0o600,flush:true});
+        await io.rename(tmp,recovery);
+      } finally { await io.rm(tmp,{force:true}).catch(()=>{}); }
+    },
     get revision() { return doc.revision; },
     get admission() { return doc.admission ?? null; },
     // A deletion filter only. Never grant access to IDs by enumerating this set.
@@ -475,7 +513,7 @@ export async function openHistory(dir, io = fs, {compact=false, assistantName, d
         const old=new Map(doc.turns.map(t=>[t.runId,t]));
         for(const t of turns){
           const prior=old.get(t.runId);
-          if(prior && (t.user!==prior.user || t.assistant!==prior.assistant))edited.add(t.runId);
+          if(prior && (t.user!==prior.user || t.assistant!==prior.assistant || t.partial!==prior.partial))edited.add(t.runId);
         }
       }
       await commit(turns,undefined,queued?box:doc.mailbox,doc.revision+1,{admitted:queued?undefined:admitted,edited});
@@ -511,7 +549,7 @@ export async function openHistory(dir, io = fs, {compact=false, assistantName, d
       return commit([...doc.turns, turn], undefined, box, doc.revision+1,
         {starting:true, admitted:doc.mailbox?.queue.length ? undefined : requestId});
     },
-    async finish(runId, revision, status, assistant, stopMode, cards, packet, ink, failure, failedQuestion = false) {
+    async finish(runId, revision, status, assistant, stopMode, cards, packet, ink, failure, replayIncomplete = false) {
       if(packet && status==='completed' && bound && originals && doc.revision===revision &&
          (doc.replacement?.runId??doc.turns.at(-1)?.runId)===runId){
         const turn=doc.replacement?doc.turns[doc.replacement.index]:doc.turns.at(-1);
@@ -545,19 +583,28 @@ export async function openHistory(dir, io = fs, {compact=false, assistantName, d
       if (!['completed', 'failed', 'cancelled', 'interrupted'].includes(status) ||
           (status === 'completed' && !isText(assistant))) throw new Error('INVALID');
       const turn = { ...last, status };
+      if (replayIncomplete && stopMode === 'stop' && !cards?.length && !isReplyText(assistant)) assistant = '用户已中止消息';
       if (cards) turn.cards = cards;
       if (status === 'failed' && cards?.length && toolFailureCodes.has(failure)) turn.toolFailure = failure;
       if (status === 'completed') turn.assistant = assistant;
       else if ((status === 'failed' || stopMode === 'stop') && isReplyText(assistant)) turn.partial = assistant;
       await commit([...doc.turns.slice(0, -1), turn], undefined, box, doc.revision+1,
         {completed:status === 'completed' ? runId : undefined,
-         failedQuestion:failedQuestion && status === 'failed' ? runId : undefined, ink});
+         incomplete:replayIncomplete && (status === 'failed' || stoppedReply(turn)) ? runId : undefined, ink});
     },
   };
-  for (const op of ['begin','revise','regenerate','finish','updateMailbox','bindReplay','selectReplay','revokeReplay','commitCheckpoint']) history[op] = serial(history[op]);
+  for (const op of ['arrived','saveDraft','begin','revise','regenerate','finish','updateMailbox','bindReplay','selectReplay','revokeReplay','commitCheckpoint']) history[op] = serial(history[op]);
   if (doc.replacement) await commit(doc.turns);
   const tail = doc.turns.at(-1);
-  if (tail?.status === 'pending') await history.finish(tail.runId, doc.revision, 'interrupted');
+  const draft = await readRecovery(tail);
+  if (draft) {
+    // Restore only the original grant, never confer access on a new endpoint.
+    const grant = doc.replay;
+    if (grant && !grant.revoked && grant.epoch === draft.epoch && grant.binding === draft.binding) recoveringRun = tail.runId;
+    const ink = recoveringRun && eligibleInk({inkPackets:[draft.ink]},new Set([recoveringRun]))[0];
+    await history.finish(tail.runId, doc.revision, 'cancelled', draft.text, 'stop', draft.cards, undefined, ink, undefined, !!recoveringRun);
+    recoveringRun = undefined;
+  } else if (tail?.status === 'pending') await history.finish(tail.runId, doc.revision, 'interrupted');
   if (doc.mailbox?.queue.length && !doc.mailbox.paused) await history.updateMailbox('pause');
   return history;
 }
