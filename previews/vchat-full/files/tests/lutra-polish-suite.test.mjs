@@ -54,11 +54,21 @@ test('refinement 1 & 2: forge_* and vability render human-friendly Chinese title
             function: { name: 'forge_eval_symbol', arguments: JSON.stringify({ projectId: 'pyjo0', path: 'demo.js#run' }) },
             foldStatus: 'ok',
         },
+        {
+            id: 'c_f3',
+            function: { name: 'forge_create_file', arguments: JSON.stringify({ projectId: 'pyjo0', path: 'new.js', reason: 'add' }) },
+            foldStatus: 'ok',
+        },
+        {
+            id: 'c_f4',
+            function: { name: 'forge_rollback', arguments: JSON.stringify({ projectId: 'pyjo0', batch: 'b12' }) },
+            foldStatus: 'ok',
+        },
     ]);
     body.append(...multiBatch.children);
     p.apply(body);
     const titles = [...body.querySelectorAll('.vcp-tool-row-title')].map(n => n.textContent);
-    assert.deepEqual(titles, ['V工程 · 创建文件', 'V工程 · 运行符号测试']);
+    assert.deepEqual(titles, ['V工程 · 创建文件', 'V工程 · 运行符号测试', 'V工程 · 创建文件', 'V工程 · 回退变更']);
 });
 
 test('refinement 3: hostedToolFields and conversationScope recognize native forge_* calls for workbench panel', () => {
@@ -75,14 +85,28 @@ test('refinement 3: hostedToolFields and conversationScope recognize native forg
     assert.equal(fields.command, 'EditCode');
     assert.equal(fields.projectId, 'pyjo0');
 
+    const typedCall = {
+        id: 'call_pf_10',
+        type: 'function',
+        function: {
+            name: 'forge_rollback',
+            arguments: JSON.stringify({ projectId: 'pyjo0', batch: 'b43' }),
+        },
+    };
+    const typedFields = readHostedToolFields(typedCall);
+    assert.equal(hostedToolName(typedFields), 'projectforge');
+    assert.equal(typedFields.command, 'Rollback');
+    assert.equal(typedFields.projectId, 'pyjo0');
+
     const scope = collectConversationScope([{
         id: 'm1',
         role: 'assistant',
         content: '已完成修改',
-        assistantSegments: [{ tool_calls: [call] }, { content: '已完成修改' }],
+        assistantSegments: [{ tool_calls: [call, typedCall] }, { content: '已完成修改' }],
     }]);
     assert.deepEqual(scope.projectIds, ['pyjo0']);
     assert.equal(scope.batchIds.has(42), true);
+    assert.equal(scope.batchIds.has(43), true);
 });
 
 async function listenLoopback(handler) {
@@ -136,6 +160,26 @@ test('refinement 4 & 5: desktop ink="mark_history" persists across turns and 48-
                             role: 'assistant',
                             content: '',
                             tool_calls: [{
+                                id: 'c_load_dn',
+                                type: 'function',
+                                function: { name: 'vability', arguments: JSON.stringify({ action: 'load', ref: 'desktop-native' }) },
+                            }],
+                        },
+                    }],
+                }));
+                return;
+            }
+            if (last?.role === 'tool' && last.tool_call_id === 'c_load_dn') {
+                res.end(JSON.stringify({
+                    id: `cmpl-${requests.length}`,
+                    object: 'chat.completion',
+                    choices: [{
+                        index: 0,
+                        finish_reason: 'tool_calls',
+                        message: {
+                            role: 'assistant',
+                            content: '',
+                            tool_calls: [{
                                 id: 'c_ink_1',
                                 type: 'function',
                                 function: { name: 'calculator', arguments: JSON.stringify({ op: 'add', a: 400, b: 32, ink: 'mark_history' }) },
@@ -164,6 +208,7 @@ test('refinement 4 & 5: desktop ink="mark_history" persists across turns and 48-
 
         // Wrap-up mode: keep issuing tool calls until tools=[] forces prose
         if (Array.isArray(body.tools) && body.tools.length > 0) {
+            const hasTime = body.tools.some(t => t.function?.name === 'current_time');
             res.end(JSON.stringify({
                 id: `cmpl-loop-${requests.length}`,
                 object: 'chat.completion',
@@ -176,7 +221,9 @@ test('refinement 4 & 5: desktop ink="mark_history" persists across turns and 48-
                         tool_calls: [{
                             id: `c_loop_${requests.length}`,
                             type: 'function',
-                            function: { name: 'current_time', arguments: '{}' },
+                            function: hasTime
+                                ? { name: 'current_time', arguments: '{}' }
+                                : { name: 'vability', arguments: JSON.stringify({ action: 'load', ref: 'desktop-native' }) },
                         }],
                     },
                 }],

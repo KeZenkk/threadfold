@@ -84,8 +84,8 @@ function parse(name,args,profileMode=false){
       if(profileMode&&command==='EditCode')continue;
       bad(`unknown field: ${key}`);
     }
-    const {type,enum:values,maxItems}=parameters.properties[key];
-    if((values&&!values.includes(value))||(type==='integer'? !Number.isSafeInteger(value)||value<1 : type==='object'? !plain(value) : type==='array'? !Array.isArray(value)||value.length>maxItems : typeof value!==type)) bad(`invalid field type or value: ${key}`);
+    const {type,enum:values,maxItems,minimum}=parameters.properties[key];
+    if((values&&!values.includes(value))||(type==='integer'? !Number.isSafeInteger(value)||value<(minimum??1) : type==='object'? !plain(value) : type==='array'? !Array.isArray(value)||(maxItems!==undefined&&value.length>maxItems) : typeof value!==type)) bad(`invalid field type or value: ${key}`);
   }
   const params=command?args:args.params;
   if(!command&&!actions.includes(args.command)) bad(`unsupported command: ${args.command}`);
@@ -129,7 +129,7 @@ export function createDispatch({dir,projectId=null,agent,workspace=null,approve=
       const command=action.command;
       const request={...action,...(targetProjectId?{projectId:targetProjectId}:{}),maid:effectiveAgent,operationId:op};
       const digest=hash(JSON.stringify([workspace??'all',request]));
-      const passive=['ListWorkspaces','ListProjects','SearchProjects','ListMounts','GetProject','ReadCode','Outline','FindSymbol','References','Trace','SearchHistory','GetNodeDiff'].includes(command)||(command==='Query'&&action.commit!==true);
+      const passive=['ListWorkspaces','ListProjects','SearchProjects','ListMounts','GetProject','ReadCode','Outline','FindSymbol','References','Trace','FederatedImpact','SearchHistory','GetNodeDiff'].includes(command)||(command==='Query'&&action.commit!==true);
       if(!passive&&(exists.get(op)||(!profileMode&&pending.get()))) deny();
       busy=true;
       try{

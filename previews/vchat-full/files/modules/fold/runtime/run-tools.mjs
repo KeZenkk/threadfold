@@ -88,7 +88,7 @@ export function createToolRun(catalog, profile, runId, fold, fixedTools = false,
   let loaded = new Set([...catalog.values()].filter(pack => pack.loaded).map(pack => pack.id));
   const entry = {
     name: 'vability', label: 'VAbility',
-    description: 'List granted capabilities, get a manual, load or unload by ref for the next turn.',
+    description: 'List granted capability packs, or load/get/unload a pack by ref. Loading a pack returns its manual and activates its tools for the next turn.',
     parameters: entryParameters, check: checkEntry,
     async execute(_id, { action, ref }, signal) {
       if (profile.checkAbility) await profile.checkAbility();
@@ -107,7 +107,7 @@ export function createToolRun(catalog, profile, runId, fold, fixedTools = false,
       }
       const value = action === 'list' ? [...catalog.values()].map(describe) : action === 'get'
         ? { ...describe(pack), manual: pack.manual }
-        : { ref, version: pack.version, loaded: isLoaded, ...(profile.desktop && action === 'load' && profile.evidence?.ink?.manual ? {manual:pack.manual} : {}), ...(wasLoaded && action === 'load' ? { alreadyLoaded: true } : {}), next: action };
+        : { ref, version: pack.version, loaded: isLoaded, ...(profile.desktop && action === 'load' ? { manual: pack.manual } : {}), ...(wasLoaded && action === 'load' ? { alreadyLoaded: true } : {}), next: action };
       return { content: [{ type: 'text', text: JSON.stringify(value) }], details: {} };
     },
   };

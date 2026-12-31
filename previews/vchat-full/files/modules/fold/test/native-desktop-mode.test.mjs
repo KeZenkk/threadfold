@@ -109,6 +109,30 @@ test('desktop provider runs settings-configured model without 12-turn cap and ex
     const last = body.messages.at(-1);
     res.setHeader('content-type', 'application/json');
     if (last?.role === 'user' && String(last.content).includes('查笔记')) {
+      assert.deepEqual(body.tools.map((t) => t.function.name), ['vability']);
+      res.end(JSON.stringify({
+        id: `cmpl-${requests.length}`,
+        object: 'chat.completion',
+        choices: [{
+          index: 0,
+          finish_reason: 'tool_calls',
+          message: {
+            role: 'assistant',
+            content: '先装载桌面日常工具包…',
+            tool_calls: [{
+              id: 'call_vab_1',
+              type: 'function',
+              function: { name: 'vability', arguments: JSON.stringify({ action: 'load', ref: 'desktop-native' }) },
+            }],
+          },
+        }],
+      }));
+      return;
+    }
+    if (last?.role === 'tool' && last.tool_call_id === 'call_vab_1') {
+      const loadPayload = JSON.parse(last.content);
+      assert.equal(loadPayload.loaded, true);
+      assert.match(loadPayload.manual, /read_note/);
       res.end(JSON.stringify({
         id: `cmpl-${requests.length}`,
         object: 'chat.completion',
@@ -304,15 +328,15 @@ test('desktop provider runs settings-configured model without 12-turn cap and ex
     assert.match(rows1.at(-1).content, /432Hz/);
     const segs = rows1.at(-1).assistantSegments || [];
     const toolCalls = segs.flatMap((s) => s.tool_calls || []);
-    assert.equal(toolCalls.length, 3);
-    assert.deepEqual(toolCalls.map((c) => c.function?.name), ['read_note', 'memory_search', 'calculator']);
-    assert.equal(toolCalls[2].foldValue, 57);
+    assert.equal(toolCalls.length, 4);
+    assert.deepEqual(toolCalls.map((c) => c.function?.name), ['vability', 'read_note', 'memory_search', 'calculator']);
+    assert.equal(toolCalls[3].foldValue, 57);
 
-    // Verify NO 12-request cap exists in formal desktop mode (run 15 total requests!)
+    // Verify NO 12-request cap exists in formal desktop mode (run 16 total requests!)
     for (let turn = 0; turn < 13; turn += 1) {
       await sendTurn(`连续对话第 ${turn + 2} 轮`);
     }
-    assert.equal(requests.length, 15);
+    assert.equal(requests.length, 16);
     assert.ok(requests.every((r) => r.auth === 'Bearer k-desk-99'));
   } finally {
     if (host) await host.drain();

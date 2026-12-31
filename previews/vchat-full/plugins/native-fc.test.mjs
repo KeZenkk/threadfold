@@ -58,10 +58,18 @@ test('desktop plugin: native FC round trip, card and revocation', {timeout:20000
     for await (const chunk of req) raw += chunk;
     const body = JSON.parse(raw);
     requests.push({ auth: req.headers.authorization, url: req.url, body });
-    const first = requests.length === 1;
-    const message = first ? { role:'assistant', content:null, tool_calls:[call] } : { role:'assistant', content:'done' };
+    const last = body.messages.at(-1);
+    const loadCall = { id:'call_load_dn', type:'function', function:{ name:'vability', arguments:'{"action":"load","ref":"desktop-native"}' } };
+    const message = last?.role === 'user' && last.content === 'Reverse abc'
+      ? { role:'assistant', content:null, tool_calls:[loadCall] }
+      : last?.role === 'tool' && last.tool_call_id === 'call_load_dn'
+        ? (body.tools.some(t => t.function.name === name) ? { role:'assistant', content:null, tool_calls:[call] } : { role:'assistant', content:'disabled' })
+        : last?.role === 'user' && last.content === 'Check available tools'
+          ? { role:'assistant', content:null, tool_calls:[loadCall] }
+          : { role:'assistant', content:'done' };
+    const hasCalls = Array.isArray(message.tool_calls) && message.tool_calls.length > 0;
     res.setHeader('content-type','application/json');
-    res.end(JSON.stringify({id:'cmpl-demo',object:'chat.completion',choices:[{index:0,finish_reason:first?'tool_calls':'stop',message}]}));
+    res.end(JSON.stringify({id:'cmpl-demo',object:'chat.completion',choices:[{index:0,finish_reason:hasCalls?'tool_calls':'stop',message}]}));
   });
   let host = null;
   try {
@@ -169,10 +177,11 @@ test('desktop plugin: native FC round trip, card and revocation', {timeout:20000
       return host.inspectRows({ itemId: agentId, topicId });
     };
     const rows = await sendTurn('Reverse abc');
-    assert.equal(requests.length,2);
+    assert.equal(requests.length,3);
     const advertised = i => requests[i].body.tools.some(t => t.function.name === name);
-    assert.ok(advertised(0));
-    const [assistant, result] = requests[1].body.messages.slice(-2);
+    assert.deepEqual(requests[0].body.tools.map(t => t.function.name), ['vability']);
+    assert.ok(advertised(1));
+    const [assistant, result] = requests[2].body.messages.slice(-2);
     assert.equal(assistant.role,'assistant');
     assert.deepEqual(assistant.tool_calls,[call]);
     assert.equal(result.role,'tool');
@@ -180,13 +189,13 @@ test('desktop plugin: native FC round trip, card and revocation', {timeout:20000
     assert.equal(result.content,'cba');
     assert.equal(rows.at(-1).content,'done');
     const cards = rows.at(-1).assistantSegments.flatMap(s => s.tool_calls ?? []);
-    assert.equal(cards.length,1);
-    assert.equal(cards[0].function.name,name);
-    assert.equal(cards[0].foldStatus,'ok');
+    assert.equal(cards.length,2);
+    assert.equal(cards[1].function.name,name);
+    assert.equal(cards[1].foldStatus,'ok');
     cli('disable','demo',agentId);
     await sendTurn('Check available tools');
-    assert.equal(requests.length,3);
-    assert.equal(advertised(2),false);
+    assert.equal(requests.length,5);
+    assert.equal(advertised(4),false);
   } finally {
     if (host) await host.drain();
     await new Promise((r) => server.close(r));

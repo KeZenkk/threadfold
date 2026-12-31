@@ -58,7 +58,10 @@ export function createResponder(profile, prompt, onReport, abilities = [], fold,
         }
       }
       if (pending.background && prompt?.openProject) throw Error('FORBIDDEN');
-      let snapshot = await prompt?.snapshot(signal,user,activity,pairs);
+      // Read authorized files once for both the current lookup and the model.
+      const history=prompt?.project ? await prompt.project(input.history,signal) : input.history;
+      signal.throwIfAborted();
+      let snapshot = await prompt?.snapshot(signal,user,activity,pairs,history.currentAttachments);
       todo=snapshot?.todo;
       const extension=prompt?.openProject?.(input.runId,signal,todo);
       const discovered=await prompt?.discover?.(signal,user,input.runId,activity);
@@ -67,14 +70,12 @@ export function createResponder(profile, prompt, onReport, abilities = [], fold,
       const journal=prompt?.archive && input.archive && !pending.background && !pending.images
         ? openJournal(input.archive,prompt.archive,input.history.turns) : null;
       const packs=extension?[...abilities,extension.pack]:abilities;
-      const allowed=journal||extension ? bindAbilities(journal ? [...packs,{id:'archive',version:'1',manual:journal.reader.description,loaded:true,readers:[journal.reader]}] : packs,profile) : discovered ? bindAbilities(discovered.packs,profile) : catalog;
+      const allowed=journal||extension ? bindAbilities(journal ? [...packs,{id:'archive',version:'1',manual:journal.reader.description,loaded:!profile.desktop,readers:[journal.reader]}] : packs,profile) : discovered ? bindAbilities(discovered.packs,profile) : catalog;
       const policy=discovered?.fold ?? (fold?.begin ? fold.begin(input.runId) : fold?.resolve ? fold : undefined);
       const compact=journal && compactor(journal,profile.config.contextWindow);
       const pressure=profile.desktop && input.observePressure && pressureMeter(profile.config.contextWindow,compact,input.observePressure);
       toolRun = allowed.size ? createToolRun(allowed,profile,input.runId,policy,extension || profile.desktop ? false : fixedTools,prompt?.services?.limits,extension,compact) : null;
-      const history=prompt?.project ? await prompt.project(input.history,signal) : input.history;
-      signal.throwIfAborted();
-      // Only project the already authorized snapshot, never rewrite stored answers or River input.
+      // Replay prose only to the model. River history stays caption-only.
       const desktop=profile.desktop===true;
       if (desktop && profile.evidence?.ink?.instruction) {
         snapshot = {...snapshot, system: [snapshot?.system || 'You are a helpful assistant.', profile.evidence.ink.instruction].join('\n\n')};

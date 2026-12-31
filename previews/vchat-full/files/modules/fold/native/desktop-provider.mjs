@@ -119,6 +119,10 @@ export async function desktopProvider(root, options = {}) {
               const blocked = new Set(packages.filter(r => reserved.has(r.name)).map(r => r.pluginDigest));
               rawReaders.push(...packages.filter(r => !blocked.has(r.pluginDigest)));
               const allReaders = rawReaders;
+              const extraTools = allReaders.slice(readers.length);
+              const extraManual = extraTools.length
+                ? `\n已启用扩展工具：${extraTools.map(r => `${r.name}（${r.description}）`).join('；')}。`
+                : '';
               const scope = inkScope(policy, digest([_config.baseUrl, activeModelKey, river?.stamp, forge?.replayStamp]), _system, archive, allReaders, notePaths);
               _profile.evidence.ink = desktopInk(safeStorage, scope, [activeModelKey, activeBraveKey]);
               return {
@@ -129,12 +133,12 @@ export async function desktopProvider(root, options = {}) {
                   archive,
                   historyPairs: river?.historyPairs,
                   openProject: forge ? (runId,signal,todo)=>openForgeRun(forge,_profile,runId,signal,todo) : undefined,
-                  async snapshot(signal, user, activity, history) {
+                  async snapshot(signal, user, activity, history, currentAttachments) {
                     if (river) {
                       await _profile.checkSelection();
                       signal.throwIfAborted();
                       activity?.('正在读取角色与浪潮记忆');
-                      return river.snapshot(signal, user, history, !!forge);
+                      return river.snapshot(signal, user, history, !!forge, currentAttachments);
                     }
                     const base = (await basePrompt?.snapshot?.(signal, user, activity)) ?? {};
                     const recalled = await recallOptional(user, signal).catch(() => '');
@@ -147,8 +151,8 @@ export async function desktopProvider(root, options = {}) {
                 packs: [{
                   id: 'desktop-native',
                   version: '1',
-                  manual: '折页原生日常工具：calculator（四则运算）、current_time（宿主当前 UTC 时间）、web_fetch（读取公网 HTTPS 网页）、web_search（公网搜索，配置密钥后可用）、read_note（列出/读取授权本地笔记）、memory_search（关键词检索授权本地笔记）。均走原生 FC，不要输出文本工具标记。',
-                  loaded: true,
+                  manual: `折页原生日常工具：calculator（四则运算 op/a/b）、current_time（宿主当前 UTC 时间）、web_fetch（读取公网 HTTPS 网页 url）、web_search（公网搜索 query，配置密钥后可用）、read_note（列出或读取授权本地笔记 name?）、memory_search（关键词检索授权本地笔记 query）。均走原生 FC，严禁输出文本工具标记。${extraManual}`,
+                  loaded: false,
                   readers: allReaders,
                 }],
               };

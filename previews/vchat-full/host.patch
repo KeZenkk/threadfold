@@ -418,9 +418,18 @@ index e12d30b..d85278b 100644
      input("\n按回车键退出...")
  
 diff --git a/main.html b/main.html
-index 3a879a9..952af64 100644
+index 3a879a9..da557f7 100644
 --- a/main.html
 +++ b/main.html
+@@ -9,7 +9,7 @@
+     <meta http-equiv="Content-Security-Policy" content="default-src 'self' data:;
+                    script-src 'self' 'unsafe-inline';
+                    style-src 'self' 'unsafe-inline' https:;
+-                   img-src * data: file: blob:;
++                   img-src * data: file: blob: vcp-emoji:;
+                    media-src * data: file: blob:;
+                    font-src *;
+                    frame-src 'self' vcp-chart: http://127.0.0.1:5974 http://localhost:5974;
 @@ -64,8 +64,6 @@
      <link rel="stylesheet" href="styles/ui-system/notification-center-list.css">
      <link rel="stylesheet" href="styles/ui-system/notification-center-cards.css">
@@ -554,7 +563,7 @@ index 3a879a9..952af64 100644
      <!-- User Emoticon Panel -->
      <div id="emoticonPanel" class="emoticon-panel"></div>
 diff --git a/main.js b/main.js
-index 1ace50b..e15e720 100644
+index 1ace50b..738b756 100644
 --- a/main.js
 +++ b/main.js
 @@ -1,5 +1,11 @@
@@ -569,13 +578,22 @@ index 1ace50b..e15e720 100644
  // Bootstrap-only fatal evidence. The monitor does not consume the exception,
  // so Electron keeps its existing crash behavior while managed/packed launches
  // receive a machine-readable cause instead of a silent ready timeout.
-@@ -52,9 +58,39 @@ const { app, BrowserWindow, webContents, ipcMain, nativeTheme, globalShortcut, s
+@@ -50,11 +56,46 @@ const bootProfile = require('./modules/diagnostics/bootProfile');
+ 
+ const { app, BrowserWindow, webContents, ipcMain, nativeTheme, globalShortcut, screen, clipboard, shell, dialog, protocol, Tray, Menu, powerMonitor } = require('electron'); // Added screen, clipboard, and shell
  bootProfile.install(ipcMain);
- const { registerChartEmbedScheme, installChartEmbedProtocol } = require('./modules/services/chartEmbedProtocol');
- registerChartEmbedScheme(protocol);
+-const { registerChartEmbedScheme, installChartEmbedProtocol } = require('./modules/services/chartEmbedProtocol');
+-registerChartEmbedScheme(protocol);
 -// 文坊中原位打开的网页（scriptorium-page:// 协议），须在 app ready 之前登记。
 -const scriptoriumPages = require('./modules/scriptorium/webPages');
 -protocol.registerSchemesAsPrivileged([scriptoriumPages.PRIVILEGE]);
++const { installChartEmbedProtocol } = require('./modules/services/chartEmbedProtocol');
++const emoticonHandlers = require('./modules/ipc/emoticonHandlers');
++// Electron registerSchemesAsPrivileged overwrites earlier calls; register all built-in schemes once.
++protocol.registerSchemesAsPrivileged([
++    { scheme: 'vcp-chart', privileges: { standard: true, secure: true } },
++    { scheme: emoticonHandlers.EMOJI_SCHEME, privileges: { standard: true, secure: true } },
++]);
 +const _initPath = require('path');
 +const _initFs = require('fs');
 +if (
@@ -612,7 +630,7 @@ index 1ace50b..e15e720 100644
  
  // 不再对整个应用关闭 Chromium 的后台节流（background-timer-throttling / renderer-backgrounding /
  // backgrounding-occluded-windows）和挂起监视器：那组开关让所有窗口、所有 <webview> 和 GPU 进程在后台
-@@ -68,140 +104,39 @@ const { spawn } = require('child_process'); // For executing local python
+@@ -68,140 +109,38 @@ const { spawn } = require('child_process'); // For executing local python
  const { Worker } = require('worker_threads');
  const bootstrapLaunchProtocol = require('./modules/bootstrap/launch-protocol');
  const fileManager = require('./modules/fileManager'); // Import the new file manager
@@ -683,7 +701,6 @@ index 1ace50b..e15e720 100644
 -const tavernHandlers = require('./modules/ipc/tavernHandlers'); // Import VCPChatTarven (advanced reply) handlers
 -const { ScriptoriumAgentControlService } = require('./modules/services/scriptoriumAgentControlService');
 +const themeHandlers = require('./modules/ipc/themeHandlers');
-+const emoticonHandlers = require('./modules/ipc/emoticonHandlers');
 +const { hostHooks } = require('./modules/hostHooks');
 +const { createAppFeatures } = require('./modules/appFeatures');
 +const tavernHandlers = require('./modules/ipc/tavernHandlers');
@@ -776,7 +793,7 @@ index 1ace50b..e15e720 100644
  const { createEmbeddedAppSessionManager } = require('./modules/services/embeddedAppSessionManager');
  const { SenderTaskRegistry } = require('./modules/services/senderTaskRegistry');
  const { ChatDataServiceFacade } = require('./modules/services/chatDataService');
-@@ -213,19 +148,36 @@ let embeddedAppTasks = null;
+@@ -213,19 +152,36 @@ let embeddedAppTasks = null;
  // Data storage will be within the project's 'AppData' directory
  const PROJECT_ROOT = __dirname; // __dirname is the directory of main.js
  const isolatedAppDataRoot = process.env.VCPCHAT_APP_DATA_DIR?.trim();
@@ -815,7 +832,7 @@ index 1ace50b..e15e720 100644
  const USER_DATA_DIR = path.join(APP_DATA_ROOT_IN_PROJECT, 'UserData'); // For chat histories and attachments
  const SETTINGS_FILE = path.join(APP_DATA_ROOT_IN_PROJECT, 'settings.json');
  // Which GPU a two-GPU laptop renders with. Chromium picks the integrated one
-@@ -243,8 +195,7 @@ try {
+@@ -243,8 +199,7 @@ try {
      console.warn('[Main] GPU preference not applied:', error.message);
  }
  // 诊断只观察缓存，不加载执行器；Windows 与非 Windows 的后端都必须计入。
@@ -825,7 +842,7 @@ index 1ace50b..e15e720 100644
  const USER_AVATAR_FILE = path.join(USER_DATA_DIR, 'user_avatar.png'); // Standardized user avatar file
  const MUSIC_PLAYLIST_FILE = path.join(APP_DATA_ROOT_IN_PROJECT, 'songlist.json');
  const MUSIC_COVER_CACHE_DIR = path.join(APP_DATA_ROOT_IN_PROJECT, 'MusicCoverCache');
-@@ -270,6 +221,9 @@ let topicArchiveStartup = Promise.resolve();
+@@ -270,6 +225,9 @@ let topicArchiveStartup = Promise.resolve();
  let historyMutationQueue = null;
  let topicSubmission = null;
  let chatCoreHost = null;
@@ -835,7 +852,7 @@ index 1ace50b..e15e720 100644
  let topicConversationResolver = null;
  let pluginAgentOperationService = null;
  let chartService = null;
-@@ -451,72 +405,8 @@ function scheduleMainRendererRecovery(details = {}) {
+@@ -451,72 +409,8 @@ function scheduleMainRendererRecovery(details = {}) {
  }
  
  function startDistributedServerAfterRenderer() {
@@ -910,7 +927,7 @@ index 1ace50b..e15e720 100644
  }
  
  function toggleDevToolsForWindow(focusedWindow) {
-@@ -526,183 +416,8 @@ function toggleDevToolsForWindow(focusedWindow) {
+@@ -526,183 +420,8 @@ function toggleDevToolsForWindow(focusedWindow) {
      if (contents && !contents.isDestroyed()) contents.toggleDevTools();
  }
  
@@ -1096,7 +1113,7 @@ index 1ace50b..e15e720 100644
  
  async function performQuitCleanup() {
      if (appQuitCleanupPromise) {
-@@ -728,16 +443,8 @@ async function performQuitCleanup() {
+@@ -728,16 +447,8 @@ async function performQuitCleanup() {
          }
          composerDraftStore.persistOnExitSync();
  
@@ -1113,7 +1130,7 @@ index 1ace50b..e15e720 100644
          if (distributedServer) {
              console.log('[Main] Stopping distributed server...');
              try {
-@@ -771,13 +478,6 @@ async function performQuitCleanup() {
+@@ -771,13 +482,6 @@ async function performQuitCleanup() {
          await historyMutationQueue?.dispose?.();
          historyMutationQueue = null;
          pluginAgentOperationService = null;
@@ -1127,7 +1144,7 @@ index 1ace50b..e15e720 100644
          await stopAudioEngine();
      })();
  
-@@ -842,16 +542,133 @@ function recordMainWindowResponsiveness(responsive, source) {
+@@ -842,16 +546,133 @@ function recordMainWindowResponsiveness(responsive, source) {
      mainWindowResponsiveness.unresponsive = true;
  }
  
@@ -1264,7 +1281,7 @@ index 1ace50b..e15e720 100644
              sandbox: false, // preloads/* 需要 require 本地模块，沙箱内不可用，见 preloads/README.md
              contextIsolation: true,    // 恢复: 开启上下文隔离
              nodeIntegration: false,  // 恢复: 关闭Node.js集成在渲染进程
-@@ -863,7 +680,9 @@ function createWindow({ deferLoad = false } = {}) {
+@@ -863,7 +684,9 @@ function createWindow({ deferLoad = false } = {}) {
          icon: path.join(__dirname, 'assets', 'icon.png'), // Add an icon
          title: 'VCP AI 聊天客户端',
          show: false, // Don't show until ready
@@ -1275,7 +1292,7 @@ index 1ace50b..e15e720 100644
      browserHandlers.attachToWindow(mainWindow);
  
      if (!deferLoad) {
-@@ -883,6 +702,15 @@ function createWindow({ deferLoad = false } = {}) {
+@@ -883,6 +706,15 @@ function createWindow({ deferLoad = false } = {}) {
      // 2. 当桌面窗口存在时，隐藏到托盘而非退出（偷天换日！）
      // 3. 其他情况正常退出
      mainWindow.on('close', (event) => {
@@ -1291,7 +1308,7 @@ index 1ace50b..e15e720 100644
          if (app.isQuitting) {
              // 应用正在退出，允许关闭
              return;
-@@ -895,13 +723,6 @@ function createWindow({ deferLoad = false } = {}) {
+@@ -895,13 +727,6 @@ function createWindow({ deferLoad = false } = {}) {
              return;
          }
  
@@ -1305,7 +1322,7 @@ index 1ace50b..e15e720 100644
          // 否则允许正常关闭（触发 closed 事件）
      });
  
-@@ -917,6 +738,9 @@ function createWindow({ deferLoad = false } = {}) {
+@@ -917,6 +742,9 @@ function createWindow({ deferLoad = false } = {}) {
          }
      });
  
@@ -1315,7 +1332,7 @@ index 1ace50b..e15e720 100644
      mainWindow.webContents.on('did-fail-load', (event, errorCode, errorDescription, validatedURL) => {
          console.error('[Main] Main window did-fail-load', errorCode, errorDescription, validatedURL);
      });
-@@ -952,11 +776,13 @@ function createWindow({ deferLoad = false } = {}) {
+@@ -952,11 +780,13 @@ function createWindow({ deferLoad = false } = {}) {
  
      // Listen for window events to notify renderer
      mainWindow.on('maximize', () => {
@@ -1329,7 +1346,7 @@ index 1ace50b..e15e720 100644
          if (mainWindow && mainWindow.webContents && !mainWindow.webContents.isDestroyed()) {
              mainWindow.webContents.send('window-unmaximized');
          }
-@@ -966,6 +792,13 @@ function createWindow({ deferLoad = false } = {}) {
+@@ -966,6 +796,13 @@ function createWindow({ deferLoad = false } = {}) {
  }
  
  function loadMainWindow() {
@@ -1343,7 +1360,7 @@ index 1ace50b..e15e720 100644
      mainWindow.webContents.once('did-finish-load', () => {
          launchMarks.mark('main-window-loaded');
          const readyFile = NATIVE_SPLASH_READY_FILE;
-@@ -977,7 +810,17 @@ function loadMainWindow() {
+@@ -977,7 +814,17 @@ function loadMainWindow() {
              }
          }, 3000);
  
@@ -1362,7 +1379,7 @@ index 1ace50b..e15e720 100644
      });
  
      return mainWindow.loadFile('main.html');
-@@ -1013,30 +856,8 @@ function createTray() {
+@@ -1013,30 +860,8 @@ function createTray() {
          return false;
      };
  
@@ -1394,7 +1411,7 @@ index 1ace50b..e15e720 100644
      };
  
      // 挂钩的菜单项会随功能状态变化：收到 tray:refresh 时刷新（见下面）
-@@ -1047,18 +868,6 @@ function createTray() {
+@@ -1047,18 +872,6 @@ function createTray() {
                  toggleMainWindowVisibility();
              }
          },
@@ -1413,7 +1430,7 @@ index 1ace50b..e15e720 100644
          ...hostHooks.collect('tray:menu-items'),
          { type: 'separator' },
          {
-@@ -1153,26 +962,6 @@ if (!gotTheLock) {
+@@ -1153,26 +966,6 @@ if (!gotTheLock) {
              }
          }, 1500);
  
@@ -1440,7 +1457,7 @@ index 1ace50b..e15e720 100644
          // 默认聚焦主窗口
          if (mainWindow && !mainWindow.isDestroyed()) {
              if (mainWindow.isMinimized()) mainWindow.restore();
-@@ -1185,12 +974,6 @@ if (!gotTheLock) {
+@@ -1185,12 +978,6 @@ if (!gotTheLock) {
              return;
          }
  
@@ -1453,7 +1470,7 @@ index 1ace50b..e15e720 100644
      });
  
  
-@@ -1232,7 +1015,7 @@ if (!gotTheLock) {
+@@ -1232,7 +1019,7 @@ if (!gotTheLock) {
          // The native splash screen is started by the batch file, so no action is needed here.
  
          // Pre-warm the audio engine in the background. This doesn't block the main window.
@@ -1462,7 +1479,7 @@ index 1ace50b..e15e720 100644
              console.error('[Main] Failed to pre-warm audio engine on startup:', err);
              // We don't need to show a dialog here, as it will be handled when the
              // music window is actually opened.
-@@ -1244,10 +1027,8 @@ if (!gotTheLock) {
+@@ -1244,10 +1031,8 @@ if (!gotTheLock) {
          fs.ensureDirSync(MUSIC_COVER_CACHE_DIR);
          fs.ensureDirSync(WALLPAPER_THUMBNAIL_CACHE_DIR); // Ensure the thumbnail cache directory exists
          fs.ensureDirSync(RESAMPLE_CACHE_DIR); // Ensure the resample cache directory exists
@@ -1473,7 +1490,7 @@ index 1ace50b..e15e720 100644
  
          const AppSettingsManager = require('./modules/utils/appSettingsManager');
          const AgentConfigManager = require('./modules/utils/agentConfigManager');
-@@ -1290,7 +1071,66 @@ if (!gotTheLock) {
+@@ -1290,7 +1075,66 @@ if (!gotTheLock) {
          const coreHistoryWriter = createCoreHistoryWriter({
              command: (name, body) => chatCoreHost.command(name, body),
          });
@@ -1540,7 +1557,7 @@ index 1ace50b..e15e720 100644
              userDataDir: USER_DATA_DIR,
              onActivity: activity => {
                  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('topic-activity-changed', activity);
-@@ -1315,35 +1155,29 @@ if (!gotTheLock) {
+@@ -1315,35 +1159,29 @@ if (!gotTheLock) {
              userDataDir: USER_DATA_DIR,
          });
          chatCoreHost = require('./modules/services/chatCoreHost').createChatCoreHost({
@@ -1581,7 +1598,7 @@ index 1ace50b..e15e720 100644
          // 删辅助对话的子话题（单独删、随父话题删、随归档清除）之前，先让核心丢掉它的事务。
          require('./modules/ipc/sideChatHandlers').useChatCore(() => chatCoreHost);
          // 单聊与群聊的投递（窗口、来信、派工、桌宠）一律交给聊天核心。
-@@ -1351,11 +1185,6 @@ if (!gotTheLock) {
+@@ -1351,11 +1189,6 @@ if (!gotTheLock) {
          topicSubmission = createTopicSubmission({ getChatCore: () => chatCoreHost });
          // 旧版本留在 TopicMessageQueue/pending.json 里的排队（单聊与群聊）交给聊天核心，接收成功的才从日志去掉；
          // 核心按消息标识认，重复交不会多出一份。没交成的留在日志里，下次启动再交。
@@ -1593,7 +1610,7 @@ index 1ace50b..e15e720 100644
          const { createTopicSponsorDelivery } = require('./modules/services/topicSponsorDelivery');
          const topicDelivery = createTopicSponsorDelivery({
              submission: topicSubmission,
-@@ -1374,16 +1203,26 @@ if (!gotTheLock) {
+@@ -1374,16 +1207,26 @@ if (!gotTheLock) {
              logger: console
          });
  
@@ -1623,7 +1640,7 @@ index 1ace50b..e15e720 100644
          const archiveGroupDir = path.join(APP_DATA_ROOT_IN_PROJECT, 'AgentGroups');
          const archiveSingleInstance = !process.argv.includes('--allow-multiple-instances');
          // A verified child holds the root's native CDS lock; a disabled setting does not.
-@@ -1392,14 +1231,14 @@ if (!gotTheLock) {
+@@ -1392,14 +1235,14 @@ if (!gotTheLock) {
          const archiveHost = createTopicArchiveHost({ agentDir: AGENT_DIR, groupDir: archiveGroupDir,
              historyQueue: historyMutationQueue, agentConfigManager,
              admission: createTopicIdleGate({ getChatCore: () => chatCoreHost }),
@@ -1640,7 +1657,7 @@ index 1ace50b..e15e720 100644
          // 启动放在后台，数据库恢复不拖住窗口；停着、重启、起不来的现状经 chatCoreHost 告诉窗口。
          {
              const cdsSettings = await appSettingsManager.readSettings().catch(error => {
-@@ -1414,13 +1253,15 @@ if (!gotTheLock) {
+@@ -1414,13 +1257,15 @@ if (!gotTheLock) {
                  } catch (error) { console.error('[TopicArchive] Could not scan pending operations:', error); }
              };
              chatDataService = new ChatDataServiceFacade({
@@ -1657,7 +1674,7 @@ index 1ace50b..e15e720 100644
              chatDataService.lifecycle.on('ready', () => {
                  topicArchiveStartup = topicArchiveStartup.then(recoverArchives);
              });
-@@ -1432,7 +1273,22 @@ if (!gotTheLock) {
+@@ -1432,7 +1277,22 @@ if (!gotTheLock) {
          appSettingsManager.startAutoBackup(USER_DATA_DIR); // Start auto backup
          agentConfigManager.startCleanupTimer(); // Start agent config cleanup
  
@@ -1681,7 +1698,7 @@ index 1ace50b..e15e720 100644
          for (const channel of ['jev:get-status', 'jev:decide']) {
              ipcMain.removeHandler(channel);
          }
-@@ -1467,34 +1323,22 @@ if (!gotTheLock) {
+@@ -1467,34 +1327,22 @@ if (!gotTheLock) {
                  };
              }
          });
@@ -1721,7 +1738,7 @@ index 1ace50b..e15e720 100644
  
                  if (!vcpServerUrl) {
                      console.warn('[Main] VCP Server URL is not configured. Cannot fetch models.');
-@@ -1504,11 +1348,8 @@ if (!gotTheLock) {
+@@ -1504,11 +1352,8 @@ if (!gotTheLock) {
                  const modelsUrl = vcpServerEndpoint(vcpServerUrl, 'models');
  
                  console.log(`[Main] Fetching models from: ${modelsUrl}`);
@@ -1735,7 +1752,7 @@ index 1ace50b..e15e720 100644
                  if (!response.ok) {
                      throw new Error(`HTTP error! status: ${response.status}`);
                  }
-@@ -1523,7 +1364,7 @@ if (!gotTheLock) {
+@@ -1523,7 +1368,7 @@ if (!gotTheLock) {
  
          // Create the native window first, but load the renderer only after IPC registration.
          createWindow({ deferLoad: true });
@@ -1744,7 +1761,7 @@ index 1ace50b..e15e720 100644
          reportLauncherProgress('window-created', 0.38, '主窗口骨架已创建');
          // --- Application Menu ---
          const isMac = process.platform === 'darwin';
-@@ -1723,29 +1564,33 @@ if (!gotTheLock) {
+@@ -1723,29 +1568,33 @@ if (!gotTheLock) {
  
  
          // Group Chat IPC Handlers are now in modules/ipc/groupChatHandlers.js
@@ -1786,7 +1803,7 @@ index 1ace50b..e15e720 100644
          // 侧栏几个领域启动时只登记通道，第一次调用才 require 并 initialize（状态见 lifecycle:get-main-snapshot 的 domains）
          domainActivator.register('terminal', {
              allowSender: sidePaneGuard('terminal'),
-@@ -1755,12 +1600,6 @@ if (!gotTheLock) {
+@@ -1755,12 +1604,6 @@ if (!gotTheLock) {
              dispose: mod => mod.disposeAll(),
          });
          // 助手的长期心情（Agents/<id>/mood.json）：聊天请求经 chatHandlers 喂进来，变化广播给所有窗口（侧栏立绘和其他显示助手形象的界面）
@@ -1799,7 +1816,7 @@ index 1ace50b..e15e720 100644
          domainActivator.register('modelTrajectory', {
              allowSender: sidePaneGuard('modelTrajectory'),
              channels: channelsForDomain(preloadApis, 'modelTrajectory'),
-@@ -1778,28 +1617,33 @@ if (!gotTheLock) {
+@@ -1778,28 +1621,33 @@ if (!gotTheLock) {
              eager: true,
          });
  
@@ -1844,7 +1861,7 @@ index 1ace50b..e15e720 100644
  
          // ⚠️ agentHandlers 必须在 assistantHandlers 之前初始化
          // 因为 assistantHandlers 依赖 getAgentConfigById 函数，该函数需要 AGENT_DIR_CACHE 已被初始化
-@@ -1808,15 +1652,14 @@ if (!gotTheLock) {
+@@ -1808,15 +1656,14 @@ if (!gotTheLock) {
              USER_DATA_DIR,
              SETTINGS_FILE,
              USER_AVATAR_FILE,
@@ -1863,7 +1880,7 @@ index 1ace50b..e15e720 100644
          reportLauncherProgress('assistant-ready', 0.56, '小助手已经醒来');
          fileDialogHandlers.initialize(mainWindow, {
              USER_DATA_DIR,
-@@ -1826,9 +1669,9 @@ if (!gotTheLock) {
+@@ -1826,9 +1673,9 @@ if (!gotTheLock) {
              historyMutationQueue,
              // 附件编辑要找的在途消息：单聊与群聊的都在聊天核心里
              topicAdmission: createQueuedMessageSource({ core: coreHistoryWriter }),
@@ -1876,7 +1893,7 @@ index 1ace50b..e15e720 100644
              openChildWindows,
              getMainWindow: () => mainWindow,
              getHistoryMutationQueue: () => historyMutationQueue,
-@@ -1837,44 +1680,21 @@ if (!gotTheLock) {
+@@ -1837,44 +1684,21 @@ if (!gotTheLock) {
              settingsManager: appSettingsManager,
              agentConfigManager,
          });
@@ -1924,7 +1941,7 @@ index 1ace50b..e15e720 100644
          require('./modules/ipc/topicLibraryHandlers').initializeTopicLibrary({
              getMainWindow: () => mainWindow, agentDir: AGENT_DIR, groupDir: path.join(APP_DATA_ROOT_IN_PROJECT, 'AgentGroups'),
              userAvatarFile: USER_AVATAR_FILE, openChildWindows,
-@@ -1912,50 +1732,28 @@ if (!gotTheLock) {
+@@ -1912,50 +1736,29 @@ if (!gotTheLock) {
              }
          });
  
@@ -1932,7 +1949,8 @@ index 1ace50b..e15e720 100644
 -        musicHandlers.initialize({ mainWindow, openChildWindows, APP_DATA_ROOT_IN_PROJECT, startAudioEngine, stopAudioEngine, settingsManager: appSettingsManager });
 -        diceHandlers.initialize({ projectRoot: PROJECT_ROOT });
          themeHandlers.initialize({ mainWindow, openChildWindows, projectRoot: PROJECT_ROOT, APP_DATA_ROOT_IN_PROJECT, settingsManager: appSettingsManager });
-         emoticonHandlers.initialize({ mainWindow, SETTINGS_FILE, APP_DATA_ROOT_IN_PROJECT, settingsManager: appSettingsManager });
+-        emoticonHandlers.initialize({ mainWindow, SETTINGS_FILE, APP_DATA_ROOT_IN_PROJECT, settingsManager: appSettingsManager });
++        emoticonHandlers.initialize({ mainWindow, SETTINGS_FILE, APP_DATA_ROOT_IN_PROJECT, projectRoot: PROJECT_ROOT, settingsManager: appSettingsManager });
          emoticonHandlers.setupEmoticonHandlers();
 -        canvasHandlers.initialize({ mainWindow, openChildWindows, CANVAS_CACHE_DIR });
          await installChartEmbedProtocol({ protocol, net: require('electron').net, projectRoot: PROJECT_ROOT });
@@ -1963,6 +1981,7 @@ index 1ace50b..e15e720 100644
 -            APP_DATA_ROOT_IN_PROJECT,
 -            appFeatures,
 -        });
++        await emoticonHandlers.installEmoticonProtocol({ protocol, getImageRoot: () => emoticonHandlers.getActiveImageRoot() });
          await embeddedAppSessions?.closeAll();
          embeddedAppTasks?.dispose('main-window-reinitialized');
          embeddedAppTasks = new SenderTaskRegistry({ label: 'embedded-app-tasks' });
@@ -1985,7 +2004,7 @@ index 1ace50b..e15e720 100644
              'embedded-vchat-app:create',
              'embedded-vchat-app:list',
              'embedded-vchat-app:activate',
-@@ -1979,6 +1777,10 @@ if (!gotTheLock) {
+@@ -1979,6 +1782,10 @@ if (!gotTheLock) {
                  return { success: false, error: error.message };
              }
          };
@@ -1996,7 +2015,7 @@ index 1ace50b..e15e720 100644
          ipcMain.handle('embedded-vchat-app:create', (event, payload) => {
              embeddedAppSessions.assertMainRenderer(event);
              const request = normalizeEmbeddedRequest(payload);
-@@ -2045,6 +1847,7 @@ if (!gotTheLock) {
+@@ -2045,6 +1852,7 @@ if (!gotTheLock) {
          ipcMain.on('lifecycle:renderer-ready', event => {
              if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) return;
              if (launchMarks.mark('renderer-ready')) stabilityLog.note('launch', launchMarks.summary());
@@ -2004,7 +2023,7 @@ index 1ace50b..e15e720 100644
              // 兜底：即使启动耗时超过 20s 轮询死线或窗口处于后台不可见，收到就绪信号仍确保拉起分布式服务器
              setImmediate(() => {
                  void startDistributedServerAfterRenderer();
-@@ -2087,16 +1890,15 @@ if (!gotTheLock) {
+@@ -2087,16 +1895,15 @@ if (!gotTheLock) {
              mainWindow,
              openChildWindows
          });
@@ -2023,7 +2042,7 @@ index 1ace50b..e15e720 100644
              workspace: () => ({
                  workspaces: workspaceHandlers.workspaceService.list(),
                  activeWorkspaceId: workspaceHandlers.getActiveWorkspaceId(),
-@@ -2105,13 +1907,11 @@ if (!gotTheLock) {
+@@ -2105,13 +1912,11 @@ if (!gotTheLock) {
              rules: () => tavernHandlers.readStore(),
          });
          tavernHandlers.initialize({ APP_DATA_ROOT_IN_PROJECT });
@@ -2039,7 +2058,7 @@ index 1ace50b..e15e720 100644
              mainWindow,
              projectRoot: PROJECT_ROOT,
              appDataRoot: APP_DATA_ROOT_IN_PROJECT,
-@@ -2124,6 +1924,7 @@ if (!gotTheLock) {
+@@ -2124,6 +1929,7 @@ if (!gotTheLock) {
          });
  
          ipcMain.on('minimize-to-tray', () => {
@@ -2047,7 +2066,7 @@ index 1ace50b..e15e720 100644
              if (mainWindow) {
                  mainWindow.hide();
              }
-@@ -2146,16 +1947,10 @@ if (!gotTheLock) {
+@@ -2146,16 +1952,10 @@ if (!gotTheLock) {
              }
          });
  
@@ -2065,7 +2084,7 @@ index 1ace50b..e15e720 100644
  
          // 移除全局 Command+Q 快捷键，改用标准的应用程序菜单
  
-@@ -2183,14 +1978,6 @@ if (!gotTheLock) {
+@@ -2183,14 +1983,6 @@ if (!gotTheLock) {
  
          // --- 自动打开桌面窗口 ---
          // 当使用 --desktop-only 参数启动时，在所有 IPC 初始化完成后自动打开桌面窗口
@@ -2080,7 +2099,7 @@ index 1ace50b..e15e720 100644
      });
  
      // --- Python Execution IPC Handler ---
-@@ -2233,6 +2020,9 @@ if (!gotTheLock) {
+@@ -2233,6 +2025,9 @@ if (!gotTheLock) {
      });
  
      app.on('window-all-closed', () => {
@@ -2090,7 +2109,7 @@ index 1ace50b..e15e720 100644
          if (process.platform !== 'darwin') {
              app.quit();
          }
-@@ -2258,6 +2048,31 @@ if (!gotTheLock) {
+@@ -2258,6 +2053,31 @@ if (!gotTheLock) {
              return;
          }
  
@@ -2122,7 +2141,7 @@ index 1ace50b..e15e720 100644
          // 优化：立即隐藏所有窗口提供即时反馈，因为主进程清理（如音频引擎、分布式服务器）可能耗时数秒
          BrowserWindow.getAllWindows().forEach(w => {
              if (!w.isDestroyed()) w.hide();
-@@ -2287,16 +2102,12 @@ if (!gotTheLock) {
+@@ -2287,16 +2107,12 @@ if (!gotTheLock) {
  
          // 1. 停止所有底层监听器
          console.log('[Main] App is quitting. Stopping all listeners...');
@@ -2140,7 +2159,7 @@ index 1ace50b..e15e720 100644
  
          // 4. 关闭WebSocket连接
          if (vcpLogWebSocket) {
-@@ -2309,7 +2120,6 @@ if (!gotTheLock) {
+@@ -2309,7 +2125,6 @@ if (!gotTheLock) {
          // 5. Distributed server cleanup is handled in before-quit.
  
          // 6. Stop the dice server & synchronously clean temporary attachment edit sessions
@@ -2148,7 +2167,7 @@ index 1ace50b..e15e720 100644
          fileDialogHandlers.disposeAttachmentEditSessionsSync?.();
  
          // 7. Audio engine cleanup is handled in before-quit.
-@@ -2384,7 +2194,6 @@ if (!gotTheLock) {
+@@ -2384,7 +2199,6 @@ if (!gotTheLock) {
              console.log('VCPLog 收到消息:', event.data);
              try {
                  const data = JSON.parse(event.data.toString());
@@ -2156,7 +2175,7 @@ index 1ace50b..e15e720 100644
                  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('vcp-log-message', data);
              } catch (e) {
                  console.error('VCPLog 解析消息失败:', e);
-@@ -2441,7 +2250,6 @@ if (!gotTheLock) {
+@@ -2441,7 +2255,6 @@ if (!gotTheLock) {
          if (vcpLogWebSocket && vcpLogWebSocket.readyState === 1) { // 1 is WebSocket.OPEN
              console.log('VCPLog 发送消息:', data);
              vcpLogWebSocket.send(JSON.stringify(data));
@@ -2212,23 +2231,36 @@ index 6da9fd0..a578134 100644
          // 3. 组合并注入到消息数组
          if (topParts.length > 0 || bottomParts.length > 0) {
 diff --git a/modules/chat/hostedToolFields.js b/modules/chat/hostedToolFields.js
-index 487fa4e..3d9b7f1 100644
+index 487fa4e..f734db8 100644
 --- a/modules/chat/hostedToolFields.js
 +++ b/modules/chat/hostedToolFields.js
-@@ -1,16 +1,43 @@
+@@ -1,16 +1,56 @@
 -// Only the VCP bridge owns these arguments. A third-party function with the
 -// same tool_name field is not a VCP call, and JEV text is not a resolved route.
 +const FORGE_NATIVE_COMMANDS = {
 +    forge_list_workspaces: 'ListWorkspaces',
 +    forge_list_projects: 'ListProjects',
++    forge_search_projects: 'SearchProjects',
 +    forge_create_project: 'CreateProject',
 +    forge_get_project: 'GetProject',
++    forge_register_work_topic: 'RegisterWorkTopic',
 +    forge_update_todos: 'UpdateTodos',
-+    forge_read_code: 'ReadCode',
++    forge_submit_report: 'SubmitReport',
 +    forge_query: 'Query',
++    forge_read_code: 'ReadCode',
 +    forge_edit_code: 'EditCode',
++    forge_resolve_edit: 'ResolveEdit',
++    forge_create_file: 'CreateFile',
++    forge_remove_file: 'RemoveFile',
++    forge_move_file: 'MoveFile',
++    forge_move_code: 'MoveCode',
++    forge_copy_code: 'CopyCode',
 +    forge_bash: 'Bash',
 +    forge_eval_symbol: 'EvalSymbol',
++    forge_rollback: 'Rollback',
++    forge_mount_repo: 'MountRepo',
++    forge_trace: 'Trace',
++    forge_federated_impact: 'FederatedImpact',
 +    forge_action: null,
 +};
 +
@@ -2644,6 +2676,550 @@ index 695c9d8..079cb94 100644
          if (!itemId || !itemType || !topicId || !messageId) {
              return { success: false, error: '无效的参数' };
          }
+diff --git a/modules/ipc/emoticonHandlers.js b/modules/ipc/emoticonHandlers.js
+index 0e2e474..77f403b 100644
+--- a/modules/ipc/emoticonHandlers.js
++++ b/modules/ipc/emoticonHandlers.js
+@@ -1,21 +1,95 @@
+ // modules/ipc/emoticonHandlers.js
+ 
+-const { ipcMain } = require('electron');
+ const fs = require('fs-extra');
++const os = require('os');
+ const path = require('path');
+ const { normalizeVcpServerUrl } = require('../utils/vcpServerRoutes');
+ 
++const EMOJI_SCHEME = 'vcp-emoji';
++const EMOJI_HOST = 'local';
++const EMOJI_LIST_SUBDIR = path.join('Plugin', 'EmojiListGenerator', 'generated_lists');
++const EMOJI_IMAGE_SUBDIR = 'image';
++const EMOJI_PACK_SUFFIX = '表情包';
++const MAX_EMOJI_BYTES = 16 * 1024 * 1024;
++const MIME_BY_EXT = Object.freeze({
++    '.jpg': 'image/jpeg',
++    '.jpeg': 'image/jpeg',
++    '.png': 'image/png',
++    '.gif': 'image/gif',
++    '.webp': 'image/webp',
++});
++
+ let emoticonLibrary = [];
+ let settingsFilePath;
+ let emoticonLibraryPath;
++let projectRootPath = null;
+ let degradedReason = null;
+ let hasWarnedForCurrentReason = false;
+ let accessKey = null;
++let activeSourceMode = null;
++let activeLocalSource = null;
++let activeListsSignature = null;
++let handlersRegistered = false;
++let inFlightGeneration = null;
++
++function compareText(a, b) {
++    return String(a).localeCompare(String(b), 'zh-Hans-CN', {
++        numeric: true,
++        sensitivity: 'base',
++    });
++}
++
++function normalizeForCompare(targetPath) {
++    const resolved = path.resolve(targetPath);
++    return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
++}
++
++function isWithinDir(parentDir, childPath) {
++    const rel = path.relative(normalizeForCompare(parentDir), normalizeForCompare(childPath));
++    return Boolean(rel) && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
++}
++
++function isDirectChild(parentDir, childPath) {
++    const rel = path.relative(normalizeForCompare(parentDir), normalizeForCompare(childPath));
++    return Boolean(rel) && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel) && !rel.includes(path.sep);
++}
++
++function isSafeSegment(name) {
++    if (typeof name !== 'string' || !name || name === '.' || name === '..') return false;
++    if (/[\/\\\u0000-\u001f\u007f:]/.test(name)) return false;
++    if (/[. ]$/.test(name)) return false;
++    return true;
++}
++
++function isSafeEmojiCategory(category) {
++    return isSafeSegment(category) && category.endsWith(EMOJI_PACK_SUFFIX);
++}
++
++function getEmojiMimeType(filename) {
++    if (typeof filename !== 'string') return null;
++    const ext = path.extname(filename).toLowerCase();
++    return Object.prototype.hasOwnProperty.call(MIME_BY_EXT, ext) ? MIME_BY_EXT[ext] : null;
++}
++
++function buildLocalEmoticonUrl(category, filename) {
++    return `${EMOJI_SCHEME}://${EMOJI_HOST}/${encodeURIComponent(category)}/${encodeURIComponent(filename)}`;
++}
++
++// Must run before app.whenReady(). No bypassCSP or universal file access.
++function registerEmoticonScheme(protocol) {
++    if (!protocol?.registerSchemesAsPrivileged) return;
++    protocol.registerSchemesAsPrivileged([{
++        scheme: EMOJI_SCHEME,
++        privileges: { standard: true, secure: true },
++    }]);
++}
+ 
+ function readAccess(settings) {
+     return {
+         baseUrl: normalizeVcpServerUrl(settings?.vcpServerUrl),
+         fileKey: typeof settings?.fileKey === 'string' ? settings.fileKey.trim() : '',
++        vcpEmojiRoot: typeof settings?.vcpEmojiRoot === 'string' ? settings.vcpEmojiRoot.trim() : '',
++        vcpToolboxPath: typeof settings?.vcpToolboxPath === 'string' ? settings.vcpToolboxPath.trim() : '',
+     };
+ }
+ 
+@@ -23,6 +97,268 @@ function buildEmoticonUrl({ baseUrl, fileKey }, category, filename) {
+     return `${baseUrl}/pw=${fileKey}/images/${encodeURIComponent(category)}/${encodeURIComponent(filename)}`;
+ }
+ 
++function isExistingDirSync(dirPath) {
++    try {
++        return fs.statSync(dirPath).isDirectory();
++    } catch {
++        return false;
++    }
++}
++
++function resolveLocalEmojiSource(settings, options = {}) {
++    const env = options.env || process.env;
++    const homeDir = options.homeDir || os.homedir();
++    const projectRoot = options.projectRoot ?? projectRootPath;
++    const allowDefaults = options.allowDefaults !== false;
++
++    const candidates = [
++        settings?.vcpEmojiRoot,
++        settings?.vcpToolboxPath,
++        env?.VCP_EMOJI_ROOT,
++        env?.VCP_TOOLBOX_ROOT,
++        env?.PROJECT_BASE_PATH,
++        ...(allowDefaults ? [
++            homeDir ? path.join(homeDir, 'Desktop', 'VCPToolBox') : null,
++            projectRoot ? path.resolve(projectRoot, '..', 'VCPToolBox') : null,
++        ] : []),
++    ];
++
++    const seen = new Set();
++    for (const raw of candidates) {
++        const candidate = typeof raw === 'string' ? raw.trim() : '';
++        if (!candidate) continue;
++        const resolved = path.resolve(candidate);
++        const key = normalizeForCompare(resolved);
++        if (seen.has(key)) continue;
++        seen.add(key);
++
++        const listsDir = path.join(resolved, EMOJI_LIST_SUBDIR);
++        const imageDir = path.join(resolved, EMOJI_IMAGE_SUBDIR);
++        if (!isExistingDirSync(listsDir) || !isExistingDirSync(imageDir)) continue;
++
++        try {
++            return {
++                root: resolved,
++                realRoot: fs.realpathSync(resolved),
++                listsDir: fs.realpathSync(listsDir),
++                imageDir: fs.realpathSync(imageDir),
++            };
++        } catch {
++            continue;
++        }
++    }
++    return null;
++}
++
++async function computeListsSignature(source) {
++    const entries = await fs.promises.readdir(source.listsDir, { withFileTypes: true });
++    const txtNames = entries
++        .filter((entry) => entry.isFile() && entry.name.endsWith('.txt') && isSafeEmojiCategory(entry.name.slice(0, -4)))
++        .map((entry) => entry.name)
++        .sort(compareText);
++
++    const stats = await Promise.all(txtNames.map(async (name) => {
++        try {
++            const st = await fs.promises.stat(path.join(source.listsDir, name));
++            return `${name}:${st.size}:${st.mtimeMs}`;
++        } catch {
++            return `${name}:missing`;
++        }
++    }));
++
++    return `${normalizeForCompare(source.imageDir)}|${stats.join('|')}`;
++}
++
++async function loadLocalEmoticonLibrary(source) {
++    if (!source?.listsDir || !source?.imageDir) return [];
++    const entries = await fs.promises.readdir(source.listsDir, { withFileTypes: true });
++    const packFiles = entries
++        .filter((entry) => entry.isFile() && entry.name.endsWith('.txt'))
++        .map((entry) => ({
++            filename: entry.name,
++            category: entry.name.slice(0, -4),
++        }))
++        .filter(({ category }) => isSafeEmojiCategory(category))
++        .sort((left, right) => compareText(left.category, right.category));
++
++    const library = [];
++    for (const { filename: listFile, category } of packFiles) {
++        const packCandidate = path.join(source.imageDir, category);
++        let realPackDir;
++        try {
++            realPackDir = await fs.promises.realpath(packCandidate);
++            const packStat = await fs.promises.stat(realPackDir);
++            if (!packStat.isDirectory() || !isDirectChild(source.imageDir, realPackDir)) continue;
++        } catch {
++            continue;
++        }
++
++        let actualFiles;
++        let rawList;
++        try {
++            const [dirNames, content] = await Promise.all([
++                fs.promises.readdir(realPackDir),
++                fs.promises.readFile(path.join(source.listsDir, listFile), 'utf8'),
++            ]);
++            actualFiles = new Set(dirNames);
++            rawList = content.replace(/^\uFEFF/, '');
++        } catch {
++            continue;
++        }
++
++        const seenNames = new Set();
++        for (const rawName of rawList.split('|')) {
++            const name = rawName.trim();
++            if (!name || seenNames.has(name)) continue;
++            seenNames.add(name);
++            if (!isSafeSegment(name) || !getEmojiMimeType(name) || !actualFiles.has(name)) continue;
++
++            library.push({
++                url: buildLocalEmoticonUrl(category, name),
++                category,
++                filename: name,
++                searchKey: `${category.toLowerCase()}/${name.toLowerCase()}`,
++            });
++        }
++    }
++
++    return library;
++}
++
++async function resolveEmoticonFilePath(rawUrl, imageDir) {
++    if (!imageDir || typeof rawUrl !== 'string') return null;
++
++    let parsed;
++    try {
++        parsed = new URL(rawUrl);
++    } catch {
++        return null;
++    }
++
++    if (
++        parsed.protocol !== `${EMOJI_SCHEME}:`
++        || parsed.host !== EMOJI_HOST
++        || parsed.username
++        || parsed.password
++        || parsed.search
++        || parsed.hash
++    ) {
++        return null;
++    }
++
++    if (!parsed.pathname.startsWith('/')) return null;
++    const segments = parsed.pathname.slice(1).split('/');
++    if (segments.length !== 2 || !segments[0] || !segments[1]) return null;
++
++    let category;
++    let filename;
++    try {
++        category = decodeURIComponent(segments[0]);
++        filename = decodeURIComponent(segments[1]);
++    } catch {
++        return null;
++    }
++
++    if (!isSafeEmojiCategory(category) || !isSafeSegment(filename)) return null;
++    const requestedMime = getEmojiMimeType(filename);
++    if (!requestedMime) return null;
++
++    let realImageRoot;
++    let realPackDir;
++    let realFile;
++    let fileStat;
++    try {
++        realImageRoot = await fs.promises.realpath(imageDir);
++        realPackDir = await fs.promises.realpath(path.join(realImageRoot, category));
++        if (!isDirectChild(realImageRoot, realPackDir)) return null;
++        realFile = await fs.promises.realpath(path.join(realPackDir, filename));
++        if (!isDirectChild(realPackDir, realFile)) return null;
++        fileStat = await fs.promises.stat(realFile);
++    } catch {
++        return null;
++    }
++
++    // Re-check extension on resolved target to block intra-directory symlinks to non-image files.
++    const resolvedMime = getEmojiMimeType(path.basename(realFile));
++    if (!resolvedMime || !fileStat.isFile()) return null;
++    if (fileStat.size > MAX_EMOJI_BYTES) {
++        return { tooLarge: true, size: fileStat.size };
++    }
++
++    return {
++        filePath: realFile,
++        mimeType: resolvedMime,
++        size: fileStat.size,
++    };
++}
++
++function createEmoticonProtocolHandler({ getImageRoot }) {
++    return async (request) => {
++        if (request.method !== 'GET' && request.method !== 'HEAD') {
++            return new Response('Method Not Allowed', { status: 405 });
++        }
++
++        const imageRoot = typeof getImageRoot === 'function' ? await getImageRoot() : null;
++        if (!imageRoot) {
++            return new Response('Not Found', { status: 404 });
++        }
++
++        const resolved = await resolveEmoticonFilePath(request.url, imageRoot).catch(() => null);
++        if (!resolved) {
++            return new Response('Not Found', { status: 404 });
++        }
++        if (resolved.tooLarge) {
++            return new Response('Payload Too Large', { status: 413 });
++        }
++
++        if (request.method === 'HEAD') {
++            return new Response(null, {
++                status: 200,
++                headers: {
++                    'Content-Type': resolved.mimeType,
++                    'Content-Length': String(resolved.size),
++                    'X-Content-Type-Options': 'nosniff',
++                    'Cache-Control': 'private, max-age=300',
++                },
++            });
++        }
++
++        try {
++            const data = await fs.promises.readFile(resolved.filePath);
++            if (data.byteLength > MAX_EMOJI_BYTES) {
++                return new Response('Payload Too Large', { status: 413 });
++            }
++            return new Response(data, {
++                status: 200,
++                headers: {
++                    'Content-Type': resolved.mimeType,
++                    'Content-Length': String(data.byteLength),
++                    'X-Content-Type-Options': 'nosniff',
++                    'Cache-Control': 'private, max-age=300',
++                },
++            });
++        } catch {
++            return new Response('Not Found', { status: 404 });
++        }
++    };
++}
++
++async function installEmoticonProtocol({ protocol, getImageRoot = getActiveImageRoot } = {}) {
++    if (!protocol?.handle) return;
++    if (protocol.isProtocolHandled && await protocol.isProtocolHandled(EMOJI_SCHEME)) return;
++    protocol.handle(EMOJI_SCHEME, createEmoticonProtocolHandler({ getImageRoot }));
++}
++
++async function getActiveImageRoot() {
++    if (activeLocalSource?.imageDir && isExistingDirSync(activeLocalSource.imageDir)) {
++        return activeLocalSource.imageDir;
++    }
++    const settings = settingsFilePath ? await fs.readJson(settingsFilePath).catch(() => null) : null;
++    const source = resolveLocalEmojiSource(settings, { projectRoot: projectRootPath });
++    activeLocalSource = source;
++    return source ? source.imageDir : null;
++}
++
+ function setDegradedState(reason) {
+     emoticonLibrary = [];
+     if (degradedReason === reason && hasWarnedForCurrentReason) {
+@@ -42,38 +378,70 @@ function clearDegradedState() {
+ async function initialize(paths) {
+     settingsFilePath = paths.SETTINGS_FILE;
+     emoticonLibraryPath = path.join(paths.APP_DATA_ROOT_IN_PROJECT, 'emoticon_library.json');
++    projectRootPath = paths.projectRoot || null;
+ 
+     const { settingsManager, mainWindow } = paths;
+-    // 服务器地址或图床密码改变后重新生成清单，并通知界面重新读取
+-    const onSettings = async settings => {
++    // 服务器地址、图床密码或本机 VCPToolBox 路径改变后重新生成清单，并通知界面重新读取
++    const onSettings = async (settings) => {
+         const nextKey = JSON.stringify(readAccess(settings));
+         if (nextKey === accessKey) return;
+         const known = accessKey !== null;
+         accessKey = nextKey;
+         if (!known) return;
++        activeListsSignature = null;
+         clearDegradedState();
+         await generateEmoticonLibrary();
+         if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('emoticon-library-updated');
+     };
+     settingsManager?.on?.('settings-updated', onSettings);
+-    settingsManager?.on?.('settings-external-updated', payload => onSettings(payload?.settings));
++    settingsManager?.on?.('settings-external-updated', (payload) => onSettings(payload?.settings));
+     accessKey = JSON.stringify(readAccess(await fs.readJson(settingsFilePath).catch(() => null)));
+ }
+ 
+-/** 清单可能来自旧缓存，交出前按当前的服务器地址和图床密码重写地址。 */
++/** 清单可能来自旧缓存，交出前按当前的服务器地址和图床密码重写地址（本地协议模式跳过）。 */
+ async function withCurrentAccess(library) {
+-    const access = readAccess(await fs.readJson(settingsFilePath).catch(() => null));
++    if (activeSourceMode === 'local') return library;
++    const access = readAccess(settingsFilePath ? await fs.readJson(settingsFilePath).catch(() => null) : null);
+     if (!access.baseUrl || !access.fileKey) return library;
+-    return library.map(item => (item?.category && item?.filename
++    return library.map((item) => (item?.category && item?.filename
+         ? { ...item, url: buildEmoticonUrl(access, item.category, item.filename) }
+         : item));
+ }
+ 
+-async function generateEmoticonLibrary() {
++async function runGenerateEmoticonLibrary() {
+     console.log('[EmoticonFixer] Starting to generate emoticon library...');
+ 
+     try {
+-        const settings = await fs.readJson(settingsFilePath);
++        const settings = settingsFilePath ? await fs.readJson(settingsFilePath).catch(() => null) : null;
++        const localSource = resolveLocalEmojiSource(settings, { projectRoot: projectRootPath });
++        if (localSource) {
++            const signature = await computeListsSignature(localSource);
++            const localLibrary = await loadLocalEmoticonLibrary(localSource);
++            if (localLibrary.length > 0) {
++                activeSourceMode = 'local';
++                activeLocalSource = localSource;
++                activeListsSignature = signature;
++                emoticonLibrary = localLibrary;
++                clearDegradedState();
++                if (emoticonLibraryPath) {
++                    fs.writeJson(emoticonLibraryPath, localLibrary, { spaces: 2 }).catch((err) => {
++                        console.warn(`[EmoticonFixer] Failed to cache local emoticon library: ${err.message}`);
++                    });
++                }
++                console.log(`[EmoticonFixer] Loaded ${localLibrary.length} local emoticons from ${localSource.listsDir}.`);
++                return localLibrary;
++            }
++        }
++
++        activeSourceMode = 'http';
++        activeLocalSource = null;
++        activeListsSignature = null;
++
++        if (!settings) {
++            setDegradedState('missing settings.json');
++            return [];
++        }
++
+         const vcpServerUrl = settings.vcpServerUrl;
+         if (!vcpServerUrl) {
+             setDegradedState('missing vcpServerUrl in settings.json');
+@@ -106,7 +474,7 @@ async function generateEmoticonLibrary() {
+ 
+         const response = await fetch(`${baseUrl}/admin_api/emojis/list`, {
+             method: 'GET',
+-            headers: authHeader ? { Authorization: authHeader } : {}
++            headers: authHeader ? { Authorization: authHeader } : {},
+         });
+ 
+         if (!response.ok) {
+@@ -135,7 +503,7 @@ async function generateEmoticonLibrary() {
+                     url: buildEmoticonUrl({ baseUrl, fileKey }, category, filename),
+                     category,
+                     filename,
+-                    searchKey: `${String(category).toLowerCase()}/${filename.toLowerCase()}`
++                    searchKey: `${String(category).toLowerCase()}/${filename.toLowerCase()}`,
+                 });
+             }
+         }
+@@ -151,15 +519,46 @@ async function generateEmoticonLibrary() {
+     }
+ }
+ 
++function generateEmoticonLibrary() {
++    if (inFlightGeneration) return inFlightGeneration;
++    inFlightGeneration = runGenerateEmoticonLibrary().finally(() => {
++        inFlightGeneration = null;
++    });
++    return inFlightGeneration;
++}
++
+ function setupEmoticonHandlers() {
+     generateEmoticonLibrary();
++    if (handlersRegistered) return;
++    handlersRegistered = true;
++
++    const { ipcMain } = require('electron');
+ 
+     ipcMain.handle('get-emoticon-library', async () => {
++        const settings = settingsFilePath ? await fs.readJson(settingsFilePath).catch(() => null) : null;
++        const localSource = resolveLocalEmojiSource(settings, { projectRoot: projectRootPath });
++        if (localSource) {
++            try {
++                const signature = await computeListsSignature(localSource);
++                if (activeSourceMode === 'local' && activeListsSignature === signature && emoticonLibrary.length > 0) {
++                    return emoticonLibrary;
++                }
++            } catch {
++                // Fall through to full rebuild.
++            }
++            activeListsSignature = null;
++            clearDegradedState();
++            const localLibrary = await generateEmoticonLibrary();
++            if (Array.isArray(localLibrary) && localLibrary.length > 0) {
++                return localLibrary;
++            }
++        }
++
+         if (emoticonLibrary.length > 0) {
+             return withCurrentAccess(emoticonLibrary);
+         }
+ 
+-        if (await fs.pathExists(emoticonLibraryPath)) {
++        if (emoticonLibraryPath && await fs.pathExists(emoticonLibraryPath)) {
+             try {
+                 emoticonLibrary = await fs.readJson(emoticonLibraryPath);
+                 if (Array.isArray(emoticonLibrary) && emoticonLibrary.length > 0) {
+@@ -176,13 +575,27 @@ function setupEmoticonHandlers() {
+     });
+ 
+     ipcMain.on('regenerate-emoticon-library', async () => {
++        activeListsSignature = null;
+         clearDegradedState();
+         await generateEmoticonLibrary();
+     });
+ }
+ 
+ module.exports = {
++    EMOJI_SCHEME,
++    EMOJI_HOST,
++    MAX_EMOJI_BYTES,
+     initialize,
+     setupEmoticonHandlers,
+-    getEmoticonLibrary: () => degradedReason ? [] : emoticonLibrary
++    registerEmoticonScheme,
++    installEmoticonProtocol,
++    createEmoticonProtocolHandler,
++    getActiveImageRoot,
++    buildLocalEmoticonUrl,
++    resolveLocalEmojiSource,
++    loadLocalEmoticonLibrary,
++    resolveEmoticonFilePath,
++    getEmojiMimeType,
++    isWithinDir,
++    getEmoticonLibrary: () => degradedReason ? [] : emoticonLibrary,
+ };
 diff --git a/modules/ipc/projectForgeHandlers.js b/modules/ipc/projectForgeHandlers.js
 index a83a582..d3373ec 100644
 --- a/modules/ipc/projectForgeHandlers.js
@@ -4228,6 +4804,19 @@ index 078a537..4b45436 100644
              button.closest('.vcp-tool-result-header, .code-copy-toolbar, .mermaid-viewer-toolbar')
          ) {
              return;
+diff --git a/modules/renderer/documentContentSurface.js b/modules/renderer/documentContentSurface.js
+index bb8b068..fa8f519 100644
+--- a/modules/renderer/documentContentSurface.js
++++ b/modules/renderer/documentContentSurface.js
+@@ -9,7 +9,7 @@ import { protectDocumentAnimationIslands, mountDocumentAnimationIsland } from '.
+ // A complete-document host. No conversation, preload, or stream dependencies.
+ // 放行本地文档与笔记常用的 file:// 图片/附件地址，同时继续拦截 javascript: 及危险 data: 链接
+ // （注：DOMPurify 原生内置了对 img[src^="data:image/"] 的安全放行，此处不向 <a> 放开 data:/blob:）
+-const SAFE_DOCUMENT_URI_REGEXP = /^(?:(?:(?:f|ht)tps?|file|mailto|tel|callto|sms|cid|xmpp):|[^a-z]|[a-z+.-]+(?:[^a-z+.-:]|$))/i;
++const SAFE_DOCUMENT_URI_REGEXP = /^(?:(?:(?:f|ht)tps?|file|vcp-emoji|mailto|tel|callto|sms|cid|xmpp):|[^a-z]|[a-z+.-]+(?:[^a-z+.-:]|$))/i;
+ 
+ export function createDocumentContentSurface({ root, parser, sanitize, animationIslands = false }) {
+     if (typeof sanitize !== 'function') throw new TypeError('Document content requires a sanitizer');
 diff --git a/modules/renderer/domBuilder.js b/modules/renderer/domBuilder.js
 index abda7ef..3523ae7 100644
 --- a/modules/renderer/domBuilder.js
@@ -4254,6 +4843,53 @@ index abda7ef..3523ae7 100644
              const timestampDiv = ownerDocument.createElement('div');
              timestampDiv.classList.add('message-timestamp');
              timestampDiv.textContent = formatMessageTimestamp(message.timestamp);
+diff --git a/modules/renderer/emoticonUrlFixer.js b/modules/renderer/emoticonUrlFixer.js
+index 6250dbb..9e9ce72 100644
+--- a/modules/renderer/emoticonUrlFixer.js
++++ b/modules/renderer/emoticonUrlFixer.js
+@@ -89,9 +89,10 @@ function extractEmoticonInfo(url) {
+             packageName = parts[parts.length - 2];
+         }
+     } catch (e) {
+-        // Fallback for strings that are not full URLs or malformed
++        // Fallback for strings that are not full URLs or malformed (e.g. {{Port}} placeholders)
++        const cleanFallback = String(url).split(/[?#]/, 1)[0];
+         try {
+-            const decodedUrl = decodeURIComponent(url);
++            const decodedUrl = decodeURIComponent(cleanFallback);
+             const parts = decodedUrl.split('/').filter(Boolean);
+             if (parts.length > 0) {
+                 filename = parts[parts.length - 1];
+@@ -101,7 +102,7 @@ function extractEmoticonInfo(url) {
+             }
+         } catch (e2) {
+             // If decoding fails, use the raw url string
+-            const parts = url.split('/').filter(Boolean);
++            const parts = cleanFallback.split('/').filter(Boolean);
+             if (parts.length > 0) {
+                 filename = parts[parts.length - 1];
+             }
+@@ -386,9 +387,20 @@ function fixEmoticonUrl(originalSrc) {
+     return originalSrc;
+ }
+ 
++function fixEmoticonUrlsInHtml(html) {
++    if (!html || typeof html !== 'string' || !isInitialized || emoticonLibrary.length === 0) {
++        return html;
++    }
++    return html.replace(/<img([^>]*?)src=(["'])([^"']+)\2([^>]*?)>/gi, (match, before, quote, url, after) => {
++        const fixedUrl = fixEmoticonUrl(url);
++        return fixedUrl !== url ? `<img${before}src=${quote}${fixedUrl}${quote}${after}>` : match;
++    });
++}
++
+     return Object.freeze({
+         initialize,
+         fixEmoticonUrl,
++        fixEmoticonUrlsInHtml,
+         snapshot: () => emoticonLibrary.map(({ url, filename }) => ({ url, filename })),
+     });
+ }
 diff --git a/modules/renderer/floorProjection.js b/modules/renderer/floorProjection.js
 index 375c7a6..7e6f7ab 100644
 --- a/modules/renderer/floorProjection.js
@@ -4480,24 +5116,37 @@ index 375c7a6..7e6f7ab 100644
          const item = items[i];
          if (applyMessageFloor(item, item.dataset?.messageId, floorMap)) changed += 1;
 diff --git a/modules/renderer/hostedToolCallRendering.js b/modules/renderer/hostedToolCallRendering.js
-index 0e9b359..4452ff9 100644
+index 0e9b359..586ae9f 100644
 --- a/modules/renderer/hostedToolCallRendering.js
 +++ b/modules/renderer/hostedToolCallRendering.js
-@@ -47,6 +47,28 @@ function createHostedDailyNoteCard(document, call, args) {
+@@ -47,6 +47,41 @@ function createHostedDailyNoteCard(document, call, args) {
      return card;
  }
  
 +const NATIVE_DISPLAY_LABELS = {
 +    forge_list_workspaces: 'V工程 · 列出工作区',
 +    forge_list_projects: 'V工程 · 列出工程',
++    forge_search_projects: 'V工程 · 搜索工程',
 +    forge_create_project: 'V工程 · 创建工程',
 +    forge_get_project: 'V工程 · 读取工程概况',
++    forge_register_work_topic: 'V工程 · 关联施工话题',
 +    forge_update_todos: 'V工程 · 更新待办',
-+    forge_read_code: 'V工程 · 读取源码',
++    forge_submit_report: 'V工程 · 提交验收报告',
 +    forge_query: 'V工程 · 沙箱查询',
++    forge_read_code: 'V工程 · 读取源码',
 +    forge_edit_code: 'V工程 · 修改代码',
++    forge_resolve_edit: 'V工程 · 确认编辑候选',
++    forge_create_file: 'V工程 · 创建文件',
++    forge_remove_file: 'V工程 · 删除文件',
++    forge_move_file: 'V工程 · 移动文件',
++    forge_move_code: 'V工程 · 移动代码块',
++    forge_copy_code: 'V工程 · 复制代码块',
 +    forge_bash: 'V工程 · 执行命令',
 +    forge_eval_symbol: 'V工程 · 运行符号测试',
++    forge_rollback: 'V工程 · 回退变更',
++    forge_mount_repo: 'V工程 · 挂载只读仓',
++    forge_trace: 'V工程 · 追踪调用链',
++    forge_federated_impact: 'V工程 · 跨仓协议影响',
 +    forge_action: 'V工程 · 工程操作',
 +    vability: '能力手册',
 +    archive_recall: '归档记忆回查',
@@ -4512,7 +5161,7 @@ index 0e9b359..4452ff9 100644
  export function createHostedToolCallCard(document, calls) {
      const batch = document.createElement('div');
      batch.className = 'vcp-hosted-tool-call-batch';
-@@ -56,9 +78,14 @@ export function createHostedToolCallCard(document, calls) {
+@@ -56,9 +91,14 @@ export function createHostedToolCallCard(document, calls) {
          details.className = 'vcp-hosted-tool-call vcp-tool-use-bubble';
          details.dataset.vcpBlockType = 'tool-use';
          details.dataset.vcpToolCallId = call.id;
@@ -4528,7 +5177,7 @@ index 0e9b359..4452ff9 100644
          let payloadText = call.function.arguments;
          try {
              const args = JSON.parse(payloadText);
-@@ -68,6 +95,15 @@ export function createHostedToolCallCard(document, calls) {
+@@ -68,6 +108,15 @@ export function createHostedToolCallCard(document, calls) {
                  continue;
              }
              if (typeof args?.tool_name === 'string' && args.tool_name.trim()) label = args.tool_name.trim();
@@ -4544,7 +5193,7 @@ index 0e9b359..4452ff9 100644
              if (args && typeof args === 'object' && !Array.isArray(args) && Object.keys(args).length) {
                  payloadText = Object.entries(args).map(([key, value]) => {
                      const text = typeof value === 'string' ? value : JSON.stringify(value, null, 2);
-@@ -79,6 +115,27 @@ export function createHostedToolCallCard(document, calls) {
+@@ -79,6 +128,27 @@ export function createHostedToolCallCard(document, calls) {
          title.className = 'vcp-tool-name-highlight';
          title.textContent = label || '未命名';
          summary.append('函数调用 · ', title);
@@ -5044,7 +5693,7 @@ index 66a7605..015bcaf 100644
  function tagAt(source, start) {
      let quote = null;
 diff --git a/modules/renderer/streamManager.js b/modules/renderer/streamManager.js
-index de802fe..704bd72 100644
+index de802fe..0fd3f66 100644
 --- a/modules/renderer/streamManager.js
 +++ b/modules/renderer/streamManager.js
 @@ -3,8 +3,14 @@ import { frameBudget, createPreviewQueue } from './streamBudget.js';
@@ -5082,7 +5731,19 @@ index de802fe..704bd72 100644
  }
  
  function appendStableBlockFragment(stableBlocksRoot, segmentState, sourceText, html, options = {}) {
-@@ -1039,6 +1048,67 @@ function publishStreamScopedCss(segmentState, scopeId, messageItem) {
+@@ -859,8 +868,9 @@ function setupEmoticonHandlers(img) {
+         }
+         this.dataset.emoticonFixAttempted = 'true';
+ 
+-        const fixedSrc = refs.emoticonUrlFixer.fixEmoticonUrl(this.src);
+-        if (fixedSrc !== this.src) {
++        const rawSrc = this.getAttribute('src') || this.src;
++        const fixedSrc = refs.emoticonUrlFixer.fixEmoticonUrl(rawSrc);
++        if (fixedSrc !== rawSrc && fixedSrc !== this.src) {
+             this.src = fixedSrc; // This will re-trigger either onload or onerror
+         } else {
+             // If the URL can't be fixed, show the broken image and clean up handlers.
+@@ -1039,6 +1049,67 @@ function publishStreamScopedCss(segmentState, scopeId, messageItem) {
      segmentState.scopedCssDirty = false;
  }
  
@@ -5150,7 +5811,7 @@ index de802fe..704bd72 100644
  /**
   * Renders a single frame of the streaming message using morphdom for efficient DOM updates.
   * This version performs minimal processing to keep it fast and avoid destroying JS state.
-@@ -1080,8 +1150,17 @@ function renderStreamFrame(messageId) {
+@@ -1080,8 +1151,17 @@ function renderStreamFrame(messageId) {
      ensureStreamMessageAtFinalFloor(messageItem);
      const receivedText = accumulatedStreamText.get(messageId) || "";
      const segmentState = getOrCreateStreamSegmentState(messageId);
@@ -5168,7 +5829,7 @@ index de802fe..704bd72 100644
      if (segmentState.hostedSegments) {
          const observedAt = Date.now();
          if (segmentState.observedMessageItem !== messageItem || segmentState.hostedObservationDirty
-@@ -1188,6 +1267,8 @@ function renderStreamFrame(messageId) {
+@@ -1188,6 +1268,8 @@ function renderStreamFrame(messageId) {
              segmentState.tailCssChunks = [];
              segmentState.scopedCssDirty = true;
              segmentState.openCode = null;
@@ -5177,7 +5838,7 @@ index de802fe..704bd72 100644
          }
      }
      const visibleTextLength = shouldEnableSmoothStreaming()
-@@ -1200,7 +1281,21 @@ function renderStreamFrame(messageId) {
+@@ -1200,7 +1282,21 @@ function renderStreamFrame(messageId) {
          owner: contentDiv,
          now: Date.now(),
      });
@@ -5200,7 +5861,7 @@ index de802fe..704bd72 100644
          clearOwnedTimeout(segmentState.islandGateTimer);
          segmentState.islandGateTimer = null;
      } else if (!segmentState.islandGateTimer) {
-@@ -1213,8 +1308,89 @@ function renderStreamFrame(messageId) {
+@@ -1213,8 +1309,89 @@ function renderStreamFrame(messageId) {
              processAndRenderSmoothChunk(messageId);
          }, gate.delay);
      }
@@ -5292,7 +5953,7 @@ index de802fe..704bd72 100644
  
      const boundary = segmentState.boundaryScanner.update(textForRendering, {
          appendEpoch: segmentState.sourceEpoch,
-@@ -1239,20 +1415,21 @@ function renderStreamFrame(messageId) {
+@@ -1239,20 +1416,21 @@ function renderStreamFrame(messageId) {
      // 空 stable/tail 根而清空它。切回会话及高速切换后的 reconcile 都会
      // 经过这里，因此必须在任何 innerHTML 替换之前短路。
      if (textForRendering.trim() === '') {
@@ -5328,7 +5989,7 @@ index de802fe..704bd72 100644
          return;
      }
  
-@@ -1321,21 +1498,17 @@ function renderStreamFrame(messageId) {
+@@ -1321,21 +1499,17 @@ function renderStreamFrame(messageId) {
          return;
      }
  
@@ -5360,7 +6021,7 @@ index de802fe..704bd72 100644
      let openCode = null;
      let patched = false;
      const previous = segmentState.openCode;
-@@ -1593,6 +1766,19 @@ function parkPlayback(messageId, state) {
+@@ -1593,6 +1767,19 @@ function parkPlayback(messageId, state) {
      }
      onFrameActivityChanged?.();
  }
@@ -5380,7 +6041,7 @@ index de802fe..704bd72 100644
  function processAndRenderSmoothChunk(messageId) {
      const queue = streamingChunkQueues.get(messageId);
      const segmentState = getOrCreateStreamSegmentState(messageId);
-@@ -1600,7 +1786,10 @@ function processAndRenderSmoothChunk(messageId) {
+@@ -1600,7 +1787,10 @@ function processAndRenderSmoothChunk(messageId) {
      let shouldRender = false;
  
      if (queue && segmentState.queuedChars > 0) {
@@ -5392,7 +6053,7 @@ index de802fe..704bd72 100644
              messageIsFinalized(messageId), shouldDrainWholeBacklog());
  
          // SSE 可以任意合包。正文已在 accumulatedStreamText 中，只推进可见游标。
-@@ -2333,63 +2522,140 @@ async function projectStreamTerminalInternal(messageId, finishReason, context, f
+@@ -2333,63 +2523,140 @@ async function projectStreamTerminalInternal(messageId, finishReason, context, f
  
              const contentDiv = messageItem.querySelector('.md-content');
              if (contentDiv) {
@@ -5665,10 +6326,10 @@ index c43310d..50df718 100644
              if (!island) break;
              consumed = island.end;
 diff --git a/modules/renderer/toolPresentation.js b/modules/renderer/toolPresentation.js
-index 1874221..9128b35 100644
+index 1874221..4584438 100644
 --- a/modules/renderer/toolPresentation.js
 +++ b/modules/renderer/toolPresentation.js
-@@ -6,20 +6,68 @@
+@@ -6,20 +6,95 @@
   */
  const BLOCKS = '[data-vcp-block-type="tool-use"], [data-vcp-block-type="jev-tool-use"], [data-vcp-block-type="tool-result"], [data-vcp-block-type="tool-call-summary"]';
  const LABELS = { success: '成功', failed: '失败', running: '执行中', waiting: '待确认', stopped: '已停止', unknown: '状态未知', request: '请求', summary: '摘要' };
@@ -5677,23 +6338,37 @@ index 1874221..9128b35 100644
 +    GetCode:'读取源码', ReadCode:'读取源码', EditCode:'修改代码', CreateFile:'创建文件', RemoveFile:'删除文件',
 +    MoveFile:'移动文件', MoveCode:'移动代码块', CopyCode:'复制代码块', ResolveEdit:'确认编辑候选', Rollback:'回退变更',
 +    ReadFile:'读取文件', UpdateTodos:'更新待办', SubmitReport:'提交验收报告', UpdateHome:'更新工程主页',
-+    ListWorkspaces:'列出工作区', ListProjects:'列出工程', SearchProjects:'搜索工程', CreateProject:'创建工程',
-+    GetProject:'读取工程概况', DeleteProjects:'删除工程', RestoreProjects:'恢复工程', ListMounts:'列出挂载仓',
-+    Outline:'读取文件大纲', FindSymbol:'查找符号', References:'查找符号引用', Trace:'追踪调用链',
++    ListWorkspaces:'列出工作区', CreateWorkspace:'创建工作区', ListProjects:'列出工程', SearchProjects:'搜索工程', CreateProject:'创建工程',
++    GetProject:'读取工程概况', RegisterWorkTopic:'关联施工话题', DeleteProjects:'删除工程', RestoreProjects:'恢复工程', PurgeProjects:'清理工程',
++    MountRepo:'挂载只读仓', ListMounts:'列出挂载仓', RemoveMount:'卸载只读仓',
++    Outline:'读取文件大纲', FindSymbol:'查找符号', References:'查找符号引用', Trace:'追踪调用链', FederatedImpact:'跨仓协议影响',
 +    SearchHistory:'检索施工历史', GetNodeDiff:'查看节点差异', Query:'沙箱聚合查询', Bash:'执行工程命令',
 +    EvalSymbol:'运行符号验证', ExecutePowerShell:'执行 PowerShell 命令', get_page_info:'读取页面信息',
 +};
 +const HOSTED_TOOL_LABELS = {
 +    forge_list_workspaces: 'V工程 · 列出工作区',
 +    forge_list_projects: 'V工程 · 列出工程',
++    forge_search_projects: 'V工程 · 搜索工程',
 +    forge_create_project: 'V工程 · 创建工程',
 +    forge_get_project: 'V工程 · 读取工程概况',
++    forge_register_work_topic: 'V工程 · 关联施工话题',
 +    forge_update_todos: 'V工程 · 更新待办',
-+    forge_read_code: 'V工程 · 读取源码',
++    forge_submit_report: 'V工程 · 提交验收报告',
 +    forge_query: 'V工程 · 沙箱查询',
++    forge_read_code: 'V工程 · 读取源码',
 +    forge_edit_code: 'V工程 · 修改代码',
++    forge_resolve_edit: 'V工程 · 确认编辑候选',
++    forge_create_file: 'V工程 · 创建文件',
++    forge_remove_file: 'V工程 · 删除文件',
++    forge_move_file: 'V工程 · 移动文件',
++    forge_move_code: 'V工程 · 移动代码块',
++    forge_copy_code: 'V工程 · 复制代码块',
 +    forge_bash: 'V工程 · 执行命令',
 +    forge_eval_symbol: 'V工程 · 运行符号测试',
++    forge_rollback: 'V工程 · 回退变更',
++    forge_mount_repo: 'V工程 · 挂载只读仓',
++    forge_trace: 'V工程 · 追踪调用链',
++    forge_federated_impact: 'V工程 · 跨仓协议影响',
 +    forge_action: 'V工程 · 工程操作',
 +    vability: '能力手册',
 +    archive_recall: '归档记忆回查',
@@ -5707,12 +6382,25 @@ index 1874221..9128b35 100644
 +const HOSTED_TOOL_KINDS = {
 +    forge_list_workspaces: 'read',
 +    forge_list_projects: 'read',
++    forge_search_projects: 'search',
 +    forge_get_project: 'read',
 +    forge_read_code: 'read',
 +    forge_query: 'search',
++    forge_trace: 'search',
++    forge_federated_impact: 'search',
 +    forge_create_project: 'plan',
++    forge_register_work_topic: 'plan',
 +    forge_update_todos: 'plan',
++    forge_submit_report: 'plan',
++    forge_mount_repo: 'plan',
 +    forge_edit_code: 'edit',
++    forge_resolve_edit: 'edit',
++    forge_create_file: 'edit',
++    forge_remove_file: 'edit',
++    forge_move_file: 'edit',
++    forge_move_code: 'edit',
++    forge_copy_code: 'edit',
++    forge_rollback: 'edit',
 +    forge_bash: 'command',
 +    forge_eval_symbol: 'command',
 +    vability: 'read',
@@ -5727,11 +6415,11 @@ index 1874221..9128b35 100644
 -    GetCode:'read', ReadCode:'read', ReadFile:'read', Outline:'read', ListWorkspaces:'read', ListProjects:'read', GetProject:'read', GetNodeDiff:'read',
 -    SearchProjects:'search', FindSymbol:'search', Trace:'search', SearchHistory:'search',
 +    GetCode:'read', ReadCode:'read', ReadFile:'read', Outline:'read', ListWorkspaces:'read', ListProjects:'read', GetProject:'read', GetNodeDiff:'read', ListMounts:'read',
-+    SearchProjects:'search', FindSymbol:'search', References:'search', Trace:'search', SearchHistory:'search', Query:'search',
++    SearchProjects:'search', FindSymbol:'search', References:'search', Trace:'search', FederatedImpact:'search', SearchHistory:'search', Query:'search',
      EditCode:'edit', CreateFile:'edit', RemoveFile:'edit', MoveFile:'edit', MoveCode:'edit', CopyCode:'edit', ResolveEdit:'edit', Rollback:'edit',
 -    UpdateTodos:'plan', SubmitReport:'plan',
 -    ExecutePowerShell:'command', StartInteractive:'command', SendInteractiveKey:'command', PasteInteractiveText:'command',
-+    UpdateTodos:'plan', SubmitReport:'plan', CreateProject:'plan', UpdateHome:'plan',
++    UpdateTodos:'plan', SubmitReport:'plan', CreateProject:'plan', CreateWorkspace:'plan', RegisterWorkTopic:'plan', MountRepo:'plan', RemoveMount:'plan', UpdateHome:'plan',
 +    Bash:'command', EvalSymbol:'command', ExecutePowerShell:'command', StartInteractive:'command', SendInteractiveKey:'command', PasteInteractiveText:'command',
      RunInteractiveSequence:'command', QueryVisible:'command', InterruptPowerShell:'command', EndInteractive:'command',
      get_page_info:'web',
@@ -5743,7 +6431,7 @@ index 1874221..9128b35 100644
  const PROBLEM_LABELS = { failed: '执行失败', waiting: '待确认', stopped: '已停止', unknown: '状态未知' };
  const RESULT_TEXT_KEYS = ['返回内容', '内容', 'Result', '返回结果', 'output'];
  const ICONS = {
-@@ -102,19 +150,41 @@ function nextBlock(node) {
+@@ -102,19 +177,41 @@ function nextBlock(node) {
      return next?.nodeType === 1 ? next : null;
  }
  function kindFromName(name) {
@@ -5792,7 +6480,7 @@ index 1874221..9128b35 100644
  }
  /** Only the conversation owner (Agent or Group), never a group speaker, overrides tools. */
  export function resolveToolPresentationProfile(globalProfile = {}, config = {}) {
-@@ -202,12 +272,14 @@ export function createToolPresentation({ root, getProfile, getLocalConfig }) {
+@@ -202,12 +299,14 @@ export function createToolPresentation({ root, getProfile, getLocalConfig }) {
              originalHeaders.set(block, { nodes: [...header.childNodes], header, expanded: block.classList.contains('expanded') });
          }
          const original = originalHeaders.get(block);
@@ -5809,7 +6497,7 @@ index 1874221..9128b35 100644
          const fingerprint = models.get(block)?.fingerprint || block._vcpLazyMeta?.fingerprint || (result ? block.dataset.vcpToolResultHash || hash(readText(block)) : hash(readText(block)));
          const baseKey = `${kind}:${fingerprint}`;
          const occurrence = occurrences.get(baseKey) || 0;
-@@ -226,12 +298,13 @@ export function createToolPresentation({ root, getProfile, getLocalConfig }) {
+@@ -226,12 +325,13 @@ export function createToolPresentation({ root, getProfile, getLocalConfig }) {
          const title = doc.createElement('span');
          title.className = 'vcp-tool-row-title';
          const request = !result && !summary ? requestSummary(block, name) : null;
@@ -5826,7 +6514,7 @@ index 1874221..9128b35 100644
          header.replaceChildren(btn);
          // Keep the real delete button, outside the disclosure button.
          original.extraActions.forEach(n => header.append(n));
-@@ -430,6 +503,9 @@ export function createToolPresentation({ root, getProfile, getLocalConfig }) {
+@@ -430,6 +530,9 @@ export function createToolPresentation({ root, getProfile, getLocalConfig }) {
          const state = bucket(content);
          const items = members.map(node => models.get(node)).filter(Boolean);
          if (!items.length) return;

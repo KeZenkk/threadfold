@@ -21,7 +21,7 @@ function cleanDisplayValue(v) {
   if (!one) return undefined;
   return (one.length > 64 ? one.slice(0, 61) + '...' : one).toWellFormed();
 }
-const FORGE_ARG_KEYS = ['command','workspace','workspaceAlias','projectId','name','dir','directory','path','from','to','doing','done','pending','blocked','remove','seq','title','scope','todo','reason','workdir','symbol','query','search','status','limit','commit','batch','toNode','capsuleId','draftRevision','alias'];
+const FORGE_ARG_KEYS = ['command','workspace','workspaceAlias','projectId','name','dir','directory','path','from','to','ticketId','pick','target','doing','done','pending','blocked','remove','seq','title','scope','todo','reason','workdir','symbol','query','search','status','limit','commit','batch','toNode','capsuleId','slot','draftRevision','alias','topicId'];
 const FORGE_PARAM_KEYS = ['workspace','projectId','name','dir','path','from','to','query','search','limit','batch','toNode','after','before','alias','status'];
 function summarizeForgeArgs(name, a) {
   if (!a || typeof a !== 'object' || Array.isArray(a)) return undefined;

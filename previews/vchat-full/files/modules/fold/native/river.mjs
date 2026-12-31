@@ -29,12 +29,12 @@ export async function provisionRiver(root, storage, agent, port, historyPairs = 
   if (!valid(port, historyPairs) || !isEncryptionUsable(storage)) deny();
   const settings = JSON.parse(await readFile(join(root,'settings.json'),'utf8'));
   const card = JSON.parse(await readFile(join(root,'Agents',agent,'config.json'),'utf8'));
-  const template = agentTemplate(card.systemPrompt ?? '', card.name || agent);
+
   const baseUrl = normalizeOriginToBaseUrl(settings.vcpServerUrl);
   const model = card.model;
-  if (!baseUrl || !isModelId(model) || !bounded(template,65536)) deny();
+  if (!baseUrl || !isModelId(model)) deny();
   const token = randomBytes(32).toString('base64url');
-  const spec = { templateSha256:sha(template), model, historyPairs, ...(todo===true?{todo:true}:{}) };
+  const spec = { model, historyPairs, ...(todo===true?{todo:true}:{}) };
   const raw = storage.encryptString(JSON.stringify({version:1, agent, baseUrl, port, token, ...spec}));
   await mkdir(join(root,'fold-keys'), { recursive:true, mode:0o700 });
   const tmp = `${dest}.${randomUUID()}.tmp`;
@@ -46,6 +46,40 @@ export async function provisionRiver(root, storage, agent, port, historyPairs = 
 }
 export const forgetRiver = (root, agent) => rm(file(root, agent), {force:true});
 
+// The bridge bounds both query code units and serialized request bytes. Keep
+// short files intact and share the remaining space across longer documents.
+function contextBody(request, files) {
+  const encode = query => {
+    if (!bounded(query,65536)) return null;
+    const body = JSON.stringify({...request,query});
+    return Buffer.byteLength(body)<=256*1024 ? body : null;
+  };
+  if (files?.length) {
+    const render = size => {
+      const parts = request.query ? [request.query] : [];
+      for (const {name,text} of files) {
+        if (text===undefined) { parts.push(`[附加图片: ${name}]`); continue; }
+        const content = text.length<=size ? text :
+          text.slice(0,Math.ceil(size/2)).toWellFormed()+'\n[…]\n'+text.slice(text.length-Math.floor(size/2)).toWellFormed();
+        parts.push(`[附加文件: ${name}]\n${content}\n[/附加文件结束: ${name}]`);
+      }
+      return encode(parts.join('\n\n'));
+    };
+    let lo=0, hi=Math.max(...files.map(f=>f.text?.length ?? 0));
+    const full=render(hi);
+    if (full) return full;
+    let best=null;
+    while (lo<=hi) {
+      const mid=Math.floor((lo+hi)/2), body=render(mid);
+      if (body) { best=body; lo=mid+1; } else hi=mid-1;
+    }
+    if (best) return best;
+  }
+  const body=encode(request.query);
+  if (!body) throw Error('PROMPT_UNAVAILABLE');
+  return body;
+}
+
 // The v1 grant selects the model used by VCP to expand template variables.
 // Chat completions select their own model on the same desktop endpoint.
 export async function loadRiver(root, storage, agent, {baseUrl,model,system}) {
@@ -56,19 +90,18 @@ export async function loadRiver(root, storage, agent, {baseUrl,model,system}) {
   let grant;
   try { grant = JSON.parse(storage.decryptString(await readFile(dest))); } catch { deny(); }
   if (grant?.version !== 1 || grant.agent !== agent || grant.baseUrl !== baseUrl || !isModelId(model) || !isModelId(grant.model) ||
-      grant.templateSha256 !== sha(system) || typeof grant.token !== 'string' || !/^[a-zA-Z0-9_-]{43}$/.test(grant.token) ||
+      typeof system !== 'string' || system.length > 65536 || !system.isWellFormed() ||
+      typeof grant.token !== 'string' || !/^[a-zA-Z0-9_-]{43}$/.test(grant.token) ||
       !valid(grant.port,grant.historyPairs)) deny();
   const { token, port, historyPairs } = grant;
   const url = `http://127.0.0.1:${port}/v1/threadfold/context`;
   return Object.freeze({
     stamp:sha(JSON.stringify(grant)), historyPairs, templateModel:grant.model,
-    async snapshot(signal,query,history,engineering=false) {
+    async snapshot(signal,query,history,engineering=false,currentAttachments) {
       const todo=engineering && grant.todo===true;
       signal.throwIfAborted();
-      if (!bounded(query,65536)) throw Error('PROMPT_UNAVAILABLE');
-      const body = JSON.stringify({version:1, template:system, model:grant.model, query, ...(todo?{todo:true}:{}),
-        ...(historyPairs && history?.length ? {history} : {})});
-      if (Buffer.byteLength(body)>256*1024) throw Error('PROMPT_UNAVAILABLE');
+      const body = contextBody({version:1, template:system, model:grant.model, query, ...(todo?{todo:true}:{}),
+        ...(historyPairs && history?.length ? {history} : {})},currentAttachments);
       const bound = AbortSignal.any([signal,AbortSignal.timeout(48000)]);
       let response;
       try {

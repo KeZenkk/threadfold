@@ -1,8 +1,8 @@
 import {tools,profileTools,manual,profileManual} from './forge-contract.mjs';
 import {wireEstimate} from '../runtime/context.mjs';
 
-const readOnlyActions=new Set(['ListWorkspaces','ListProjects','SearchProjects','ListMounts','Outline','FindSymbol','References','Trace','SearchHistory','GetNodeDiff']);
-const isReadOnlyCall=(name,args)=>['forge_list_workspaces','forge_list_projects','forge_get_project','forge_read_code'].includes(name)||
+const readOnlyActions=new Set(['ListWorkspaces','ListProjects','SearchProjects','ListMounts','Outline','FindSymbol','References','Trace','FederatedImpact','SearchHistory','GetNodeDiff']);
+const isReadOnlyCall=(name,args)=>['forge_list_workspaces','forge_list_projects','forge_search_projects','forge_get_project','forge_read_code','forge_trace','forge_federated_impact'].includes(name)||
   (name==='forge_query'&&args?.commit!==true)||
   (name==='forge_action'&&readOnlyActions.has(args?.command));
 
@@ -33,7 +33,7 @@ export function openForgeRun(client,profile,runId,signal,todo){
     },
   }));
   return {
-    pack:{id:'project',manual:profileMode?profileManual:manual,version:profileMode?'2':'1',loaded:profileMode,readers},
+    pack:{id:'project',manual:profileMode?profileManual:manual,version:profileMode?'2':'1',loaded:false,readers},
     async afterBatch(results){
       if(!pending.size)return;
       const events=[];

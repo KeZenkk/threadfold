@@ -55,8 +55,8 @@ export async function setup(t,pairs=0,scenario) {
   await host.reserveCreation(agent,topicId,createdAt);
   config.topics.push({id:topicId,createdAt,name:'test'}); await save(); await host.enroll(agent,topicId);
   await scenario?.enrolled?.({grant,root,agent,topic:topicId});
-  async function send(content) {
-    const result=await host.route({sender:wc,senderFrame:wc.mainFrame},'submit',{topic:{ownerType:'agent',ownerId:agent,topicId},trigger:'reply',message:{id:`msg_${randomUUID()}`,role:'user',name:'用户',timestamp:Date.now(),attachments:[],content}},()=>assert.fail('legacy'));
+  async function send(content, attachments=[]) {
+    const result=await host.route({sender:wc,senderFrame:wc.mainFrame},'submit',{topic:{ownerType:'agent',ownerId:agent,topicId},trigger:'reply',message:{id:`msg_${randomUUID()}`,role:'user',name:'用户',timestamp:Date.now(),attachments,content}},()=>assert.fail('legacy'));
     assert.equal(result.success,true);
     const end=Date.now()+(scenario?30000:5000);
     while(host.active&&Date.now()<end) await new Promise(r=>setTimeout(r,10));
@@ -72,9 +72,57 @@ export async function setup(t,pairs=0,scenario) {
   };
   return {send,watch,window:()=>({host,wc,event}),requests,lookups,grant,root,origin,deny:()=>{reject=true;},intercept:fn=>{intercept=fn;},
     switchModel:async id=>{config.model=id;await save();},
+    editCard:async text=>{config.systemPrompt=text;await save();},
     shutdown:async()=>{assert.ok(await host.drain());host=null;},
     reopen:async()=>{if(host)assert.ok(await host.drain());await open();}};
 }
+test('desktop River: recall current document text and captions, not image bytes, paths or prior files',async t=>{
+  const f=await setup(t,0,{answer:()=>({role:'assistant',content:'received'})});
+  const dir=join(f.root,'UserData','attachments');await mkdir(dir,{recursive:true});
+  async function file(name,type,bytes){
+    const hash=createHash('sha256').update(bytes).digest('hex');
+    const path=join(dir,hash+name.slice(name.lastIndexOf('.')));await writeFile(path,bytes);
+    const data={name,type,hash,size:bytes.length,internalPath:'file://'+path};
+    assert(await f.window().host.registerFile(agent,topicId,data));
+    return {name,type,size:data.size,src:data.internalPath,_fileManagerData:data};
+  }
+  const text='private-marker'.padEnd(5166,'x');
+  const note=await file('private.txt','text/plain',Buffer.from(text));
+  const rows=await f.send('',[note]);
+  assert.equal(f.requests.length,1);
+  assert.equal(rows.at(-2).content,'');assert.equal(rows.at(-1).content,'received');
+  assert.ok(JSON.stringify(f.requests[0].body.messages.at(-1)).includes(text));
+  const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=';
+  const image=await file('private.png','image/png',Buffer.from(png,'base64'));
+  await f.send('',[image]);
+  const parts=f.requests[1].body.messages.at(-1).content;
+  assert.deepEqual(parts.filter(p=>p.type==='image_url').map(p=>p.image_url.url),['data:image/png;base64,'+png]);
+  assert.doesNotMatch(JSON.stringify(parts),/附加图片|仅发送附件/);
+  assert.equal(f.lookups.length,2);
+  const block=`[附加文件: private.txt]\n${text}\n[/附加文件结束: private.txt]`;
+  assert.equal(f.lookups[0].body.query,block);
+  assert.equal(f.lookups[1].body.query,'[附加图片: private.png]');
+  await f.send('原始问题',[note]);assert.equal(f.lookups[2].body.query,'原始问题\n\n'+block);
+  const md=await file('第二篇.md','text/markdown',Buffer.from('海冰\n河口🐋'));
+  await f.send('混合',[image,md,note]);
+  assert.equal(f.lookups[3].body.query,`混合\n\n[附加图片: private.png]\n\n[附加文件: 第二篇.md]\n海冰\n河口🐋\n[/附加文件结束: 第二篇.md]\n\n${block}`);
+  await f.send('新问题');
+  assert.equal(f.lookups[4].body.query,'新问题');
+  for(const {body} of f.lookups)assert.doesNotMatch(JSON.stringify(body),/iVBOR|file:|[a-f0-9]{64}/);
+  const raw='START'+'\u0001'.repeat(65520)+'🐋END';
+  const long=await file('long.txt','text/plain',Buffer.from(raw));
+  await f.send('保留问题',[long,md]);
+  const payload=f.lookups[5].body;
+  const message=f.requests[5].body.messages.at(-1).content;
+  const sent=typeof message==='string'?message:message.find(p=>p.type==='text').text;
+  assert.ok(sent.includes(JSON.stringify(raw)));
+  assert.ok(payload.query.length<=65536 && payload.query.isWellFormed());
+  assert.ok(Buffer.byteLength(JSON.stringify(payload))<=256*1024);
+  assert.match(payload.query,/^保留问题.*START.*🐋END.*海冰/s);
+  f.deny();const failed=await f.send('',[note]);
+  assert.equal(f.requests.length,6);assert.equal(failed.at(-1).finishReason,'failed');
+  assert.match(failed.at(-1).content,/附件/);
+});
 test('one River snapshot per run across Pi tool hops; no leaf replay, no ambient history, no model credential',async t=>{
   const {send,requests,lookups,grant,reopen,deny}=await setup(t);
   const question='测试 {{其他日记本}}';
@@ -114,11 +162,21 @@ test('desktop chat switches model A/B/A on one v1 River pairing, preserves histo
   assert.ok(x.requests[2].body.messages.some(m=>m.content==='first-marker'));
   assert.ok(x.requests[3].body.messages.some(m=>m.content==='second-marker'));
 });
-test('explicit one-pair grant sends completed text only; channel and template changes rejected',async t=>{
+test('desktop River reads edited and empty prompts on one pairing with replay after reopen',async t=>{
+  const x=await setup(t,1);
+  await x.send('before-card-edit');
+  const card='新版角色\n[[示例日记本::RiverMemo]]';
+  await x.editCard(card);await x.send('with-diary');
+  await x.reopen();await x.editCard('');await x.send('empty-card');
+  assert.deepEqual(x.lookups.map(r=>r.body.template),[template,card,'']);
+  assert.ok(x.requests[2].body.messages.some(m=>m.content==='before-card-edit'));
+  assert.ok(x.requests[3].body.messages.some(m=>m.content==='with-diary'));
+});
+test('explicit one-pair grant sends completed text only; invalid model and changed endpoint rejected',async t=>{
   const {send,lookups,root,origin}=await setup(t,1);
   await send('第一轮');await send('第二轮');await send('第三轮');
   assert.deepEqual(lookups[2].body.history,[{user:'第二轮',assistant:'终稿21'}]);
-  for(const dest of [{model:''},{system:'changed'},{baseUrl:'https://example.test/v1'}]){
+  for(const dest of [{model:''},{baseUrl:'https://example.test/v1'}]){
     await assert.rejects(loadRiver(root,safe,agent,{model,system:template,baseUrl:origin+'/v1',...dest}),/FOLD_MODEL_DENIED/);
   }
 });
@@ -212,22 +270,26 @@ test('per-topic original grant: Pi reads previous tool text after cold open; dis
   let id;
   const call=(n,name,args)=>({role:'assistant',content:'',tool_calls:[{id:'orig'+n,type:'function',function:{name,arguments:JSON.stringify(args)}}]});
   const {root,send,requests,reopen,shutdown}=await setup(t,0,{answer(n,body){
-    if(n===1)return call(n,'read_note',{name:'old.md'});
-    if(n===3)return call(n,'archive_recall',{action:'search',query:'ORIGINAL_73'});
-    if(n===4){id=JSON.parse(body.messages.at(-1).content).items[0]?.blockId;return call(n,'archive_recall',{action:'read',blockId:id});}
+    if(n===1)return call(n,'vability',{action:'load',ref:'desktop-native'});
+    if(n===2)return call(n,'read_note',{name:'old.md'});
+    if(n===4)return call(n,'vability',{action:'load',ref:'archive'});
+    if(n===5)return call(n,'archive_recall',{action:'search',query:'ORIGINAL_73'});
+    if(n===6){id=JSON.parse(body.messages.at(-1).content).items[0]?.blockId;return call(n,'archive_recall',{action:'read',blockId:id});}
     return {role:'assistant',content:'终稿'};
   }});
   await mkdir(join(root,'notes'));await writeFile(join(root,'notes','old.md'),'ORIGINAL_73');
   await shutdown();await configureArchive(root,agent,topicId,'on');await reopen();
-  await send('查阅');const original=requests[1].body.messages.at(-1).content;
+  await send('查阅');
+  assert.deepEqual(requests[0].body.tools.map(x=>x.function.name),['vability']);
+  const original=requests[2].body.messages.at(-1).content;
   assert.match(original,/ORIGINAL_73/);await writeFile(join(root,'notes','old.md'),'CHANGED');
-  await reopen();await send('回查');assert.doesNotMatch(JSON.stringify(requests[2].body),/ORIGINAL_73|合成资料1/);
-  assert.equal(JSON.parse(requests[4].body.messages.at(-1).content).text,original);
+  await reopen();await send('回查');assert.doesNotMatch(JSON.stringify(requests[3].body),/ORIGINAL_73|合成资料1/);
+  assert.equal(JSON.parse(requests[6].body.messages.at(-1).content).text,original);
   const files=async()=> (await readdir(root,{recursive:true})).filter(x=>x.endsWith('.gz'));
   assert.equal((await files()).length,1);await shutdown();await configureArchive(root,agent,topicId,'off');
   assert.deepEqual(await files(),[]);await reopen();await send('再问');
-  assert.doesNotMatch(JSON.stringify(requests[5].body),/archive_recall|ORIGINAL_73/);
-  assert.ok(requests[5].body.messages.some(r=>r.content==='回查'));
+  assert.doesNotMatch(JSON.stringify(requests[7].body),/archive_recall|ORIGINAL_73/);
+  assert.ok(requests[7].body.messages.some(r=>r.content==='回查'));
 });
 
 test('wire usage drives recursive folding; a provider signature locks the chain and never enters archive',async t=>{
@@ -236,23 +298,23 @@ test('wire usage drives recursive folding; a provider signature locks the chain 
   const {gunzipSync}=await import('node:zlib');
   for(const signed of [false,true]){
     const {root,send,requests,shutdown,reopen}=await setup(t,0,{
-      usage:n=>({prompt_tokens:n<=2?21000:32500,prompt_cache_hit_tokens:20000,completion_tokens:80}),
-      answer:n=>n>5?{role:'assistant',content:'完毕'}:{role:'assistant',content:'',tool_calls:[{id:'r'+n,type:'function',...(signed?{thought_signature:'PRIVATE_SIGNATURE'}:{}),function:{name:'read_note',arguments:'{"name":"long.md"}'}}]},
+      usage:n=>({prompt_tokens:n<=3?21000:32500,prompt_cache_hit_tokens:20000,completion_tokens:80}),
+      answer:n=>n>6?{role:'assistant',content:'完毕'}:{role:'assistant',content:'',tool_calls:[{id:'r'+n,type:'function',...(signed?{thought_signature:'PRIVATE_SIGNATURE'}:{}),function:n===1?{name:'vability',arguments:'{"action":"load","ref":"desktop-native"}'}:{name:'read_note',arguments:'{"name":"long.md"}'}}]},
     });
     await mkdir(join(root,'notes'));await writeFile(join(root,'notes','long.md'),'LARGE_'+'水'.repeat(7300));
     await shutdown();await configureArchive(root,agent,topicId,'on');await reopen();
     assert.equal((await send('查笔记')).at(-1).content,'完毕');
-    assert.equal(requests.length,6);
+    assert.equal(requests.length,7);
     const msg=i=>requests[i].body.messages;
-    assert.equal(msg(2).filter(x=>x.role==='tool').length,2);
-    assert.equal(msg(5).at(-1).tool_call_id,'r5');
+    assert.equal(msg(3).filter(x=>x.role==='tool').length,3);
+    assert.equal(msg(6).at(-1).tool_call_id,'r6');
     if(signed){
-      assert.equal(msg(5).filter(x=>x.role==='tool').length,5);
-      assert.equal(msg(5).filter(x=>x.tool_calls?.[0]?.thought_signature==='PRIVATE_SIGNATURE').length,5);
+      assert.equal(msg(6).filter(x=>x.role==='tool').length,6);
+      assert.equal(msg(6).filter(x=>x.tool_calls?.[0]?.thought_signature==='PRIVATE_SIGNATURE').length,6);
     }else{
-      assert.equal(msg(3).filter(x=>x.role==='tool').length,1);
-      assert.ok(msg(5).some(x=>x.content?.startsWith('[T2 sb:')));
-      assert.equal(msg(5).filter(x=>x.role==='tool').length,1);
+      assert.equal(msg(4).filter(x=>x.role==='tool').length,2);
+      assert.ok(msg(6).some(x=>x.content?.startsWith('[T2 sb:')));
+      assert.equal(msg(6).filter(x=>x.role==='tool').length,2);
     }
     const files=(await readdir(root,{recursive:true})).filter(x=>x.endsWith('.gz'));assert.equal(files.length,1);
     const raw=gunzipSync(await readFile(join(root,files[0]))).toString();
@@ -266,30 +328,30 @@ test('pressure frame: current watched Run only, one manual request consumed befo
   const paused=Promise.withResolvers(),release=Promise.withResolvers();
   let posts=0;
   const x=await setup(t,0,{
-    async handle(req){if(req.url==='/v1/chat/completions'&&++posts===2){paused.resolve();await release.promise;}},
-    answer:n=>n>2?{role:'assistant',content:'好'}:{role:'assistant',content:'',tool_calls:[{id:'m'+n,type:'function',function:{name:'read_note',arguments:'{"name":"long.md"}'}}]},
+    async handle(req){if(req.url==='/v1/chat/completions'&&++posts===3){paused.resolve();await release.promise;}},
+    answer:n=>n>3?{role:'assistant',content:'好'}:{role:'assistant',content:'',tool_calls:[{id:'m'+n,type:'function',function:n===1?{name:'vability',arguments:'{"action":"load","ref":"desktop-native"}'}:{name:'read_note',arguments:'{"name":"long.md"}'}}]},
     usage:()=>({prompt_tokens:4000,prompt_cache_hit_tokens:3900,completion_tokens:20})
   });
   await mkdir(join(x.root,'notes'));await writeFile(join(x.root,'notes','long.md'),'SECRET_NOTE_'+'水'.repeat(4500));
   await x.shutdown();await configureArchive(x.root,agent,topicId,'on');await x.reopen();
   const pending=x.send('读两次');let view,live;
   try{
-    await Promise.race([paused.promise,pending.then(()=>assert.fail('no second POST'))]);
+    await Promise.race([paused.promise,pending.then(()=>assert.fail('no third POST'))]);
     const stale=await x.watch();view=await x.watch();live=await view.state();
-    assert.equal(live.hop,2);assert.equal(live.canRequest,true);assert.equal(live.folded,0);
+    assert.equal(live.hop,3);assert.equal(live.canRequest,true);assert.equal(live.folded,0);
     assert.equal(live.actual,null);assert.ok(live.estimate>4500);
     assert.doesNotMatch(JSON.stringify(live),/SECRET_NOTE|合成资料|model-key/);
-    assert.equal((await stale.request(live.runId,2)).success,false);
-    assert.equal((await view.request(live.runId,1)).success,false);
-    assert.equal((await view.request(live.runId,2)).success,true);
+    assert.equal((await stale.request(live.runId,3)).success,false);
     assert.equal((await view.request(live.runId,2)).success,false);
+    assert.equal((await view.request(live.runId,3)).success,true);
+    assert.equal((await view.request(live.runId,3)).success,false);
     assert.equal((await view.state()).manual,'queued');
   }finally{release.resolve();await pending;}
   const end=await view.state();assert.equal(end.active,false);assert.equal(end.actual,4000);
   assert.equal(end.manual,'applied');assert.equal(end.folded,1);assert.equal(end.t1,1);assert.equal(end.t2,0);
-  assert.equal((await view.request(live.runId,3)).success,false);
-  assert.equal(posts,3);assert.equal(x.requests[2].body.messages.filter(m=>m.role==='tool').length,1);
-  assert.ok(x.requests[2].body.messages.some(m=>m.content?.startsWith('[T1 sb:')));
+  assert.equal((await view.request(live.runId,4)).success,false);
+  assert.equal(posts,4);assert.equal(x.requests[3].body.messages.filter(m=>m.role==='tool').length,2);
+  assert.ok(x.requests[3].body.messages.some(m=>m.content?.startsWith('[T1 sb:')));
 });
 
 test('Fold pressure ring → main-frame command → Pi: no legacy write, stale scope, extra continuation or false success',async t=>{
@@ -304,8 +366,8 @@ test('Fold pressure ring → main-frame command → Pi: no legacy write, stale s
   for(const mode of ['off','apply','expire']){
     const release=Promise.withResolvers(),paused=Promise.withResolvers();let n=0;
     const x=await setup(t,0,{
-      async handle(req){if(req.url==='/v1/chat/completions'&&++n===2){paused.resolve();await release.promise;}},
-      answer:i=>i>(mode==='apply'?2:1)?{role:'assistant',content:'终稿'}:{role:'assistant',content:'',tool_calls:[{id:'u'+i,type:'function',function:{name:'read_note',arguments:'{"name":"note.md"}'}}]},
+      async handle(req){if(req.url==='/v1/chat/completions'&&++n===3){paused.resolve();await release.promise;}},
+      answer:i=>i>(mode==='apply'?3:2)?{role:'assistant',content:'终稿'}:{role:'assistant',content:'',tool_calls:[{id:'u'+i,type:'function',function:i===1?{name:'vability',arguments:'{"action":"load","ref":"desktop-native"}'}:{name:'read_note',arguments:'{"name":"note.md"}'}}]},
       usage:()=>({prompt_tokens:3000,completion_tokens:10})
     });
     await mkdir(join(x.root,'notes'));await writeFile(join(x.root,'notes','note.md'),'水'.repeat(4600));
@@ -326,9 +388,9 @@ test('Fold pressure ring → main-frame command → Pi: no legacy write, stale s
     const action=doc.querySelector('.vcp-pressure-action-btn.is-primary');
     const send=x.send('查旧笔记');
     try{
-      await Promise.race([paused.promise,send.then(()=>assert.fail('no second request'))]);
+      await Promise.race([paused.promise,send.then(()=>assert.fail('no third request'))]);
       client.watch();button.click();
-      await t.waitFor(()=>assert.equal(panel.getSnapshot().pressure?.hop,2),{timeout:4000});
+      await t.waitFor(()=>assert.equal(panel.getSnapshot().pressure?.hop,3),{timeout:4000});
       assert.equal(button.dataset.pressureSource,'fold_estimate');assert.equal(action.disabled,mode==='off');
       const old=client.foldPressure(scope);
       assert.equal((await handlers.get('chat-core:command')({...event,senderFrame:{}},'fold-compact',{})).success,false);
@@ -339,7 +401,7 @@ test('Fold pressure ring → main-frame command → Pi: no legacy write, stale s
       assert.equal(panel.getSnapshot().pressure.manual,mode==='off'?null:mode==='apply'?'applied':'expired');
       assert.equal(panel.getSnapshot().pressure.folded,mode==='apply'?1:0);assert.equal(action.disabled,true);
       assert.equal(button.dataset.pressureSource,'provider_usage');assert.equal(panel.getSnapshot().totalTokens,3000);
-      assert.equal(x.requests.length,mode==='apply'?3:2);
+      assert.equal(x.requests.length,mode==='apply'?4:3);
       if(mode==='apply')assert.ok(x.requests.at(-1).body.messages.some(m=>m.content?.startsWith('[T1 sb:')));
       scope={...scope,topicId:'elsewhere'};panel.refresh();assert.equal(button.dataset.pressureSource,'fold_idle');
       assert.equal(await old.request(),false);assert.deepEqual(commands,mode==='off'?[]:['fold-compact']);assert.deepEqual(errors,[]);
@@ -348,10 +410,13 @@ test('Fold pressure ring → main-frame command → Pi: no legacy write, stale s
 });
 
 test('desktop continues beyond 9 hops and 16 calls including a wide batch; cards survive reopen',async t=>{
-  const x=await setup(t,0,{answer(n){return n>11?{role:'assistant',content:'长链完成'}:{role:'assistant',content:'',tool_calls:Array.from({length:n===1?17:1},(_,i)=>({id:`calc_${n}_${i}`,type:'function',function:{name:'calculator',arguments:'{"op":"multiply","a":3,"b":7}'}}))};}});
+  const x=await setup(t,0,{answer(n){
+    if(n===1)return {role:'assistant',content:'',tool_calls:[{id:'v_load_dn',type:'function',function:{name:'vability',arguments:'{"action":"load","ref":"desktop-native"}'}}]};
+    return n>12?{role:'assistant',content:'长链完成'}:{role:'assistant',content:'',tool_calls:Array.from({length:n===2?17:1},(_,i)=>({id:`calc_${n}_${i}`,type:'function',function:{name:'calculator',arguments:'{"op":"multiply","a":3,"b":7}'}}))};
+  }});
   assert.equal((await x.send('多次计算')).at(-1).content,'长链完成');
-  assert.equal(x.requests.length,12);assert.equal(x.lookups.length,1);
-  assert.equal(x.requests.at(-1).body.messages.filter(m=>m.role==='tool').length,27);
+  assert.equal(x.requests.length,13);assert.equal(x.lookups.length,1);
+  assert.equal(x.requests.at(-1).body.messages.filter(m=>m.role==='tool').length,28);
   await x.reopen();await x.send('下一轮');assert.ok(x.requests.at(-1).body.messages.some(m=>m.content==='长链完成'));
 });
 test('profile archive: any topic, independent blocks and grant generation, long pages',async t=>{
@@ -455,7 +520,15 @@ test('profile Forge link: auto-loaded on any topic/model/template without vabili
   const saved=await window().host.inspectRows({itemId:agent,topicId});
   assert.deepEqual(saved.at(-1).assistantSegments.flatMap(s=>s.tool_calls??[]).map(c=>c.function.name),['vability','forge_list_workspaces','forge_list_projects']);
   const firstTools=requests[0].body.tools.map(x=>x.function.name);
-  assert.ok(firstTools.includes('forge_list_workspaces')&&firstTools.includes('forge_list_projects')&&firstTools.includes('forge_query'));
+  assert.deepEqual(firstTools,['vability']);
+  const loadReceipt=JSON.parse(requests[1].body.messages.find(m=>m.role==='tool'&&m.tool_call_id==='v1').content);
+  assert.equal(loadReceipt.loaded,true);
+  assert.match(loadReceipt.manual,/forge_query/);
+  assert.match(loadReceipt.manual,/q\.stageEdit/);
+  assert.match(loadReceipt.manual,/cap_d_\*/);
+  assert.match(loadReceipt.manual,/FAKE_GREEN/);
+  const secondTools=requests[1].body.tools.map(x=>x.function.name);
+  assert.ok(secondTools.includes('forge_list_workspaces')&&secondTools.includes('forge_create_file')&&secondTools.includes('forge_resolve_edit')&&secondTools.includes('forge_federated_impact'));
   assert.deepEqual(calls.map(c=>[c.name,c.agent]),[['forge_list_workspaces',agent],['forge_list_projects',agent]]);
   // Changing system prompt, topic, agent and model does not break profile-wide Forge access.
   const {loadForge}=await import('../native/forge-client.mjs');

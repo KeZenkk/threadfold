@@ -96,7 +96,7 @@ export async function openPilotPort(root, loopbackPort, { historyFactory = openH
         displayName=next.displayName;
         if (current===next.preset && toolStamp===next.toolStamp) {selection.media.retain(next.binding);return true;}
         if (session.activeRunId) return false;
-        const runs=await history.selectReplay({policy:selection.policy,binding:next.binding,preset:next.preset,existingOnly});
+        const runs=await history.selectReplay({policy:selection.policy,binding:next.binding,legacyBinding:next.legacyBinding,preset:next.preset,existingOnly});
         if (runs===null || closing || revoked) return false;
         model.revoke();
         current=undefined;

@@ -65,14 +65,17 @@ export function modelAccess(root,issue) {
       // The actual model remains in config/preset for the full lifetime of a Run.
       const replayScope=scope.desktop ? (grant.river?.templateModel ?? 'desktop-endpoint-v1') : a.model;
       const baseBinding=[policy,origin,replayScope,...(grant.keyStamp?[grant.keyStamp]:[])];
-      const binding=digest(system?[...baseBinding,system]:baseBinding);
+      const editable=scope.desktop && !!grant.river;
+      // A paired desktop card is mutable. Keep it in the in-flight preset only.
+      const binding=digest(editable || !system ? baseBinding : [...baseBinding,system]);
+      const legacyBinding=editable && system ? digest([...baseBinding,system]) : undefined;
       // Keep existing stream-only queue stamps stable. Credentials and protocol
       // grants are covered by the issuer's policy, mode by the selected preset.
-      const preset=digest([binding,config,params,...(stream?[]:['json']),...(grant.archive?['archive',grant.archive]:[]),...(grant.forge?.mode==='profile'?['connection',grant.forge.stamp]:[])]);
-      return {name,binding,preset,config,params,system,key,river:grant.river,forge:grant.forge,archive:grant.archive,transport:Object.freeze({...protocol,stream})};
+      const preset=digest([binding,...(editable?['card',system]:[]),config,params,...(stream?[]:['json']),...(grant.archive?['archive',grant.archive]:[]),...(grant.forge?.mode==='profile'?['connection',grant.forge.stamp]:[])]);
+      return {name,binding,legacyBinding,preset,config,params,system,key,river:grant.river,forge:grant.forge,archive:grant.archive,transport:Object.freeze({...protocol,stream})};
     }
     async function resolve() {
-      const {name,preset,binding,config,params,system,key,transport,river,forge,archive}=await read();
+      const {name,preset,binding,legacyBinding,config,params,system,key,transport,river,forge,archive}=await read();
       const base=createModelProfile(config,key,{interrupt:transport.interrupt});
       const fingerprint=digest([key,transport]);
       async function checkSelection() {
@@ -83,9 +86,9 @@ export function modelAccess(root,issue) {
       const tools=scope.capabilities?.(config,system,river,forge,archive);
       const profile=Object.freeze({...base,transport,nativeParams:Object.freeze(params),checkSelection,
         ...(dedicated ? {claimRequest:scope.claimRequest,fixedTools:true,helium:scope.helium===true} : {}),
-        ...(scope.desktop ? {fixedTools:true,desktop:true} : {}),
+        ...(scope.desktop ? {desktop:true} : {}),
         ...(tools ? {checkAbility:checkSelection,evidence:tools.evidence} : {})});
-      return {displayName:(scope.helium || scope.desktop) ? name : undefined,profile,preset,binding,...(tools ? tools.bind(profile,prompt,await tools.prepare?.()) : {prompt})};
+      return {displayName:(scope.helium || scope.desktop) ? name : undefined,profile,preset,binding,legacyBinding,...(tools ? tools.bind(profile,prompt,await tools.prepare?.()) : {prompt})};
     }
     return {policy,resolve,media,review,async register(record) {if(scope.privateEndpoint) return false;return media.register(record,(await read()).binding);}};
   };

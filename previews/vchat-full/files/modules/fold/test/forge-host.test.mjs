@@ -220,4 +220,16 @@ test('forge cards persist progress preamble (with code symbols) and bounded disp
   assert.ok(endCard(bigRun,'fc5','ok',''));
   assert.ok(bigRun.cards[0].args.length<=360);
   assert.ok(validCards(bigRun.cards));
+  // Typed first-class forge tools (slot=0, create_file, resolve_edit, federated_impact) validate and render cards.
+  const typedRun={text:'读取草稿槽位 0 并创建文件'};
+  beginCard(typedRun,{id:'fc6',name:'forge_read_code',arguments:{projectId:'p5z8d',capsuleId:'cap_d_123',slot:0},helium:true});
+  assert.ok(endCard(typedRun,'fc6','ok',''));
+  beginCard(typedRun,{id:'fc7',name:'forge_create_file',arguments:{projectId:'p5z8d',path:'src/new.mjs',content:'export default 1;\n',reason:'init'},helium:true});
+  assert.ok(endCard(typedRun,'fc7','ok',''));
+  beginCard(typedRun,{id:'fc8',name:'forge_resolve_edit',arguments:{ticketId:'tk_1',pick:'2:1'},helium:true});
+  assert.ok(endCard(typedRun,'fc8','ok',''));
+  assert.equal(cardArguments(typedRun.cards[0]).slot,0);
+  assert.equal(cardArguments(typedRun.cards[1]).path,'src/new.mjs');
+  assert.equal(cardArguments(typedRun.cards[2]).ticketId,'tk_1');
+  assert.ok(validCards(typedRun.cards));
 });

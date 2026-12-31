@@ -284,13 +284,14 @@ export async function openHistory(dir, io = fs, {compact=false, assistantName, d
     },
     // Only an explicitly bound multi-model policy may change selection. Never
     // reassign a queued prompt or let a regeneration authorize an older turn.
-    async selectReplay({policy,binding,preset,existingOnly}) {
+    async selectReplay({policy,binding,legacyBinding,preset,existingOnly}) {
       const old=doc.replay;
       if (!bound || !policy || old?.policy!==policy || old.revoked || doc.replacement ||
           doc.turns.at(-1)?.status==='pending') return null;
       if (old.binding!==binding || old.preset!==preset) {
-        if (doc.mailbox?.queue.length || (existingOnly && old.binding!==binding)) return null;
-        const runs=old.binding===binding ? old.runs : [];
+        const sameScope=old.binding===binding || old.binding===legacyBinding;
+        if (doc.mailbox?.queue.length || (existingOnly && !sameScope)) return null;
+        const runs=sameScope ? old.runs : [];
         await commit(doc.turns,undefined,doc.mailbox,doc.revision,{grant:{...old,binding,preset,runs,queue:[]}});
       }
       return [...doc.replay.runs];
