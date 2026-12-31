@@ -2,7 +2,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
-const { randomUUID } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 
 const projectRoot = path.resolve(__dirname, '../..');
 const electronExe = path.join(projectRoot, 'node_modules/electron/dist/electron.exe');
@@ -102,6 +102,21 @@ function prepareDesktopProfile(root) {
   return { root, meta, notesDir };
 }
 
+function computeForgeHostCodeHash(foldDir = __dirname) {
+  const h = createHash('sha256');
+  const files = ['forge-host.mjs'];
+  const nativeDir = path.join(foldDir, 'native');
+  for (const name of fs.readdirSync(nativeDir).sort()) {
+    if (/^forge-.*\.mjs$/.test(name) || name === 'river.mjs' || name === 'model-keys.mjs') {
+      files.push('native/' + name);
+    }
+  }
+  for (const rel of files) {
+    h.update(rel).update('\0').update(fs.readFileSync(path.join(foldDir, rel))).update('\0');
+  }
+  return h.digest('hex').slice(0, 24);
+}
+
 function isPidAlive(pid) {
   if (!Number.isInteger(pid) || pid <= 0) return false;
   try {
@@ -166,11 +181,16 @@ function ensureDesktopForgeHost(root) {
   }
   const lockFile = path.join(stateDir, 'host.lock');
   const linkFile = path.join(root, 'fold-keys', 'forge-profile.json');
+  const codeHash = computeForgeHostCodeHash(path.join(projectRoot, 'modules', 'fold'));
+  let stalePid = null;
   if (fs.existsSync(lockFile) && fs.existsSync(linkFile)) {
     try {
       const lock = JSON.parse(fs.readFileSync(lockFile, 'utf8'));
       if (isPidAlive(lock?.pid)) {
-        return { started: false, reused: true, pid: lock.pid };
+        if (lock.codeHash === codeHash) {
+          return { started: false, reused: true, pid: lock.pid, codeHash };
+        }
+        stalePid = lock.pid;
       }
     } catch { /* respawn below */ }
   }
@@ -184,16 +204,19 @@ function ensureDesktopForgeHost(root) {
   if (typeof cfg.bashExecutable === 'string' && cfg.bashExecutable.trim()) {
     hostEnv.BASH_EXECUTABLE = cfg.bashExecutable.trim();
   }
+  const hostArgs = [hostScript, serviceDir, stateDir, root, '--profile'];
+  if (stalePid) hostArgs.push('--replace-stale');
   try {
-    const child = spawn(nodeExe, [hostScript, serviceDir, stateDir, root, '--profile'], {
+    const child = spawn(nodeExe, hostArgs, {
       cwd: projectRoot,
       env: hostEnv,
       detached: true,
       windowsHide: true,
       stdio: 'ignore',
     });
+    child.on('error', () => {});
     child.unref();
-    return { started: true, pid: child.pid };
+    return { started: true, pid: child.pid, codeHash, ...(stalePid ? { replacedStale: true, previousPid: stalePid } : {}) };
   } catch (err) {
     return { started: false, reason: err?.message || 'spawn-failed' };
   }
@@ -237,4 +260,4 @@ if (require.main === module) {
   console.log(`[Threadfold Desktop] Profile ready at: ${root} (PID: ${child.pid})`);
 }
 
-module.exports = { resolveDataRoot, prepareDesktopProfile, ensureDesktopForgeHost, launchDesktop };
+module.exports = { resolveDataRoot, prepareDesktopProfile, computeForgeHostCodeHash, ensureDesktopForgeHost, launchDesktop };

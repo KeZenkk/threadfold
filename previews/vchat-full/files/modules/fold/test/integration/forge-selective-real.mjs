@@ -1,0 +1,80 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,mkdir,readFile,writeFile,rm} from 'node:fs/promises';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {createRequire} from 'node:module';
+import {serveWorkspaceForge} from '../../forge-host.mjs';
+import {loadForge} from '../../native/forge-client.mjs';
+import {undoSource,UNDO,committed} from '../../../shared/forge-restore.mjs';
+const bridge=createRequire(import.meta.url)('../../../ipc/projectForgeHandlers.js');
+test('selective undo via production IPC + native engine, receipts, stale plans and restart',async t=>{
+    const serviceDir=process.env.FOLD_PF_MODULE;assert.ok(serviceDir);
+    const tmp=await mkdtemp(join(tmpdir(),'undo-proof-')),root=join(tmp,'profile'),ws=join(tmp,'ws'),dir=join(tmp,'state'),file=join(ws,'demo.js');
+    const open=()=>serveWorkspaceForge({serviceDir,workspaces:[{alias:'sample',path:ws}],dir,root});
+    const routes=new Map(),events=[],fetch=globalThis.fetch;let host;
+    t.after(async()=>{globalThis.fetch=fetch;bridge.dispose();await host?.close();await rm(tmp,{recursive:true,force:true,maxRetries:5});});
+    await mkdir(ws);await mkdir(root);host=await open();
+    const client=await loadForge(root,{ownerId:'Test',topicId:'undo_proof'},{});let serial=0;
+    const call=async(name,args)=>{
+        const r=await client.call({name,args,runId:'test',callId:'call'+ ++serial,agent:'Test'},AbortSignal.timeout(12000));
+        assert.equal(r.state,'returned',r.text);
+    };
+    bridge.initialize({appDataRoot:root,ipcMain:{handle:(n,f)=>routes.set(n,f),removeHandler:n=>routes.delete(n)},subscriptions:{declare(){},publish:(_t,_k,_c,msg)=>events.push(msg)}});
+    const req=async(k,...a)=>{const r=await routes.get('project-forge:'+k)({},...a);assert.equal(r.success,true,r.error);return r.data;};
+    await call('forge_create_project',{workspace:'sample',name:'Undo'});
+    const projectId=(await req('list-projects',{}))[0].id;
+    const edit=(target,replace)=>call('forge_edit_code',{projectId,path:'demo.js',target,replace,reason:'demo'});
+    const entry=createRequire(import.meta.url)('../../../../preloads/api/projectForge.js').api.projectForgeUndoEdit;
+    const send=entry.build({ipcRenderer:{invoke:(channel,payload)=>routes.get(channel)({},payload)}});
+    const get=id=>req('get-node',projectId,id),undo=async p=>{const r=await send(p);assert.equal(r.success,true,r.error);return r.data;};
+    async function latest(){const b=(await req('get-project',projectId)).timeline[0].id;return (await req('get-batch',projectId,b)).nodes[0].id;}
+    async function plan(nodeId){
+        const base={projectId,nodeId,mode:UNDO,signature:'Test'};
+        Object.assign(base,undoSource(await get(nodeId),base));
+        const pre=await undo({...base,dryRun:true});assert.equal(pre.status,'dryRun',JSON.stringify(pre));
+        const {requestId,targetHash,expectedHash}=pre;
+        return {pre,write:{...base,requestId,targetHash,expectedHash,force:false}};
+    }
+    const initial='\ufefflet a=10;\r\nlet b=0;\r\n';await writeFile(file,initial);
+    await edit('let a=10;','let a=20;');const id=await latest();
+    const fast=await plan(id);
+    await edit('let b=0;','let b=1;');
+    assert.equal((await undo(fast.write)).status,'conflict');
+    const current=initial.replace('10','20').replace('b=0','b=1');
+    assert.equal(await readFile(file,'utf8'),current);
+    const {pre,write}=await plan(id);
+    assert.equal(pre.candidate.text,'let a=10;\r\nlet b=1;\r\n');
+    await assert.rejects(undo({...write,targetHash:write.sourceBefore}),/预览/);
+    await assert.rejects(undo({...write,force:true}),/模式/);
+    await call('forge_update_todos',{projectId,add:'unrelated task'});
+    const sent=[];
+    globalThis.fetch=async(url,opts)=>{const {method}=JSON.parse(opts.body);sent.push(method);const resp=await fetch(url,opts);if(method==='undoEditV1'){await resp.text();throw Error('lost reply');}return resp;};
+    const result=await undo(write);globalThis.fetch=fetch;
+    assert.deepEqual(sent,['undoEditV1','restoreStatus']);assert.ok(committed(result,write),JSON.stringify(result));
+    assert.equal(events.length,1);assert.equal(await readFile(file,'utf8'),current.replace('20','10'));
+    assert.equal(await latest(),result.nodeId);await assert.rejects(undo(write),/已确认/);
+    await host.close();host=await open();
+    const next=await plan(result.nodeId);const redo=await undo(next.write);
+    assert.ok(committed(redo,next.write),JSON.stringify(redo));assert.equal(await readFile(file,'utf8'),current);
+    const stale=await plan(id);await writeFile(file,current.replace('20','25'));
+    assert.equal((await undo(stale.write)).status,'conflict');
+    await assert.rejects(plan(id),/重叠|冲突/);assert.equal(await readFile(file,'utf8'),current.replace('20','25'));
+    assert.equal(events.length,2);
+    // A different file, LF without a terminal newline. Two hunks in one recorded operation.
+    const freshClient=await loadForge(root,{ownerId:'Test',topicId:'undo_proof'},{});
+    const other=join(ws,'multi.js');
+    await writeFile(other,'let a=1;\nlet middle=0;\nlet b=1;');
+    const recorded=await freshClient.call({name:'forge_edit_code',args:{projectId,path:'multi.js',reason:'two edits',
+        edits:[{target:'let a=1;',replace:'let a=2;'},{target:'let b=1;',replace:'let b=2;'}]},runId:'test',callId:'multi',agent:'Test'},AbortSignal.timeout(12000));
+    assert.equal(recorded.state,'returned',recorded.text);
+    const multiId=await latest();const raw=await readFile(other,'utf8');
+    assert.equal(raw,'let a=2;\nlet middle=0;\nlet b=2;');
+    await writeFile(other,raw.replace('middle=0','middle=3')+'\n// later');
+    const multi=await plan(multiId);
+    const saved=await undo(multi.write);assert.ok(committed(saved,multi.write),JSON.stringify(saved));
+    assert.equal(await readFile(other,'utf8'),'let a=1;\nlet middle=3;\nlet b=1;\n// later');
+    const repeat={projectId,nodeId:multiId,mode:UNDO,signature:'Test'};
+    const again=await undo({...repeat,...undoSource(await get(multiId),repeat),dryRun:true});
+    assert.equal(again.status,'noop');assert.equal(events.length,3);
+});

@@ -1,0 +1,82 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,mkdir,readFile,writeFile,rm} from 'node:fs/promises';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {createRequire} from 'node:module';
+import {serveWorkspaceForge} from '../../forge-host.mjs';
+import {loadForge} from '../../native/forge-client.mjs';
+import {targetOf,committed} from '../../../shared/forge-restore.mjs';
+const bridge=createRequire(import.meta.url)('../../../ipc/projectForgeHandlers.js');
+
+test('desktop + native service: compare exact disk bytes, conflict, dropped response, replay and cold recovery',async t=>{
+    const serviceDir=process.env.FOLD_PF_MODULE;
+    assert.ok(serviceDir,'set FOLD_PF_MODULE');
+    const tmp=await mkdtemp(join(tmpdir(),'restore-proof-'));
+    const root=join(tmp,'profile'),ws=join(tmp,'ws'),dir=join(tmp,'state'),file=join(ws,'test.js');
+    const open=()=>serveWorkspaceForge({serviceDir,workspaces:[{alias:'sample',path:ws}],dir,root});
+    const handlers=new Map(),notifications=[];
+    let host;
+    const fetch=globalThis.fetch;
+    t.after(async()=>{globalThis.fetch=fetch;bridge.dispose();await host?.close();await rm(tmp,{recursive:true,force:true,maxRetries:5});});
+    await mkdir(ws);await mkdir(root);host=await open();
+    const client=await loadForge(root,{ownerId:'Test',topicId:'revert_proof'},{});let serial=0;
+    const call=async(name,args)=>{
+        const r=await client.call({name,args,runId:'test',callId:'call'+ ++serial,agent:'Test'},AbortSignal.timeout(12000));
+        assert.equal(r.state,'returned',r.text);
+    };
+    bridge.initialize({appDataRoot:root,ipcMain:{handle:(n,f)=>handlers.set(n,f),removeHandler:n=>handlers.delete(n)},subscriptions:{declare(){},publish:(_t,_k,_c,msg)=>notifications.push(msg)}});
+    const req=async(k,...a)=>{const r=await handlers.get('project-forge:'+k)({},...a);assert.equal(r.success,true,r.error);return r.data;};
+    await call('forge_create_project',{workspace:'sample',name:'Restore'});
+    const projectId=(await req('list-projects',{}))[0].id;
+    await call('forge_create_file',{projectId,path:'test.js',content:'let a=1;',reason:'test'});
+    const original=await readFile(file);
+    const batch=(await req('get-project',projectId)).timeline[0].id;
+    const nodeId=(await req('get-batch',projectId,batch)).nodes[0].id;
+    const get=id=>req('get-node',projectId,id);
+    const revert=p=>req('revert-file',p);
+    async function plan(id,mode){
+        const base={projectId,nodeId:id,mode,signature:'test'};
+        Object.assign(base,targetOf(await get(id),base));
+        const r=await revert({...base,dryRun:true});
+        assert.ok(['conflict','dryRun'].includes(r.status),JSON.stringify(r));
+        return {preview:r,write:{...base,requestId:r.requestId,force:r.conflicts.length>0,expectedHash:r.expectedHash}};
+    }
+    await writeFile(file,'let a=2;');
+    const stale=await plan(nodeId,'before');
+    assert.equal(stale.preview.current.text,'let a=2;');assert.equal(stale.write.force,true);
+    const latest=Buffer.from('\uFEFFlet a=3;\r\n');await writeFile(file,latest);
+    assert.equal((await revert(stale.write)).status,'conflict');assert.deepEqual(await readFile(file),latest);
+    assert.equal(notifications.length,0);
+    const fresh=await plan(nodeId,'before');
+    await assert.rejects(revert({...fresh.write,mode:'after'}),/预览/);
+    await assert.rejects(revert({...fresh.write,mode:'selective'}),/模式/);
+    assert.deepEqual(await readFile(file),latest);
+    await call('forge_update_todos',{projectId,add:'unrelated'});
+    const sent=[];
+    globalThis.fetch=async (url,options)=>{
+        const {method,args}=JSON.parse(options.body);sent.push(method);
+        const resp=await fetch(url,options);
+        if (method==='revertFileChange'&&!args[0].dryRun) {await resp.text();throw Error('reply lost');}
+        return resp;
+    };
+    const deleted=await revert(fresh.write);globalThis.fetch=fetch;
+    assert.deepEqual(sent,['revertFileChange','restoreStatus']);assert.ok(committed(deleted,fresh.write),JSON.stringify(deleted));
+    assert.equal(notifications.length,1);await assert.rejects(readFile(file),{code:'ENOENT'});
+    await assert.rejects(revert(fresh.write),/已确认/);
+    const undo=await plan(deleted.nodeId,'before');assert.equal(undo.write.expectedHash,null);
+    const undone=await revert(undo.write);assert.ok(committed(undone,undo.write),JSON.stringify(undone));
+    assert.deepEqual(await readFile(file),latest);
+    const recover=await plan(nodeId,'after');
+    const restored=await revert(recover.write);assert.ok(committed(restored,recover.write),JSON.stringify(restored));
+    assert.deepEqual(await readFile(file),original);
+    const noop=await revert({...recover.write,force:false,dryRun:true});assert.equal(noop.status,'noop');assert.equal(notifications.length,3);
+    await host.close();host=await open();
+    assert.equal((await get(restored.nodeId)).node.after_hash,recover.write.targetHash);
+    assert.deepEqual(await readFile(file),original);
+    const legacy={projectId,nodeId,mode:'before',signature:'tester'};
+    await revert({...legacy,dryRun:true});
+    const again=await revert({...legacy,dryRun:true});
+    const oldResult=await revert({...legacy,expectedHash:again.expectedHash,force:again.conflicts.length>0});
+    assert.equal(oldResult.status,'ok');await assert.rejects(readFile(file),{code:'ENOENT'});
+});

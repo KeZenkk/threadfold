@@ -22,7 +22,7 @@ async function openWorkbench(mainWindow, children) {
         x: Math.round(workArea.x + (workArea.width - width) / 2),
         y: Math.round(workArea.y + (workArea.height - height) / 2),
         width, height, minWidth: 800, minHeight: 540, frame: false, show: false,
-        title: 'V工程 · 施工台', backgroundColor: '#202630',
+        title: 'V工程 · 施工台', backgroundColor: '#131c20',
         webPreferences: { preload: resolveProjectPreload(root, PRELOAD_ROLES.UTILITY),
             contextIsolation: true, nodeIntegration: false, sandbox: false },
     });

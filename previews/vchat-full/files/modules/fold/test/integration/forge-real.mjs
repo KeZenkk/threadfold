@@ -68,7 +68,7 @@ test('real standalone Node + Rust: profile multi-workspace without approval or t
   const listedProj=await call('list_projects',{workspace:'alpha'});
   assert.equal(listedProj.state,'returned',listedProj.text);
   assert.match(listedProj.text,new RegExp(pid));
-  const f=await call('action',{projectId:pid,command:'CreateFile',params:{path:'hello.txt',content:'hi-alpha',reason:'auto-test'}});
+  const f=await call('create_file',{projectId:pid,path:'hello.txt',content:'hi-alpha',reason:'auto-test'});
   assert.equal(f.state,'returned',f.text);
   assert.equal(await readFile(join(wsA,'hello.txt'),'utf8'),'hi-alpha');
   const q=await call('query',{projectId:pid,code:"return await q.read('hello.txt')"});
@@ -78,7 +78,7 @@ test('real standalone Node + Rust: profile multi-workspace without approval or t
   await mkdir(join(wsA,'dir with spaces'));
   const wd=await call('bash',{projectId:pid,workdir:'dir with spaces',script:'pwd; test -f ../hello.txt'});
   assert.equal(wd.state,'returned',wd.text);assert.match(wd.text,/dir with spaces/);
-  for(const [name,args] of [['action',{command:'RemoveFile',params:{path:'hello.txt'}}],['action',{command:'CopyCode',params:{from:'hello.txt:1-1',reason:'bad'}}],['eval_symbol',{path:'hello.txt'}],['bash',{script:'pwd',workdir:'missing'}]]) {
+  for(const [name,args] of [['remove_file',{path:'hello.txt'}],['copy_code',{from:'hello.txt:1-1',reason:'bad'}],['eval_symbol',{path:'hello.txt'}],['bash',{script:'pwd',workdir:'missing'}]]) {
     const rejected=await call(name,{projectId:pid,...args});assert.equal(rejected.state,'failed',rejected.text);
   }
   assert.equal(await readFile(join(wsA,'hello.txt'),'utf8'),'hi-alpha');
