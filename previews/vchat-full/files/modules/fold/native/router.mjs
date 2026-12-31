@@ -323,7 +323,7 @@ export async function openRouter({root,initial,getWindow,url,verifyCreation,grou
     const id=key(fromScope(scope)), row=routes.get(id);
     if (closing || row?.kind!=='pilot') throw Error('UNAVAILABLE_SCOPE');
     if (!row.ready) return [];
-    return committed(join(root,'scope-'+digest(id)),row.topic,includeMailbox,row.imported?.sha,probe);
+    return committed(join(root,'scope-'+digest(id)),row.topic,includeMailbox,row.imported?.sha,probe,pin?.desktop===true);
   }
   async function deliver(input) {
     const body=structuredClone(input);

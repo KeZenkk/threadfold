@@ -168,7 +168,9 @@ export function openRequest({profile,signal,sdkSignal,wire,reason,activity,prefl
         return;
       }
       active=false;
-      const wait=reason==='initial' && attempt===1 && r.status===503 ? retryDelay(r.headers):null;
+      // Retry the frozen POST, never re-enter Pi or dispatch the tools again.
+      const retryable = reason === 'initial' || (profile.desktop === true && reason === 'tools');
+      const wait = retryable && attempt === 1 && r.status === 503 ? retryDelay(r.headers) : null;
       await r.body?.cancel();
       if(wait===null) fail(r.status!==200?'HTTP_'+r.status:stream?'INVALID_STREAM':'INVALID_RESPONSE');
       activity?.('服务暂不可用，准备重试');

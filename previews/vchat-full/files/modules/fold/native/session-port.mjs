@@ -5,7 +5,7 @@ import { topicSessions } from '../runtime/topic-sessions.mjs';
 import { createModelProfile } from '../runtime/model-profile.mjs';
 import { createTopicModel } from '../model/topic-model.mjs';
 import { classify as legacyClassify, lease, openPilotOwner, validSubmit, topic as legacyTopic, sameTopic } from './owner.mjs';
-import { isId, openHistory } from '../runtime/history.mjs';
+import { canRegenerate, isId, openHistory } from '../runtime/history.mjs';
 import { createHash } from 'node:crypto';
 
 import {readPrefix} from './transfer.mjs';
@@ -15,7 +15,7 @@ import { planEdit } from './edits.mjs';
 
 const reject = code => ({ success: false, code, error: code });
 // Internal test host only: the renderer cannot pick a profile, root or destination.
-export async function openPilotPort(root, loopbackPort, { historyFactory = openHistory, continuity, sampleTools = false, binding, changed, settings, prefixPin, compact=false, daily=false } = {}) {
+export async function openPilotPort(root, loopbackPort, { historyFactory = openHistory, continuity, sampleTools = false, binding, changed, settings, prefixPin, compact=false, daily=false, desktop=false } = {}) {
   const topic = binding ? Object.freeze({...binding}) : legacyTopic;
   const classify = binding ? value => sameTopic(value,topic) ? 'pilot' : 'denied' : legacyClassify;
   if (settings && !continuity) throw Error('INVALID_GRANT');
@@ -25,7 +25,8 @@ export async function openPilotPort(root, loopbackPort, { historyFactory = openH
   try {
     const prefix=await readPrefix(root,topic,prefixPin);
     const importedIds=new Set(prefix.map(m=>m.id));
-    const visible=turns=>[...structuredClone(prefix),...toRows(turns,identity,topic)];
+    const rowsFor=turns=>toRows(turns,identity,topic,desktop);
+    const visible=turns=>[...structuredClone(prefix),...rowsFor(turns)];
     const registry = await openRegistry(root);
     const owner = await openPilotOwner(root, registry, topic);
     const topics = new Map();
@@ -142,7 +143,7 @@ export async function openPilotPort(root, loopbackPort, { historyFactory = openH
         returned:box.returned.map(entry) };
     }
     queues(); // Verify the persisted intents before any replay or dispatch.
-    view = createView(session.peekSnapshot ?? session.snapshot, identity, queues, session.questionAge, topic);
+    view = createView(session.peekSnapshot ?? session.snapshot, identity, queues, session.questionAge, topic, desktop);
     function schedule() {
       if (closing || stalled || revoked) return;
       void serialize(async () => {
@@ -198,7 +199,7 @@ export async function openPilotPort(root, loopbackPort, { historyFactory = openH
         for(const list of [expected,next]) if(!Array.isArray(list)||!isDeepStrictEqual(list.slice(0,prefix.length),prefix)) throw Object.assign(Error('IMPORTED_READ_ONLY'),{code:'IMPORTED_READ_ONLY'});
         expected=expected.slice(prefix.length);next=next.slice(prefix.length);
       }
-      const turns = planEdit(snapshot.turns, identity, expected, next, topic, displayInk());
+      const turns = planEdit(snapshot.turns, identity, expected, next, topic, displayInk(), desktop);
       if (turns) await session.revise(snapshot.revision, turns);
       return { success:true, revision:session.snapshot().revision };
     }
@@ -279,8 +280,10 @@ export async function openPilotPort(root, loopbackPort, { historyFactory = openH
         const s = session.snapshot();
         const old = s.turns.find(t => t.runId === body.removeFrom);
         if (old?.userRemoved) return reject('QUESTION_REMOVED');
-        if (!old || old.background || old.status !== 'completed') return reject('CONFLICT');
-        if (!await prepare(true) || revoked || !model.permitsReplay(body.removeFrom)) return reject('FORBIDDEN');
+        if (!canRegenerate(old) || (old.status === 'failed' && (!desktop || !selection))) return reject('CONFLICT');
+        if (!await prepare(true) || revoked || closing) return reject('FORBIDDEN');
+        // Explicitly resubmit just the chosen text. Never backfill prior grants or reauthorize files.
+        if (!model.permitsReplay(body.removeFrom) && (old.status !== 'failed' || old.files)) return reject('FORBIDDEN');
         const ack = await session.regenerate(body.removeFrom, s.revision);
         if (ack.error) return reject(ack.error);
         return { success:true, id:old.requestId, messageId:owner.identity(old).id, queued:false };
@@ -339,7 +342,7 @@ export async function openPilotPort(root, loopbackPort, { historyFactory = openH
         isClosing: () => closing,
         savedAnswer(id) {
           const t=history.lastCommitted(id);
-          return t ? toRows([t],identity,topic).find(m=>m.id===id && m.role==='assistant') ?? null : null;
+          return t ? rowsFor([t]).find(m=>m.id===id && m.role==='assistant') ?? null : null;
         },
         titleSource() {
           if (closing || revoked || !model.identity || model.identity.aborted) return null;
@@ -348,7 +351,7 @@ export async function openPilotPort(root, loopbackPort, { historyFactory = openH
           if (allowed.length !== 2) return null;
           const titleGrant = model.identity;
           const valid = () => !closing && !revoked && titleGrant === model.identity && !titleGrant.aborted && revision === history.revision;
-          return { rows:toRows(allowed,identity,topic), valid,
+          return { rows:rowsFor(allowed), valid,
             async generate(text, signal) {
               if (!valid()) throw Error('STALE_TITLE');
               return model.suggestTitle({ runId:allowed[0].runId, signal,
@@ -377,7 +380,7 @@ export async function openPilotPort(root, loopbackPort, { historyFactory = openH
       },
       get unsaved() { return session.snapshot(history.revision).live?.phase==='unsaved'; },
     get busy() { const b=session.mailbox(); return !!session.activeRunId || !!(b.queue.length || b.returned.length); },
-      readRows: () => [...structuredClone(prefix), ...toRows((session.peekSnapshot ?? session.snapshot)().turns,identity,topic).map(displayInk())],
+      readRows: () => [...structuredClone(prefix), ...rowsFor((session.peekSnapshot ?? session.snapshot)().turns).map(displayInk())],
       retrySave: runId => session.retry(runId),
       get sampleReads() { return sample?.count() ?? 0; },
       get reclaimable() { return !closing && !stalled && !revoked && !selection?.media.pendingImports && !selection?.review?.ticket; },

@@ -4,8 +4,8 @@ import { toRows } from './project-view.mjs';
 
 const fail = code => { throw Object.assign(Error(code), { code }); };
 
-export function planEdit(turns, identity, expected, next, topic, forDisplay = row => row) {
-  const rows = toRows(turns, identity, topic).map(forDisplay);
+export function planEdit(turns, identity, expected, next, topic, forDisplay = row => row, desktop = false) {
+  const rows = toRows(turns, identity, topic, desktop).map(forDisplay);
   if (!Array.isArray(expected) || !same(expected, rows)) fail('HISTORY_CONFLICT');
   if (!Array.isArray(next) || next.length > rows.length) fail('UNSUPPORTED_EDIT');
   if (same(rows, next)) return null;
@@ -33,6 +33,7 @@ export function planEdit(turns, identity, expected, next, topic, forDisplay = ro
     const user = kept.get(source.id), answer = kept.get(turn.runId);
     if (!user && !answer) continue;
     const t = { ...turn };
+    delete t.failure; // transient session diagnostics are not history fields
     if (!user || user.content !== turn.user) {
       t.sourceHash = source.hash;
       t.user = user?.content ?? '';
@@ -42,16 +43,17 @@ export function planEdit(turns, identity, expected, next, topic, forDisplay = ro
     else delete t.userUpdatedAt;
     if (answer) {
       if (t.status === 'completed') t.assistant = answer.content;
-      else if (answer.content) t.partial = answer.content;
+      // Generated failure diagnostics are not assistant prose.
+      else if (answer.content && (t.status !== 'failed' || (t.partial && !t.cards?.length))) t.partial = answer.content;
       if (answer.updatedAt !== undefined) t.assistantUpdatedAt = answer.updatedAt;
       else delete t.assistantUpdatedAt;
-    } else if (t.assistant || t.partial || t.cards) {
-      delete t.cards;
+    } else if (t.assistant || t.partial || t.cards || t.status === 'failed') {
+      delete t.cards; delete t.toolFailure;
       delete t.assistant; delete t.partial; delete t.assistantUpdatedAt; delete t.assistantStamp;
       t.status = 'unanswered';
     }
     result.push(t);
   }
-  if (!same(toRows(result, identity, topic).map(forDisplay), next)) fail('UNSUPPORTED_EDIT');
+  if (!same(toRows(result, identity, topic, desktop).map(forDisplay), next)) fail('UNSUPPORTED_EDIT');
   return result;
 }

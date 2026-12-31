@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {validFiles,sameFiles} from './file-refs.mjs';
-import { hasImages, isId, isReplyText, isText, sameImages } from './history.mjs';
+import { canRegenerate, hasImages, isId, isReplyText, isText, sameImages } from './history.mjs';
 import { respond } from './agent.mjs';
 import { createInk } from './ink.mjs';
 import { effectiveHistoryTokens, planTurnCompaction } from './compact-summary.mjs';
@@ -252,6 +252,7 @@ export function createSession(history, notify = () => {}, executor = respond, de
   }
   async function commit(run) {
     run.phase = 'saving';
+    const failedQuestion = run.status === 'failed' && !run.replacing && run.replayFailure;
     run.compact=undefined;
     if(run.pressure){
       lastPressure={...run.pressure,active:false,canRequest:false,
@@ -259,7 +260,7 @@ export function createSession(history, notify = () => {}, executor = respond, de
     }
     try {
       await history.finish(run.runId, run.revision, run.status, run.text, run.stopMode, run.cards,run.archivePacket,
-        run.status === 'completed' ? run.ink?.packet?.() : undefined);
+        run.status === 'completed' ? run.ink?.packet?.() : undefined, failures.get(run.runId), failedQuestion);
       run.archivePacket=undefined;
 
     } catch (error) {
@@ -282,6 +283,7 @@ export function createSession(history, notify = () => {}, executor = respond, de
       }
       run.commitReplay?.(run.runId);
     } else if (run.replacing) failures.delete(run.runId);
+    else if (failedQuestion) run.commitReplay?.(run.runId);
     if (executor.canCompactTurns) lastPressure = buildIdlePressure(lastPressure);
     if (run.reasoning && run.text && run.status !== 'cancelled' && (!run.replacing || run.status === 'completed')) {
       traces.set(run.runId, run.reasoning);
@@ -408,7 +410,10 @@ export function createSession(history, notify = () => {}, executor = respond, de
       revision: revision + 1, phase: 'starting', seq: 0, text: '', admittedAt:performance.now() };
     run.modelText=input.modelText;
     run.replacing = !!target;
-    if (run.modelText === undefined && !images) run.commitReplay = binding.commitReplay;
+    if (run.modelText === undefined && !images) {
+      run.commitReplay = binding.commitReplay;
+      run.replayFailure = binding.replayFailure === true;
+    }
     lastPressure=undefined;
     active = run;
     const begin = target ? history.regenerate(revision, target, run.runId)
@@ -480,7 +485,7 @@ export function createSession(history, notify = () => {}, executor = respond, de
   // Unlike the public snapshot, this includes the pending disk write before ACK.
   function regenerate(target, revision) {
     const turn = history.read().turns.find(t => t.runId === target);
-    if (!turn || turn.status !== 'completed' || turn.userRemoved || turn.images) return { error: 'INVALID' };
+    if (!canRegenerate(turn)) return { error: 'INVALID' };
     return dispatch({ requestId: turn.requestId, user: turn.user, files:turn.files, revision }, target);
   }
   return { snapshot, peekSnapshot, send: input => dispatch(input), revise, regenerate, steer, requestContinuation, stop, stopNative, retry, close, resume,

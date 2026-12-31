@@ -15,7 +15,7 @@ async function text(path) {
 
 // Read the committed document, never the provisional regeneration overlay. Intents
 // are append-only and precede admission, so load them AFTER the atomic history.
-export async function committed(dir,topic,includeMailbox=false,prefixPin,probe) {
+export async function committed(dir,topic,includeMailbox=false,prefixPin,probe,desktop=false) {
   if (!(await lstat(dir)).isDirectory()) throw Error('INVALID_SCOPE');
   const registry=parseRegistry(await text(join(dir,'registry.json')));
   const [entry]=registry.topics;
@@ -41,7 +41,7 @@ export async function committed(dir,topic,includeMailbox=false,prefixPin,probe) 
   const rows=toRows(doc.turns,t=>{
     const item=identity(t);
     return t.files ? {...item,attachments:media.rows(t.files)} : item;
-  },topic);
+  },topic,desktop);
   if (includeMailbox && doc.mailbox) {
     for (const t of [...doc.mailbox.queue,...doc.mailbox.returned]) {
       const {id}=identity(t);

@@ -14,11 +14,20 @@ function nativeCall({ id, name, key, state, value, outcome, service, args, recei
     ...(receipt !== undefined ? {foldReceipt:null} : {}),
     ...(outcome ? {foldOutcome:outcome} : {}), ...(value === undefined ? {} : {foldValue:value}) };
 }
-function answer(t, topic) {
+function answer(t, topic, desktop) {
   let failure = '';
   if (t.status === 'failed') {
-    if (t.cards?.length) failure = t.cards.at(-1).state === 'ok' ? '工具已返回，但后续回复失败。' : '工具调用未完成。';
-    else if (t.files?.length && !t.userRemoved && !t.partial && !t.assistant) failure = '附件消息处理失败，未收到回复。请重试。';
+    if (t.cards?.length) {
+      // Card status describes one call, not why the whole turn stopped.
+      switch (t.toolFailure ?? t.failure) {
+        case 'HTTP_503': failure = '模型服务暂不可用（HTTP 503），未能继续回复。'; break;
+        case 'INCOMPLETE': failure = '本轮回复不完整。请先核对上方工具结果，再决定是否继续。'; break;
+        case 'TOOL_EXECUTION_FAILED': failure = '工具执行未能确认，请先核对执行结果。'; break;
+        case 'TIMEOUT': failure = '本轮等待超时，请先核对上方工具结果。'; break;
+        default: failure = '本轮未能完成。工具执行状态见上方记录。';
+      }
+    } else if (t.files?.length && !t.userRemoved && !t.partial && !t.assistant) failure = '附件消息处理失败，未收到回复。请重试。';
+    else if (desktop && !t.background && !t.partial && !t.assistant) failure = '本轮未收到完整回复。';
   }
   const content = [t.assistant ?? t.partial, failure].filter(Boolean).join('\n\n');
   const segments = t.cards?.flatMap(c=>[
@@ -75,7 +84,7 @@ function cloneCachedRow(row) {
   return row.attachments ? { ...row, attachments: [...row.attachments] } : { ...row };
 }
 
-export function toRows(turns, identity, binding = topic) {
+export function toRows(turns, identity, binding = topic, desktop = false) {
   const turnCache = getTurnRowCache(identity);
   const bindingOwner = binding?.ownerId;
   const bindingTopic = binding?.topicId;
@@ -117,7 +126,7 @@ export function toRows(turns, identity, binding = topic) {
       }
     }
     const q = question(t, identity);
-    const a = answer(t, binding);
+    const a = answer(t, binding, desktop);
     const rows = [];
     if (q) rows.push(q);
     if (a) rows.push(a);
@@ -146,7 +155,7 @@ export function toRows(turns, identity, binding = topic) {
 // The renderer acknowledges only after accept(). A missed notification cannot
 // strand a terminal reply. Browser reload or topic change starts a fresh cursor.
 const defaultTopic = topic;
-export function createView(snapshot, identity, queues, questionAge, topic = defaultTopic) {
+export function createView(snapshot, identity, queues, questionAge, topic = defaultTopic, desktop = false) {
   let cursor, wake;
   let version = 0;
   function dirty(event) {
@@ -230,7 +239,7 @@ export function createView(snapshot, identity, queues, questionAge, topic = defa
         frame.activity.push({ id: t.runId, topic });
         if (live.phase === 'unsaved') { frame.unsaved = true; frame.storage = live.storage; frame.saveRunId = live.runId; }
       } else {
-        const message = answer(t, topic);
+        const message = answer(t, topic, desktop);
         if (message) frame.changes.push({ topic, upsert: message });
         if (t.status === 'failed') turn.error = t.failure ?? 'FAILED';
         c.text = '';

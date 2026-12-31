@@ -176,7 +176,7 @@ export function createTopicModel(publish, optionalPacks = []) {
     if (!grant?.online) return { mode: 'offline', execute: respond };
     // Source changes mutate the grant in place. Pin this generation before begin.
     const { run, controller: { signal: revoked } } = grant;
-    return { mode: 'online', revoked, ink:grant.profile.evidence?.ink,
+    return { mode: 'online', revoked, ink:grant.profile.evidence?.ink, replayFailure:grant.profile.desktop===true,
       execute: input => online(input, grant, run, revoked),
       commitReplay(id) {
         if (!revoked.aborted && grant.controller.signal === revoked) grant.runs.add(id);
@@ -189,8 +189,16 @@ export function createTopicModel(publish, optionalPacks = []) {
     // The pending question is a one-run input, not permission to replay it.
     const row = grant.current = { id: input.runId, requests: 0, reads: 0 };
     const signal = AbortSignal.any([input.signal, revoked]);
-    const allowedTurns = input.history.turns.filter(turn =>
-      turn.runId === input.runId ? turn.status === 'pending' : !turn.background && grant.runs.has(turn.runId));
+    const allowedTurns = [];
+    for (const turn of input.history.turns) {
+      if (turn.runId === input.runId ? turn.status !== 'pending' : turn.background || !grant.runs.has(turn.runId)) continue;
+      if (turn.status !== 'failed') allowedTurns.push(turn);
+      // Sanitize before media loading, River pairs, and model projection. Never synthesize a completed pair.
+      else if (grant.profile.desktop && !turn.userRemoved && turn.user.trim()) {
+        allowedTurns.push({runId:turn.runId, user:turn.user, status:'unanswered',
+          assistant:'[上一轮回复未完成，工具可能已执行。请先核对结果，不要重复执行已完成的操作。]'});
+      }
+    }
     const completedIds = new Set(allowedTurns.filter(t => t.status === 'completed').map(t => t.runId));
     const checkpoints = Array.isArray(input.history.checkpoints)
       ? input.history.checkpoints.filter(cp => cp?.coveredRuns?.length && cp.coveredRuns.every(id => completedIds.has(id)))
@@ -231,7 +239,7 @@ export function createTopicModel(publish, optionalPacks = []) {
   async function compactTurns({ history, manual = false, throughRunId, systemTokens, signal }) {
     const grant = active;
     if (!grant?.online || grant.profile.desktop !== true) return { ok: false, reason: 'UNAVAILABLE' };
-    const allowedTurns = (history?.turns ?? []).filter(t => !t.background && grant.runs.has(t.runId));
+    const allowedTurns = (history?.turns ?? []).filter(t => t.status !== 'failed' && !t.background && grant.runs.has(t.runId));
     const completedIds = new Set(allowedTurns.map(t => t.runId));
     const checkpoints = (history?.checkpoints ?? []).filter(cp => cp?.coveredRuns?.length && cp.coveredRuns.every(id => completedIds.has(id)));
     const plan = planTurnCompaction(allowedTurns, checkpoints, grant.profile.config.contextWindow, {

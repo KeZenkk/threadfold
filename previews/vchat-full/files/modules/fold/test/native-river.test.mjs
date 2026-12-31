@@ -123,8 +123,15 @@ test('desktop River: recall current document text and captions, not image bytes,
   assert.ok(payload.query.length<=65536 && payload.query.isWellFormed());
   assert.ok(Buffer.byteLength(JSON.stringify(payload))<=256*1024);
   assert.match(payload.query,/^保留问题.*START.*🐋END.*海冰/s);
+  f.intercept(res=>res.writeHead(403).end('{}'));
+  await f.send('失败附件问题',[note]);
+  f.intercept(null);await f.reopen();await f.send('失败附件后续');
+  const followup=JSON.stringify(f.requests.at(-1).body.messages.slice(-3));
+  assert.match(followup,/失败附件问题.*回复未完成/s);
+  assert.doesNotMatch(followup,/private-marker|private.txt/);
+  assert(await f.window().host.registerFile(agent,topicId,note._fileManagerData));
   f.deny();const failed=await f.send('',[note]);
-  assert.equal(f.requests.length,6);assert.equal(failed.at(-1).finishReason,'failed');
+  assert.equal(f.requests.length,7);assert.equal(failed.at(-1).finishReason,'failed');
   assert.match(failed.at(-1).content,/附件/);
 });
 test('negotiated River clock belongs to the pending user only, even after reopening',async t=>{
@@ -148,13 +155,14 @@ test('negotiated River clock belongs to the pending user only, even after reopen
   assert.doesNotMatch(JSON.stringify(b),/23:59:59/);
   assert.match(b.at(-1).content,/后一问.*00:00:01/s);
 });
-test('Responses SSE fragmented tool call: one call, exact replay, nothing on next run',async t=>{
+for (const busy of [false,true]) test('Responses SSE fragmented tool call: one call, exact replay, nothing on next run; 503='+busy,async t=>{
   const seen=[],args='{ "action": "list" }';
   const f=await setup(t,0,{stream:true,handle(req,res){
     if(req.url!=='/v1/responses')return false;
     res.setHeader('Content-Type','text/event-stream');
     const emit=(type,data)=>res.write('event: '+type+'\ndata: '+JSON.stringify({type,...data})+'\n\n');
     const n=seen.length+1;
+    if(busy && seenWire.length===2){res.writeHead(503,{'retry-after':'0'});res.end();return true;}
     const item=n===1 ? {type:'function_call',id:'fc_lookup',call_id:'call_lookup',name:'vability',arguments:args,status:'completed'} :
       {id:'msg_'+n,type:'message',role:'assistant',status:'completed',content:[{type:'output_text',text:'ok',annotations:[]}]};
     seen.push(n);
@@ -169,13 +177,14 @@ test('Responses SSE fragmented tool call: one call, exact replay, nothing on nex
   },wire:raw=>seenWire.push(raw)});
   const seenWire=[];
   const rows=await f.send('list');
-  assert.equal(rows.at(-1).content,'ok');assert.equal(seenWire.length,2);
+  assert.equal(rows.at(-1).content,'ok');assert.equal(seenWire.length,busy?3:2);
+  if(busy)assert.deepEqual(seenWire[1],seenWire[2]);
   const [a,b]=seenWire[1].input.slice(-2);
   assert.equal(a.type,'function_call');assert.equal(a.id,'fc_lookup');assert.equal(a.arguments,args);
   assert.equal(a.call_id,'call_lookup');assert.equal(b.type,'function_call_output');assert.equal(b.call_id,a.call_id);
   assert.doesNotMatch(JSON.stringify(rows),/fc_lookup/);
-  await f.reopen();await f.send('again');assert.equal(seenWire.length,3);
-  assert.doesNotMatch(JSON.stringify(seenWire[2].input),/call_lookup|function_call/);
+  await f.reopen();await f.send('again');assert.equal(seenWire.length,busy?4:3);
+  assert.doesNotMatch(JSON.stringify(seenWire.at(-1).input),/call_lookup|function_call/);
 });
 test('clock survives both estimated budget and final wire optional cuts',async()=>{
   const {project}=await import('../runtime/context.mjs');
@@ -718,6 +727,159 @@ test('sparse SSE tool_calls indices (e.g. index 1 after text or [1,3]) match by 
     {type:'toolCall',id:'c_dup',name:'ping',arguments:{}},
     {type:'toolCall',id:'c_dup',name:'ping',arguments:{}},
   ]},true),/INVALID_TOOL_RUN/);
+});
+
+for (const mode of ['recover','busy','decline','incomplete','query-error']) test('desktop Forge followup: '+mode,async t=>{
+  const {profileLinkFile,sign}=await import('../native/forge-contract.mjs');
+  const key='c'.repeat(64), wire=[], calls=[];
+  const x=await setup(t,0,{
+    async bind({root,origin}){await writeFile(profileLinkFile(root),JSON.stringify({version:2,mode:'profile',port:Number(new URL(origin).port),key}));},
+    wire:body=>wire.push(body),
+    handle(req,res,body){
+      if(req.url==='/call'){
+        calls.push(body.packet.name);
+        const failed=mode==='query-error'||mode==='incomplete';
+        const raw=JSON.stringify(failed?{state:'failed',text:'query rejected'}:{state:'returned',text:'workspace ready'});
+        res.setHeader('x-forge',sign(key,body.nonce+':'+raw));res.end(raw);return true;
+      }
+      if(req.url!=='/v1/responses'||wire.length===1)return false;
+      if(mode==='incomplete'){
+        res.end(JSON.stringify({status:'incomplete',output:[]}));return true;
+      }
+      if(mode==='query-error'||(mode==='recover'&&wire.length===3))return false;
+      res.writeHead(503,{'retry-after':'0','x-should-retry':mode==='decline'?'false':'true'});res.end('private upstream detail');return true;
+    },
+    answer(n){return n===1?{role:'assistant',content:'先查询。',tool_calls:[
+      ...forgeAnswer(1).tool_calls,
+      {id:'query1',type:'function',function:fcFunction('project_forge',{command:'Query',projectId:'p',code:'return 1'})},
+    ]}:{role:'assistant',content:'已续答'};},
+  });
+  const row=(await x.send('查工程')).at(-1);
+  assert.deepEqual(calls,['forge_query']);
+  assert.equal(wire.length,mode==='recover'||mode==='busy'?3:2);
+  if(wire.length===3)assert.deepEqual(wire[2],wire[1]);
+  const receipts=wire[1].input.filter(i=>i.type==='function_call_output');
+  assert.deepEqual(receipts.map(i=>i.call_id),['v1','query1']);
+  if(mode==='query-error'||mode==='incomplete')assert.equal(receipts[1].output,'query rejected');
+  if(mode==='recover'||mode==='query-error')assert.equal(row.content,'已续答');
+  else {
+    assert.equal(row.finishReason,'failed');
+    assert.match(row.content,mode==='incomplete'?/回复不完整/:/HTTP 503/);
+    assert.doesNotMatch(row.content,/private upstream detail/);
+    await x.reopen();
+    const saved=await x.window().host.inspectRows({itemId:agent,topicId});
+    assert.deepEqual(saved.at(-1),row);
+    await x.send('继续');
+    const next=wire.at(-1).input;
+    assert.match(JSON.stringify(next),/查工程.*回复未完成/s);
+    assert.doesNotMatch(JSON.stringify(next),/query rejected|先查询|workspace ready|private upstream detail|function_call|HTTP 503/);
+    assert.deepEqual(calls,['forge_query']);
+  }
+});
+
+for(const chat of [false,true]) test('desktop failed question survives followup and reopen without disclosing failure: chat='+chat,async t=>{
+  let fail=false, lastChat;
+  const f=await setup(t,1,{
+    handle(req,res,body){
+      if(req.url==='/v1/threadfold/context')return false;
+      if(!fail && req.url==='/v1/chat/completions') {
+        lastChat=body.messages;
+        res.end(JSON.stringify({id:'chatcmpl-ok',model,choices:[{index:0,message:{role:'assistant',content:'成功答复'},finish_reason:'stop'}]}));return true;
+      }
+      if(!fail)return false;
+      res.writeHead(503,{'x-should-retry':'false'});res.end('secret-failure');return true;
+    },answer:()=>({role:'assistant',content:'成功答复'}),
+  });
+  if(chat)await f.chatModels([model]);
+  await f.send('之前的提问');fail=true;
+  await f.send('日记界面需求');fail=false;
+  for (const prompt of ['继续','再问']) {
+    await f.send(prompt);
+    const messages=chat?lastChat:f.requests.at(-1).body.messages;
+    const history=messages.slice(1,-1);
+    assert.deepEqual(history.slice(0,3).map(m=>[m.role,m.content]),[['user','之前的提问'],['assistant','成功答复'],['user','日记界面需求']]);
+    assert.equal(history[3].role,'assistant');assert.match(history[3].content,/回复未完成/);
+    assert.equal(history.filter(m=>m.content==='日记界面需求').length,1);
+    assert.doesNotMatch(JSON.stringify(messages),/secret-failure|HTTP 503/);
+    assert.doesNotMatch(JSON.stringify(f.lookups.at(-1).body),/日记界面需求|回复未完成/);
+    await f.reopen();
+  }
+  const {host}=f.window(),scope={itemId:agent,topicId};
+  const rows=await host.readRows(scope);
+  const i=rows.findIndex(r=>r.content==='日记界面需求');
+  assert.ok(i>0);
+  assert.equal(rows[i+1].finishReason,'failed');
+  await host.replaceRows(rows,rows.filter((r,j)=>j!==i && (chat || j!==i+1)),scope);
+  if(chat){
+    const ack=await host.route(f.window().event,'submit',{topic:{ownerType:'agent',ownerId:agent,topicId},trigger:'reply',immediate:true,removeFrom:rows[i+1].id},()=>assert.fail('legacy'));
+    assert.equal(ack.code,'QUESTION_REMOVED');
+  }
+  await f.reopen();await f.send('删除之后');
+  assert.doesNotMatch(JSON.stringify(chat?lastChat:f.requests.at(-1).body.messages),/日记界面需求|回复未完成/);
+});
+
+for(const legacy of [false,true]) test('desktop failed regeneration restores tail on failure and replaces on success; legacy='+legacy,async t=>{
+  const {readFile,readdir}=await import('node:fs/promises');
+  let down=true;const wire=[];
+  const f=await setup(t,0,{
+    handle(req,res,body){
+      if(req.url!=='/v1/responses')return false;
+      wire.push(body.messages);
+      if(!down)return false;
+      res.writeHead(503,{'x-should-retry':'false'});res.end('private-error');return true;
+    },answer:()=>({role:'assistant',content:'成功替换'}),
+  });
+  const scope={itemId:agent,topicId},topic={ownerType:'agent',ownerId:agent,topicId};
+  await f.send('前一个问题');
+  const failed=(await f.send('目标提问')).at(-1);assert.equal(failed.finishReason,'failed');
+  down=false;await f.send('之后的提问');await f.shutdown();
+  const name=(await readdir(f.root,{recursive:true})).find(n=>n.endsWith('history.json') && n.includes('topic-'));
+  const path=join(f.root,name),disk=async()=>JSON.parse(await readFile(path,'utf8'));
+  const doc=await disk();assert.ok(doc.replay.runs.includes(failed.id));
+  if(legacy){
+    doc.replay.runs=[];
+    Object.assign(doc.turns[1],{partial:'旧半答',toolFailure:'INCOMPLETE',cards:[{id:'v1',name:'vability',key:'list',state:'ok'}]});
+    await writeFile(path,JSON.stringify(doc));
+  }
+  await f.reopen();const before=await f.window().host.readRows(scope);
+  async function retry(){
+    const {host,event}=f.window();const n=wire.length;
+    const ack=await host.route(event,'submit',{topic,trigger:'reply',immediate:true,removeFrom:failed.id},()=>assert.fail('legacy route'));
+    assert.equal(ack.success,true,JSON.stringify(ack));
+    const end=Date.now()+5000;
+    while(host.active && Date.now()<end)await new Promise(r=>setTimeout(r,10));
+    assert.ok(!host.active);assert.equal(wire.length,n+1);
+    const body=JSON.stringify(wire.at(-1));
+    assert.equal(body.match(/目标提问/g)?.length,1);
+    assert.doesNotMatch(body,/之后的提问|旧半答|private-error|function_call/);
+    assert.equal(body.includes('前一个问题'),!legacy);
+    await f.reopen();return f.window().host.readRows(scope);
+  }
+  down=true;assert.deepEqual(await retry(),before);
+  assert.deepEqual((await disk()).replay.runs,doc.replay.runs);
+  down=false;const after=await retry();assert.equal(after.length,4);
+  assert.equal(after.at(-1).finishReason,'completed');assert.equal(after.at(-1).content,'成功替换');
+  const saved=await disk(),last=saved.turns.at(-1);
+  assert.notEqual(last.runId,failed.id);assert.ok(saved.replay.runs.includes(last.runId));
+  assert.ok(!last.partial&&!last.cards&&!last.toolFailure);
+  await f.send('新的追问');assert.doesNotMatch(JSON.stringify(wire.at(-1)),/之后的提问|旧半答/);
+});
+
+test('failed tool diagnostics survive edits without becoming prose and leave with their answer',async()=>{
+  const {planEdit}=await import('../native/edits.mjs');
+  const {toRows}=await import('../native/project-view.mjs');
+  const {parseHistory}=await import('../runtime/history.mjs');
+  const topic={ownerId:agent,topicId},identity=t=>({id:t.requestId,name:'user',timestamp:1});
+  const turn={requestId:randomUUID(),runId:randomUUID(),user:'old',status:'failed',partial:'开头',toolFailure:'INCOMPLETE',
+    cards:[{id:'v1',name:'vability',key:'list',state:'ok'}]};
+  const parse=turns=>parseHistory(JSON.stringify({version:2,revision:2,turns}));
+  assert.throws(()=>parse([{...turn,toolFailure:'private text'}]),/INVALID_HISTORY/);
+  const rows=toRows([turn],identity,topic),next=[{...rows[0],content:'new'},rows[1]];
+  const edited=planEdit([turn],identity,rows,next,topic);
+  assert.equal(parse(edited).turns[0].partial,'开头');
+  const removed=planEdit(edited,identity,next,next.slice(0,1),topic);
+  assert.equal(parse(removed).turns[0].status,'unanswered');
+  assert.ok(!Object.hasOwn(removed[0],'toolFailure'));
 });
 
 test('desktop Pi: missing argument, failed lookup and recovery share one turn after model switch',async t=>{

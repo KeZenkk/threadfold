@@ -49,8 +49,17 @@ function validUserTurn(t) {
 }
 
 // Text replay follows the surviving messages; receipts and summaries need an intact pair.
-const replayableText = t => !t.background && !t.images && !t.partial && (t.status === 'completed' || t.status === 'unanswered');
+const replayableText = t => !t.background && !t.images && (
+  t.status === 'failed' ? !t.userRemoved : !t.partial && (t.status === 'completed' || t.status === 'unanswered'));
 const canReplay = t => replayableText(t) && !t.userRemoved && t.status === 'completed';
+export function canRegenerate(t) {
+  return !!t && !t.background && !t.userRemoved && !t.images && (t.status === 'completed' || t.status === 'failed');
+}
+// Never project the previous answer, its tool calls or diagnostics into a replacement.
+function replacementBase(turn) {
+  const {assistant,assistantUpdatedAt,assistantStamp,cards,partial,toolFailure,...base}=turn;
+  return base;
+}
 export {parse as parseHistory};
 function parse(raw) {
   return validateDocument(unpack(JSON.parse(raw)));
@@ -128,6 +137,8 @@ function eligibleCheckpoints(list, turns, allowed, edited) {
   return out;
 }
 const verifiedTurns = new WeakSet();
+// Only these public codes may accompany a failed tool turn. Never persist error text.
+const toolFailureCodes = new Set(['HTTP_503','INCOMPLETE','TIMEOUT','TOOL_EXECUTION_FAILED']);
 
 function validateDocument(doc) {
   const ids = new Set();
@@ -145,12 +156,13 @@ function validateDocument(doc) {
       if (doc.version === 1 && (t.sourceHash !== undefined || t.userRemoved !== undefined)) return false;
       if (t.background!==undefined && (doc.version!==2 || t.background!==true || t.files || t.images)) return false;
       if (t.files!==undefined && (doc.version!==2 || t.userRemoved)) return false;
+      if (t.toolFailure !== undefined && (t.status !== 'failed' || !t.cards?.length || !toolFailureCodes.has(t.toolFailure))) return false;
       if (t.cards !== undefined && (doc.version !== 2 || !validCards(t.cards) ||
           !['completed','failed','cancelled'].includes(t.status) ||
           (t.status === 'completed' && t.cards.some(c=>c.state === 'cancelled')))) return false;
       if (t.sourceHash !== undefined && !/^[a-f0-9]{64}$/.test(t.sourceHash)) return false;
       if (t.userRemoved !== undefined) {
-        if (t.userRemoved !== true || t.user !== '' || t.images || !t.sourceHash || !(t.assistant || t.partial || t.cards)) return false;
+        if (t.userRemoved !== true || t.user !== '' || t.images || !t.sourceHash || !(t.assistant || t.partial || t.cards || t.status === 'failed')) return false;
       } else if (!validUserTurn(t)) return false;
       ids.add(t.requestId).add(t.runId);
       if (t.status === 'unanswered') return doc.version === 2 && !t.userRemoved && !('assistant' in t || 'partial' in t);
@@ -187,7 +199,7 @@ function validateDocument(doc) {
     const r = doc.replacement;
     const old = doc.turns[r?.index];
     if (doc.version !== 2 || !validStamp(r?.assistantStamp) || !Number.isSafeInteger(r?.index) || !isId(r.runId) || ids.has(r.runId) ||
-        !old || old.runId !== r.target || old.userRemoved || old.status !== 'completed' ||
+        !canRegenerate(old) || old.runId !== r.target ||
         doc.turns.at(-1)?.status === 'pending') throw Error('INVALID_HISTORY');
   }
   if (doc.version === 2) {
@@ -260,7 +272,7 @@ export async function openHistory(dir, io = fs, {compact=false, assistantName, d
   }
   async function commit(turns, replacement, box = doc.mailbox, revision = doc.revision + 1, change = {}) {
     if (writing) throw new Error('BUSY');
-    const replay = change.grant ?? retain(turns, box, change.completed, change.queued);
+    const replay = change.grant ?? retain(turns, box, change.completed ?? change.failedQuestion, change.queued);
     // Enqueue and direct begin are admission points. Queue promotion is not a second admission.
     const admission=change.queued ?? change.admitted ?? doc.admission;
     const record={version:2,revision,turns,replacement,mailbox:box,replay,admission};
@@ -446,9 +458,7 @@ export async function openHistory(dir, io = fs, {compact=false, assistantName, d
       // The committed answer and tail stay on disk while a replacement is running.
       if (!doc.replacement) return { version:doc.version, revision:doc.revision, turns:structuredClone(doc.turns) };
       const { index, runId } = doc.replacement;
-      const base = { ...doc.turns[index] };
-      delete base.assistant; delete base.assistantUpdatedAt; delete base.cards;
-      delete base.assistantStamp;
+      const base = replacementBase(doc.turns[index]);
       if (doc.replacement.assistantStamp) base.assistantStamp = doc.replacement.assistantStamp;
       return structuredClone({ version: 2, revision: doc.revision,
         turns: [...doc.turns.slice(0,index), { ...base, runId, status:'pending' }] });
@@ -501,7 +511,7 @@ export async function openHistory(dir, io = fs, {compact=false, assistantName, d
       return commit([...doc.turns, turn], undefined, box, doc.revision+1,
         {starting:true, admitted:doc.mailbox?.queue.length ? undefined : requestId});
     },
-    async finish(runId, revision, status, assistant, stopMode, cards, packet, ink) {
+    async finish(runId, revision, status, assistant, stopMode, cards, packet, ink, failure, failedQuestion = false) {
       if(packet && status==='completed' && bound && originals && doc.revision===revision &&
          (doc.replacement?.runId??doc.turns.at(-1)?.runId)===runId){
         const turn=doc.replacement?doc.turns[doc.replacement.index]:doc.turns.at(-1);
@@ -525,11 +535,10 @@ export async function openHistory(dir, io = fs, {compact=false, assistantName, d
         if (status !== 'completed') return commit(doc.turns, undefined, box);
         if (!isReplyText(assistant)) throw Error('INVALID');
         const { index } = doc.replacement;
-        const old = { ...doc.turns[index] };
-        delete old.assistantUpdatedAt; delete old.cards; delete old.assistantStamp;
+        const old = replacementBase(doc.turns[index]);
         if (doc.replacement.assistantStamp) old.assistantStamp = doc.replacement.assistantStamp;
         if (cards) old.cards = cards;
-        return commit([...doc.turns.slice(0,index), { ...old, runId, assistant }], undefined, box, doc.revision+1, {completed:runId, ink});
+        return commit([...doc.turns.slice(0,index), { ...old, runId, status:'completed', assistant }], undefined, box, doc.revision+1, {completed:runId, ink});
       }
       const last = doc.turns.at(-1);
       if (doc.revision !== revision || last?.runId !== runId || last.status !== 'pending') throw new Error('CONFLICT');
@@ -537,10 +546,12 @@ export async function openHistory(dir, io = fs, {compact=false, assistantName, d
           (status === 'completed' && !isText(assistant))) throw new Error('INVALID');
       const turn = { ...last, status };
       if (cards) turn.cards = cards;
+      if (status === 'failed' && cards?.length && toolFailureCodes.has(failure)) turn.toolFailure = failure;
       if (status === 'completed') turn.assistant = assistant;
       else if ((status === 'failed' || stopMode === 'stop') && isReplyText(assistant)) turn.partial = assistant;
       await commit([...doc.turns.slice(0, -1), turn], undefined, box, doc.revision+1,
-        {completed:status === 'completed' ? runId : undefined, ink});
+        {completed:status === 'completed' ? runId : undefined,
+         failedQuestion:failedQuestion && status === 'failed' ? runId : undefined, ink});
     },
   };
   for (const op of ['begin','revise','regenerate','finish','updateMailbox','bindReplay','selectReplay','revokeReplay','commitCheckpoint']) history[op] = serial(history[op]);

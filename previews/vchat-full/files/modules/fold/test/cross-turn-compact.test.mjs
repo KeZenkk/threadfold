@@ -127,13 +127,14 @@ test('Fold menu edits only final text, uses the displayed floor and explains mis
   const doc=window.document, node=doc.querySelector('article');
   const segments=[{content:'progress'},{tool_calls:[{id:'one',foldStatus:'ok'}]},{content:'final'}];
   let rows=[{id:'a',role:'assistant',content:'final',assistantSegments:segments}];
-  let shown=structuredClone(rows),floor,notice;
+  let shown=structuredClone(rows),floor,notice,warning,allow=false;const submitted=[];
   window.openSideChatWithSelection=()=>assert.fail('old side chat');
   window.chatCoreClient={foldPressure:()=>({through:id=>{floor=id;return {success:true}}})};
   const menu=createMessageContextMenu();
   menu.initializeContextMenu({chatMessagesDiv:node.parentNode,currentChatHistoryRef:{get:()=>shown,set:v=>shown=v},
     currentTopicIdRef:{get:()=>topicId},currentSelectedItemRef:{get:()=>({id:agent,type:'agent'})},globalSettingsRef:{get:()=>({})},
-    uiHelper:{showToastNotification:text=>notice=text},electronAPI:{chatCoreCommand:async()=>({success:false,code:'QUESTION_REMOVED'})},
+    uiHelper:{showToastNotification:text=>notice=text,showConfirmDialog:async text=>{warning=text;return allow;}},
+    electronAPI:{chatCoreCommand:async(_,args)=>{submitted.push(args.removeFrom);return {success:false,code:'QUESTION_REMOVED'};}},
     historyMutationAuthority:{mutate:async(_,fn)=>({history:rows=fn(rows)})}},
     {compactContext:()=>assert.fail('legacy'),renderMessage:()=>{},updateMessageContent:()=>{}});
   function button(text){
@@ -146,6 +147,13 @@ test('Fold menu edits only final text, uses the displayed floor and explains mis
   await node.querySelector('.message-edit-controls button').onclick();
   assert.deepEqual(rows[0].assistantSegments,[...segments.slice(0,2),{content:'new answer'}]);
   await menu.handleRegenerateResponse(shown[0]);assert.match(notice,/原提问已删除/);
+  shown[0].finishReason='failed';assert.ok(button('重新回复'));
+  await menu.handleRegenerateResponse(shown[0]);
+  assert.match(warning,/工具可能再次执行/);assert.deepEqual(submitted,['a']);
+  shown.push({id:'later',role:'user',content:'后来'});
+  await menu.handleRegenerateResponse(shown[0]);
+  assert.match(warning,/成功后将清除后续 1 条/);assert.deepEqual(submitted,['a']);
+  allow=true;await menu.handleRegenerateResponse(shown[0]);assert.deepEqual(submitted,['a','a']);
   assert(!node.classList.contains('regenerate-hidden'));menu.dispose();
 });
 

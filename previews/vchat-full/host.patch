@@ -7504,7 +7504,7 @@ index a68cd6127d01d634538834663d33f7a9ac27d143..638fead0d3962f3c184ef2f96dc13fab
          }
          if (stopping?.id === target.id) stopping.id = turn.id;
 diff --git a/modules/renderer/messageContextMenu.js b/modules/renderer/messageContextMenu.js
-index f5f9dca..29d4021 100644
+index f5f9dca..b4f5e20 100644
 --- a/modules/renderer/messageContextMenu.js
 +++ b/modules/renderer/messageContextMenu.js
 @@ -53,6 +53,15 @@ function closeContextMenuOnClickOutside(event) {
@@ -7751,7 +7751,24 @@ index f5f9dca..29d4021 100644
                              } : {}),
                              updatedAt
                          };
-@@ -1235,7 +1159,7 @@ async function handleRegenerateResponse(originalAssistantMessage) {
+@@ -1192,10 +1116,13 @@ async function handleRegenerateResponse(originalAssistantMessage) {
+     let preview = null;
+     try {
+         const tailState = evaluateRegenerateTailState(history, target.id);
+-        if (mainRefs.globalSettingsRef.get()?.enableRegenerateConfirmation !== false && !tailState.isLatestSubstantive) {
+-            // 后面还有对话：确认之后再收起。
++        const failed = target.finishReason === 'failed';
++        const hasTail = !tailState.isLatestSubstantive;
++        if (failed || (hasTail && mainRefs.globalSettingsRef.get()?.enableRegenerateConfirmation !== false)) {
++            const warning = failed ? '将用当前模型从原提问重新开始，已执行的工具可能再次执行。请先核对工具结果。' : '';
++            const tail = hasTail ? `新回复成功后将清除后续 ${tailState.subsequentCount} 条对话记录；失败则保留原记录。` : '';
+             const confirmed = await uiHelper.showConfirmDialog(
+-                `该消息后还有 ${tailState.subsequentCount} 条对话记录，重新回复将一并清除后续内容并重新生成。是否继续？`,
++                warning + tail + '是否重新回复？',
+                 '重新回复确认',
+                 '继续',
+                 '取消',
+@@ -1235,7 +1162,7 @@ async function handleRegenerateResponse(originalAssistantMessage) {
          }
          if (!accepted?.success) {
              preview?.restore();
