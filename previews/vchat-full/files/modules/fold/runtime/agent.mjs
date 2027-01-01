@@ -7,7 +7,7 @@ import { replayProse } from './tool-cards.mjs';
 import { offlineProvider } from './provider.mjs';
 import { chatProvider } from './chat-provider.mjs';
 import { isReplyText } from './history.mjs';
-import { createRequestMeter } from './request-meter.mjs';
+import { createCacheStats, createRequestMeter } from './request-meter.mjs';
 import { bindAbilities, createToolRun, ReaderStop } from './run-tools.mjs';
 
 // The desktop still injects no profile. No environment-driven fallback.
@@ -17,11 +17,22 @@ export async function respond(input) {
   return run(input, projection, offlineProvider(projection.prompt));
 }
 
-export function createResponder(profile, prompt, onReport, abilities = [], fold, fixedTools = false) {
+export function createResponder(profile, prompt, onReport, abilities = [], fold, fixedTools = false, sharedCacheStats = null) {
   const catalog = bindAbilities(abilities, profile);
   const grants = [prompt?.signal, ...abilities.map(pack => pack.signal)].filter(Boolean);
   const revoked = grants.length ? AbortSignal.any(grants) : undefined;
   const measure = typeof onReport === 'function' ? createRequestMeter(onReport) : null;
+  const cacheMeters = sharedCacheStats ? null : new WeakMap();
+  function resolveCacheStats(scope) {
+    if (sharedCacheStats) return sharedCacheStats;
+    if (!scope || typeof scope !== 'object') return createCacheStats();
+    let tracker = cacheMeters.get(scope);
+    if (!tracker) {
+      tracker = createCacheStats();
+      cacheMeters.set(scope, tracker);
+    }
+    return tracker;
+  }
   const provider = chatProvider(profile);
   return async input => {
     input.signal.throwIfAborted();
@@ -42,6 +53,7 @@ export function createResponder(profile, prompt, onReport, abilities = [], fold,
     signal.addEventListener('abort', clear, { once: true });
     let transport, projection, meter, toolRun, todo;
     let outcome = 'failed';
+    let pressure;
     try {
       const pending=pendingTurn(input.history,input.runId);
       const user=pending.user;
@@ -81,7 +93,7 @@ export function createResponder(profile, prompt, onReport, abilities = [], fold,
       const policy=discovered?.fold ?? (fold?.begin ? fold.begin(input.runId) : fold?.resolve ? fold : undefined);
       const summarizer=profile.semanticBatchCompact===true ? createSemanticSummarizer(profile) : null;
       const compact=journal?.hasGrant ? compactor(journal,profile.config.contextWindow,summarizer) : null;
-      const pressure=profile.desktop && input.observePressure && pressureMeter(profile.config.contextWindow,compact,input.observePressure);
+      pressure=profile.desktop && input.observePressure && pressureMeter(profile.config.contextWindow,compact,input.observePressure,resolveCacheStats(input.meterScope));
       toolRun = allowed.size ? createToolRun(allowed,profile,input.runId,policy,extension || profile.desktop ? false : fixedTools,prompt?.services?.limits,extension,compact) : null;
       // Replay prose only to the model. River history stays caption-only.
       const desktop=profile.desktop===true;
@@ -117,6 +129,7 @@ export function createResponder(profile, prompt, onReport, abilities = [], fold,
       clear();
       toolRun?.clear();
       if(todo)await todo.close();
+      pressure?.finish?.();
       meter?.finish(signal.aborted ? 'aborted' : outcome);
     }
   };
