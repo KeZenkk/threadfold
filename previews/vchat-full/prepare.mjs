@@ -20,8 +20,8 @@ const repository = realpathSync(source);
 assert.equal(git(repository, 'rev-parse', '--verify', `${base}^{commit}`), base);
 const entries = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8'));
 assert.equal(entries.vcpchat, base);
-assert.equal(entries.changes.length, 338);
-assert.equal(Array.isArray(entries.removed) && entries.removed.length, 3398);
+assert.equal(entries.changes.length, 347);
+assert.equal(Array.isArray(entries.removed) && entries.removed.length, 3399);
 const sha = data => createHash('sha256').update(data).digest('hex');
 const patch = join(dir, 'host.patch');
 assert.equal(sha(readFileSync(patch)), entries.patchSha256);
@@ -73,5 +73,5 @@ for (const {path, sha256} of entries.changes) {
 }
 run('-c', 'core.whitespace=cr-at-eol', 'diff', '--cached', '--diff-filter=M', '--check');
 assert.equal(run('write-tree'), entries.tree);
-console.log(`VCPChat ${base} - ${entries.removed.length} removed + ${entries.changes.length} verified paths; ${ 2192 } files; tree ${entries.tree}`);
+console.log(`VCPChat ${base} - ${entries.removed.length} removed + ${entries.changes.length} verified paths; ${ 2191 } files; tree ${entries.tree}`);
 console.log('Temporary review checkout only. Changes are staged; no application or install script has run.');

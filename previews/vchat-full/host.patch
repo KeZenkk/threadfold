@@ -5177,6 +5177,404 @@ index 0e2e4743a6e11c1fd8bb23f8e10dbc207c796582..77f403bef6e15c5114ff5afb60e22fd0
 +    isWithinDir,
 +    getEmoticonLibrary: () => degradedReason ? [] : emoticonLibrary,
  };
+diff --git a/modules/ipc/fileDialogHandlers.js b/modules/ipc/fileDialogHandlers.js
+index c6602add206bdb652b518648a1195298d20dce76..58fe37ea130419f3e73a700e42ae5830854b09c4 100644
+--- a/modules/ipc/fileDialogHandlers.js
++++ b/modules/ipc/fileDialogHandlers.js
+@@ -10,18 +10,7 @@ const { readSavedBounds, writeSavedBounds, restoreBounds } = require('../musicWi
+ const { AttachmentEditSessionManager } = require('../services/attachmentEditSessionManager');
+ const attachmentReferenceIndex = require('../services/attachmentReferenceIndex');
+ const { readFileAsBase64Frames } = require('../services/attachmentFrames');
+-const { isApplicationPageUrl, createApplicationSenderGuard, resolveWindowWebContents } = require('./applicationSender');
+-const { getToolRecordReader } = require('../toolRecordReader');
+-const {
+-    createReaderScope,
+-    readHistorySafely,
+-    getFloorIndex,
+-    resolveNavigationAnchor,
+-    validateFallbackPayload,
+-    buildFloorDTO,
+-    buildFallbackFloorDTO,
+-} = require('../services/textViewerSession');
+-const TOOL_RECORD_ID_RE = /^tcr-[a-zA-Z0-9_-]{1,124}$/;
++const { isApplicationPageUrl } = require('./applicationSender');
+ // sharp is now lazy-loaded
+ 
+ /**
+@@ -382,29 +371,11 @@ function initialize(mainWindow, context) {
+     });
+ 
+     const textViewerPayloads = new Map();
+-    const viewerSessions = new Map();
+     const projectRoot = path.resolve(__dirname, '../..');
+     const getMainWindow = typeof context?.getMainWindow === 'function' ? context.getMainWindow : () => mainWindow;
+-    const getHistoryMutationQueue = typeof context?.getHistoryMutationQueue === 'function'
+-        ? context.getHistoryMutationQueue
+-        : () => context?.historyMutationQueue || null;
+     const isQuitting = typeof context?.isQuitting === 'function'
+         ? context.isQuitting
+         : () => Boolean(app.isQuitting);
+-    const isAllowedMainChatSender = createApplicationSenderGuard({
+-        pages: ['main.html'],
+-        projectRoot,
+-        getWebContents: () => resolveWindowWebContents(getMainWindow),
+-    });
+-
+-    const speakerDeps = {
+-        AGENT_DIR: context?.AGENT_DIR,
+-        APP_DATA_ROOT_IN_PROJECT: context?.APP_DATA_ROOT_IN_PROJECT,
+-        USER_AVATAR_FILE: context?.USER_AVATAR_FILE,
+-        settingsManager: context?.settingsManager,
+-        agentConfigManager: context?.agentConfigManager,
+-    };
+-
+     const openExternalIfHttp = (rawUrl) => {
+         if (typeof rawUrl !== 'string' || !rawUrl || rawUrl.includes('\0') || /%00/i.test(rawUrl)) return;
+         try {
+@@ -432,7 +403,7 @@ function initialize(mainWindow, context) {
+         return path.join(baseDir, 'text-viewer-window-bounds.json');
+     };
+ 
+-    function createTextViewerWindow({ initialPayload, title, theme, openerWindow, isChatReader = false, sessionInit = null, mode = null }) {
++    function createTextViewerWindow({ initialPayload, title, theme, openerWindow, mode = null }) {
+         const boundsFile = getTextViewerBoundsFile();
+         const workAreas = screen.getAllDisplays().map((display) => display.workArea);
+         const restoredBounds = restoreBounds(readSavedBounds(boundsFile), workAreas, { minWidth: 500, minHeight: 400 });
+@@ -442,7 +413,7 @@ function initialize(mainWindow, context) {
+             height: restoredBounds?.height || 700,
+             ...(restoredBounds ? { x: restoredBounds.x, y: restoredBounds.y } : {}),
+             minWidth: 500, minHeight: 400,
+-            title: title || '阅读模式',
++            title: title || '文本预览',
+             modal: false, show: false,
+             frame: false, // 移除原生窗口框架
+             ...(process.platform === 'darwin' ? {} : { titleBarStyle: 'hidden' }), // 隐藏标题栏
+@@ -512,37 +483,14 @@ function initialize(mainWindow, context) {
+                 openExternalIfHttp(url);
+             }
+         });
+-        if (isChatReader) {
+-            viewerContents.on('before-input-event', (event, input) => {
+-                if (
+-                    input.type === 'keyDown' &&
+-                    (input.key === 'F5' || ((input.control || input.meta) && !input.alt && String(input.key || '').toLowerCase() === 'r'))
+-                ) {
+-                    event.preventDefault();
+-                }
+-            });
+-        }
+ 
+         const cleanupViewerSession = () => {
+             if (sessionCleaned) return;
+             sessionCleaned = true;
+             textViewerPayloads.delete(viewerContents);
+-            viewerSessions.delete(viewerContents);
+         };
+ 
+         textViewerPayloads.set(viewerContents, initialPayload);
+-        if (sessionInit) {
+-            viewerSessions.set(viewerContents, {
+-                viewerContents,
+-                scope: sessionInit.scope || null,
+-                cursorIndex: Number.isInteger(sessionInit.cursorIndex) ? sessionInit.cursorIndex : 0,
+-                anchorMessageId: sessionInit.anchorMessageId ?? null,
+-                fallbackOnly: Boolean(sessionInit.fallbackOnly),
+-                theme: theme === 'light' ? 'light' : 'dark',
+-                cleanup: cleanupViewerSession,
+-            });
+-        }
+-
+         viewerContents.on('did-navigate', (_event, url) => {
+             if (!hasCommittedInitialPage && isApplicationPageUrl(url, ['modules/text-viewer.html'], projectRoot)) {
+                 hasCommittedInitialPage = true;
+@@ -554,7 +502,7 @@ function initialize(mainWindow, context) {
+         viewerContents.once('destroyed', () => cleanupViewerSession());
+         viewerContents.on('did-finish-load', syncViewerZoom);
+         textViewerWindow.loadFile(path.join(__dirname, '..', 'text-viewer.html'), {
+-            query: { payload: 'ipc', title: title || '阅读模式', theme: theme || 'dark' },
++            query: { payload: 'ipc', title: title || '文本预览', theme: theme || 'dark' },
+         }).catch(err => {
+             cleanupViewerSession();
+             if (!textViewerWindow.isDestroyed()) textViewerWindow.close();
+@@ -616,277 +564,13 @@ function initialize(mainWindow, context) {
+                 ...(mode === 'canvas-html' ? { mode } : {}),
+                 ...(Array.isArray(assistantSegments) ? { assistantSegments } : {}),
+             },
+-            title: windowTitle || '阅读模式',
++            title: windowTitle || '文本预览',
+             theme: theme || 'dark',
+             openerWindow,
+-            isChatReader: false,
+-            sessionInit: null,
+             mode: mode === 'canvas-html' ? mode : null,
+         });
+     });
+ 
+-    ipcMain.handle('text-viewer:open-message', async (event, request = {}) => {
+-        try {
+-            if (!isAllowedMainChatSender(event)) {
+-                return { ok: false, code: 'FORBIDDEN', error: '当前窗口不允许直接打开楼层阅读会话' };
+-            }
+-            if (!request || typeof request !== 'object') {
+-                return { ok: false, code: 'INVALID_REQUEST', error: '无效的打开请求' };
+-            }
+-
+-            let scope;
+-            try {
+-                scope = createReaderScope({
+-                    itemId: request.itemId,
+-                    itemType: request.itemType,
+-                    topicId: request.topicId,
+-                });
+-            } catch {
+-                return { ok: false, code: 'INVALID_PATH', error: '非法的话题标识' };
+-            }
+-
+-            const theme = request.theme === 'light' ? 'light' : 'dark';
+-            const messageId = (request.messageId !== undefined && request.messageId !== null && String(request.messageId) !== '')
+-                ? String(request.messageId)
+-                : null;
+-
+-            const resolveFallbackDto = async () => {
+-                if (request.fallback === undefined || request.fallback === null) return null;
+-                const check = validateFallbackPayload(request.fallback);
+-                if (!check.ok) return { error: check };
+-                const fallbackDto = await buildFallbackFloorDTO({
+-                    fallback: check.value,
+-                    scope,
+-                    theme,
+-                    messageId,
+-                    deps: speakerDeps,
+-                });
+-                return { dto: fallbackDto };
+-            };
+-
+-            const queue = getHistoryMutationQueue();
+-            const histResult = await readHistorySafely({
+-                queue,
+-                scope,
+-                userDataDir: context?.USER_DATA_DIR,
+-            });
+-
+-            let dto = null;
+-            let sessionInit = null;
+-
+-            if (!histResult.ok) {
+-                // Only degrade to fallback when the topic history is genuinely missing; never swallow permission/corrupt/IO errors
+-                if (histResult.code !== 'TOPIC_MISSING') {
+-                    return { ok: false, code: histResult.code, error: histResult.error };
+-                }
+-                const fb = await resolveFallbackDto();
+-                if (!fb) {
+-                    return { ok: false, code: histResult.code, error: histResult.error };
+-                }
+-                if (fb.error) {
+-                    return { ok: false, code: fb.error.code, error: fb.error.error };
+-                }
+-                dto = fb.dto;
+-                sessionInit = { scope: null, cursorIndex: 0, anchorMessageId: null, fallbackOnly: true };
+-            } else {
+-                const index = await getFloorIndex(histResult.history);
+-                const foundIndex = messageId !== null ? index.byMessageId.get(messageId) : undefined;
+-                if (foundIndex === undefined) {
+-                    const fb = await resolveFallbackDto();
+-                    if (!fb) {
+-                        return { ok: false, code: 'MESSAGE_NOT_FOUND', error: '未在话题历史中找到该消息' };
+-                    }
+-                    if (fb.error) {
+-                        return { ok: false, code: fb.error.code, error: fb.error.error };
+-                    }
+-                    dto = fb.dto;
+-                    sessionInit = { scope: null, cursorIndex: 0, anchorMessageId: null, fallbackOnly: true };
+-                } else {
+-                    const item = index.items[foundIndex];
+-                    const entry = histResult.history[item.arrayIndex];
+-                    dto = await buildFloorDTO({
+-                        entry,
+-                        item,
+-                        total: index.items.length,
+-                        scope,
+-                        theme,
+-                        deps: speakerDeps,
+-                    });
+-                    sessionInit = {
+-                        scope,
+-                        cursorIndex: foundIndex,
+-                        anchorMessageId: item.messageId,
+-                        fallbackOnly: false,
+-                    };
+-                }
+-            }
+-
+-            const openerWindow = BrowserWindow.fromWebContents(event.sender);
+-            createTextViewerWindow({
+-                initialPayload: dto,
+-                title: dto.windowTitle,
+-                theme: dto.theme,
+-                openerWindow,
+-                isChatReader: true,
+-                sessionInit,
+-            });
+-            return { ok: true };
+-        } catch (error) {
+-            console.error('[Main Process] text-viewer:open-message failed:', error);
+-            return { ok: false, code: error?.code || 'INTERNAL_ERROR', error: error?.message || String(error) };
+-        }
+-    });
+-
+-    function resolveViewerSession(event) {
+-        const sender = event?.sender;
+-        const frame = event?.senderFrame;
+-        const session = viewerSessions.get(sender);
+-        if (
+-            !session ||
+-            !sender ||
+-            sender.isDestroyed?.() ||
+-            sender !== session.viewerContents ||
+-            !frame ||
+-            frame !== sender.mainFrame ||
+-            frame.detached ||
+-            !isApplicationPageUrl(frame.url, ['modules/text-viewer.html'], projectRoot) ||
+-            !isApplicationPageUrl(sender.getURL?.(), ['modules/text-viewer.html'], projectRoot)
+-        ) {
+-            return null;
+-        }
+-        return session;
+-    }
+-
+-    ipcMain.handle('text-viewer:navigate-floor', async (event, payload = {}) => {
+-        try {
+-            const session = resolveViewerSession(event);
+-            if (!session) {
+-                return { ok: false, code: 'FORBIDDEN', error: '无权调用翻页接口' };
+-            }
+-            if (session.fallbackOnly || !session.scope) {
+-                return { ok: false, code: 'NAV_DISABLED', error: '当前只读模式不支持翻页' };
+-            }
+-            const hasTargetFloor = payload?.targetFloor !== undefined && payload?.targetFloor !== null;
+-            const targetFloor = payload?.targetFloor;
+-            const delta = payload?.delta;
+-            if (hasTargetFloor) {
+-                if (!Number.isInteger(targetFloor) || targetFloor <= 0) {
+-                    return { ok: false, code: 'INVALID_FLOOR', error: '楼层号必须是正整数' };
+-                }
+-            } else if (!Number.isInteger(delta)) {
+-                return { ok: false, code: 'INVALID_DELTA', error: '翻页步长必须是整数' };
+-            }
+-
+-            const queue = getHistoryMutationQueue();
+-            const histResult = await readHistorySafely({
+-                queue,
+-                scope: session.scope,
+-                userDataDir: context?.USER_DATA_DIR,
+-            });
+-            if (!histResult.ok) {
+-                return { ok: false, code: histResult.code, error: histResult.error };
+-            }
+-
+-            const index = await getFloorIndex(histResult.history);
+-            if (index.items.length === 0) {
+-                return { ok: false, code: 'EMPTY_TOPIC', error: '当前话题暂无可阅读楼层' };
+-            }
+-
+-            let nextIndex;
+-            let notice;
+-            if (hasTargetFloor) {
+-                if (!index.byFloorNumber.has(targetFloor)) {
+-                    return { ok: false, code: 'FLOOR_NOT_FOUND', error: `未找到 #${targetFloor} 楼层` };
+-                }
+-                nextIndex = index.byFloorNumber.get(targetFloor);
+-            } else {
+-                const anchor = resolveNavigationAnchor(index, session);
+-                notice = anchor.notice;
+-                nextIndex = Math.max(0, Math.min(index.items.length - 1, anchor.baseIndex + delta));
+-            }
+-            const item = index.items[nextIndex];
+-            const entry = histResult.history[item.arrayIndex];
+-            session.cursorIndex = nextIndex;
+-            session.anchorMessageId = item.messageId;
+-
+-            const dto = await buildFloorDTO({
+-                entry,
+-                item,
+-                total: index.items.length,
+-                scope: session.scope,
+-                theme: session.theme || 'dark',
+-                notice,
+-                deps: speakerDeps,
+-            });
+-            return { ok: true, dto };
+-        } catch (error) {
+-            console.error('[Main Process] text-viewer:navigate-floor failed:', error);
+-            return { ok: false, code: error?.code || 'INTERNAL_ERROR', error: error?.message || String(error) };
+-        }
+-    });
+-
+-    ipcMain.handle('text-viewer:get-tool-records', async (event, payload = {}) => {
+-        try {
+-            const session = resolveViewerSession(event);
+-            if (!session) {
+-                return { success: false, code: 'FORBIDDEN', error: '无权读取工具调用记录' };
+-            }
+-            if (!Array.isArray(payload?.ids)) {
+-                return { success: false, code: 'INVALID_ARGS', error: '记录 ID 列表参数无效。' };
+-            }
+-            const ids = Array.from(new Set(
+-                payload.ids
+-                    .filter(id => typeof id === 'string' && id.trim().length > 0)
+-                    .map(id => id.trim())
+-            ));
+-            if (ids.length > 1) {
+-                return { success: false, code: 'INVALID_ARGS', error: '单次仅支持查询一条工具记录。' };
+-            }
+-            if (ids.length === 1 && !TOOL_RECORD_ID_RE.test(ids[0])) {
+-                return { success: false, code: 'INVALID_ARGS', error: '工具记录 ID 格式无效。' };
+-            }
+-            if (session.fallbackOnly || !session.scope?.itemId || !session.scope?.topicId) {
+-                return {
+-                    success: true,
+-                    code: 'NO_SESSION_SCOPE',
+-                    data: {
+-                        records: {},
+-                        missingIds: ids,
+-                        authStatus: 'unavailable',
+-                        errorMessage: '当前只读模式未绑定聊天会话',
+-                    },
+-                };
+-            }
+-            if (!ids.length) {
+-                return {
+-                    success: true,
+-                    data: { records: {}, missingIds: [], authStatus: 'ok' },
+-                };
+-            }
+-            const reader = typeof context?.getToolRecordReader === 'function'
+-                ? context.getToolRecordReader()
+-                : getToolRecordReader();
+-            if (!reader) {
+-                return {
+-                    success: true,
+-                    data: {
+-                        records: {},
+-                        missingIds: ids,
+-                        authStatus: 'unconfigured',
+-                        errorMessage: '工具记录查询尚未启用',
+-                    },
+-                };
+-            }
+-            const data = await reader.getRecords({
+-                ids,
+-                view: payload?.view === 'summary' ? 'summary' : 'detail',
+-            });
+-            return { success: true, data };
+-        } catch (error) {
+-            console.error('[Main Process] text-viewer:get-tool-records failed:', error);
+-            return { success: false, code: error?.code || 'INTERNAL_ERROR', error: error?.message || String(error) };
+-        }
+-    });
+ 
+     ipcHandlersRegistered = true;
+ }
 diff --git a/modules/ipc/projectForgeHandlers.js b/modules/ipc/projectForgeHandlers.js
 index a83a582468e59d2bb16d1afcfd3433eadf5a2fb0..e6fbc158cbdb10144bfa772f73b65def31f4f22c 100644
 --- a/modules/ipc/projectForgeHandlers.js
@@ -6073,19 +6471,271 @@ index 0f25f022de1de9e68999c76b4c10d6eb716bbbf8..f893db5063951fd01bc9417bc1d1d7a8
          });
          return {
              success: true,
+diff --git a/modules/messageImage/captureDocument.mjs b/modules/messageImage/captureDocument.mjs
+index 9d53ff1d313e1194f0b2806ffdd325b0a9dd1b6b..33d97ea3eebd68c23e80755ef4a9fa92161b0011 100644
+--- a/modules/messageImage/captureDocument.mjs
++++ b/modules/messageImage/captureDocument.mjs
+@@ -80,7 +80,6 @@ export function mountCapture(doc, data) {
+         const el = doc.createElement(tag);
+         resetAttrs(el, ancestor?.attrs || []);
+         if (el.id === 'chatMessages') {
+-            el.classList.remove('message-image-picking');
+             if (data.padCss > 0) el.setAttribute('data-message-image-pad', '');
+         }
+         el.setAttribute('data-message-image-ancestor', '');
 diff --git a/modules/messageImage/renderer/index.js b/modules/messageImage/renderer/index.js
-index e7210efa4e794b6c291ff17f261999b7c80b2427..4ecd75cc8de8dea1761233d6e9c625e4be60f887 100644
+index e7210efa4e794b6c291ff17f261999b7c80b2427..33597887076d66fde65e71730f73bda6e75e0bb1 100644
 --- a/modules/messageImage/renderer/index.js
 +++ b/modules/messageImage/renderer/index.js
-@@ -359,7 +359,7 @@ function registerCommands() {
+@@ -1,14 +1,9 @@
+ // 消息图片在主窗口这一侧（feature.json 的 renderer，由 modules/renderer/appFeatures.js 载入）。
+-// 右键消息“复制为图片”“多选”：两项登记在上游的命令表里（window.VCPContributions.commands，id 以 message-menu. 开头），
+-// 消息右键菜单按这个前缀列出来。多选时每条消息左边一个勾选框（控件库的 .message-image-chk），点消息任意处勾上或取消，
+-// 选中的整块提亮一档；输入框换成操作条。点“生成预览”时在主窗口静态提取消息 DOM 与生效样式，
+-// 交给主进程原生离屏窗口（../captureEngine.js）光栅化并竖着拼成一张 PNG，复制到剪贴板或存成文件。
+ 
+ import { THOUGHT_BLOCKS, TIMESTAMP_SELECTOR, TOOL_BLOCKS, collectMessages, contentWidth, exportCards, withSettings } from './layout.js';
+ import { SLICE, normalizeScale } from './exportMath.js';
+ import { mountLive } from './livePreview.js';
+ 
+-const STYLESHEET = new URL('./shareImage.css', import.meta.url).href;
+ 
+ const GAP = 8; // 消息之间
+ const ITEMS = ':scope > .message-item[data-message-id]';
+@@ -16,7 +11,6 @@ const ITEMS = ':scope > .message-item[data-message-id]';
+ let chatAPI = null;
+ let messageRenderer = null;
+ let refs = null;
+-let picking = null;
+ let requestSeq = 0;
+ 
+ const toast = (text, type) => window.uiHelperFunctions?.showToastNotification?.(text, type);
+@@ -199,154 +193,6 @@ async function copyOne(messageItem) {
+     }
+ }
+ 
+-// ---- 多选 ----
+-
+-function addBox(item) {
+-    if (item.querySelector(':scope > .message-image-pick-box')) return;
+-    const box = document.createElement('span');
+-    box.className = 'message-image-chk message-image-pick-box';
+-    box.setAttribute('role', 'checkbox');
+-    box.setAttribute('aria-checked', 'false');
+-    box.innerHTML = '<span class="box" aria-hidden="true">✓</span>';
+-    item.prepend(box);
+-}
+-
+-function mark(item) {
+-    const on = picking.picked.has(item.dataset.messageId);
+-    if (on) item.dataset.messageImagePicked = '';
+-    else delete item.dataset.messageImagePicked;
+-    item.querySelector(':scope > .message-image-pick-box')?.setAttribute('aria-checked', String(on));
+-}
+-
+-const pickedItems = () => [...picking.list.querySelectorAll(ITEMS)].filter((item) => picking.picked.has(item.dataset.messageId));
+-
+-function update() {
+-    if (!picking) return;
+-    const count = pickedItems().length;
+-    picking.bar.querySelector('.message-image-pickbar-count b').textContent = String(count);
+-    for (const button of picking.bar.querySelectorAll('[data-act="copy"], [data-act="save"]')) button.disabled = picking.busy || !count;
+-    picking.bar.querySelector('[data-act="cancel"]').disabled = picking.busy;
+-}
+-
+-const say = (text) => { if (picking) picking.bar.querySelector('.message-image-pickbar-say').textContent = text; };
+-
+-function toggle(item) {
+-    const id = item?.dataset?.messageId;
+-    if (!picking || !id) return;
+-    if (picking.picked.has(id)) picking.picked.delete(id);
+-    else picking.picked.add(id);
+-    mark(item);
+-    update();
+-}
+-
+-// 消息重画、流式追加、切话题都会动列表：补上勾选框；换了话题就退出多选。
+-function refresh() {
+-    if (!picking) return;
+-    picking.frame = 0;
+-    if (topicKey() !== picking.topic || !picking.list.isConnected) {
+-        stopPicking();
+-        return;
+-    }
+-    for (const item of picking.list.querySelectorAll(ITEMS)) {
+-        addBox(item);
+-        mark(item);
+-    }
+-    update();
+-}
+-
+-function onClick(event) {
+-    const item = event.target.closest?.('.message-item');
+-    if (!picking || !item || item.parentElement !== picking.list) return;
+-    event.preventDefault();
+-    event.stopPropagation();
+-    if (!picking.busy) toggle(item);
+-}
+-
+-function onKey(event) {
+-    if (!picking || previewActive || event.key !== 'Escape') return;
+-    event.preventDefault(); // 不然 Esc 还会打开 ESC 菜单
+-    event.stopPropagation();
+-    if (!picking.busy) stopPicking();
+-}
+-
+-async function runPicked(how) {
+-    const items = pickedItems();
+-    if (!picking || picking.busy || !items.length) return;
+-    picking.busy = true;
+-    say('正在生成图片');
+-    update();
+-    try {
+-        const result = await exportItems(items, how);
+-        if (result.canceled) {
+-            say('');
+-            return;
+-        }
+-        stopPicking();
+-        toast(result.action === 'save' ? `已保存：${result.filePath}` : `已复制 ${items.length} 条消息的图片`, 'success');
+-    } catch (error) {
+-        say(error.message);
+-    } finally {
+-        if (picking) {
+-            picking.busy = false;
+-            update();
+-        }
+-    }
+-}
+-
+-function buildBar() {
+-    const bar = document.createElement('div');
+-    bar.className = 'message-image-pickbar';
+-    bar.setAttribute('role', 'toolbar');
+-    bar.setAttribute('aria-label', '多选消息');
+-    bar.innerHTML = '<span class="message-image-pickbar-count">已选 <b>0</b> 条</span><span class="message-image-pickbar-say" aria-live="polite"></span>'
+-        + '<button type="button" class="message-image-btn ghost small" data-act="cancel">取消</button>'
+-        + '<button type="button" class="message-image-btn ghost small" data-act="save">保存为图片</button>'
+-        + '<button type="button" class="message-image-btn primary small" data-act="copy">复制为图片</button>';
+-    bar.addEventListener('click', (event) => {
+-        const act = event.target.closest('[data-act]')?.dataset.act;
+-        if (act === 'cancel') stopPicking();
+-        else if (act) void runPicked(act);
+-    });
+-    return bar;
+-}
+-
+-function startPicking(first) {
+-    if (picking) {
+-        if (first) toggle(first);
+-        return;
+-    }
+-    const list = document.getElementById('chatMessages');
+-    const card = document.querySelector('.chat-input-area .chat-input-card');
+-    if (!list || !card) return;
+-    picking = { list, card, bar: buildBar(), picked: new Set(), busy: false, topic: topicKey(), observer: null, frame: 0 };
+-    list.classList.add('message-image-picking');
+-    card.classList.add('message-image-picking');
+-    card.append(picking.bar);
+-    window.addEventListener('click', onClick, true);
+-    window.addEventListener('keydown', onKey, true);
+-    // 定时器而不是 requestAnimationFrame：窗口藏着时（托盘、最小化）动画帧不来，切话题也要能退出。
+-    picking.observer = new MutationObserver(() => {
+-        if (picking && !picking.frame) picking.frame = setTimeout(refresh, 50);
+-    });
+-    picking.observer.observe(list, { childList: true, subtree: true });
+-    if (first?.dataset?.messageId) picking.picked.add(first.dataset.messageId);
+-    refresh();
+-}
+-
+-function stopPicking() {
+-    if (!picking) return;
+-    const { list, card, bar, observer, frame } = picking;
+-    picking = null;
+-    observer.disconnect();
+-    if (frame) clearTimeout(frame);
+-    window.removeEventListener('click', onClick, true);
+-    window.removeEventListener('keydown', onKey, true);
+-    list.classList.remove('message-image-picking');
+-    list.querySelectorAll('.message-image-pick-box').forEach((box) => box.remove());
+-    list.querySelectorAll('[data-message-image-picked]').forEach((item) => delete item.dataset.messageImagePicked);
+-    card.classList.remove('message-image-picking');
+-    bar.remove();
+-}
+ 
+ // ---- 入口 ----
+ 
+@@ -359,21 +205,14 @@ function registerCommands() {
      if (commands.get('message-menu.message-image-copy-image')) return;
      const owner = { ownerId: 'MessageImage' };
      commands.register({ id: 'message-menu.message-image-copy-image', label: '复制为图片', icon: 'fas fa-image', handler: ({ messageItem } = {}) => copyOne(messageItem) }, owner);
 -    commands.register({ id: 'message-menu.message-image-pick', label: '多选', icon: 'fas fa-check-double', handler: ({ messageItem } = {}) => startPicking(messageItem) }, owner);
-+    commands.register({ id: 'message-menu.message-image-pick', label: '多选拼图', icon: 'fas fa-check-double', handler: ({ messageItem } = {}) => startPicking(messageItem) }, owner);
  }
  
  export function install(context = {}) {
+     chatAPI = context.chatAPI || window.chatAPI || null;
+     messageRenderer = context.messageRenderer || null;
+     refs = context.refs || null;
+-    if (![...document.querySelectorAll('link[rel="stylesheet"]')].some((link) => link.href === STYLESHEET)) {
+-        const link = document.createElement('link');
+-        link.rel = 'stylesheet';
+-        link.href = STYLESHEET;
+-        document.head.append(link);
+-    }
+     registerCommands();
+ }
+ 
+ // 测试用
+-export const _test = { exportCards, setSliceLimit: (value) => { sliceLimit = value || SLICE; }, startPicking, stopPicking, exportItems, renderPreview, holdItems, contentKinds, pickedItems: () => (picking ? pickedItems() : []), isPicking: () => Boolean(picking) };
++export const _test = { exportCards, setSliceLimit: (value) => { sliceLimit = value || SLICE; }, exportItems, renderPreview, holdItems, contentKinds };
+diff --git a/modules/messageImage/renderer/layout.js b/modules/messageImage/renderer/layout.js
+index 5bcff253007852c14b8a4ca1d503c48f258cb247..fb4da927c4937b16f9ed6764b896eab338ee69e5 100644
+--- a/modules/messageImage/renderer/layout.js
++++ b/modules/messageImage/renderer/layout.js
+@@ -49,15 +49,10 @@ export function exportCards(items) {
+     return result;
+ }
+ 
+-function readAttrs(element, { removeClass } = {}) {
++function readAttrs(element) {
+     const pairs = [];
+     for (const attr of element.attributes || []) {
+         if (attr.name.toLowerCase().startsWith('on')) continue;
+-        if (attr.name === 'class' && removeClass) {
+-            const cleaned = attr.value.split(/\s+/).filter((token) => token && token !== removeClass).join(' ');
+-            if (cleaned) pairs.push(['class', cleaned]);
+-            continue;
+-        }
+         pairs.push([attr.name, attr.value]);
+     }
+     return pairs;
+@@ -194,8 +189,7 @@ function cloneFilteredNode(doc, sourceNode, settings, rootItem) {
+     if (OMIT_TAGS.has(tag)) return { node: null, removedTool: false };
+ 
+     if (isHtml) {
+-        if (sourceNode.classList?.contains('message-image-pick-box')
+-            || sourceNode.classList?.contains('message-attachment-drag-handle')
++        if (sourceNode.classList?.contains('message-attachment-drag-handle')
+             || sourceNode.classList?.contains('message-attachment-eye-btn')
+             || sourceNode.classList?.contains('message-attachment-remove-btn')) {
+             return { node: null, removedTool: false };
+@@ -274,7 +268,6 @@ function serializeStaticItem(source, settings) {
+     const width = contentWidth(source);
+     const clone = cloneFiltered(doc, source, settings, source);
+     if (!clone) throw new Error('有一条消息没有内容可画。');
+-    clone.removeAttribute('data-message-image-picked');
+     clone.setAttribute('data-message-image-drawing', '');
+     for (const [key, value] of Object.entries({
+         width: `${width}px`,
+@@ -319,7 +312,7 @@ function collectAncestors(firstItem, body) {
+     for (let parent = firstItem?.parentElement; parent && parent !== body; parent = parent.parentElement) {
+         ancestors.unshift({
+             tag: parent.localName || 'div',
+-            attrs: readAttrs(parent, { removeClass: parent.id === 'chatMessages' ? 'message-image-picking' : '' }),
++            attrs: readAttrs(parent),
+         });
+     }
+     return ancestors;
 diff --git a/modules/messageRenderer.js b/modules/messageRenderer.js
 index 8ef98e99bce00bb3ddd0cf52559e2978541270fa..5ef19e05a86c79c353b1e7d3c780290d9cef5735 100644
 --- a/modules/messageRenderer.js
@@ -8102,10 +8752,34 @@ index a68cd6127d01d634538834663d33f7a9ac27d143..638fead0d3962f3c184ef2f96dc13fab
          }
          if (stopping?.id === target.id) stopping.id = turn.id;
 diff --git a/modules/renderer/messageContextMenu.js b/modules/renderer/messageContextMenu.js
-index f5f9dcaacfcfe5544691adc1029f4277e65f8d8d..cd8c2d6547eae02c92471f43199c94bdc554ccc1 100644
+index f5f9dcaacfcfe5544691adc1029f4277e65f8d8d..c64036aae5fdbf100ec588735f1e1b58063dfee7 100644
 --- a/modules/renderer/messageContextMenu.js
 +++ b/modules/renderer/messageContextMenu.js
-@@ -53,6 +53,15 @@ function closeContextMenuOnClickOutside(event) {
+@@ -20,6 +20,7 @@ let ownerWindow = null;
+  */
+ function initializeContextMenu(refs, dependencies) {
+     ownerDocument?.removeEventListener('click', closeContextMenuOnClickOutside, true);
++    ownerDocument?.removeEventListener('keydown', closeMenuOnEscape);
+     mainRefs = refs;
+     contextMenuDependencies = dependencies;
+     ownerDocument = refs.chatMessagesDiv?.ownerDocument || document;
+@@ -27,6 +28,15 @@ function initializeContextMenu(refs, dependencies) {
+ 
+     // 防止重复初始化时叠加全局点击监听，造成右键菜单关闭逻辑重复触发
+     ownerDocument.addEventListener('click', closeContextMenuOnClickOutside, true);
++    ownerDocument.addEventListener('keydown', closeMenuOnEscape);
++}
++
++function closeMenuOnEscape(event) {
++    if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
++    const menu = ownerDocument?.getElementById('chatContextMenu');
++    if (!menu || menu.dataset.sideChatMenu) return;
++    event.preventDefault();
++    closeContextMenu();
+ }
+ 
+ function closeContextMenu() {
+@@ -53,6 +63,15 @@ function closeContextMenuOnClickOutside(event) {
      }
  }
  
@@ -8121,7 +8795,7 @@ index f5f9dcaacfcfe5544691adc1029f4277e65f8d8d..cd8c2d6547eae02c92471f43199c94bd
  function showContextMenu(event, messageItem, message) {
      closeContextMenu();
      closeTopicContextMenu();
-@@ -66,19 +75,6 @@ function showContextMenu(event, messageItem, message) {
+@@ -66,21 +85,7 @@ function showContextMenu(event, messageItem, message) {
      menu.id = 'chatContextMenu';
      menu.classList.add('context-menu');
  
@@ -8139,9 +8813,11 @@ index f5f9dcaacfcfe5544691adc1029f4277e65f8d8d..cd8c2d6547eae02c92471f43199c94bd
 -    }
 -
      const isThinkingOrStreaming = message.isThinking || messageItem.classList.contains('streaming');
-     const isError = message.finishReason === 'error';
+-    const isError = message.finishReason === 'error';
  
-@@ -308,11 +304,22 @@ function showContextMenu(event, messageItem, message) {
+     const createInterruptGroupQueueOption = () => {
+         if (currentSelectedItemVal.type !== 'group') return null;
+@@ -308,11 +313,22 @@ function showContextMenu(event, messageItem, message) {
              const compactOption = ownerDocument.createElement('div');
              compactOption.className = 'context-menu-item';
              compactOption.innerHTML = '<i class="fas fa-compress-alt" aria-hidden="true"></i> 压缩前文';
@@ -8165,7 +8841,7 @@ index f5f9dcaacfcfe5544691adc1029f4277e65f8d8d..cd8c2d6547eae02c92471f43199c94bd
                      await contextMenuDependencies.compactContext({
                          scope: { itemId: currentSelectedItemVal.id, itemType: currentSelectedItemVal.type, topicId: currentTopicIdVal },
                          throughMessageId: message.id,
-@@ -338,7 +345,8 @@ function showContextMenu(event, messageItem, message) {
+@@ -338,7 +354,8 @@ function showContextMenu(event, messageItem, message) {
          const copyOption = ownerDocument.createElement('div');
          copyOption.classList.add('context-menu-item');
          copyOption.innerHTML = `<i class="fas fa-copy"></i> 复制文本`;
@@ -8175,7 +8851,7 @@ index f5f9dcaacfcfe5544691adc1029f4277e65f8d8d..cd8c2d6547eae02c92471f43199c94bd
              const { uiHelper } = mainRefs;
              const contentDiv = messageItem.querySelector('.md-content');
              const textToCopy = extractCopyableMessageText({
-@@ -348,13 +356,30 @@ function showContextMenu(event, messageItem, message) {
+@@ -348,13 +365,30 @@ function showContextMenu(event, messageItem, message) {
  
              closeContextMenu();
              try {
@@ -8208,7 +8884,7 @@ index f5f9dcaacfcfe5544691adc1029f4277e65f8d8d..cd8c2d6547eae02c92471f43199c94bd
          menu.appendChild(copyOption);
          const ownerCommands = ownerWindow?.VCPContributions?.commands;
          for (const command of ownerCommands?.list(entry => entry.id.startsWith('message-menu.') && entry.label) || []) {
-@@ -395,110 +420,6 @@ function showContextMenu(event, messageItem, message) {
+@@ -395,174 +429,6 @@ function showContextMenu(event, messageItem, message) {
              menu.appendChild(pasteOption);
          }
  
@@ -8316,10 +8992,74 @@ index f5f9dcaacfcfe5544691adc1029f4277e65f8d8d..cd8c2d6547eae02c92471f43199c94bd
 -            menu.appendChild(readAloudOption);
 -        }
 -
-         const readModeOption = ownerDocument.createElement('div');
-         readModeOption.classList.add('context-menu-item', 'info-item');
-         readModeOption.innerHTML = `<i class="fas fa-book-reader"></i> 阅读模式`;
-@@ -578,7 +499,10 @@ function showContextMenu(event, messageItem, message) {
+-        const readModeOption = ownerDocument.createElement('div');
+-        readModeOption.classList.add('context-menu-item', 'info-item');
+-        readModeOption.innerHTML = `<i class="fas fa-book-reader"></i> 阅读模式`;
+-        readModeOption.onclick = async () => { // Make it async
+-            closeContextMenu();
+-            const { electronAPI, uiHelper } = mainRefs;
+-
+-            if (!currentSelectedItemVal.id || !currentTopicIdVal || !message.id) {
+-                console.error("无法打开阅读模式: 缺少项目、话题或消息ID。");
+-                uiHelper.showToastNotification("无法打开阅读模式: 上下文信息不完整。", "error");
+-                return;
+-            }
+-
+-            const currentTheme = ownerDocument.body.classList.contains('light-theme') ? 'light' : 'dark';
+-            if (electronAPI && typeof electronAPI.openMessageInReader === 'function') {
+-                try {
+-                    const readerResult = await electronAPI.openMessageInReader({
+-                        itemId: currentSelectedItemVal.id,
+-                        itemType: currentSelectedItemVal.type,
+-                        topicId: currentTopicIdVal,
+-                        messageId: message.id,
+-                        theme: currentTheme,
+-                    });
+-                    if (readerResult?.ok) return;
+-                    if (readerResult?.code !== 'FORBIDDEN') {
+-                        console.error("打开楼层阅读模式失败:", readerResult?.error || readerResult?.code);
+-                        uiHelper.showToastNotification(`无法加载原始消息: ${readerResult?.error || '未知错误'}`, "error");
+-                        return;
+-                    }
+-                    // FORBIDDEN (e.g. assistant/voicechat window): silently fall back to legacy viewer
+-                } catch (err) {
+-                    console.warn("openMessageInReader 异常，回退老阅读入口:", err);
+-                }
+-            }
+-
+-            try {
+-                // Legacy IPC call to get the raw, original content from the history file
+-                const result = await electronAPI.getOriginalMessageContent(
+-                    currentSelectedItemVal.id,
+-                    currentSelectedItemVal.type,
+-                    currentTopicIdVal,
+-                    message.id
+-                );
+-
+-                if (result.success && result.content !== undefined) {
+-                    // The content from history can be a string or an object like { text: "..." }
+-                    const rawContent = result.content;
+-                    const contentString = (typeof rawContent === 'string') ? rawContent : (rawContent?.text || '');
+-
+-                    const windowTitle = `阅读: ${message.id.substring(0, 10)}...`;
+-
+-                    if (electronAPI && typeof electronAPI.openTextInNewWindow === 'function') {
+-                        await electronAPI.openTextInNewWindow(contentString, windowTitle, currentTheme, result.assistantSegments);
+-                    }
+-                } else {
+-                    console.error("获取原始消息内容失败:", result.error);
+-                    uiHelper.showToastNotification(`无法加载原始消息: ${result.error || '未知错误'}`, "error");
+-                }
+-            } catch (error) {
+-                console.error("调用 getOriginalMessageContent 时出错:", error);
+-                uiHelper.showToastNotification("加载阅读模式时发生IPC错误。", "error");
+-            }
+-        };
+-        menu.appendChild(readModeOption);
+ 
+         const deleteOption = ownerDocument.createElement('div');
+         deleteOption.classList.add('context-menu-item', 'danger-item');
+@@ -578,7 +444,10 @@ function showContextMenu(event, messageItem, message) {
              }
  
              if (await uiHelper.showConfirmDialog(`确定要删除此消息吗？\n"${textForConfirm.substring(0, 50)}${textForConfirm.length > 50 ? '...' : ''}"`, '删除确认', '删除', '取消', true)) {
@@ -8331,7 +9071,54 @@ index f5f9dcaacfcfe5544691adc1029f4277e65f8d8d..cd8c2d6547eae02c92471f43199c94bd
              }
              closeContextMenu();
          };
-@@ -847,7 +771,7 @@ function toggleEditMode(messageItem, message) {
+@@ -636,12 +505,29 @@ function showContextMenu(event, messageItem, message) {
+     }
+ 
+     // 超过 8 个选项时使用双列布局，先应用布局再测量，确保边缘避让尺寸正确。
+-    if (menu.querySelectorAll('.context-menu-item').length > 8) {
+-        menu.classList.add('context-menu--two-columns');
+-    }
+ 
+     menu.style.visibility = 'hidden';
+-    menu.style.position = 'absolute';
++    menu.style.position = 'fixed';
++    menu.setAttribute('role', 'menu');
++    menu.setAttribute('aria-label', '消息操作');
++    const choices = Array.from(menu.querySelectorAll('.context-menu-item'));
++    for (const choice of choices) {
++        choice.setAttribute('role', 'menuitem');
++        choice.tabIndex = -1;
++    }
++    menu.addEventListener('keydown', e => {
++        const i = choices.indexOf(ownerDocument.activeElement);
++        if (e.key === 'Escape') {
++            closeContextMenu();
++            messageItem.focus?.({ preventScroll: true });
++        } else if (e.key === 'Enter' || e.key === ' ') choices[i]?.click();
++        else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
++            const step = e.key === 'ArrowDown' ? 1 : -1;
++            choices[(i + step + choices.length) % choices.length]?.focus();
++        } else return;
++        e.preventDefault();
++        e.stopPropagation();
++    });
+     ownerDocument.body.appendChild(menu);
+ 
+     const menuWidth = menu.offsetWidth;
+@@ -662,9 +548,10 @@ function showContextMenu(event, messageItem, message) {
+         if (left < 0) left = 5;
+     }
+ 
+-    menu.style.top = `${top}px`;
+-    menu.style.left = `${left}px`;
++    menu.style.top = `${Math.max(5,Math.min(top, windowHeight-menuHeight-5))}px`;
++    menu.style.left = `${Math.max(5,Math.min(left, windowWidth-menuWidth-5))}px`;
+     menu.style.visibility = 'visible';
++    if (event.clientX === 0 && event.clientY === 0) choices[0]?.focus?.({ preventScroll: true });
+ }
+ 
+ function toggleEditMode(messageItem, message) {
+@@ -847,7 +734,7 @@ function toggleEditMode(messageItem, message) {
                  content: newContent,
                  ...(attachmentsChanged && Array.isArray(nextAttachments) ? { attachments: nextAttachments } : {}),
                  ...(Array.isArray(liveMessage.assistantSegments) ? {
@@ -8340,7 +9127,7 @@ index f5f9dcaacfcfe5544691adc1029f4277e65f8d8d..cd8c2d6547eae02c92471f43199c94bd
                  } : {}),
              };
              const isTopicCurrent = () => {
-@@ -949,7 +873,7 @@ function toggleEditMode(messageItem, message) {
+@@ -949,7 +836,7 @@ function toggleEditMode(messageItem, message) {
                                  attachments: nextAttachments,
                              } : {}),
                              ...(Array.isArray(previous.assistantSegments) ? {
@@ -8349,7 +9136,7 @@ index f5f9dcaacfcfe5544691adc1029f4277e65f8d8d..cd8c2d6547eae02c92471f43199c94bd
                              } : {}),
                              updatedAt
                          };
-@@ -1192,10 +1116,13 @@ async function handleRegenerateResponse(originalAssistantMessage) {
+@@ -1192,10 +1079,13 @@ async function handleRegenerateResponse(originalAssistantMessage) {
      let preview = null;
      try {
          const tailState = evaluateRegenerateTailState(history, target.id);
@@ -8366,7 +9153,7 @@ index f5f9dcaacfcfe5544691adc1029f4277e65f8d8d..cd8c2d6547eae02c92471f43199c94bd
                  '重新回复确认',
                  '继续',
                  '取消',
-@@ -1235,7 +1162,7 @@ async function handleRegenerateResponse(originalAssistantMessage) {
+@@ -1235,7 +1125,7 @@ async function handleRegenerateResponse(originalAssistantMessage) {
          }
          if (!accepted?.success) {
              preview?.restore();
@@ -8375,6 +9162,273 @@ index f5f9dcaacfcfe5544691adc1029f4277e65f8d8d..cd8c2d6547eae02c92471f43199c94bd
              return;
          }
          preview?.accepted();
+@@ -1250,6 +1140,7 @@ function setContextMenuDependencies(newDependencies) {
+ 
+ function dispose() {
+     ownerDocument?.removeEventListener('click', closeContextMenuOnClickOutside, true);
++    ownerDocument?.removeEventListener('keydown', closeMenuOnEscape);
+     closeContextMenu();
+     closeTopicContextMenu();
+     mainRefs = {};
+diff --git a/modules/renderer/middleClickHandler.js b/modules/renderer/middleClickHandler.js
+index 1191a165e394f5b548f9f4e0976c7053512304d3..780f79392050ed43abf24aac075d8c24fb4b3761 100644
+--- a/modules/renderer/middleClickHandler.js
++++ b/modules/renderer/middleClickHandler.js
+@@ -55,13 +55,6 @@ const MIDDLE_CLICK_ACTIONS = Object.freeze([
+         angle: 180,
+         svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20"/><path d="M8 12v-2a4 4 0 0 1 8 0v2"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="12" r="1"/></svg>`
+     },
+-    {
+-        key: 'readMode',
+-        label: '阅读',
+-        toastLabel: '阅读模式',
+-        angle: 0,
+-        svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V7"/><path d="m16 12 2 2 4-4"/><path d="M22 6V4a1 1 0 0 0-1-1h-5a4 4 0 0 0-4 4 4 4 0 0 0-4-4H3a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h6a3 3 0 0 1 3 3 3 3 0 0 1 3-3h6a1 1 0 0 0 1-1v-1.3"/></svg>`
+-    },
+     {
+         key: 'regenerate',
+         label: '重回',
+@@ -86,16 +79,7 @@ const MIDDLE_CLICK_ACTIONS = Object.freeze([
+ ]);
+ 
+ const MIDDLE_CLICK_ACTION_MAP = new Map(MIDDLE_CLICK_ACTIONS.map(action => [action.key, action]));
+-const RADIAL_SELECTION_ORDER = Object.freeze([
+-    'readMode',
+-    'delete',
+-    'forward',
+-    'regenerate',
+-    'readAloud',
+-    'edit',
+-    'copy',
+-    'createBranch'
+-]);
++const RADIAL_SELECTION_BY_ANGLE = new Map(MIDDLE_CLICK_ACTIONS.map(({angle,key}) => [angle,key]));
+ 
+ function getMiddleClickActionMeta(actionKey) {
+     return MIDDLE_CLICK_ACTION_MAP.get(actionKey) || null;
+@@ -170,9 +154,7 @@ function getRadialMenuSelection(mouseX, mouseY) {
+     }
+ 
+     const angle = normalizeAngle(Math.atan2(deltaY, deltaX) * (180 / Math.PI));
+-    const sectorIndex = Math.round(angle / 45) % RADIAL_SELECTION_ORDER.length;
+-
+-    return RADIAL_SELECTION_ORDER[sectorIndex] || '';
++    return RADIAL_SELECTION_BY_ANGLE.get((Math.round(angle / 45) * 45) % 360) || '';
+ }
+ 
+ /**
+@@ -299,7 +281,6 @@ function startAdvancedMiddleClickTimer(event, messageItem, message, globalSettin
+                                 'copy': '复制文本',
+                                 'createBranch': '创建分支',
+                                 'readAloud': '朗读气泡',
+-                                'readMode': '阅读模式',
+                                 'regenerate': '重新回复',
+                                 'forward': '转发消息',
+                                 'delete': '删除消息'
+@@ -374,6 +355,7 @@ function startAdvancedMiddleClickTimer(event, messageItem, message, globalSettin
+  * @param {string} quickAction - The quick action to perform
+  */
+ function startMiddleClickTimer(event, messageItem, message, quickAction) {
++    if (quickAction && !MIDDLE_CLICK_ACTION_MAP.has(quickAction)) return;
+     // 首先检查气泡是否处于完成状态
+     if (!canPerformMiddleClickAction(message, messageItem)) {
+         console.log(`[MiddleClick] Ignoring middle click on incomplete message: ${message?.id}`);
+@@ -466,7 +448,6 @@ function startMiddleClickTimer(event, messageItem, message, quickAction) {
+  */
+ async function handleMiddleClickQuickAction(event, messageItem, message, quickAction, contextSnapshot = null) {
+     const { electronAPI, uiHelper } = mainRendererReferences;
+-    const currentChatHistoryArray = mainRendererReferences.currentChatHistoryRef.get();
+     const currentSelectedItemVal = contextSnapshot?.selectedItem || mainRendererReferences.currentSelectedItemRef.get();
+     const currentTopicIdVal = contextSnapshot?.topicId ?? mainRendererReferences.currentTopicIdRef.get();
+ 
+@@ -691,61 +672,6 @@ async function handleMiddleClickQuickAction(event, messageItem, message, quickAc
+             }
+             break;
+ 
+-        case 'readMode':
+-            // 阅读模式
+-            if (!currentSelectedItemVal.id || !currentTopicIdVal || !message.id) {
+-                uiHelper.showToastNotification("无法打开阅读模式: 上下文信息不完整。", "error");
+-                return;
+-            }
+-
+-            {
+-                const currentTheme = document.body.classList.contains('light-theme') ? 'light' : 'dark';
+-                if (electronAPI && typeof electronAPI.openMessageInReader === 'function') {
+-                    try {
+-                        const readerResult = await electronAPI.openMessageInReader({
+-                            itemId: currentSelectedItemVal.id,
+-                            itemType: currentSelectedItemVal.type,
+-                            topicId: currentTopicIdVal,
+-                            messageId: message.id,
+-                            theme: currentTheme,
+-                        });
+-                        if (readerResult?.ok) return;
+-                        if (readerResult?.code !== 'FORBIDDEN') {
+-                            uiHelper.showToastNotification(`无法加载原始消息: ${readerResult?.error || '未知错误'}`, "error");
+-                            return;
+-                        }
+-                        // FORBIDDEN (assistant/voicechat window): silently fall back
+-                    } catch (err) {
+-                        console.warn("[MiddleClick] openMessageInReader failed, falling back:", err);
+-                    }
+-                }
+-
+-                try {
+-                    const result = await electronAPI.getOriginalMessageContent(
+-                        currentSelectedItemVal.id,
+-                        currentSelectedItemVal.type,
+-                        currentTopicIdVal,
+-                        message.id
+-                    );
+-                    if (result.success && result.content !== undefined) {
+-                        const rawContent = result.content;
+-                        const contentString = (typeof rawContent === 'string') ? rawContent : (rawContent?.text || '');
+-
+-                        const windowTitle = `阅读: ${message.id.substring(0, 10)}...`;
+-
+-                        if (electronAPI && typeof electronAPI.openTextInNewWindow === 'function') {
+-                            await electronAPI.openTextInNewWindow(contentString, windowTitle, currentTheme, result.assistantSegments);
+-                        }
+-                    } else {
+-                        uiHelper.showToastNotification(`无法加载原始消息: ${result.error || '未知错误'}`, "error");
+-                    }
+-                } catch (error) {
+-                    console.error("调用 getOriginalMessageContent 时出错:", error);
+-                    uiHelper.showToastNotification("加载阅读模式时发生错误。", "error");
+-                }
+-            }
+-            break;
+-
+         case 'regenerate':
+             // 重新回复
+             if (message.role === 'assistant') {
+@@ -863,78 +789,19 @@ function showMiddleClickGrid(x, y, messageItem, message) {
+     }
+ 
+     // Create grid container
+-    middleClickGrid = document.createElement('div');
++    middleClickGrid = ownerDocument.createElement('div');
+     middleClickGrid.id = 'middleClickGrid';
+     middleClickGrid.className = 'middle-click-grid middle-click-grid--radial persistent-background';
+     middleClickGrid.style.position = 'fixed';
+     middleClickGrid.style.left = `${x - (RADIAL_MENU_CONFIG.size / 2)}px`;
+     middleClickGrid.style.top = `${y - (RADIAL_MENU_CONFIG.size / 2)}px`;
+-    middleClickGrid.style.width = '200px';
+-    middleClickGrid.style.height = '200px';
+     middleClickGrid.style.zIndex = '10000';
+-    middleClickGrid.style.backgroundColor = 'var(--modal-bg)';
+-    middleClickGrid.style.border = '2px solid var(--accent-color)';
+-    middleClickGrid.style.borderRadius = '10px';
+-    middleClickGrid.style.boxShadow = '0 4px 20px rgba(0, 0, 0, 0.3)';
+-    middleClickGrid.style.display = 'grid';
+-    middleClickGrid.style.gridTemplateColumns = 'repeat(3, 1fr)';
+-    middleClickGrid.style.gridTemplateRows = 'repeat(3, 1fr)';
+-    middleClickGrid.style.gap = '2px';
+-    middleClickGrid.style.padding = '5px';
+-
+-    // Grid layout: 8 functions + center "none"
+-    const gridFunctions = [
+-        'edit', 'copy', 'createBranch',
+-        'readAloud', 'none', 'readMode',
+-        'regenerate', 'forward', 'delete'
+-    ];
+-
+-    const functionLabels = {
+-        'edit': '编辑',
+-        'copy': '复制',
+-        'createBranch': '分支',
+-        'readAloud': '朗读',
+-        'none': '无',
+-        'readMode': '阅读',
+-        'regenerate': '重回',
+-        'forward': '转发',
+-        'delete': '删除'
+-    };
+-
+-    gridFunctions.forEach((func, index) => {
+-        const cell = document.createElement('div');
+-        cell.className = 'grid-cell';
+-        cell.dataset.function = func;
+-        cell.textContent = functionLabels[func];
+-        cell.style.display = 'flex';
+-        cell.style.alignItems = 'center';
+-        cell.style.justifyContent = 'center';
+-        cell.style.backgroundColor = 'var(--button-bg)';
+-        cell.style.borderRadius = '5px';
+-        cell.style.cursor = 'pointer';
+-        cell.style.fontSize = '12px';
+-        cell.style.fontWeight = 'bold';
+-        cell.style.transition = 'all 0.1s ease';
+-
+-        cell.addEventListener('mouseenter', () => {
+-            cell.style.backgroundColor = 'var(--accent-color)';
+-            cell.style.color = 'white';
+-            currentGridSelection = func;
+-        });
+ 
+-        cell.addEventListener('mouseleave', () => {
+-            cell.style.backgroundColor = 'var(--button-bg)';
+-            cell.style.color = 'var(--primary-text)';
+-        });
+-
+-        middleClickGrid.appendChild(cell);
+-    });
+-
+-    const tooltip = document.createElement('div');
++    const tooltip = ownerDocument.createElement('div');
+     tooltip.className = 'middle-click-grid__tooltip';
+     middleClickGrid.appendChild(tooltip);
+ 
+-    const centerDisplay = document.createElement('div');
++    const centerDisplay = ownerDocument.createElement('div');
+     centerDisplay.className = 'middle-click-grid__center';
+     centerDisplay.innerHTML = `
+         <div class="middle-click-grid__center-icon"></div>
+@@ -947,7 +814,7 @@ function showMiddleClickGrid(x, y, messageItem, message) {
+         const offsetX = Math.cos(angleInRadians) * RADIAL_MENU_CONFIG.slotRadius;
+         const offsetY = Math.sin(angleInRadians) * RADIAL_MENU_CONFIG.slotRadius;
+ 
+-        const actionNode = document.createElement('div');
++        const actionNode = ownerDocument.createElement('div');
+         actionNode.className = 'middle-click-grid__action';
+         actionNode.dataset.function = action.key;
+         actionNode.style.setProperty('--slot-x', `${offsetX.toFixed(2)}px`);
+@@ -961,12 +828,12 @@ function showMiddleClickGrid(x, y, messageItem, message) {
+     });
+ 
+     // Add to body
+-    document.body.appendChild(middleClickGrid);
++    ownerDocument.body.appendChild(middleClickGrid);
+ 
+     // Ensure grid is within viewport
+     const rect = middleClickGrid.getBoundingClientRect();
+-    const viewportWidth = window.innerWidth;
+-    const viewportHeight = window.innerHeight;
++    const viewportWidth = ownerWindow.innerWidth;
++    const viewportHeight = ownerWindow.innerHeight;
+ 
+     if (rect.right > viewportWidth) {
+         middleClickGrid.style.left = `${viewportWidth - rect.width - 10}px`;
+@@ -1024,18 +891,6 @@ function updateMiddleClickQuickAction(newAction) {
+             __vcpSettingsOps: [{ op: 'set', path: ['middleClickQuickAction'], value: newAction }],
+         }).then(result => {
+             if (result.success) {
+-                const actionNames = {
+-                    'edit': '编辑消息',
+-                    'copy': '复制文本',
+-                    'createBranch': '创建分支',
+-                    'readAloud': '朗读气泡',
+-                    'none': '无',
+-                    'readMode': '阅读模式',
+-                    'regenerate': '重新回复',
+-                    'forward': '转发消息',
+-                    'delete': '删除消息'
+-                };
+-
+                 const actionName = getMiddleClickActionName(newAction);
+                 if (newAction && newAction.trim() !== '') {
+                     mainRendererReferences.uiHelper.showToastNotification(`中键快速功能已设置为: ${actionName}`, 'success');
 diff --git a/modules/renderer/offscreenDomWindow.js b/modules/renderer/offscreenDomWindow.js
 index 2bc708edd8496eb061257ae8d00223f09e33bb2f..cc441d7b0f2d0fd09e84a8d21db6a3fa2439393a 100644
 --- a/modules/renderer/offscreenDomWindow.js
@@ -8442,6 +9496,61 @@ index 1d7bb26f5d488c5eb6648b0d78b42a398de6433e..96a1c6eab3e94efd7111ba6211c73c1a
  import { Marked } from '../../node_modules/marked/lib/marked.esm.js';
  import { applyMarkdownPolicy } from './markdownPolicy.js';
  import { createRenderTemplateCompiler, extractTopicRiverQuote, renderTopicRiverQuote } from './renderTemplateCompiler.js';
+diff --git a/modules/renderer/side-chat/message-actions.js b/modules/renderer/side-chat/message-actions.js
+index 221991c3394d8c21e8f8b622c3d772b0d59cda8b..80cbb6abcfe62d888526f2c084df6c2e21400044 100644
+--- a/modules/renderer/side-chat/message-actions.js
++++ b/modules/renderer/side-chat/message-actions.js
+@@ -287,50 +287,6 @@ export function createSideChatMessageActions({
+             }, 'fork-item');
+         }
+ 
+-        const openText = chatCapabilities?.electronAPI?.openTextInNewWindow;
+-        const openMessageInReader = chatCapabilities?.electronAPI?.openMessageInReader;
+-        if ((typeof openText === 'function' || typeof openMessageInReader === 'function') && !unfinished) {
+-            add('read-mode', 'fa-book-reader', '阅读模式', async () => {
+-                const segments = message.role === 'assistant' && Array.isArray(message.assistantSegments)
+-                    ? message.assistantSegments : undefined;
+-                const text = segments ? rawText(message) : rawText(message) || renderedText();
+-                const theme = doc.body?.classList.contains('light-theme') ? 'light' : 'dark';
+-                const childItemId = descriptor?.child?.itemId;
+-                const childTopicId = descriptor?.child?.topicId;
+-
+-                if (childItemId && childTopicId && typeof openMessageInReader === 'function') {
+-                    try {
+-                        const role = ['user', 'assistant', 'system'].includes(message?.role) ? message.role : 'assistant';
+-                        const res = await openMessageInReader({
+-                            itemId: childItemId,
+-                            itemType: 'agent',
+-                            topicId: childTopicId,
+-                            messageId: message.id,
+-                            theme,
+-                            fallback: {
+-                                text: String(text || ''),
+-                                role,
+-                                ...(segments ? { assistantSegments: segments } : {}),
+-                                ...(Array.isArray(message.attachments) ? { attachments: message.attachments } : {}),
+-                                ...(typeof message.name === 'string' && message.name.trim() ? { speakerName: message.name.trim() } : {}),
+-                            },
+-                        });
+-                        if (res?.ok) return;
+-                        if (!['FORBIDDEN', 'PAYLOAD_TOO_LARGE', 'INVALID_FALLBACK'].includes(res?.code)) {
+-                            toast(`无法打开阅读模式: ${res?.error || res?.code || '未知错误'}`, 'error');
+-                            return;
+-                        }
+-                    } catch (err) {
+-                        console.warn('[SideChat] openMessageInReader failed, falling back:', err);
+-                    }
+-                }
+-
+-                if (typeof openText === 'function') {
+-                    return openText(text, `阅读: ${String(message.id || '辅助对话').slice(0, 10)}...`, theme, segments);
+-                }
+-            }, 'info-item');
+-        }
+-
+         if (isAssistant && message.id && typeof regenerate === 'function' && !unfinished && !busy) {
+             add('regenerate', 'fa-sync-alt', '重新回复', async () => {
+                 const history = getHistory?.() || [];
 diff --git a/modules/renderer/sidePaneLauncherWiring.js b/modules/renderer/sidePaneLauncherWiring.js
 index b3dc71a3c714c2d0a64f7e5e8f071726679e99d6..8bdc2f53f7a8e5831111070dda54484544fef854 100644
 --- a/modules/renderer/sidePaneLauncherWiring.js
@@ -10594,10 +11703,242 @@ index 5956513d522d7b3b563b9efd66db73702587d2c1..ca75f36288981e418cefb345bd8a79ea
          if (typeof transform !== 'function') {
              throw new TypeError('History mutation requires a transform');
 diff --git a/modules/services/textViewerSession.js b/modules/services/textViewerSession.js
-index 819d88122e5352e5b1c8d37e9dce51bfec383118..8b60b6cbe71ca08b600ea1e2f4b77c8c9d0c4c6b 100644
+index 819d88122e5352e5b1c8d37e9dce51bfec383118..4ebb64eed17a8ba3a8014c3d87d6ecf781105f71 100644
 --- a/modules/services/textViewerSession.js
 +++ b/modules/services/textViewerSession.js
-@@ -327,6 +327,11 @@ async function readHistorySafely({ queue, scope, userDataDir }) {
+@@ -2,17 +2,8 @@
+ 
+ const fs = require('fs-extra');
+ const path = require('path');
+-const { pathToFileURL, fileURLToPath } = require('url');
++const { pathToFileURL } = require('url');
+ const { validateSegment, SIDE_CHAT_CHILD_ID } = require('./historyMutationQueue');
+-const { resolveSpeakerIdentity } = require('../utils/speakerIdentity');
+-
+-const MAX_FALLBACK_TEXT_BYTES = 2 * 1024 * 1024;
+-const MAX_SPEAKER_NAME_LENGTH = 120;
+-const SIDE_CHAT_NOTICE = '侧聊分支 · 仅只读显示';
+-const SIDE_CHAT_BRANCH_NOTICE = '侧聊分支';
+-const FLOOR_SHIFT_NOTICE = '原楼层已变动，已停靠邻近楼层';
+-const SAFE_DATA_IMAGE_MIME_RE = /^data:image\/(?:png|jpe?g|gif|webp|bmp|tiff?|avif|x-icon|vnd\.microsoft\.icon)$/i;
+-
+ const floorIndexCache = new WeakMap();
+ let esmDepsPromise = null;
+ 
+@@ -35,212 +26,6 @@ async function loadEsmDeps() {
+     return esmDepsPromise;
+ }
+ 
+-// Require at least 2 scheme characters so Windows drive prefixes (e.g. "C:\..." or "C:evil.py") are never misclassified as URI schemes
+-const EXPLICIT_URI_SCHEME_RE = /^[a-z][a-z0-9+.-]+:/i;
+-
+-function hasNullByte(value) {
+-    return typeof value === 'string' && value.includes('\0');
+-}
+-
+-function tryDecodeURIComponentOnce(value) {
+-    try {
+-        return decodeURIComponent(value);
+-    } catch {
+-        return value;
+-    }
+-}
+-
+-function endsWithPy(value) {
+-    return /\.py$/i.test(String(value || '').replace(/[\s\\/]+$/, ''));
+-}
+-
+-function isPythonAttachmentRef(att) {
+-    if (typeof att === 'string') return isPythonAttachmentRef({ src: att });
+-    if (!att || typeof att !== 'object') return false;
+-
+-    for (const rawName of [att.name, att.fileName]) {
+-        if (typeof rawName === 'string' && rawName.trim()) {
+-            if (hasNullByte(rawName) || endsWithPy(rawName)) return true;
+-        }
+-    }
+-
+-    for (const raw of [att.src, att.url, att.path]) {
+-        if (typeof raw !== 'string') continue;
+-        const candidate = raw.trim();
+-        if (!candidate) continue;
+-        if (hasNullByte(candidate)) return true;
+-        if (/^file:/i.test(candidate)) {
+-            try {
+-                const localPath = fileURLToPath(candidate);
+-                if (hasNullByte(localPath) || endsWithPy(localPath)) return true;
+-            } catch {
+-                return true;
+-            }
+-            continue;
+-        }
+-        let target = candidate.split(/[?#]/)[0];
+-        if (EXPLICIT_URI_SCHEME_RE.test(candidate)) {
+-            try {
+-                target = new URL(candidate).pathname;
+-            } catch {
+-                // keep stripped candidate
+-            }
+-        }
+-        const decoded = tryDecodeURIComponentOnce(target);
+-        if (hasNullByte(decoded) || endsWithPy(decoded)) return true;
+-    }
+-    return false;
+-}
+-
+-function isSafeAttachmentSrc(rawSrc) {
+-    if (typeof rawSrc !== 'string') return null;
+-    const trimmed = rawSrc.trim();
+-    if (!trimmed || hasNullByte(trimmed)) return null;
+-
+-    if (/^data:/i.test(trimmed)) {
+-        const mimeHeader = trimmed.split(/[,;]/, 1)[0].toLowerCase();
+-        return SAFE_DATA_IMAGE_MIME_RE.test(mimeHeader) ? trimmed : null;
+-    }
+-
+-    let parsed;
+-    try {
+-        parsed = new URL(trimmed);
+-    } catch {
+-        return null;
+-    }
+-
+-    const protocol = parsed.protocol.toLowerCase();
+-    if (protocol === 'http:' || protocol === 'https:') return trimmed;
+-    if (protocol === 'file:') {
+-        try {
+-            return hasNullByte(fileURLToPath(trimmed)) ? null : trimmed;
+-        } catch {
+-            return null;
+-        }
+-    }
+-    return null;
+-}
+-
+-function normalizeAttachment(att) {
+-    if (!att || typeof att !== 'object') return null;
+-    let rawSrc = '';
+-    if (typeof att.src === 'string' && att.src.trim()) {
+-        rawSrc = att.src;
+-    } else if (typeof att.url === 'string' && att.url.trim()) {
+-        rawSrc = att.url;
+-    } else if (typeof att.path === 'string' && att.path.trim()) {
+-        const trimmedPath = att.path.trim();
+-        if (EXPLICIT_URI_SCHEME_RE.test(trimmedPath)) {
+-            rawSrc = trimmedPath;
+-        } else if (path.isAbsolute(trimmedPath)) {
+-            // Only convert absolute local paths; never resolve relative paths against process.cwd()
+-            rawSrc = pathToFileURL(trimmedPath).href;
+-        }
+-    }
+-    const src = isSafeAttachmentSrc(rawSrc);
+-    if (!src) return null;
+-    const name = typeof att.name === 'string' && att.name.trim()
+-        ? att.name.trim()
+-        : (typeof att.fileName === 'string' && att.fileName.trim() ? att.fileName.trim() : '附件');
+-    const type = String(att?.type || '').toLowerCase();
+-    const isPython = isPythonAttachmentRef({ name, fileName: att.fileName, src, path: att.path, url: att.url });
+-    const normalized = { name, type, src, isPython };
+-    if (Number.isFinite(att.size) && att.size >= 0) {
+-        normalized.size = att.size;
+-    }
+-    return normalized;
+-}
+-
+-function normalizeAttachments(attachments) {
+-    if (!Array.isArray(attachments)) return [];
+-    const out = [];
+-    for (const att of attachments) {
+-        const normalized = normalizeAttachment(att);
+-        if (normalized) out.push(normalized);
+-    }
+-    return out;
+-}
+-
+-function validateFallbackPayload(fallback) {
+-    if (!fallback || typeof fallback !== 'object') {
+-        return { ok: false, code: 'INVALID_FALLBACK', error: '无效的 fallback 数据' };
+-    }
+-    if (typeof fallback.text !== 'string') {
+-        return { ok: false, code: 'INVALID_FALLBACK', error: 'fallback.text 必须是字符串' };
+-    }
+-    if (Buffer.byteLength(fallback.text, 'utf8') > MAX_FALLBACK_TEXT_BYTES) {
+-        return { ok: false, code: 'PAYLOAD_TOO_LARGE', error: 'fallback 正文超过 2MB 上限' };
+-    }
+-    const role = fallback.role;
+-    if (!['user', 'assistant', 'system'].includes(role)) {
+-        return { ok: false, code: 'INVALID_FALLBACK', error: 'fallback.role 非法' };
+-    }
+-    const value = {
+-        text: fallback.text,
+-        role,
+-        attachments: normalizeAttachments(fallback.attachments),
+-    };
+-    if (role === 'assistant' && Array.isArray(fallback.assistantSegments)) {
+-        value.assistantSegments = fallback.assistantSegments;
+-    }
+-    if (typeof fallback.speakerName === 'string' && fallback.speakerName.trim()) {
+-        value.speakerName = fallback.speakerName.trim().slice(0, MAX_SPEAKER_NAME_LENGTH);
+-    }
+-    return { ok: true, value };
+-}
+-
+-function buildCheckpointMeta(entry) {
+-    const meta = entry?.contextCompaction;
+-    if (!meta || typeof meta !== 'object') return undefined;
+-
+-    const fidelity = meta.fidelity && typeof meta.fidelity === 'object' ? meta.fidelity : null;
+-    const fidelityTotal = Number.isFinite(fidelity?.total) ? fidelity.total : 0;
+-    const fidelityPreserved = Number.isFinite(fidelity?.preserved) ? fidelity.preserved : 0;
+-    const fidelityBadge = fidelity && fidelityTotal > 0
+-        ? ` · 标识符 ${fidelityPreserved}/${fidelityTotal}${fidelityTotal > fidelityPreserved ? ' ⚠' : ''}`
+-        : '';
+-
+-    const continuity = meta.continuity && typeof meta.continuity === 'object' ? meta.continuity : null;
+-    const anchors = continuity?.anchors && typeof continuity.anchors === 'object' ? continuity.anchors : null;
+-    const anchorTotal = Number.isFinite(anchors?.total) ? anchors.total : 0;
+-    const anchorPreserved = Number.isFinite(anchors?.preserved) ? anchors.preserved : 0;
+-    const continuityWindows = Number.isFinite(continuity?.windows) ? continuity.windows : 0;
+-    const continuityBadge = continuity?.applicable && continuityWindows > 0
+-        ? ` · 未决 ${anchorPreserved}/${anchorTotal}${continuity.openIssuesDropped || anchorPreserved < anchorTotal ? ' ⚠' : ''}`
+-        : '';
+-
+-    const sourceCount = Number.isFinite(meta.sourceCount) ? meta.sourceCount : 0;
+-    const diaryCount = Array.isArray(meta.diaries) ? meta.diaries.length : 0;
+-    const summary = `上下文智能压缩 · ${sourceCount} 条历史 · ${diaryCount} 篇日记${fidelityBadge}${continuityBadge}`;
+-
+-    const auditLines = [];
+-    if (fidelity && fidelityTotal > 0 && fidelityTotal > fidelityPreserved) {
+-        const missing = fidelity.missing && typeof fidelity.missing === 'object' ? fidelity.missing : {};
+-        const samples = [
+-            ...(Array.isArray(missing.path) ? missing.path : []),
+-            ...(Array.isArray(missing.hash) ? missing.hash : []),
+-            ...(Array.isArray(missing.url) ? missing.url : []),
+-        ];
+-        auditLines.push(`标识符缺失 ${fidelityTotal - fidelityPreserved}/${fidelityTotal}：${samples.slice(0, 8).join('、')}${samples.length > 8 ? ' …' : ''}`);
+-    }
+-    if (continuity?.applicable && continuityWindows > 0) {
+-        if (continuity.openIssuesDropped) {
+-            auditLines.push(`旧快照有 ${continuityWindows} 个未决窗口，新快照未再出现未决标记（可能已解决或被丢弃）`);
+-        }
+-        if (anchorTotal > anchorPreserved) {
+-            const missingAnchors = Array.isArray(anchors?.missing) ? anchors.missing : [];
+-            auditLines.push(`未决项标识符未承接：${missingAnchors.slice(0, 8).join('、')}`);
+-        }
+-    }
+-
+-    return {
+-        summary,
+-        sourceCount,
+-        diaryCount,
+-        auditLines,
+-    };
+-}
+-
+ function isPathInsideBase(realBase, realTarget) {
+     const relative = path.relative(realBase, realTarget);
+     return relative !== '' && relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+@@ -327,6 +112,11 @@ async function readHistorySafely({ queue, scope, userDataDir }) {
          return { ok: false, code: 'QUEUE_UNAVAILABLE', error: '历史读取队列不可用' };
      }
  
@@ -10609,6 +11950,162 @@ index 819d88122e5352e5b1c8d37e9dce51bfec383118..8b60b6cbe71ca08b600ea1e2f4b77c8c
      const pathCheck = await validateScopePaths(scope, userDataDir);
      if (!pathCheck.ok) return pathCheck;
  
+@@ -398,105 +188,6 @@ async function getFloorIndex(history) {
+     return index;
+ }
+ 
+-function buildWindowTitle(speakerName, floorNumber) {
+-    const safeName = (typeof speakerName === 'string' && speakerName.trim()) ? speakerName.trim() : '';
+-    if (!safeName) {
+-        return Number.isInteger(floorNumber) && floorNumber > 0
+-            ? `阅读: #${floorNumber}`
+-            : '阅读模式';
+-    }
+-    return Number.isInteger(floorNumber) && floorNumber > 0
+-        ? `阅读: ${safeName} · #${floorNumber}`
+-        : `阅读: ${safeName}`;
+-}
+-
+-async function buildFloorDTO({ entry, item, total, scope, theme, notice, deps }) {
+-    const { extractRawEntryContent, isContextCheckpoint } = await loadEsmDeps();
+-    const isCheckpoint = isContextCheckpoint(entry);
+-    const role = ['user', 'assistant', 'system'].includes(entry?.role) ? entry.role : 'assistant';
+-    const text = extractRawEntryContent(entry);
+-    const speaker = await resolveSpeakerIdentity(entry, scope, deps);
+-    const attachments = normalizeAttachments(entry?.attachments);
+-    const isSideChat = Boolean(scope?.isSideChat);
+-    const canNavigate = total > 1;
+-    const sideChatNotice = isSideChat ? (canNavigate ? SIDE_CHAT_BRANCH_NOTICE : SIDE_CHAT_NOTICE) : undefined;
+-    const effectiveNotice = notice || sideChatNotice;
+-    const cursorIndex = item.cursorIndex;
+-    const floorNumber = item.floorNumber;
+-    const normalizedTheme = theme === 'light' ? 'light' : 'dark';
+-
+-    const dto = {
+-        mode: 'chat',
+-        role,
+-        isCheckpoint,
+-        text,
+-        attachments,
+-        speaker,
+-        navigation: {
+-            canNavigate,
+-            hasPrev: cursorIndex > 0,
+-            hasNext: cursorIndex < total - 1,
+-            floorNumber,
+-            position: cursorIndex + 1,
+-            total,
+-            isSideChat,
+-            ...(effectiveNotice ? { notice: effectiveNotice } : {}),
+-            messageId: item.messageId,
+-        },
+-        windowTitle: buildWindowTitle(speaker.name, floorNumber),
+-        theme: normalizedTheme,
+-    };
+-
+-    if (role === 'assistant' && Array.isArray(entry?.assistantSegments)) {
+-        dto.assistantSegments = entry.assistantSegments;
+-    }
+-    if (isCheckpoint) {
+-        const checkpointMeta = buildCheckpointMeta(entry);
+-        if (checkpointMeta) dto.checkpointMeta = checkpointMeta;
+-    }
+-    return dto;
+-}
+-
+-async function buildFallbackFloorDTO({ fallback, scope, theme, messageId, deps }) {
+-    const isSideChat = Boolean(scope?.isSideChat || (typeof scope?.topicId === 'string' && SIDE_CHAT_CHILD_ID.test(scope.topicId)));
+-    const pseudoEntry = {
+-        role: fallback.role,
+-        content: fallback.text,
+-        ...(fallback.speakerName ? { name: fallback.speakerName } : {}),
+-    };
+-    const speaker = await resolveSpeakerIdentity(pseudoEntry, scope, deps);
+-    if (fallback.speakerName && (!speaker.name || speaker.name === '助手' || speaker.name === '用户')) {
+-        speaker.name = fallback.speakerName;
+-    }
+-    const normalizedTheme = theme === 'light' ? 'light' : 'dark';
+-
+-    const dto = {
+-        mode: 'chat',
+-        role: fallback.role,
+-        isCheckpoint: false,
+-        text: fallback.text,
+-        attachments: fallback.attachments,
+-        speaker,
+-        navigation: {
+-            canNavigate: false,
+-            hasPrev: false,
+-            hasNext: false,
+-            floorNumber: null,
+-            position: 1,
+-            total: 1,
+-            isSideChat,
+-            ...(isSideChat ? { notice: SIDE_CHAT_NOTICE } : {}),
+-            messageId: messageId ? String(messageId) : null,
+-        },
+-        windowTitle: buildWindowTitle(speaker.name, null),
+-        theme: normalizedTheme,
+-    };
+-    if (fallback.role === 'assistant' && Array.isArray(fallback.assistantSegments)) {
+-        dto.assistantSegments = fallback.assistantSegments;
+-    }
+-    return dto;
+-}
+-
+ function createReaderScope({ itemId, itemType, topicId }) {
+     const safeItemId = validateSegment(itemId);
+     const safeTopicId = validateSegment(topicId);
+@@ -510,48 +201,4 @@ function createReaderScope({ itemId, itemType, topicId }) {
+         isSideChat: SIDE_CHAT_CHILD_ID.test(safeTopicId),
+     };
+ }
+-
+-function resolveNavigationAnchor(index, session) {
+-    const items = index?.items || [];
+-    const rawCursor = Number.isInteger(session?.cursorIndex) ? session.cursorIndex : 0;
+-    const clampedCursor = Math.max(0, Math.min(items.length - 1, rawCursor));
+-    const hasAnchorId = session?.anchorMessageId !== null && session?.anchorMessageId !== undefined && session?.anchorMessageId !== '';
+-
+-    if (!hasAnchorId) {
+-        // Floor without messageId: step by cursorIndex without spurious FLOOR_SHIFT_NOTICE
+-        return { baseIndex: clampedCursor, notice: undefined };
+-    }
+-
+-    // Prefer current cursorIndex when its messageId still matches (prevents duplicate-id backjump)
+-    const currentItem = items[rawCursor];
+-    if (currentItem && currentItem.messageId === session.anchorMessageId) {
+-        return { baseIndex: rawCursor, notice: undefined };
+-    }
+-
+-    if (index.byMessageId.has(session.anchorMessageId)) {
+-        return { baseIndex: index.byMessageId.get(session.anchorMessageId), notice: undefined };
+-    }
+-
+-    return { baseIndex: clampedCursor, notice: FLOOR_SHIFT_NOTICE };
+-}
+-
+-module.exports = {
+-    MAX_FALLBACK_TEXT_BYTES,
+-    SIDE_CHAT_NOTICE,
+-    SIDE_CHAT_BRANCH_NOTICE,
+-    FLOOR_SHIFT_NOTICE,
+-    isPythonAttachmentRef,
+-    isSafeAttachmentSrc,
+-    normalizeAttachment,
+-    normalizeAttachments,
+-    validateFallbackPayload,
+-    buildCheckpointMeta,
+-    validateScopePaths,
+-    readHistorySafely,
+-    getFloorIndex,
+-    resolveNavigationAnchor,
+-    buildFloorDTO,
+-    buildFallbackFloorDTO,
+-    createReaderScope,
+-    loadEsmDeps,
+-};
++module.exports = { createReaderScope, readHistorySafely, getFloorIndex };
 diff --git a/modules/services/topicArchiveHost.js b/modules/services/topicArchiveHost.js
 index 66d79fa920623ae812deaf9862e15e919b8bf94e..5d4047a3efb056079a2323fa44a791b377f5bd78 100644
 --- a/modules/services/topicArchiveHost.js
@@ -11035,7 +12532,7 @@ index 1ef996a6cf69b7d30bf6cbc0d66c60fd30f29f38..71ea8731f954d831c0a7dadb3b8d00e9
 -    return row;
 -}
 diff --git a/modules/settings/schema/quick-actions.js b/modules/settings/schema/quick-actions.js
-index 2f905fef342ad1137575b02bdab271209275e679..b6edbe5d7cb007157bada9f296d01e7618035bb9 100644
+index 2f905fef342ad1137575b02bdab271209275e679..74b8a936b2a28432ef89f0fdd1f2fd9437b0a95f 100644
 --- a/modules/settings/schema/quick-actions.js
 +++ b/modules/settings/schema/quick-actions.js
 @@ -2,29 +2,9 @@
@@ -11069,16 +12566,17 @@ index 2f905fef342ad1137575b02bdab271209275e679..b6edbe5d7cb007157bada9f296d01e76
      switchField('enableMiddleClickQuickAction', {
          label: '启用在聊天气泡中的中键快捷功能',
      }),
-@@ -38,9 +18,6 @@ export const quickActionsSection = section('quick-actions', '快捷操作', [
+@@ -38,10 +18,6 @@ export const quickActionsSection = section('quick-actions', '快捷操作', [
              { value: '', label: '请选择要快速执行的功能' },
              { value: 'edit', label: '编辑消息' },
              { value: 'copy', label: '复制文本' },
 -            { value: 'createBranch', label: '创建分支' },
 -            { value: 'forward', label: '转发消息' },
 -            { value: 'readAloud', label: '朗读气泡' },
-             { value: 'readMode', label: '阅读模式' },
+-            { value: 'readMode', label: '阅读模式' },
              { value: 'regenerate', label: '重新回复' },
              { value: 'delete', label: '删除消息' },
+         ],
 diff --git a/modules/settings/schema/render-settings.js b/modules/settings/schema/render-settings.js
 index 4d1252ada404c88c82220f0a74a5fd22a51b536a..e8704eaa9a2e5057e13e851fedd3aae655a6dc8d 100644
 --- a/modules/settings/schema/render-settings.js
@@ -11491,6 +12989,1432 @@ index fb433794ee24a513dcf923a6075e49797bc1e87b..571e68a78b6767fb1a6884be8fd45e72
      ].map(Object.freeze));
      const byAction = new Map(entries.map(entry => [entry.action, entry]));
      return Object.freeze({
+diff --git a/modules/text-viewer.html b/modules/text-viewer.html
+index 504af80fb30fe5b70067fc9373d5bb6afce2a6f7..a94ac2dfedc2801127e25b44988da40a4895f1e4 100644
+--- a/modules/text-viewer.html
++++ b/modules/text-viewer.html
+@@ -3,7 +3,7 @@
+ <head>
+     <meta charset="UTF-8">
+     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+-    <title>文本阅读模式</title>
++    <title>文本预览</title>
+     <link rel="stylesheet" href="../styles/themes.css"> <!-- 引用主题样式 -->
+     <link rel="stylesheet" href="../style.css"> <!-- 复用主项目的样式 -->
+     <link rel="stylesheet" href="../styles/messageRenderer.css">
+@@ -253,7 +253,7 @@
+         .html-preview-container {
+             position: relative;
+             width: 100%;
+-            height: min(92vh, 980px); /* 阅读模式：HTML 预览更宽松，尽量提供完整视口 */
++            height: min(92vh, 980px); /* 文本预览：HTML 预览更宽松，尽量提供完整视口 */
+             min-height: 520px;
+             margin-top: 10px;
+             margin-bottom: 10px;
+@@ -507,7 +507,7 @@
+ 
+         /* --- Start: Viewer-specific overrides for messageRenderer.css --- */
+ 
+-        /* 阅读模式：工具调用块默认折叠，支持单卡点击及右键菜单一键展开/折叠。 */
++        /* 文本预览：工具调用块默认折叠，支持单卡点击及右键菜单一键展开/折叠。 */
+         .content-container .vcp-tool-use-bubble {
+             width: 100%;
+             max-width: 100% !important;
+@@ -662,283 +662,6 @@
+            color: white;
+        }
+ 
+-       /* --- Reading Mode Header, Nav & Read-Only Attachments --- */
+-       .viewer-message-header[hidden],
+-       .viewer-attachments[hidden],
+-       .viewer-nav-error[hidden] {
+-           display: none;
+-       }
+-       .viewer-message-header {
+-           display: flex;
+-           align-items: center;
+-           justify-content: space-between;
+-           gap: 12px;
+-           padding: 10px 14px;
+-           margin-bottom: 10px;
+-           border-radius: 10px;
+-           border: 1px solid color-mix(in srgb, var(--viewer-primary-text) 12%, transparent);
+-           background-color: color-mix(in srgb, var(--viewer-code-bg) 88%, transparent);
+-           box-sizing: border-box;
+-       }
+-       .viewer-speaker-info {
+-           display: flex;
+-           align-items: center;
+-           gap: 10px;
+-           min-width: 0;
+-           flex: 1 1 auto;
+-       }
+-       .viewer-speaker-avatar {
+-           width: 32px;
+-           height: 32px;
+-           border-radius: 50%;
+-           object-fit: cover;
+-           flex-shrink: 0;
+-           background-color: var(--viewer-code-bg-hover);
+-       }
+-       .viewer-speaker-meta {
+-           display: flex;
+-           align-items: center;
+-           flex-wrap: wrap;
+-           gap: 4px 8px;
+-           min-width: 0;
+-           flex: 1 1 auto;
+-       }
+-       .viewer-speaker-primary {
+-           display: flex;
+-           align-items: baseline;
+-           flex-wrap: nowrap;
+-           gap: 6px;
+-           min-width: 0;
+-           max-width: 100%;
+-           flex: 0 1 auto;
+-       }
+-       .viewer-speaker-name {
+-           font-weight: 600;
+-           color: var(--viewer-primary-text);
+-           flex: 0 1 auto;
+-           min-width: 0;
+-           overflow: hidden;
+-           text-overflow: ellipsis;
+-           white-space: nowrap;
+-       }
+-       .viewer-floor-badge {
+-           font-family: var(--vcp-chat-code-font-family, var(--font-family-monospace, monospace));
+-           font-size: 12px;
+-           color: var(--viewer-primary-text);
+-           padding: 1px 6px;
+-           border-radius: 6px;
+-           background-color: color-mix(in srgb, var(--viewer-primary-text) 7%, transparent);
+-           border: 1px solid color-mix(in srgb, var(--viewer-primary-text) 16%, transparent);
+-           flex-shrink: 0;
+-           white-space: nowrap;
+-           transition: background-color 0.15s ease, border-color 0.15s ease;
+-       }
+-       .viewer-floor-badge.is-jumpable {
+-           cursor: pointer;
+-       }
+-       .viewer-floor-badge.is-jumpable:hover,
+-       .viewer-floor-badge.is-jumpable:focus-visible {
+-           background-color: color-mix(in srgb, var(--viewer-primary-text) 14%, transparent);
+-           border-color: color-mix(in srgb, var(--viewer-primary-text) 28%, transparent);
+-           outline: none;
+-       }
+-       .viewer-floor-jump[hidden] {
+-           display: none;
+-       }
+-       .viewer-floor-jump {
+-           display: inline-flex;
+-           align-items: center;
+-           gap: 2px;
+-           font-family: var(--vcp-chat-code-font-family, var(--font-family-monospace, monospace));
+-           font-size: 12px;
+-           color: var(--viewer-primary-text);
+-           padding: 1px 6px;
+-           border-radius: 6px;
+-           background-color: var(--viewer-code-bg);
+-           border: 1px solid var(--highlight-text, var(--viewer-inline-code-text, currentColor));
+-           flex-shrink: 0;
+-       }
+-       .viewer-floor-jump-prefix {
+-           opacity: 0.7;
+-           user-select: none;
+-       }
+-       .viewer-floor-jump-input {
+-           width: 52px;
+-           padding: 0;
+-           margin: 0;
+-           border: none;
+-           background: transparent;
+-           color: var(--viewer-primary-text);
+-           font: inherit;
+-           outline: none;
+-       }
+-       .viewer-header-notice {
+-           font-size: 12px;
+-           color: var(--viewer-primary-text);
+-           padding: 1px 8px;
+-           border-radius: 999px;
+-           background-color: color-mix(in srgb, var(--viewer-primary-text) 7%, transparent);
+-           border: 1px solid color-mix(in srgb, var(--viewer-primary-text) 18%, transparent);
+-           flex-shrink: 0;
+-           max-width: 100%;
+-       }
+-       .viewer-side-nav-btn[hidden] {
+-           display: none;
+-       }
+-       .viewer-side-nav-btn {
+-           position: fixed;
+-           top: 50%;
+-           transform: translateY(-50%);
+-           z-index: 900;
+-           width: 42px;
+-           height: 42px;
+-           padding: 0;
+-           border-radius: 50%;
+-           border: 1px solid color-mix(in srgb, var(--viewer-primary-text) 16%, transparent);
+-           background-color: color-mix(in srgb, var(--viewer-code-bg) 78%, transparent);
+-           backdrop-filter: blur(8px);
+-           -webkit-backdrop-filter: blur(8px);
+-           color: var(--viewer-button-text);
+-           box-shadow: 0 4px 14px rgba(0, 0, 0, 0.16);
+-           display: inline-flex;
+-           align-items: center;
+-           justify-content: center;
+-           cursor: pointer;
+-           opacity: 0.62;
+-           transition: opacity 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
+-       }
+-       .viewer-side-nav-btn svg {
+-           width: 20px;
+-           height: 20px;
+-           display: block;
+-           pointer-events: none;
+-       }
+-       .viewer-side-nav-prev {
+-           left: 14px;
+-       }
+-       .viewer-side-nav-next {
+-           right: 20px;
+-       }
+-       .viewer-side-nav-btn:hover:not(:disabled),
+-       .viewer-side-nav-btn:focus-visible:not(:disabled) {
+-           opacity: 1;
+-           background-color: var(--viewer-code-bg-hover);
+-           border-color: color-mix(in srgb, var(--viewer-primary-text) 28%, transparent);
+-           box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+-           transform: translateY(-50%) scale(1.06);
+-           outline: none;
+-       }
+-       .viewer-side-nav-btn:active:not(:disabled) {
+-           transform: translateY(-50%) scale(0.96);
+-       }
+-       .viewer-side-nav-btn:disabled {
+-           opacity: 0.2;
+-           cursor: not-allowed;
+-           box-shadow: none;
+-       }
+-       @media (max-width: 640px) {
+-           .viewer-side-nav-btn {
+-               width: 34px;
+-               height: 34px;
+-           }
+-           .viewer-side-nav-btn svg {
+-               width: 16px;
+-               height: 16px;
+-           }
+-           .viewer-side-nav-prev {
+-               left: 8px;
+-           }
+-           .viewer-side-nav-next {
+-               right: 12px;
+-           }
+-       }
+-       .viewer-nav-error {
+-           margin: 0 0 10px;
+-           padding: 8px 12px;
+-           border-radius: 8px;
+-           font-size: 12px;
+-           color: #b71c1c;
+-           background-color: rgba(211, 47, 47, 0.12);
+-           border: 1px solid rgba(211, 47, 47, 0.28);
+-       }
+-       body:not(.light-theme) .viewer-nav-error {
+-           color: #ffcdd2;
+-           background-color: rgba(211, 47, 47, 0.2);
+-       }
+-       .viewer-attachments {
+-           display: flex;
+-           flex-wrap: wrap;
+-           gap: 10px;
+-           margin-top: 12px;
+-           padding: 12px 14px;
+-           border-radius: 10px;
+-           border: 1px solid color-mix(in srgb, var(--viewer-primary-text) 10%, transparent);
+-           background-color: color-mix(in srgb, var(--viewer-code-bg) 72%, transparent);
+-           box-sizing: border-box;
+-       }
+-       .viewer-attachment-image-btn {
+-           padding: 0;
+-           border: 1px solid color-mix(in srgb, var(--viewer-primary-text) 14%, transparent);
+-           border-radius: 8px;
+-           overflow: hidden;
+-           background: transparent;
+-           cursor: pointer;
+-           max-width: min(240px, 100%);
+-           display: inline-flex;
+-       }
+-       .viewer-attachment-image-btn img {
+-           display: block;
+-           max-width: 100%;
+-           max-height: 180px;
+-           object-fit: cover;
+-       }
+-       .viewer-attachment-media {
+-           max-width: 100%;
+-           border-radius: 8px;
+-       }
+-       .viewer-attachment-chip {
+-           display: inline-flex;
+-           align-items: center;
+-           gap: 8px;
+-           max-width: min(320px, 100%);
+-           min-width: 0;
+-           padding: 7px 12px;
+-           border-radius: 10px;
+-           border: 1px solid color-mix(in srgb, var(--viewer-primary-text) 18%, transparent);
+-           background-color: var(--viewer-code-bg);
+-           color: var(--viewer-primary-text);
+-           font-size: 13px;
+-           cursor: pointer;
+-           box-sizing: border-box;
+-           text-align: left;
+-       }
+-       .viewer-attachment-chip:hover:not(:disabled) {
+-           background-color: var(--viewer-code-bg-hover);
+-       }
+-       .viewer-attachment-chip:disabled {
+-           border-style: dashed;
+-           background-color: color-mix(in srgb, var(--viewer-code-bg) 85%, var(--viewer-bg-color));
+-           cursor: default;
+-       }
+-       .viewer-attachment-name {
+-           min-width: 0;
+-           overflow: hidden;
+-           text-overflow: ellipsis;
+-           white-space: nowrap;
+-       }
+-       .viewer-attachment-badge {
+-           font-size: 11px;
+-           padding: 1px 6px;
+-           border-radius: 999px;
+-           background-color: color-mix(in srgb, var(--viewer-primary-text) 8%, transparent);
+-           border: 1px solid color-mix(in srgb, var(--viewer-primary-text) 18%, transparent);
+-           color: var(--viewer-primary-text);
+-           flex-shrink: 0;
+-       }
+-       .viewer-message-shell .vcp-context-checkpoint-body {
+-           max-height: none;
+-           overflow: visible;
+-       }
+        .global-action-button:disabled {
+            opacity: 0.45;
+            cursor: not-allowed;
+@@ -954,10 +677,6 @@
+            zoom: var(--scriptorium-embedded-zoom, 1);
+        }
+        html.embedded-mode #custom-title-bar,
+-       html.embedded-mode .viewer-side-nav-btn,
+-       html.embedded-mode .viewer-message-header,
+-       html.embedded-mode .viewer-attachments,
+-       html.embedded-mode .viewer-nav-error,
+        html.embedded-mode .global-actions-container,
+        html.embedded-mode #contextMenuCut,
+        html.embedded-mode #contextMenuDelete,
+@@ -972,7 +691,7 @@
+    <!-- Custom Title Bar -->
+    <div id="custom-title-bar">
+        <div class="title-text-container">
+-           <span id="viewer-title-text" class="title">阅读模式</span>
++           <span id="viewer-title-text" class="title">文本预览</span>
+        </div>
+        <div class="window-controls">
+            <button id="minimize-viewer-btn" class="window-control-btn" title="最小化">
+@@ -986,34 +705,10 @@
+            </button>
+        </div>
+    </div>
+-    <button type="button" class="viewer-side-nav-btn viewer-side-nav-prev" id="viewerPrevFloorBtn" title="上一楼层 (←)" aria-label="上一楼层" hidden disabled>
+-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"></polyline></svg>
+-    </button>
+-    <button type="button" class="viewer-side-nav-btn viewer-side-nav-next" id="viewerNextFloorBtn" title="下一楼层 (→)" aria-label="下一楼层" hidden disabled>
+-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"></polyline></svg>
+-    </button>
+     <div class="message-item assistant viewer-message-shell">
+-        <div class="viewer-message-header" id="viewerMessageHeader" hidden>
+-            <div class="viewer-speaker-info">
+-                <img class="viewer-speaker-avatar" id="viewerSpeakerAvatar" src="../assets/default_avatar.png" alt="">
+-                <div class="viewer-speaker-meta">
+-                    <div class="viewer-speaker-primary">
+-                        <span class="viewer-speaker-name" id="viewerSpeakerName"></span>
+-                        <span class="viewer-floor-badge" id="viewerFloorBadge" hidden></span>
+-                        <span class="viewer-floor-jump" id="viewerFloorJump" hidden>
+-                            <span class="viewer-floor-jump-prefix">#</span>
+-                            <input type="text" inputmode="numeric" class="viewer-floor-jump-input" id="viewerFloorJumpInput" placeholder="楼层" aria-label="跳转到指定楼层" autocomplete="off">
+-                        </span>
+-                    </div>
+-                    <span class="viewer-header-notice" id="viewerHeaderNotice" hidden></span>
+-                </div>
+-            </div>
+-        </div>
+-        <div class="viewer-nav-error" id="viewerNavError" hidden></div>
+         <div class="content-container md-content" id="textContent">
+             <!-- 文本内容将在这里被渲染 -->
+         </div>
+-        <div class="viewer-attachments" id="viewerAttachments" hidden></div>
+     </div>
+     <div id="customContextMenu" class="custom-context-menu">
+         <button id="contextMenuCopy">复制</button>
+diff --git a/modules/text-viewer.js b/modules/text-viewer.js
+index 5439d8773c0ab5b2abb3a961811c2894d552173d..acb1ae6a9b366473259f191413617f09aa8bf394 100644
+--- a/modules/text-viewer.js
++++ b/modules/text-viewer.js
+@@ -4,8 +4,6 @@ import { createMessageSummaryViewer } from './renderer/messageSummaryViewer.js';
+ import { applyChatFontVariables } from './shared/chatFontPresets.js';
+ import { domToCanvas, domToBlob } from '../vendor/modern-screenshot.js';
+ import { reconcileEditedAssistantSegments } from './chat/hostedToolHistory.js';
+-import { applyMarkdownPolicy } from './renderer/markdownPolicy.js';
+-import { protectLatexBlocks, restoreLatexBlocks } from './renderer/renderTemplateCompiler.js';
+ 
+ const emoticonFixer = createEmoticonUrlFixer();
+ 
+@@ -38,145 +36,15 @@ document.addEventListener('DOMContentLoaded', async () => {
+ 
+     let originalRawContent = ''; // To store the raw, un-rendered content
+     let assistantSegments;
+-    let renderSeq = 0; // Single top-level sequence token across chat, legacy, and embedded renders
+-    let viewMode = 'legacy'; // 'legacy' | 'chat-assistant' | 'chat-user' | 'chat-checkpoint'
+-    let currentDto = null;
+-    let navInFlight = false;
+-    let pendingDelta = 0;
+-    let pendingJumpFloor = null;
++    let renderSeq = 0; // Single top-level sequence token across standalone and embedded renders
+     let pendingImageWaitCancel = null;
+     let activeSurface = null;
+-    let activeSurfaceMode = null;
+-    let activeRenderCompleted = true;
+-    let chatMarkedParser = null;
+-    let userMarkedParser = null;
+     let pyodideExecChain = Promise.resolve();
+-    const MAX_FLOOR_SCROLL_CACHE = 200;
+-    const floorScrollPositions = new Map();
+-    const userPurifier = typeof window.DOMPurify === 'function' ? window.DOMPurify(window) : null;
+-
+-    function getFloorScrollKey(dto) {
+-        if (!dto || dto.mode !== 'chat') return null;
+-        const nav = dto.navigation || {};
+-        if (nav.messageId !== null && nav.messageId !== undefined && nav.messageId !== '') {
+-            return `id:${nav.messageId}`;
+-        }
+-        if (Number.isInteger(nav.position) && nav.position > 0) {
+-            return `pos:${nav.position}`;
+-        }
+-        return null;
+-    }
+-
+-    function rememberCurrentFloorScroll() {
+-        if (!activeRenderCompleted || !currentDto || currentDto.mode !== 'chat') return;
+-        const key = getFloorScrollKey(currentDto);
+-        if (!key) return;
+-        const y = Math.max(0, Math.round(window.scrollY ?? document.documentElement?.scrollTop ?? 0));
+-        if (floorScrollPositions.has(key)) {
+-            floorScrollPositions.delete(key);
+-        }
+-        floorScrollPositions.set(key, y);
+-        if (floorScrollPositions.size > MAX_FLOOR_SCROLL_CACHE) {
+-            const oldestKey = floorScrollPositions.keys().next().value;
+-            if (oldestKey !== undefined) floorScrollPositions.delete(oldestKey);
+-        }
+-    }
+-
+     function closeCustomContextMenu() {
+         const menuEl = document.getElementById('customContextMenu');
+         if (menuEl) menuEl.style.display = 'none';
+     }
+ 
+-    const SAFE_DATA_IMAGE_MIME_RE = /^data:image\/(?:png|jpe?g|gif|webp|bmp|tiff?|avif|x-icon|vnd\.microsoft\.icon)$/i;
+-    const SAFE_IMG_TAG_RE = /<img\b(?:"[^"]*"|'[^']*'|[^'"<>])*\/?>/gi;
+-    const IMAGE_EXT_RE = /\.(?:png|jpe?g|gif|webp|bmp|tiff?|avif|ico)(?:[?#].*)?$/i;
+-    const AUDIO_EXT_RE = /\.(?:mp3|wav|ogg|m4a|flac|aac|opus)(?:[?#].*)?$/i;
+-    const VIDEO_EXT_RE = /\.(?:mp4|webm|mov|mkv|ogv)(?:[?#].*)?$/i;
+-    const LANGUAGE_CLASS_RE = /^language-[\w-]+$/;
+-
+-    function getCurrentTheme() {
+-        return document.body.classList.contains('light-theme') ? 'light' : 'dark';
+-    }
+-
+-    function escapeRawHtml(text) {
+-        return String(text || '')
+-            .replace(/&/g, '&amp;')
+-            .replace(/</g, '&lt;')
+-            .replace(/>/g, '&gt;')
+-            .replace(/"/g, '&quot;');
+-    }
+-
+-    function isSafeUserUri(rawValue) {
+-        if (typeof rawValue !== 'string') return false;
+-        const trimmed = rawValue.trim();
+-        if (!trimmed) return true;
+-        if (trimmed.includes('\0')) return false;
+-        // eslint-disable-next-line no-control-regex
+-        const lower = trimmed.replace(/[\u0000-\u0020]+/g, '').toLowerCase();
+-        if (lower.startsWith('data:')) {
+-            return SAFE_DATA_IMAGE_MIME_RE.test(lower.split(/[,;]/, 1)[0]);
+-        }
+-        return !/^(?:javascript|vbscript):/i.test(lower);
+-    }
+-
+-    function createMarkedForMode(baseParser, breaks) {
+-        if (Boolean(breaks) === Boolean(baseParser?.defaults?.breaks)) return baseParser;
+-        const MarkedCtor = baseParser?.Marked;
+-        if (typeof MarkedCtor !== 'function') return baseParser;
+-        return applyMarkdownPolicy(new MarkedCtor({ ...baseParser.defaults, tokenizer: null, breaks: Boolean(breaks) }));
+-    }
+-
+-    function getChatMarkedParser() {
+-        if (!chatMarkedParser) {
+-            chatMarkedParser = createMarkedForMode(window.marked, true);
+-        }
+-        return chatMarkedParser;
+-    }
+-
+-    function getUserMarkedParser() {
+-        if (!userMarkedParser) {
+-            const MarkedCtor = window.marked?.Marked;
+-            const parser = typeof MarkedCtor === 'function'
+-                ? applyMarkdownPolicy(new MarkedCtor({ ...window.marked.defaults, tokenizer: null, breaks: true }))
+-                : getChatMarkedParser();
+-            if (typeof parser?.use === 'function') {
+-                parser.use({
+-                    renderer: {
+-                        html(token) {
+-                            const raw = typeof token === 'string' ? token : String(token?.text || '');
+-                            let out = '';
+-                            let last = 0;
+-                            for (const m of raw.matchAll(SAFE_IMG_TAG_RE)) {
+-                                if (m.index > last) out += escapeRawHtml(raw.slice(last, m.index));
+-                                out += m[0];
+-                                last = m.index + m[0].length;
+-                            }
+-                            return out + escapeRawHtml(raw.slice(last));
+-                        },
+-                    },
+-                    extensions: [{
+-                        name: 'clickedButton',
+-                        level: 'inline',
+-                        start(src) {
+-                            return src.indexOf('[[点击按钮:');
+-                        },
+-                        tokenizer(src) {
+-                            const match = /^\[\[点击按钮:([\s\S]*?)\]\]/.exec(src);
+-                            if (!match || !String(match[1] || '').trim()) return undefined;
+-                            return { type: 'clickedButton', raw: match[0], label: match[1] };
+-                        },
+-                        renderer(token) {
+-                            return `<span class="user-clicked-button-bubble">${escapeRawHtml(token.label)}</span>`;
+-                        },
+-                    }],
+-                });
+-            }
+-            userMarkedParser = parser;
+-        }
+-        return userMarkedParser;
+-    }
+-
+-
+     // --- Theme Management ---
+     function applyTheme(theme) {
+         const currentTheme = theme === 'light' ? 'light' : 'dark';
+@@ -532,45 +400,25 @@ document.addEventListener('DOMContentLoaded', async () => {
+ 
+ 
+     const textContent = params.get('text');
+-    const windowTitle = params.get('title') || '文本阅读模式';
++    const windowTitle = params.get('title') || '文本预览';
+     const encoding = params.get('encoding');
+     const decodedTitle = windowTitle; // URLSearchParams has already decoded it.
+ 
+     document.title = decodedTitle;
+     document.getElementById('viewer-title-text').textContent = decodedTitle;
+     const contentDiv = document.getElementById('textContent');
+-    const headerEl = document.getElementById('viewerMessageHeader');
+-    const speakerAvatarEl = document.getElementById('viewerSpeakerAvatar');
+-    const speakerNameEl = document.getElementById('viewerSpeakerName');
+-    const floorBadgeEl = document.getElementById('viewerFloorBadge');
+-    const floorJumpEl = document.getElementById('viewerFloorJump');
+-    const floorJumpInputEl = document.getElementById('viewerFloorJumpInput');
+-    const headerNoticeEl = document.getElementById('viewerHeaderNotice');
+-    const prevFloorBtn = document.getElementById('viewerPrevFloorBtn');
+-    const nextFloorBtn = document.getElementById('viewerNextFloorBtn');
+-    const navErrorEl = document.getElementById('viewerNavError');
+-    const attachmentsEl = document.getElementById('viewerAttachments');
+     const sandboxToggleContainer = document.querySelector('.sandbox-toggle-container');
+     const scopeId = 'text-viewer-document';
+ 
+-    function ensureSurface(mode = 'legacy') {
+-        const targetMode = mode === 'chat' ? 'chat' : 'legacy';
+-        if (activeSurface && activeSurfaceMode === targetMode) {
+-            return activeSurface;
+-        }
+-        if (activeSurface) {
+-            activeSurface.dispose?.();
+-            activeSurface = null;
+-            activeSurfaceMode = null;
+-        }
+-        const parser = targetMode === 'chat' ? getChatMarkedParser() : window.marked;
++    function ensureSurface() {
++        if (activeSurface) return activeSurface;
++        const parser = window.marked;
+         activeSurface = createDocumentContentSurface({
+             root: contentDiv,
+             parser,
+             animationIslands: true,
+             sanitize: (html, options) => window.DOMPurify.sanitize(html, options),
+         });
+-        activeSurfaceMode = targetMode;
+         return activeSurface;
+     }
+ 
+@@ -605,62 +453,14 @@ document.addEventListener('DOMContentLoaded', async () => {
+         }
+     }
+ 
+-    const mountReadingContent = (surfaceMode = 'legacy', token = renderSeq) => {
+-        const surf = ensureSurface(surfaceMode);
++    const mountReadingContent = (token = renderSeq) => {
++        const surf = ensureSurface();
+         const surfaceIsCurrent = surf.mount(originalRawContent, { assistantSegments });
+         collapseAllToolCards(contentDiv);
+         const isCurrent = () => surfaceIsCurrent() && token === renderSeq && Boolean(contentDiv?.isConnected);
+         return enhanceRenderedContent(contentDiv, isCurrent, surf);
+     };
+ 
+-    function sanitizeUserMarkdownToFragment(rawText, parser = getUserMarkedParser()) {
+-        const { text: protectedText, map: latexMap } = protectLatexBlocks(String(rawText || ''));
+-        const parsedHtml = parser?.parse ? parser.parse(protectedText) : String(protectedText);
+-        const html = restoreLatexBlocks(parsedHtml, latexMap);
+-        const purifier = userPurifier || window.DOMPurify;
+-        const fragment = purifier.sanitize(html, {
+-            RETURN_DOM_FRAGMENT: true,
+-            FORBID_TAGS: ['script', 'style', 'iframe', 'object', 'embed', 'link', 'base', 'form', 'button', 'input', 'textarea', 'select', 'meta', 'svg'],
+-            FORBID_ATTR: ['style', 'id', 'autoplay', 'srcset', 'background', 'action', 'formaction', 'cite', 'usemap', 'data-mermaid-code', 'data-vcp-document-island', 'data-vcp-block-type'],
+-        });
+-
+-        // Strip unsafe data: / javascript: / vbscript: URIs (DOMPurify 3.0.6 ADD_DATA_URI_TAGS bypass defense)
+-        fragment.querySelectorAll('[src], [poster], [href], [xlink\\:href]').forEach((el) => {
+-            for (const attr of ['src', 'poster', 'href']) {
+-                if (el.hasAttribute(attr) && !isSafeUserUri(el.getAttribute(attr))) {
+-                    el.removeAttribute(attr);
+-                }
+-            }
+-            const xlink = el.getAttributeNS?.('http://www.w3.org/1999/xlink', 'href');
+-            if (xlink !== null && xlink !== undefined && !isSafeUserUri(xlink)) {
+-                el.removeAttributeNS?.('http://www.w3.org/1999/xlink', 'href');
+-            }
+-            if (el.hasAttribute('xlink:href') && !isSafeUserUri(el.getAttribute('xlink:href'))) {
+-                el.removeAttribute('xlink:href');
+-            }
+-        });
+-
+-        // Preserve ONLY /^language-[\w-]+$/ on pre > code and .user-clicked-button-bubble on span
+-        fragment.querySelectorAll('[class]').forEach((el) => {
+-            if (el.tagName === 'SPAN' && el.classList.contains('user-clicked-button-bubble') && el.classList.length === 1) {
+-                return;
+-            }
+-            const isPreCode = el.tagName === 'CODE' && el.parentElement?.tagName === 'PRE';
+-            if (!isPreCode) {
+-                el.removeAttribute('class');
+-                return;
+-            }
+-            const kept = Array.from(el.classList).filter(cls => LANGUAGE_CLASS_RE.test(cls));
+-            if (kept.length > 0) {
+-                el.setAttribute('class', kept.join(' '));
+-            } else {
+-                el.removeAttribute('class');
+-            }
+-        });
+-
+-        return fragment;
+-    }
+-
+     function attachCodeEditAndCopyButtons(preElement, block) {
+         if (!preElement || preElement.querySelector('.copy-button')) return;
+         preElement.style.position = 'relative';
+@@ -700,295 +500,28 @@ document.addEventListener('DOMContentLoaded', async () => {
+         preElement.appendChild(copyButton);
+     }
+ 
+-    async function enhanceUserContent(container, isCurrent) {
+-        await fixEmoticonImagesInContainer(container);
+-        if (!isCurrent()) return;
+-
+-        container.querySelectorAll('pre code').forEach((block) => {
+-            const preElement = block.parentElement;
+-            if (!preElement || preElement.querySelector('.copy-button')) return;
+-            if (window.hljs) {
+-                hljs.highlightElement(block);
+-            }
+-            attachCodeEditAndCopyButtons(preElement, block);
+-        });
+-
+-        await ensureSurface('chat').renderMath(isCurrent);
+-        if (!isCurrent()) return;
+-        highlightQuotedTextInRenderedContent(container);
+-    }
+-
+-    async function mountUserContent(rawText, isCurrent) {
+-        ensureSurface('chat').clear?.();
+-        const fragment = sanitizeUserMarkdownToFragment(rawText, getUserMarkedParser());
+-        contentDiv.replaceChildren(fragment);
+-        await enhanceUserContent(contentDiv, isCurrent);
+-    }
+-
+-    function renderCheckpointContent(container, dto) {
+-        const meta = dto?.checkpointMeta && typeof dto.checkpointMeta === 'object' ? dto.checkpointMeta : {};
+-        const details = document.createElement('details');
+-        details.className = 'vcp-context-checkpoint';
+-        details.open = true;
+-        details.dataset.vcpBlockType = 'context-checkpoint';
+-
+-        const summary = document.createElement('summary');
+-        summary.textContent = typeof meta.summary === 'string' && meta.summary ? meta.summary : '上下文智能压缩';
+-        details.appendChild(summary);
+-
+-        const body = document.createElement('div');
+-        body.className = 'vcp-context-checkpoint-body';
+-
+-        if (Array.isArray(meta.auditLines) && meta.auditLines.length > 0) {
+-            const audit = document.createElement('div');
+-            audit.className = 'vcp-context-checkpoint-audit';
+-            meta.auditLines.forEach((line) => {
+-                const lineEl = document.createElement('div');
+-                lineEl.className = 'vcp-context-checkpoint-audit-line';
+-                lineEl.textContent = String(line);
+-                audit.appendChild(lineEl);
+-            });
+-            body.appendChild(audit);
+-        }
+-
+-        body.appendChild(document.createTextNode(String(dto?.text || '')));
+-        details.appendChild(body);
+-        container.replaceChildren(details);
+-    }
+-
+-    function renderAttachments(attachments) {
+-        if (!attachmentsEl) return;
+-        stopMediaPlayback(attachmentsEl);
+-        if (!Array.isArray(attachments) || attachments.length === 0) {
+-            attachmentsEl.hidden = true;
+-            attachmentsEl.replaceChildren();
+-            return;
+-        }
+-
+-        const frag = document.createDocumentFragment();
+-        attachments.forEach((att) => {
+-            if (!att || typeof att !== 'object') return;
+-            const src = typeof att.src === 'string' ? att.src.trim() : '';
+-            if (!src || !isSafeUserUri(src)) return;
+-            const name = typeof att.name === 'string' && att.name.trim() ? att.name.trim() : '附件';
+-            const type = String(att.type || '').toLowerCase();
+-            const isPython = att.isPython === true || /\.py$/i.test(name);
+-            const isImage = !isPython && (type.startsWith('image') || IMAGE_EXT_RE.test(src) || /^data:image\//i.test(src));
+-            const isAudio = !isPython && (type.startsWith('audio') || AUDIO_EXT_RE.test(src));
+-            const isVideo = !isPython && (type.startsWith('video') || VIDEO_EXT_RE.test(src));
+-
+-            if (isImage) {
+-                const btn = document.createElement('button');
+-                btn.type = 'button';
+-                btn.className = 'viewer-attachment-image-btn';
+-                btn.title = name;
+-                const img = document.createElement('img');
+-                img.src = src;
+-                img.alt = name;
+-                img.loading = 'lazy';
+-                btn.appendChild(img);
+-                btn.addEventListener('click', () => {
+-                    viewerAPI?.openImageViewer?.({
+-                        src,
+-                        title: name,
+-                        theme: getCurrentTheme(),
+-                    });
+-                });
+-                frag.appendChild(btn);
+-            } else if (isAudio) {
+-                const audio = document.createElement('audio');
+-                audio.className = 'viewer-attachment-media';
+-                audio.controls = true;
+-                audio.preload = 'none';
+-                audio.src = src;
+-                audio.title = name;
+-                frag.appendChild(audio);
+-            } else if (isVideo) {
+-                const video = document.createElement('video');
+-                video.className = 'viewer-attachment-media';
+-                video.controls = true;
+-                video.preload = 'none';
+-                video.src = src;
+-                video.title = name;
+-                frag.appendChild(video);
+-            } else {
+-                const chip = document.createElement('button');
+-                chip.type = 'button';
+-                chip.className = 'viewer-attachment-chip';
+-                chip.title = isPython ? `${name}（只读，禁止运行）` : name;
+-
+-                const nameSpan = document.createElement('span');
+-                nameSpan.className = 'viewer-attachment-name';
+-                nameSpan.textContent = name;
+-                chip.appendChild(nameSpan);
+-
+-                if (isPython) {
+-                    chip.disabled = true;
+-                    const badge = document.createElement('span');
+-                    badge.className = 'viewer-attachment-badge';
+-                    badge.textContent = '只读';
+-                    chip.appendChild(badge);
+-                } else {
+-                    chip.addEventListener('click', () => {
+-                        viewerAPI?.sendOpenExternalLink?.(src);
+-                    });
+-                }
+-                frag.appendChild(chip);
+-            }
+-        });
+-
+-        if (frag.childNodes.length === 0) {
+-            attachmentsEl.hidden = true;
+-            attachmentsEl.replaceChildren();
+-            return;
+-        }
+-        attachmentsEl.replaceChildren(frag);
+-        attachmentsEl.hidden = false;
+-    }
+-
+-    function updateHeaderAndNav(dto) {
+-        if (!headerEl) return;
+-        if (floorJumpEl) floorJumpEl.hidden = true;
+-        if (!dto || dto.mode !== 'chat') {
+-            headerEl.hidden = true;
+-            if (prevFloorBtn) {
+-                prevFloorBtn.hidden = true;
+-                prevFloorBtn.disabled = true;
+-            }
+-            if (nextFloorBtn) {
+-                nextFloorBtn.hidden = true;
+-                nextFloorBtn.disabled = true;
+-            }
+-            if (speakerAvatarEl) speakerAvatarEl.onerror = null;
+-            if (navErrorEl) navErrorEl.hidden = true;
+-            return;
+-        }
+-        const speaker = dto.speaker || {};
+-        const nav = dto.navigation || {};
+-        const speakerName = typeof speaker.name === 'string' && speaker.name.trim() ? speaker.name.trim() : '阅读模式';
+-        if (speakerAvatarEl) {
+-            const fallbackAvatar = dto.role === 'user'
+-                ? '../assets/default_user_avatar.png'
+-                : '../assets/default_avatar.png';
+-            speakerAvatarEl.onerror = () => {
+-                speakerAvatarEl.onerror = null;
+-                speakerAvatarEl.src = fallbackAvatar;
+-            };
+-            speakerAvatarEl.src = typeof speaker.avatarUrl === 'string' && isSafeUserUri(speaker.avatarUrl)
+-                ? speaker.avatarUrl
+-                : fallbackAvatar;
+-            speakerAvatarEl.alt = speakerName;
+-        }
+-        if (speakerNameEl) speakerNameEl.textContent = speakerName;
+-        const canNav = Boolean(nav.canNavigate);
+-        const showSideNav = !isEmbedded && canNav;
+-        if (floorBadgeEl) {
+-            if (Number.isInteger(nav.floorNumber) && nav.floorNumber > 0) {
+-                floorBadgeEl.textContent = `#${nav.floorNumber}`;
+-                floorBadgeEl.hidden = false;
+-            } else {
+-                floorBadgeEl.textContent = '';
+-                floorBadgeEl.hidden = true;
+-            }
+-            floorBadgeEl.classList.toggle('is-jumpable', showSideNav);
+-            if (showSideNav) {
+-                floorBadgeEl.title = '点击跳转到指定楼层';
+-            } else {
+-                floorBadgeEl.removeAttribute('title');
+-            }
+-        }
+-        if (headerNoticeEl) {
+-            if (typeof nav.notice === 'string' && nav.notice.trim()) {
+-                headerNoticeEl.textContent = nav.notice.trim();
+-                headerNoticeEl.hidden = false;
+-            } else {
+-                headerNoticeEl.textContent = '';
+-                headerNoticeEl.hidden = true;
+-            }
+-        }
+-        if (prevFloorBtn) {
+-            prevFloorBtn.hidden = !showSideNav;
+-            prevFloorBtn.disabled = !canNav || !nav.hasPrev;
+-            prevFloorBtn.title = '上一楼层 (←)';
+-        }
+-        if (nextFloorBtn) {
+-            nextFloorBtn.hidden = !showSideNav;
+-            nextFloorBtn.disabled = !canNav || !nav.hasNext;
+-            nextFloorBtn.title = '下一楼层 (→)';
+-        }
+-        if (navErrorEl) {
+-            navErrorEl.textContent = '';
+-            navErrorEl.hidden = true;
+-        }
+-        headerEl.hidden = false;
+-
+-        if (typeof dto.windowTitle === 'string' && dto.windowTitle.trim()) {
+-            document.title = dto.windowTitle;
+-            const titleEl = document.getElementById('viewer-title-text');
+-            if (titleEl) titleEl.textContent = dto.windowTitle;
+-        }
+-    }
+-
+-    function disableNavigationButtons() {
+-        closeFloorJumpInput();
+-        if (prevFloorBtn) prevFloorBtn.disabled = true;
+-        if (nextFloorBtn) nextFloorBtn.disabled = true;
+-        if (floorBadgeEl) {
+-            floorBadgeEl.classList.remove('is-jumpable');
+-            floorBadgeEl.removeAttribute('title');
+-        }
+-        if (currentDto?.navigation) {
+-            currentDto = {
+-                ...currentDto,
+-                navigation: { ...currentDto.navigation, canNavigate: false, hasPrev: false, hasNext: false },
+-            };
+-        }
+-    }
+-
+-    function showNavError(res) {
+-        if (!navErrorEl) return;
+-        const message = res?.error || res?.code || '翻页失败';
+-        navErrorEl.textContent = `切换楼层失败：${message}`;
+-        navErrorEl.hidden = false;
+-    }
+-
+     window.addEventListener('pagehide', () => {
+         summaryViewer?.dispose?.();
+         cancelPendingImageWait();
+         stopMediaPlayback(contentDiv);
+-        stopMediaPlayback(attachmentsEl);
+-        floorScrollPositions.clear();
+         activeSurface?.dispose?.();
+         activeSurface = null;
+-        activeSurfaceMode = null;
+     }, { once: true });
+ 
+     const messageShellEl = contentDiv?.closest?.('.message-item') || null;
+-    const readerToolRecordsBridge = typeof viewerAPI?.getTextViewerToolRecords === 'function'
+-        ? {
+-            modelTrajectoryGetToolRecords: async (_sessionKey, ids = [], options = {}) => viewerAPI.getTextViewerToolRecords({
+-                ids: Array.isArray(ids) ? ids : [],
+-                view: options?.view === 'summary' ? 'summary' : 'detail',
+-            }),
+-        }
+-        : null;
+     const summaryViewer = !isEmbedded
+         ? createMessageSummaryViewer({
+             document,
+             realm: window,
+             hljs: window.hljs,
+             chatMessagesDiv: contentDiv,
+-            // 仅在绑定了聊天会话的 chat 模式下提供非空会话哨兵；legacy 模式返回空以自然降级为 unavailable 本地摘要
+-            currentSelectedItemRef: { get: () => (currentDto?.mode === 'chat' ? { id: 'viewer-session' } : null) },
+-            currentTopicIdRef: { get: () => (currentDto?.mode === 'chat' ? 'viewer-topic' : '') },
+-            electronAPI: readerToolRecordsBridge,
+         })
+         : null;
+ 
+     function buildCurrentSummaryMessage() {
+         return {
+-            id: currentDto?.navigation?.messageId || 'viewer-floor',
+-            role: currentDto?.role || 'assistant',
++            id: 'viewer-text',
++            role: 'assistant',
+             content: originalRawContent,
+             assistantSegments,
+         };
+@@ -1042,14 +575,14 @@ document.addEventListener('DOMContentLoaded', async () => {
+             if (currentIcon) currentIcon.outerHTML = globalEditIconSVGString;
+             if (editAllButtonText) editAllButtonText.textContent = '编辑全文';
+             editAllButton.setAttribute('title', '编辑全文');
+-            editAllButton.disabled = viewMode === 'chat-checkpoint';
++            editAllButton.disabled = false;
+         }
+     }
+ 
+     // Global edit button logic
+     if (editAllButton && contentDiv) {
+         editAllButton.addEventListener('click', () => {
+-            if (viewMode === 'chat-checkpoint' || editAllButton.disabled) return;
++            if (editAllButton.disabled) return;
+             const existingTextarea = document.querySelector('.global-edit-textarea');
+             const currentEditAllButtonIcon = editAllButton.querySelector('svg');
+             const editAllButtonText = editAllButton.querySelector('span');
+@@ -1059,17 +592,9 @@ document.addEventListener('DOMContentLoaded', async () => {
+                 originalRawContent = existingTextarea.value;
+                 resetEditAllUI();
+                 const token = ++renderSeq;
+-                const isCurrent = () => token === renderSeq && Boolean(contentDiv?.isConnected);
+-                if (viewMode === 'chat-user') {
+-                    assistantSegments = undefined;
+-                    void mountUserContent(originalRawContent, isCurrent)
+-                        .catch(error => console.error('[TextViewer] User preview update failed', error));
+-                } else {
+-                    const surfaceMode = viewMode === 'chat-assistant' ? 'chat' : 'legacy';
+-                    assistantSegments = reconcileEditedAssistantSegments(assistantSegments, originalRawContent);
+-                    void mountReadingContent(surfaceMode, token)
+-                        .catch(error => console.error('[TextViewer] Preview update failed', error));
+-                }
++                assistantSegments = reconcileEditedAssistantSegments(assistantSegments, originalRawContent);
++                void mountReadingContent(token)
++                    .catch(error => console.error('[TextViewer] Preview update failed', error));
+             } else { // === Entering edit mode ===
+                 summaryViewer?.closeAll?.();
+                 contentDiv.style.display = 'none'; // Hide rendered content
+@@ -1119,7 +644,7 @@ document.addEventListener('DOMContentLoaded', async () => {
+ 
+     if (shareToNotesButton && contentDiv) {
+         shareToNotesButton.addEventListener('click', () => {
+-            const noteTitle = document.title || '来自阅读模式的分享'; // 使用页面标题或默认标题
++            const noteTitle = document.title || '来自文本预览的分享'; // 使用页面标题或默认标题
+             
+             // 尝试通过 electronAPI 打开新窗口或通知主进程处理
+             if (viewerAPI && viewerAPI.openNotesWithContent) {
+@@ -1467,7 +992,7 @@ ${codeContent}
+ 
+     /**
+      * Waits for all images within a container to finish loading (or erroring),
+-     * bounded by timeout and cancellable when switching floors or clearing.
++     * bounded by timeout and cancellable when clearing.
+      * @param {HTMLElement} container The container element to search for images.
+      * @param {number} [timeoutMs=1800] Max wait duration in milliseconds.
+      * @returns {Promise<void>}
+@@ -1520,161 +1045,8 @@ ${codeContent}
+         }
+     }
+ 
+-    function isSameFloorDto(prev, next) {
+-        if (!prev || !next || prev.mode !== 'chat' || next.mode !== 'chat') return false;
+-        if (document?.querySelector?.('.global-edit-textarea')) return false;
+-        if (typeof originalRawContent === 'string' && originalRawContent !== String(next.text || '')) return false;
+-        const prevId = prev.navigation?.messageId;
+-        const nextId = next.navigation?.messageId;
+-        if (prevId === null || prevId === undefined || nextId === null || nextId === undefined) return false;
+-        if (prevId !== nextId) return false;
+-        if (prev.role !== next.role || prev.isCheckpoint !== next.isCheckpoint) return false;
+-        if (prev.text !== next.text) return false;
+-        if ((prev.checkpointMeta?.summary || '') !== (next.checkpointMeta?.summary || '')) return false;
+-        if ((prev.navigation?.notice || '') !== (next.navigation?.notice || '')) return false;
+-        if ((prev.navigation?.floorNumber ?? null) !== (next.navigation?.floorNumber ?? null)) return false;
+-        if ((prev.speaker?.name || '') !== (next.speaker?.name || '')) return false;
+-        if ((prev.speaker?.avatarUrl || '') !== (next.speaker?.avatarUrl || '')) return false;
+-        const prevSegs = Array.isArray(prev.assistantSegments) ? prev.assistantSegments : null;
+-        const nextSegs = Array.isArray(next.assistantSegments) ? next.assistantSegments : null;
+-        if (Boolean(prevSegs) !== Boolean(nextSegs) || (prevSegs && prevSegs.length !== nextSegs.length)) return false;
+-        const prevAtts = Array.isArray(prev.attachments) ? prev.attachments : [];
+-        const nextAtts = Array.isArray(next.attachments) ? next.attachments : [];
+-        if (prevAtts.length !== nextAtts.length) return false;
+-        for (let i = 0; i < prevAtts.length; i += 1) {
+-            if (prevAtts[i]?.src !== nextAtts[i]?.src || prevAtts[i]?.name !== nextAtts[i]?.name || prevAtts[i]?.isPython !== nextAtts[i]?.isPython) {
+-                return false;
+-            }
+-        }
+-        return true;
+-    }
+-
+-    async function renderFloorDTO(dto, options = { scrollToTop: true }) {
+-        if (!dto || dto.mode !== 'chat') return;
+-        if (activeRenderCompleted && currentDto && isSameFloorDto(currentDto, dto)) {
+-            currentDto = dto;
+-            updateHeaderAndNav(dto);
+-            return;
+-        }
+-        const prevScrollKey = getFloorScrollKey(currentDto);
+-        const targetScrollKey = getFloorScrollKey(dto);
+-        if (activeRenderCompleted && prevScrollKey && prevScrollKey !== targetScrollKey) {
+-            rememberCurrentFloorScroll();
+-        }
+-        const savedScrollY = (options?.restoreScroll !== false && targetScrollKey && floorScrollPositions.has(targetScrollKey))
+-            ? floorScrollPositions.get(targetScrollKey)
+-            : null;
+-        let userIntervenedScroll = false;
+-        const markUserScrolled = () => { userIntervenedScroll = true; };
+-        const onScrollKey = (event) => {
+-            if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key)) {
+-                userIntervenedScroll = true;
+-            }
+-        };
+-        const detachScrollGuards = () => {
+-            window.removeEventListener('wheel', markUserScrolled);
+-            window.removeEventListener('touchstart', markUserScrolled);
+-            window.removeEventListener('keydown', onScrollKey);
+-        };
+-        if (savedScrollY !== null || options?.scrollToTop !== false) {
+-            window.addEventListener('wheel', markUserScrolled, { passive: true, once: true });
+-            window.addEventListener('touchstart', markUserScrolled, { passive: true, once: true });
+-            window.addEventListener('keydown', onScrollKey);
+-        }
+-
+-        const token = ++renderSeq;
+-        activeRenderCompleted = false;
+-        const isCurrent = () => token === renderSeq && Boolean(contentDiv?.isConnected);
+-        try {
+-            summaryViewer?.closeAll?.();
+-            closeCustomContextMenu();
+-            cancelPendingImageWait();
+-            stopMediaPlayback(contentDiv);
+-            stopMediaPlayback(attachmentsEl);
+-            renderAttachments([]);
+-
+-            currentDto = dto;
+-            if (messageShellEl) {
+-                messageShellEl.dataset.messageId = String(dto.navigation?.messageId || 'viewer-floor');
+-            }
+-            if (dto.isCheckpoint) {
+-                viewMode = 'chat-checkpoint';
+-            } else if (dto.role === 'user' || dto.role === 'system') {
+-                viewMode = 'chat-user';
+-            } else {
+-                viewMode = 'chat-assistant';
+-            }
+-
+-            resetEditAllUI();
+-            originalRawContent = String(dto.text || '');
+-            assistantSegments = (dto.role === 'assistant' && Array.isArray(dto.assistantSegments))
+-                ? dto.assistantSegments
+-                : undefined;
+-
+-            if (sandboxToggleContainer) {
+-                sandboxToggleContainer.style.display = viewMode === 'chat-assistant' ? '' : 'none';
+-            }
+-
+-            updateHeaderAndNav(dto);
+-
+-            await waitSettingsReady();
+-            if (token !== renderSeq) return;
+-
+-            if (viewMode === 'chat-checkpoint') {
+-                ensureSurface('chat').clear?.();
+-                renderCheckpointContent(contentDiv, dto);
+-            } else if (viewMode === 'chat-user') {
+-                await mountUserContent(originalRawContent, isCurrent);
+-                if (token !== renderSeq) return;
+-            } else {
+-                await mountReadingContent('chat', token);
+-                if (token !== renderSeq) return;
+-            }
+-
+-            renderAttachments(dto.attachments);
+-
+-            if (savedScrollY !== null) {
+-                if (!userIntervenedScroll) {
+-                    window.scrollTo(0, savedScrollY);
+-                }
+-            } else if (options?.scrollToTop !== false && !userIntervenedScroll) {
+-                window.scrollTo(0, 0);
+-            }
+-
+-            await waitForImages(contentDiv);
+-            if (token !== renderSeq) return;
+-
+-            if (window.pretextBridge && window.pretextBridge.isReady()) {
+-                const containerWidth = contentDiv.clientWidth;
+-                window.pretextBridge.estimateHeight(scopeId, originalRawContent, 'viewer', containerWidth);
+-            }
+-            if (savedScrollY !== null) {
+-                if (!userIntervenedScroll) {
+-                    window.scrollTo(0, savedScrollY);
+-                }
+-            } else if (options?.scrollToTop !== false && !userIntervenedScroll) {
+-                window.scrollTo(0, 0);
+-            }
+-
+-            activeRenderCompleted = true;
+-        } catch (error) {
+-            if (token !== renderSeq) return;
+-            activeRenderCompleted = false;
+-            cancelPendingImageWait();
+-            stopMediaPlayback(contentDiv);
+-            stopMediaPlayback(attachmentsEl);
+-            renderAttachments([]);
+-            activeSurface?.clear?.();
+-            console.error('[TextViewer] renderFloorDTO failed:', error);
+-            if (contentDiv) contentDiv.textContent = `内容渲染失败：${error?.message || String(error)}`;
+-        } finally {
+-            detachScrollGuards();
+-        }
+-    }
+-
+     async function renderDecodedContent(decodedText, nextSegments, options = {}) {
+         const token = ++renderSeq;
+-        activeRenderCompleted = false;
+         try {
+             summaryViewer?.closeAll?.();
+             if (messageShellEl) {
+@@ -1683,12 +1055,6 @@ ${codeContent}
+             closeCustomContextMenu();
+             cancelPendingImageWait();
+             stopMediaPlayback(contentDiv);
+-            stopMediaPlayback(attachmentsEl);
+-
+-            currentDto = null;
+-            viewMode = 'legacy';
+-            updateHeaderAndNav(null);
+-            renderAttachments([]);
+             if (sandboxToggleContainer) {
+                 sandboxToggleContainer.style.display = '';
+             }
+@@ -1699,7 +1065,7 @@ ${codeContent}
+             await waitSettingsReady();
+             if (token !== renderSeq) return;
+ 
+-            await mountReadingContent('legacy', token);
++            await mountReadingContent(token);
+             if (token !== renderSeq) return;
+ 
+             await waitForImages(contentDiv);
+@@ -1713,160 +1079,16 @@ ${codeContent}
+                 window.scrollTo(0, 0);
+             }
+ 
+-            activeRenderCompleted = true;
+         } catch (error) {
+             if (token !== renderSeq) return;
+-            activeRenderCompleted = false;
+             cancelPendingImageWait();
+             stopMediaPlayback(contentDiv);
+-            stopMediaPlayback(attachmentsEl);
+-            renderAttachments([]);
+             activeSurface?.clear?.();
+             console.error('[TextViewer] renderDecodedContent failed:', error);
+             if (contentDiv) contentDiv.textContent = `内容渲染失败：${error?.message || String(error)}`;
+         }
+     }
+ 
+-    function closeFloorJumpInput() {
+-        if (floorJumpEl) floorJumpEl.hidden = true;
+-        if (floorBadgeEl) {
+-            const hasFloor = Number.isInteger(currentDto?.navigation?.floorNumber) && currentDto.navigation.floorNumber > 0;
+-            floorBadgeEl.hidden = !hasFloor;
+-        }
+-    }
+-
+-    function openFloorJumpInput() {
+-        if (isEmbedded || !currentDto?.navigation?.canNavigate || !floorJumpEl || !floorJumpInputEl) return;
+-        if (document.querySelector('.global-edit-textarea')) return;
+-        closeCustomContextMenu();
+-        if (floorBadgeEl) floorBadgeEl.hidden = true;
+-        const curFloor = currentDto?.navigation?.floorNumber;
+-        floorJumpInputEl.value = (Number.isInteger(curFloor) && curFloor > 0) ? String(curFloor) : '';
+-        floorJumpEl.hidden = false;
+-        floorJumpInputEl.focus({ preventScroll: true });
+-        floorJumpInputEl.select();
+-    }
+-
+-    function parseFloorJumpTarget(raw) {
+-        const cleaned = String(raw || '').trim().replace(/^#+/, '').trim();
+-        if (!/^\d+$/.test(cleaned)) return null;
+-        const num = Number.parseInt(cleaned, 10);
+-        return Number.isSafeInteger(num) && num > 0 ? num : null;
+-    }
+-
+-    async function drainNavigateQueue() {
+-        if (navInFlight || (pendingDelta === 0 && pendingJumpFloor === null)) return;
+-        if (typeof viewerAPI?.navigateFloor !== 'function') {
+-            pendingDelta = 0;
+-            pendingJumpFloor = null;
+-            return;
+-        }
+-        navInFlight = true;
+-        let lastSuccessDto = null;
+-        try {
+-            while (pendingJumpFloor !== null || pendingDelta !== 0) {
+-                let reqPayload;
+-                if (pendingJumpFloor !== null) {
+-                    reqPayload = { targetFloor: pendingJumpFloor };
+-                    pendingJumpFloor = null;
+-                    pendingDelta = 0;
+-                } else {
+-                    reqPayload = { delta: pendingDelta };
+-                    pendingDelta = 0;
+-                }
+-                const res = await viewerAPI.navigateFloor(reqPayload);
+-                if (!res?.ok) {
+-                    pendingDelta = 0;
+-                    pendingJumpFloor = null;
+-                    if (lastSuccessDto) {
+-                        // Sync UI with the last floor committed by the main process before surfacing the subsequent error
+-                        void renderFloorDTO(lastSuccessDto, { scrollToTop: true });
+-                        lastSuccessDto = null;
+-                    }
+-                    if (['TOPIC_MISSING', 'NAV_DISABLED', 'FORBIDDEN', 'EMPTY_TOPIC'].includes(res?.code)) {
+-                        disableNavigationButtons();
+-                    }
+-                    showNavError(res);
+-                    break;
+-                }
+-                lastSuccessDto = res.dto;
+-                if (pendingJumpFloor !== null || pendingDelta !== 0) {
+-                    // Fast flip: skip mounting stale intermediate frame
+-                    continue;
+-                }
+-                const dtoToRender = lastSuccessDto;
+-                lastSuccessDto = null;
+-                void renderFloorDTO(dtoToRender, { scrollToTop: true });
+-            }
+-        } catch (error) {
+-            pendingDelta = 0;
+-            pendingJumpFloor = null;
+-            if (lastSuccessDto) {
+-                void renderFloorDTO(lastSuccessDto, { scrollToTop: true });
+-                lastSuccessDto = null;
+-            }
+-            console.error('[TextViewer] drainNavigateQueue failed:', error);
+-            showNavError({ error: error?.message || String(error) });
+-        } finally {
+-            navInFlight = false;
+-        }
+-    }
+-
+-    function requestFloorStep(delta) {
+-        if (!currentDto?.navigation?.canNavigate || !Number.isInteger(delta) || delta === 0) return;
+-        if (!navInFlight && pendingDelta === 0 && pendingJumpFloor === null) {
+-            rememberCurrentFloorScroll();
+-        }
+-        pendingJumpFloor = null;
+-        pendingDelta += delta;
+-        void drainNavigateQueue();
+-    }
+-
+-    function requestFloorJump(targetFloor) {
+-        if (!currentDto?.navigation?.canNavigate || !Number.isInteger(targetFloor) || targetFloor <= 0) return;
+-        if (!navInFlight && pendingDelta === 0 && pendingJumpFloor === null) {
+-            rememberCurrentFloorScroll();
+-        }
+-        pendingDelta = 0;
+-        pendingJumpFloor = targetFloor;
+-        void drainNavigateQueue();
+-    }
+-
+-    if (prevFloorBtn) {
+-        prevFloorBtn.addEventListener('click', () => requestFloorStep(-1));
+-    }
+-    if (nextFloorBtn) {
+-        nextFloorBtn.addEventListener('click', () => requestFloorStep(1));
+-    }
+-    if (floorBadgeEl) {
+-        floorBadgeEl.addEventListener('click', () => openFloorJumpInput());
+-    }
+-    if (floorJumpInputEl) {
+-        floorJumpInputEl.addEventListener('keydown', (event) => {
+-            if (event.isComposing || event.keyCode === 229) return;
+-            if (event.key === 'Enter') {
+-                event.preventDefault();
+-                event.stopPropagation();
+-                const rawVal = floorJumpInputEl.value.trim();
+-                closeFloorJumpInput();
+-                if (!rawVal) return;
+-                const targetFloor = parseFloorJumpTarget(rawVal);
+-                if (targetFloor !== null) {
+-                    requestFloorJump(targetFloor);
+-                } else {
+-                    showNavError({ error: '请输入有效的正整数楼层号' });
+-                }
+-            } else if (event.key === 'Escape') {
+-                event.preventDefault();
+-                event.stopPropagation();
+-                closeFloorJumpInput();
+-            }
+-        });
+-        floorJumpInputEl.addEventListener('blur', () => {
+-            closeFloorJumpInput();
+-        });
+-    }
+-
+     // Wrap the main content rendering in an async IIFE to handle all async operations gracefully.
+     (async () => {
+         const usesPayload = params.get('payload') === 'ipc';
+@@ -1874,12 +1096,7 @@ ${codeContent}
+             try {
+                 if (usesPayload) {
+                     const payload = await viewerAPI?.consumeTextViewerPayload?.();
+-                    if (payload?.mode === 'chat') {
+-                        if (payload.theme) applyTheme(payload.theme);
+-                        await renderFloorDTO(payload, { scrollToTop: true });
+-                        return;
+-                    }
+-                    if (typeof payload?.text !== 'string') throw new Error('阅读窗口未收到正文');
++                    if (typeof payload?.text !== 'string') throw new Error('预览窗口未收到正文');
+                     await renderDecodedContent(payload.text, payload.assistantSegments);
+                 } else if (encoding === 'base64') {
+                     let decodedText;
+@@ -1960,7 +1177,7 @@ ${codeContent}
+                         contextMenuToggleToolsButton.style.display = 'none';
+                     }
+                 }
+-                contextMenuEditAllButton.style.display = (viewMode !== 'chat-checkpoint' && !editAllButton?.disabled) ? 'block' : 'none';
++                contextMenuEditAllButton.style.display = (!editAllButton?.disabled) ? 'block' : 'none';
+                 contextMenuCopyAllButton.style.display = 'block';
+                 contextMenuShareScreenshotButton.style.display = 'block';
+                 contextMenuShareNoteButton.style.display = 'block';
+@@ -2053,7 +1270,7 @@ ${codeContent}
+         }
+ 
+         contextMenuEditAllButton.addEventListener('click', () => {
+-            if (viewMode === 'chat-checkpoint' || editAllButton?.disabled) {
++            if (editAllButton?.disabled) {
+                 contextMenu.style.display = 'none';
+                 return;
+             }
+@@ -2218,11 +1435,6 @@ ${codeContent}
+                 summaryViewer.closeMicrocard({ restoreFocus: true });
+                 return;
+             }
+-            if (floorJumpEl && !floorJumpEl.hidden) {
+-                event.preventDefault();
+-                closeFloorJumpInput();
+-                return;
+-            }
+             if (isEmbedded) {
+                 if (contextMenu) contextMenu.style.display = 'none';
+                 return;
+@@ -2234,29 +1446,6 @@ ${codeContent}
+             }
+             return;
+         }
+-        if (!isEmbedded && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+-            if (!currentDto?.navigation?.canNavigate) return;
+-            if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+-            if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+-            if (document.querySelector('.tcr-viewer-scope')) return;
+-            if (summaryViewer?.hasOpenMicrocardIn?.(contentDiv)) return;
+-            if (contextMenu && contextMenu.style.display === 'block') return;
+-            if (document.querySelector('.global-edit-textarea')) return;
+-            const sel = window.getSelection?.();
+-            if (sel && String(sel.toString() || '').length > 0) return;
+-            const active = document.activeElement;
+-            if (active && active !== document.body && active !== document.documentElement) {
+-                const tag = String(active.tagName || '').toLowerCase();
+-                if (['input', 'textarea', 'select', 'audio', 'video', 'iframe'].includes(tag)) return;
+-                if (active.isContentEditable || active.closest?.('code[contenteditable="true"], [contenteditable="true"]')) return;
+-            }
+-            const target = event.target;
+-            if (target && target.closest?.('input, textarea, select, audio, video, iframe, code[contenteditable="true"], [contenteditable="true"]')) return;
+-            const delta = event.key === 'ArrowLeft' ? -1 : 1;
+-            if (!navInFlight && pendingDelta === 0 && (delta < 0 ? !currentDto.navigation.hasPrev : !currentDto.navigation.hasNext)) return;
+-            event.preventDefault();
+-            requestFloorStep(delta);
+-        }
+     });
+ 
+     if (isEmbedded) {
+@@ -2329,7 +1518,6 @@ ${codeContent}
+             }
+             if (data.type === 'scriptorium-embedded-clear') {
+                 renderSeq += 1;
+-                activeRenderCompleted = true;
+                 closeCustomContextMenu();
+                 cancelPendingImageWait();
+                 stopMediaPlayback(contentDiv);
 diff --git a/modules/trayManager.js b/modules/trayManager.js
 index 21fae647c17630ea270391f47f33b23154e82758..5e422058ec6a9b9cd5e7496f0cfb5a54fde46d62 100644
 --- a/modules/trayManager.js
@@ -13709,6 +16633,20 @@ index 514e743666d36ed8482c313e8b77b3d5423fbea9..4e3255243d095d2199e2a8ef4839a1dc
          desktopCreateEmbeddedVchatApp: invoke('embedded-vchat-app:create', withRequest),
          desktopCloseEmbeddedVchatApp: invoke('embedded-vchat-app:close', withRequest),
          desktopDetachEmbeddedVchatApp: invoke('embedded-vchat-app:detach', (appAction, point, requestId = '') => (
+diff --git a/preloads/api/files.js b/preloads/api/files.js
+index 73e85cac04635211399ba586fb54e5ee653771e4..926ca2bdd67f9eef0e8417ac2de88c71b1ab1563 100644
+--- a/preloads/api/files.js
++++ b/preloads/api/files.js
+@@ -26,9 +26,6 @@ module.exports = {
+         openTextInNewWindow: invoke('display-text-content-in-viewer', 'textContent', 'windowTitle', 'theme', 'assistantSegments'),
+         openCanvasHtmlPreview: invoke('display-text-content-in-viewer',
+             (text, title, theme) => [text, title, theme, null, 'canvas-html']).roles('utility'),
+-        openMessageInReader: invoke('text-viewer:open-message', 'request').roles('chat'),
+-        navigateFloor: invoke('text-viewer:navigate-floor', 'request').roles('utility'),
+-        getTextViewerToolRecords: invoke('text-viewer:get-tool-records', 'request').roles('utility'),
+         consumeTextViewerPayload: invoke('text-viewer:consume-payload').roles('utility'),
+         readDocumentAnimationLibrary: custom('query', null, () => {
+             const cache = new Map();
 diff --git a/preloads/api/projectForge.js b/preloads/api/projectForge.js
 index 016d6f3e333f5212b212745a367426cad8e021db..44fc3e4c96639635bc34270af2d096c40c975523 100644
 --- a/preloads/api/projectForge.js
@@ -14462,8 +17400,126 @@ index b612605f9a1f9bda4e192354919c1fc26f4232c2..c5111a3d5544155c88cb9a94871a29bd
 +html[data-vcp-fold-minimal="true"] .side-pane-launcher-tabs {
 +    --side-pane-segment-count: 2 !important;
 +}
+diff --git a/styles/components.css b/styles/components.css
+index 9206ffea66ea676e66fc6c99f78dd4ed32b80774..04f8ee973a86b2a1309f3e0575aa8dfaba0311cc 100644
+--- a/styles/components.css
++++ b/styles/components.css
+@@ -879,14 +879,14 @@ body.light-theme .context-menu {
+ }
+ 
+ /* 消息右键菜单按内容收缩，避免移除全局模式入口后残留过宽的右侧空白。 */
+-#chatContextMenu {
++#chatContextMenu[data-side-chat-menu="true"] {
+     width: max-content;
+     min-width: 108px;
+     max-width: min(260px, calc(100vw - 12px));
+ }
+ 
+ /* 选项超过 8 个时左右双列排列，保留原有主题和菜单项交互样式。 */
+-#chatContextMenu.context-menu--two-columns {
++#chatContextMenu[data-side-chat-menu="true"].context-menu--two-columns {
+     display: grid;
+     grid-template-columns: repeat(2, minmax(0, 1fr));
+     column-gap: 0;
+@@ -894,18 +894,18 @@ body.light-theme .context-menu {
+ }
+ 
+ /* 消息菜单图标较密集，左侧略多留白以维持视觉平衡。 */
+-#chatContextMenu > .context-menu-item {
++#chatContextMenu[data-side-chat-menu="true"] > .context-menu-item {
+     gap: 5px;
+     padding-left: 12px;
+     padding-right: 9px;
+ }
+ 
+ /* 双列菜单仅收紧中间留白，保留菜单外侧的原有内边距。 */
+-#chatContextMenu.context-menu--two-columns > .context-menu-item:nth-child(odd) {
++#chatContextMenu[data-side-chat-menu="true"].context-menu--two-columns > .context-menu-item:nth-child(odd) {
+     padding-right: 6px;
+ }
+ 
+-#chatContextMenu.context-menu--two-columns > .context-menu-item:nth-child(even) {
++#chatContextMenu[data-side-chat-menu="true"].context-menu--two-columns > .context-menu-item:nth-child(even) {
+     padding-left: 6px;
+ }
+ 
+@@ -1214,61 +1214,12 @@ aside.sidebar .sidebar-tab-content h2 {
+     background-color: var(--modal-bg) !important;
+ }
+ 
+-.middle-click-grid.persistent-background .grid-cell {
+-    background-color: var(--button-bg) !important;
+-}
+-
+-.grid-cell {
+-    border: 1px solid var(--border-color);
+-    font-weight: bold;
+-    text-align: center;
+-    transition: all 0.1s ease;
+-}
+-
+-.grid-cell:hover {
+-    transform: scale(1.05);
+-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+-}
+-
+-.grid-cell[data-function="none"] {
+-    background-color: var(--accent-bg) !important;
+-    color: var(--text-on-accent);
+-    font-size: 14px;
+-    font-weight: bold;
+-}
+-
+-.grid-cell[data-function="none"]:hover {
+-    background-color: var(--accent-color) !important;
+-    color: white !important;
+-}
+-
+ /* Light theme adjustments for middle click grid */
+ body.light-theme .middle-click-grid {
+     background-color: #ffffff;
+     border-color: #cccccc;
+ }
+ 
+-body.light-theme .grid-cell {
+-    border-color: #dddddd;
+-    background-color: #f8f9fa;
+-    color: #333333;
+-}
+-
+-body.light-theme .grid-cell:hover {
+-    background-color: #007bff;
+-    color: white;
+-}
+-
+-body.light-theme .grid-cell[data-function="none"] {
+-    background-color: #6c757d !important;
+-    color: white !important;
+-}
+-
+-body.light-theme .grid-cell[data-function="none"]:hover {
+-    background-color: #5a6268 !important;
+-    color: white !important;
+-}
+-
+ .middle-click-grid--radial {
+     width: 248px !important;
+     height: 248px !important;
+@@ -1332,9 +1283,7 @@ body.light-theme .grid-cell[data-function="none"]:hover {
+     opacity: 0.52;
+ }
+ 
+-.middle-click-grid--radial .grid-cell {
+-    display: none !important;
+-}
++
+ 
+ .middle-click-grid__tooltip {
+     position: absolute;
 diff --git a/styles/messageRenderer.css b/styles/messageRenderer.css
-index 3b7b93f2e61da683a22db5ac1ddc4f2bcea31a27..513902ee525a0c151ec6e5af6c0668f7470fcd3f 100755
+old mode 100755
+new mode 100644
+index 3b7b93f2e61da683a22db5ac1ddc4f2bcea31a27..f02cdf004ec3b552816308d7cea2201b9ff5369a
 --- a/styles/messageRenderer.css
 +++ b/styles/messageRenderer.css
 @@ -201,12 +201,67 @@
@@ -14535,6 +17591,72 @@ index 3b7b93f2e61da683a22db5ac1ddc4f2bcea31a27..513902ee525a0c151ec6e5af6c0668f7
  .vcp-tool-details {
      display: none;
      max-height: 500px;
+@@ -990,42 +1045,42 @@ body[data-vcp-theme="light"] .vcp-audio-play {
+ }
+ 
+ /* Context Menu Item Colors */
+-#chatContextMenu .context-menu-item:not(.danger-item):not(.info-item):not(.regenerate-text):not(.context-menu-item-speak) {
++#chatContextMenu[data-side-chat-menu="true"] .context-menu-item:not(.danger-item):not(.info-item):not(.regenerate-text):not(.context-menu-item-speak) {
+     color: #f3f6fb !important;
+     border-left: 2px solid transparent;
+ }
+ 
+-#chatContextMenu .context-menu-item:not(.danger-item):not(.info-item):not(.regenerate-text):not(.context-menu-item-speak):hover {
++#chatContextMenu[data-side-chat-menu="true"] .context-menu-item:not(.danger-item):not(.info-item):not(.regenerate-text):not(.context-menu-item-speak):hover {
+     color: #ffffff !important;
+     background-color: rgba(255, 255, 255, 0.12) !important;
+     border-left-color: rgba(255, 255, 255, 0.38);
+ }
+ 
+-#chatContextMenu .context-menu-item:not(.danger-item):not(.info-item):not(.regenerate-text):not(.context-menu-item-speak):focus-visible {
++#chatContextMenu[data-side-chat-menu="true"] .context-menu-item:not(.danger-item):not(.info-item):not(.regenerate-text):not(.context-menu-item-speak):focus-visible {
+     outline: 2px solid rgba(255, 255, 255, 0.58);
+     outline-offset: -2px;
+ }
+ 
+-body[data-vcp-theme="light"] #chatContextMenu .context-menu-item:not(.danger-item):not(.info-item):not(.regenerate-text):not(.context-menu-item-speak) {
++body[data-vcp-theme="light"] #chatContextMenu[data-side-chat-menu="true"] .context-menu-item:not(.danger-item):not(.info-item):not(.regenerate-text):not(.context-menu-item-speak) {
+     color: #1f2a37 !important;
+ }
+ 
+-body[data-vcp-theme="light"] #chatContextMenu .context-menu-item:not(.danger-item):not(.info-item):not(.regenerate-text):not(.context-menu-item-speak):hover {
++body[data-vcp-theme="light"] #chatContextMenu[data-side-chat-menu="true"] .context-menu-item:not(.danger-item):not(.info-item):not(.regenerate-text):not(.context-menu-item-speak):hover {
+     color: #111827 !important;
+     background-color: rgba(17, 24, 39, 0.08) !important;
+     border-left-color: rgba(17, 24, 39, 0.26);
+ }
+ 
+-body[data-vcp-theme="light"] #chatContextMenu .context-menu-item:not(.danger-item):not(.info-item):not(.regenerate-text):not(.context-menu-item-speak):focus-visible {
++body[data-vcp-theme="light"] #chatContextMenu[data-side-chat-menu="true"] .context-menu-item:not(.danger-item):not(.info-item):not(.regenerate-text):not(.context-menu-item-speak):focus-visible {
+     outline: 2px solid rgba(17, 24, 39, 0.38);
+ }
+ 
+-.context-menu-item.danger-item {
++.context-menu-item.danger-item:not(#chatContextMenu:not([data-side-chat-menu]) > *) {
+     color: hsl(1, 83.80%, 61.20%) !important;
+     /* Red */
+ }
+ 
+-.context-menu-item.danger-item:hover {
++.context-menu-item.danger-item:not(#chatContextMenu:not([data-side-chat-menu]) > *):hover {
+     background-color: rgba(229, 57, 53, 0.1) !important;
+ }
+ 
+@@ -1038,12 +1093,12 @@ body[data-vcp-theme="light"] #chatContextMenu .context-menu-item:not(.danger-ite
+     background-color: rgba(30, 136, 229, 0.1) !important;
+ }
+ 
+-.context-menu-item.regenerate-text {
++#chatContextMenu[data-side-chat-menu="true"] .context-menu-item.regenerate-text {
+     color: #43A047 !important;
+     /* Green for regenerate */
+ }
+ 
+-.context-menu-item.regenerate-text:hover {
++#chatContextMenu[data-side-chat-menu="true"] .context-menu-item.regenerate-text:hover {
+     background-color: rgba(67, 160, 71, 0.1) !important;
+ }
+ 
 @@ -1442,6 +1497,27 @@ body[data-vcp-theme="light"] {
      overflow-wrap: anywhere;
  }
@@ -15101,19 +18223,28 @@ index c49004e55b0e228e9e0d94ae4e119f82ccfebc48..3b4fc059d395395f3125844201d9a8c0
 +    background-image: none;
  }
 diff --git a/styles/ui-system/settings-sidebar.css b/styles/ui-system/settings-sidebar.css
-index fafef2173252e1969e7475a4e0fb7798ce8de6e6..f40dfc0822bf76adcf622ddef861034604362928 100644
+index fafef2173252e1969e7475a4e0fb7798ce8de6e6..38e88dd50f72c752ab19270527612fc8f64b240c 100644
 --- a/styles/ui-system/settings-sidebar.css
 +++ b/styles/ui-system/settings-sidebar.css
-@@ -3452,3 +3452,581 @@ html .vcp-ui-scope .vcp-settings-schema-surface .agent-portrait-height label {
+@@ -3452,3 +3452,618 @@ html .vcp-ui-scope .vcp-settings-schema-surface .agent-portrait-height label {
  html .vcp-ui-scope .vcp-settings-schema-surface .agent-portrait-settings[data-has-portrait="false"] :is(.agent-portrait-preview-toolbar, .agent-portrait-height) {
      display: none;
  }
 +
-+/* Agent rail only. No overrides on group settings, chat or the right pane. */
-+:is(#agentSettingsContainer #agentSettingsForm.ar-form, .vcp-model-select .ar-quick, .ar-directory-left) {
-+ --ar-fg:#eef3f7; --ar-pad:#0e1318; --ar-bg:#131920; --ar-stroke:#2b3743; --ar-muted:#a4b3c4; --ar-accent:#5eead4; --ar-hot:#abcbff;
++/* Aurora: derive the rail, picker and message actions from the same host surfaces. */
++:is(#agentSettingsContainer #agentSettingsForm.ar-form, .vcp-model-select .ar-quick, .ar-directory-left, #chatContextMenu:not([data-side-chat-menu])) {
++ --ar-fg:var(--vcp-ui-text-primary,var(--primary-text,#eef3f7));
++ --ar-shell:var(--vcp-ui-color-sidebar,var(--secondary-bg,#272d34));
++ --ar-bg:color-mix(in srgb,var(--ar-shell) 92%,#303741);
++ --ar-pad:color-mix(in srgb,var(--ar-bg) 82%,#080e15);
++ --ar-stroke:color-mix(in srgb,var(--ar-fg) 15%,var(--ar-bg));
++ --ar-muted:color-mix(in srgb,var(--ar-fg) 72%,var(--ar-bg));
++ --ar-accent:color-mix(in srgb,var(--highlight-text,#8cc9ff) 62%,#5eead4);
++ --ar-hot:color-mix(in srgb,var(--highlight-text,#91bfff) 74%,#cbc4ff);
 + --ar-size:clamp(13px,calc(13px * var(--vcp-appearance-font-scale,1)),17px);
 + --ar-gradient:linear-gradient(90deg,#5eead4,#7dd3fc 35%,#a5b4fc 70%,#c4b5fd);
++}
++:is(#agentSettingsContainer #agentSettingsForm.ar-form, .vcp-model-select .ar-quick, .ar-directory-left) {
 + color:var(--ar-fg);background:var(--ar-bg);font-size:var(--ar-size);box-sizing:border-box;container-type:inline-size;gap:0;min-width:0;padding:0 9px 5px;
 + :is([hidden],.strip-regex-container,.section-title-icon-wrapper,.agent-settings-section-summary.summary-with-avatar,#identityToggleHeader .agent-settings-section-title-row) {display:none}
 + .agent-settings-section{
@@ -15589,7 +18720,7 @@ index fafef2173252e1969e7475a4e0fb7798ce8de6e6..f40dfc0822bf76adcf622ddef8610346
 +        outline-offset:-2px;
 +    }
 +}
-+:is(html[data-vcp-theme="light"],html.light-theme,body.light-theme) :is(#agentSettingsContainer #agentSettingsForm.ar-form, .vcp-model-select .ar-quick, .ar-directory-left){
++:is(html[data-vcp-theme="light"],html.light-theme,body.light-theme) :is(#agentSettingsContainer #agentSettingsForm.ar-form, .vcp-model-select .ar-quick, .ar-directory-left, #chatContextMenu:not([data-side-chat-menu])){
 +        --ar-bg:#f7f9fb;
 +        --ar-pad:#fff;
 +        --ar-fg:#17212a;
@@ -15686,6 +18817,34 @@ index fafef2173252e1969e7475a4e0fb7798ce8de6e6..f40dfc0822bf76adcf622ddef8610346
 +    .ar-directory{animation:auroraDirectoryIn .15s ease-out}
 +    @keyframes auroraDirectoryIn{from{opacity:0;translate:0 4px}to{opacity:1;translate:0 0}}
 +}
++
++/* Flush with the tab; only interactive fields have an inset surface. */
++#agentSettingsContainer #agentSettingsForm.ar-form { background:transparent; }
++#agentSettingsContainer #agentSettingsForm.ar-form .form-actions {background:transparent;box-shadow:none;border-top:0}
++#agentSettingsContainer #agentSettingsForm.ar-form .form-actions button[type=submit]{border-radius:8px}
++#chatContextMenu:not([data-side-chat-menu]) {
++ box-sizing:border-box; display:flex;flex-direction:column;gap:1px;
++ width:max-content; min-width:min(172px,calc(100vw - 12px)); max-width:min(288px,calc(100vw - 12px));
++ max-height:calc(100vh - 12px); overflow:auto; overscroll-behavior:contain;
++ padding:5px; border-radius:12px; border:1px solid var(--ar-stroke);
++ background:var(--ar-bg); backdrop-filter:blur(18px); box-shadow:0 10px 34px #080e1629,0 2px 6px #080e1612;
++ font-size:clamp(14px,calc(14px * var(--vcp-appearance-font-scale,1)),18px);
++ scrollbar-width:thin;scrollbar-color:var(--ar-stroke) transparent;
++}
++#chatContextMenu:not([data-side-chat-menu]) > .context-menu-item {
++ padding:7px 11px; gap:11px; color:var(--ar-fg);font:inherit;line-height:1.45;
++ border:0;border-radius:7px;white-space:normal;overflow-wrap:anywhere;flex:none;
++}
++#chatContextMenu:not([data-side-chat-menu]) > .context-menu-item > i:first-child {
++ color:var(--ar-muted);font-size:.98em;width:1.15em;flex-basis:1.15em;
++}
++#chatContextMenu:not([data-side-chat-menu]) > .context-menu-item:is(:hover,:focus-visible) {
++ background:color-mix(in srgb,var(--ar-accent) 12%,transparent);color:var(--ar-accent);outline:0;
++}
++#chatContextMenu:not([data-side-chat-menu]) > .context-menu-item.danger-item {color:#ff9b9b!important}
++:is(html[data-vcp-theme=light],html.light-theme,body.light-theme) #chatContextMenu:not([data-side-chat-menu]) > .context-menu-item.danger-item {color:#b33742!important}
++#chatContextMenu:not([data-side-chat-menu]) > .context-menu-item.danger-item:is(:hover,:focus-visible){background:color-mix(in srgb,currentColor 12%,transparent)!important}
++#chatContextMenu:not([data-side-chat-menu]) > .context-menu-item:is(.danger-item,:hover,:focus-visible) > i:first-child {color:inherit}
 diff --git a/styles/ui-system/side-pane-launcher.css b/styles/ui-system/side-pane-launcher.css
 index c31137effbf8253f359e03bd661d2214d0fc4574..5adedbd349f868e22de948e10162c7c166a24882 100644
 --- a/styles/ui-system/side-pane-launcher.css
