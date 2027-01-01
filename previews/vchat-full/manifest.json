@@ -1,7 +1,7 @@
 {
   "vcpchat": "41464eb6f93c362f196367b6f45b69873e896d40",
-  "patchSha256": "bf82d689eca21f2fdff8fae479dcdd1673c7740a7ef07010ac1bd2ac8f06007c",
-  "tree": "61738939194d975a5a6a314040385177533a3594",
+  "patchSha256": "33a12145582c513b5503dd5192a47e477415e73f5438fda6693e90cce9ee4c35",
+  "tree": "f9fbd97796dcd001c928149496ae34b2df2d43e6",
   "removed": [
     "Agenttaskmodules/task.css",
     "Agenttaskmodules/task.html",
@@ -4521,6 +4521,11 @@
       "sha256": "da793be456cb6a9890c021c56a7b3242f65f6469f646a1f6217dca020974b0d4"
     },
     {
+      "path": "modules/settings/render/field-renderer.js",
+      "baseBlob": "0423a7c62949b674f182d2ca1d7daa3a936056b6",
+      "sha256": "ee183b9f02a27add9fb54028944e579732e1a0baf06b9977edea42f9f7d44b3c"
+    },
+    {
       "path": "modules/settings/schema-surface.js",
       "baseBlob": "06bac87d2fe4590272aa2de350af90e012b1dc95",
       "sha256": "2cf2c6882afc8a0b99d372a6be49aeed5cee12119fe382bdc210ede98a2beb29"
@@ -4529,6 +4534,11 @@
       "path": "modules/settings/schema/advanced-features.js",
       "baseBlob": "1ef996a6cf69b7d30bf6cbc0d66c60fd30f29f38",
       "sha256": "ce851139d434b9831e36b00d55d5ad44e7d5ff53e1fd009ea3ee9b728aee746b"
+    },
+    {
+      "path": "modules/settings/schema/appearance-settings.js",
+      "baseBlob": "eb8377e65e4fa78e3b93be2e9b291ea613c36c2f",
+      "sha256": "91df5d8993cc379467dbfec40a0950ef354787e559d33b807d0cf05b60de2495"
     },
     {
       "path": "modules/settings/schema/aurora-rail.js",
@@ -4552,7 +4562,7 @@
     {
       "path": "modules/settings/schema/sidebar-surfaces.js",
       "baseBlob": "77eba70c16e403ef20f2963e914f3e3700bb742d",
-      "sha256": "5641cdbefb5b0e0e35b811a33333a8767d9202fe01376a7ca24146dde75cfcf5"
+      "sha256": "40ba72db9cb069af38a81d94e836af73fd3de3db3d5009a601392e476cadb52e"
     },
     {
       "path": "modules/settings/schema/user-identity.js",
@@ -4562,7 +4572,7 @@
     {
       "path": "modules/settingsManager.js",
       "baseBlob": "ceb5736fd72852d6cc4b85165061e598cd6bf7e8",
-      "sha256": "9181abec10e6fe129a2bcd11ee0c4dfeaa2864a53e4a6e4c20553905439f1ec5"
+      "sha256": "ab25af10c947a644c108fc42e47ff2a9164b9561189e8d3f4aab22a437041d40"
     },
     {
       "path": "modules/shared/embeddedAppAllowlist.js",
@@ -4591,6 +4601,21 @@
       "path": "modules/trayManager.js",
       "baseBlob": "21fae647c17630ea270391f47f33b23154e82758",
       "sha256": "27de8655eeca0ffb673ff8169ff74e89f7eb1771fd2c03dfcc511e2f254629a9"
+    },
+    {
+      "path": "modules/ui-system/agent-portrait-settings.js",
+      "baseBlob": "064e64955cc147db2fa5dc0f1f11160143effc51",
+      "sha256": "4c103fe5e1f30c7b524e0c06a12ded911b7b04aae9989de0084becea47b2a29a"
+    },
+    {
+      "path": "modules/ui-system/appearance-engine.js",
+      "baseBlob": "b7ed8ef77ebbe24b34e5a141fe340c72a7eac77a",
+      "sha256": "55aa38308a7213ed699c82d3e027525fd07f3c4a6f5d445ad081b9fc89c7b516"
+    },
+    {
+      "path": "modules/ui-system/appearance-studio.js",
+      "baseBlob": "0fa279149d3ad211f6037e39a4f18b0e495b67d0",
+      "sha256": "989633233dfb1d69ec96733b69738db7b46e58446848aa06b012db968db91c6e"
     },
     {
       "path": "modules/ui-system/conversation-scope.js",
@@ -4667,9 +4692,14 @@
       "sha256": "1aa31420d6ff19052009e8eda983d51016fdcbb12f5da7a8dcf3a2fb9f94df9f"
     },
     {
+      "path": "modules/uiux/generated/primitives/font-size-row.js",
+      "baseBlob": "283bc1401da5222cf7144e33b0f459c2ad5c72b0",
+      "sha256": "f3ad6010a938a48b06a9e3c0f517a2ecf88a44f9427e5880f0d56fd6ddb8695a"
+    },
+    {
       "path": "modules/utils/appSettingsManager.js",
       "baseBlob": "01e57825aae970f2ab87ca142e25fd4092dfd8f8",
-      "sha256": "26382df7f9bcc696d159783fab7a34752e3179dd66720cf6f5d1552c53762430"
+      "sha256": "ad52ce1878f6d1bf9c9ef786f6b7a3c6db73753265cee4703705775e625c7188"
     },
     {
       "path": "package-lock.json",
@@ -4761,6 +4791,11 @@
       "sha256": "2e7fbcc18b6d2a508296a18fa90ba82bc6dbd77399027afe7f17e2277866f7d1"
     },
     {
+      "path": "styles/appearance.css",
+      "baseBlob": "de1b36e41fd64f364adfb834334063b392d9cf4a",
+      "sha256": "852c6ccf4876c010c52dfa20b2a3585d04389aa76aff95105e3782dc5bf7deee"
+    },
+    {
       "path": "styles/chat.css",
       "baseBlob": "b612605f9a1f9bda4e192354919c1fc26f4232c2",
       "sha256": "75be5f485ae71e39ecf01ee1d1ddd7d8bdbe79ab21611017372535fdcc2d5c71"
@@ -4783,12 +4818,17 @@
     {
       "path": "styles/ui-system/settings-sidebar.css",
       "baseBlob": "fafef2173252e1969e7475a4e0fb7798ce8de6e6",
-      "sha256": "0d76c2ed421695f6d437bcea0707f05b06041448c92d435b6ce9c6b6b33c4fa9"
+      "sha256": "b8cae98202636f5f806760b9f0e9ad12841f460a76b35890fd38e36cf217fcdc"
     },
     {
       "path": "styles/ui-system/side-pane-launcher.css",
       "baseBlob": "c31137effbf8253f359e03bd661d2214d0fc4574",
-      "sha256": "b3e849783fdc5672573d93d7baf170d11fb36bc8f955fd427ba036a23fb3227c"
+      "sha256": "e44bb1de17953965fb7ef23fbe49e3cf7bc53eac949f6d6a798bd873f0f287b7"
+    },
+    {
+      "path": "styles/ui-system/sidebar.css",
+      "baseBlob": "0c982ef102db6173bd385b7fc5f67d8cc9b76b86",
+      "sha256": "9c8b70117005c6e065dec9a4f37e934bdf7dbd93985e898e777db2481b49a3fc"
     },
     {
       "path": "styles/ui-system/tool-presentation.css",

@@ -20,7 +20,7 @@ const repository = realpathSync(source);
 assert.equal(git(repository, 'rev-parse', '--verify', `${base}^{commit}`), base);
 const entries = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8'));
 assert.equal(entries.vcpchat, base);
-assert.equal(entries.changes.length, 350);
+assert.equal(entries.changes.length, 358);
 assert.equal(Array.isArray(entries.removed) && entries.removed.length, 3399);
 const sha = data => createHash('sha256').update(data).digest('hex');
 const patch = join(dir, 'host.patch');

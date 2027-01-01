@@ -12224,6 +12224,23 @@ index 8df3e73649c4a50f5110265073e1dbaca64bc9ee..ad173c5395c177711c925214a62aad4a
  
  		const url = win.webContents?.getURL?.() || "";
  		if (
+diff --git a/modules/settings/render/field-renderer.js b/modules/settings/render/field-renderer.js
+index 0423a7c62949b674f182d2ca1d7daa3a936056b6..97ec13db0a5dbe21fd580a5027871f138dc6a8dc 100644
+--- a/modules/settings/render/field-renderer.js
++++ b/modules/settings/render/field-renderer.js
+@@ -182,9 +182,9 @@ export function buildFontSizeRowStructure(doc, field) {
+     value.className = 'vcp-uiux-font-size-row-value vcp-uiux-numeric-stepper-row-input';
+     value.style.cssText = 'width:42px;min-width:42px;height:24px;padding:0;border:0;outline:0;background:transparent;color:inherit;text-align:center;font:inherit;appearance:textfield;-webkit-appearance:none;';
+     value.min = '13';
+-    value.max = '16';
+-    value.step = '1';
+-    value.setAttribute('aria-label', '字号（13、14 或 16px）');
++    value.max = '17.5';
++    value.step = '0.5';
++    value.setAttribute('aria-label', '字号（13、14、15、16、17 或 17.5px）');
+     value.dataset.vcpAppearanceDraftControl = 'true';
+     const unit = doc.createElement('span');
+     unit.className = 'vcp-uiux-font-size-row-unit';
 diff --git a/modules/settings/schema-surface.js b/modules/settings/schema-surface.js
 index 06bac87d2fe4590272aa2de350af90e012b1dc95..809aa58fbd6d619db0cdb6d92a2a5d183b5eeea7 100644
 --- a/modules/settings/schema-surface.js
@@ -12531,6 +12548,22 @@ index 1ef996a6cf69b7d30bf6cbc0d66c60fd30f29f38..71ea8731f954d831c0a7dadb3b8d00e9
 -    row.append(copy, actions);
 -    return row;
 -}
+diff --git a/modules/settings/schema/appearance-settings.js b/modules/settings/schema/appearance-settings.js
+index eb8377e65e4fa78e3b93be2e9b291ea613c36c2f..79ce2156cad9a007eb0756dc6d6f132493c6afde 100644
+--- a/modules/settings/schema/appearance-settings.js
++++ b/modules/settings/schema/appearance-settings.js
+@@ -56,7 +56,10 @@ const APPEARANCE_PROFILE_SELECTS = [
+         options: [
+             { value: 'small', label: '较小' },
+             { value: 'normal', label: '标准' },
+-            { value: 'large', label: '较大' },
++            { value: 'px15', label: '15px' },
++            { value: 'px16', label: '16px' },
++            { value: 'px17', label: '17px' },
++            { value: 'large', label: '17.5px' },
+         ],
+     },
+     {
 diff --git a/modules/settings/schema/quick-actions.js b/modules/settings/schema/quick-actions.js
 index 2f905fef342ad1137575b02bdab271209275e679..74b8a936b2a28432ef89f0fdd1f2fd9437b0a95f 100644
 --- a/modules/settings/schema/quick-actions.js
@@ -12651,7 +12684,7 @@ index 6b2fbefa910f59906f01959c1ee5e49b69cc00f3..bd4b628b0fe2d62ef3ad4b6f0d776d43
              custom('networkNotesPathsContainer', buildNetworkNotesContainer),
              button('addNetworkPathBtn', {
 diff --git a/modules/settings/schema/sidebar-surfaces.js b/modules/settings/schema/sidebar-surfaces.js
-index 77eba70c16e403ef20f2963e914f3e3700bb742d..8ef5fbfca58277fbc765412c72d8085c24f72644 100644
+index 77eba70c16e403ef20f2963e914f3e3700bb742d..7be2d0787947c3d2e4bd0b21ceb49b9dbc6601b5 100644
 --- a/modules/settings/schema/sidebar-surfaces.js
 +++ b/modules/settings/schema/sidebar-surfaces.js
 @@ -4,6 +4,7 @@
@@ -12671,7 +12704,18 @@ index 77eba70c16e403ef20f2963e914f3e3700bb742d..8ef5fbfca58277fbc765412c72d8085c
      field('agentMaxOutputTokens', 'number', '最大输出Token上限', { name: 'maxOutputTokens', min: 0, step: 50, validation: { min: 0 } }),
      field('agentTopP', 'number', 'Top P (0-2)', { name: 'top_p', min: 0, max: 2, step: 0.05, validation: { min: 0, max: 2 } }),
      field('agentTopK', 'number', 'Top K (0-64)', { name: 'top_k', min: 0, max: 64, step: 1, validation: { min: 0, max: 64 } }),
-@@ -74,7 +75,7 @@ const groupFields = Object.freeze([
+@@ -40,10 +41,6 @@ const agentFields = Object.freeze([
+     field('agentTtsVoiceSecondary', 'select', '副语言音色 / MiMo 模式', { name: 'ttsVoiceSecondary', options: [['', '不使用']], tooltip: '可选的副语言音色。' }),
+     field('agentTtsRegexSecondary', 'text', '副语言正则', { name: 'ttsRegexSecondary', placeholder: '例如 \\[(.*?)\\]', tooltip: '用于匹配需要使用副语言音色的文本。' }),
+     field('agentTtsSpeed', 'range', '语速', { name: 'ttsSpeed', min: 0.5, max: 2, step: 0.1, value: 1, tooltip: '本地 SoVITS 使用该语速；网络模式按模型原生节奏合成，可用下方自然语言提示词描述语速。', validation: { min: 0.5, max: 2 } }),
+-    field('agentCustomCss', 'textarea', '列表项自定义CSS', { name: 'customCss', rows: 3, tooltip: '此CSS将应用于【助手】页面的Agent列表项容器。' }),
+-    field('agentCardCss', 'textarea', '名片样式CSS', { name: 'cardCss', rows: 3, tooltip: '此CSS将应用于【设置】页面中Agent的名片区域（头像和名称）。' }),
+-    field('agentChatCss', 'textarea', '会话样式CSS', { name: 'chatCss', rows: 4, tooltip: '此CSS将应用于【聊天会话】中Agent的头像和名称。可使用 .message-avatar 控制头像，.sender-name 控制名称。' }),
+-    ...toolStyleFields('agent'),
+     field('agentContextMessageWindowSize', 'number', '单聊上下文楼层上限', {
+         name: 'contextMessageWindowSize', min: 1, max: 10000, step: 1, placeholder: '留空不限',
+         tooltip: '每次模型请求最多携带最近 N 楼单聊历史。不影响聊天记录的保存、显示和 TopicMemo 回读。',
+@@ -74,7 +71,7 @@ const groupFields = Object.freeze([
  export const settingsSidebarSchema = Object.freeze({
      version: 1,
      agent: Object.freeze({
@@ -12680,7 +12724,102 @@ index 77eba70c16e403ef20f2963e914f3e3700bb742d..8ef5fbfca58277fbc765412c72d8085c
          fields: agentFields,
      }),
      group: Object.freeze({
-@@ -414,6 +415,20 @@ function renderAgentPortrait(doc) {
+@@ -299,56 +296,11 @@ function renderSection(doc, { kind, key, title, tooltip, summaryId, content, con
+ function renderAgentIdentity(doc) {
+     const avatar = el(doc, 'div', { class: 'agent-avatar-wrapper' },
+         el(doc, 'img', { id: 'agentAvatarPreview', src: 'assets/default_avatar.png', alt: '头像预览', class: 'agent-avatar-display', width: 60, height: 60 }),
+-        el(doc, 'label', { for: 'agentAvatarInput', class: 'avatar-upload-overlay', 'aria-label': '更换头像' }, buildCameraIcon(doc)),
++        el(doc, 'button', { type: 'button', class: 'avatar-upload-overlay', 'aria-label': '更换头像', title: '更换头像' }, buildCameraIcon(doc)),
+         el(doc, 'input', { id: 'agentAvatarInput', name: 'avatar', type: 'file', accept: 'image/png, image/jpeg, image/gif', hidden: true }));
++    avatar.querySelector('.avatar-upload-overlay').addEventListener('click', () => avatar.querySelector('#agentAvatarInput').click());
+     const identityMain = el(doc, 'div', { class: 'agent-identity-main' }, avatar, renderField(doc, agentFields[0], 'agent-name-wrapper'));
+-    const style = el(doc, 'div', { class: 'agent-style-collapsible-container collapsed', 'data-schema-section': 'style', 'data-setting-primitive': 'disclosure' });
+-    const styleIcon = el(doc, 'span', { class: 'style-collapse-icon', 'aria-hidden': 'true' });
+-    const styleHeader = el(doc, 'div', { class: 'style-collapse-header vcp-uiux-disclosure-row', id: 'styleCollapseHeader', role: 'button', tabindex: '0', 'aria-expanded': 'false', 'aria-controls': 'agentStyleControls' },
+-        styleIcon, el(doc, 'span', { class: 'style-collapse-title' }, '自定义样式设置'));
+-
+-    const toggleStyle = () => {
+-        const isCollapsed = style.classList.toggle('collapsed');
+-        const expanded = !isCollapsed;
+-        styleHeader.setAttribute('aria-expanded', String(expanded));
+-        const manager = doc.defaultView?.settingsManager || globalThis.window?.settingsManager;
+-        if (manager?.persistCollapseStatesForCurrentSelection) {
+-            try { manager.persistCollapseStatesForCurrentSelection(); } catch (_) {}
+-        }
+-    };
+-    styleHeader.addEventListener('click', toggleStyle);
+-    styleHeader.dataset.collapsibleBound = 'true';
+-    styleHeader.addEventListener('keydown', (e) => {
+-        if (e.key === 'Enter' || e.key === ' ') {
+-            e.preventDefault();
+-            toggleStyle();
+-        }
+-    });
+-    const controls = el(doc, 'div', { class: 'agent-style-controls', id: 'agentStyleControls' });
+-    // 首页立绘放在自定义样式里、颜色开关前面：它和头像、名字一样是助手的外观
+-    controls.append(el(doc, 'div', { class: 'style-control-item full-width agent-portrait-style-item' },
+-        el(doc, 'span', { class: 'agent-portrait-style-title' }, '首页立绘'),
+-        renderAgentPortrait(doc)));
+-    [['disableCustomColors', '助手页面中使用主题默认颜色'], ['useThemeColorsInChat', '会话界面中使用主题默认颜色']].forEach(([id, text]) => {
+-        const checkbox = el(doc, 'input', { id, type: 'checkbox', name: id });
+-        controls.append(el(doc, 'div', { class: 'style-control-item full-width' },
+-            el(doc, 'div', { class: 'form-group-inline style-toggle-row' },
+-                el(doc, 'label', { for: id }, text),
+-                el(doc, 'label', { class: 'switch', for: id, 'aria-label': text }, checkbox, el(doc, 'span', { class: 'slider round' })))));
+-    });
+-    const colorPair = (id, text, value, name) => el(doc, 'div', { class: 'style-control-item' },
+-        el(doc, 'label', { for: id }, text), el(doc, 'div', { class: 'color-input-group' },
+-            el(doc, 'input', { id, type: 'color', name, value }),
+-            el(doc, 'input', { id: `${id}Text`, type: 'text', placeholder: value, 'aria-label': `${text}十六进制值`, maxlength: 7 })));
+-    controls.append(colorPair('agentAvatarBorderColor', '头像外框颜色:', '#3d5a80', 'avatarBorderColor'), colorPair('agentNameTextColor', '名称文字颜色:', '#ffffff', 'nameTextColor'));
+-    controls.append(el(doc, 'div', { class: 'style-control-item full-width' }, el(doc, 'button', { type: 'button', id: 'resetAvatarColorsBtn', class: 'reset-colors-btn' }, '重置为头像默认颜色')));
+-    const customCss = renderField(doc, agentFields[12]);
+-    const cardCss = renderField(doc, agentFields[13]);
+-    const chatCss = renderField(doc, agentFields[14]);
+-    controls.append(...agentFields.slice(15, -1).map(spec => renderField(doc, spec, 'style-control-item full-width')));
+-    controls.append(customCss, cardCss, chatCss);
+-    style.append(styleHeader, controls);
+-    return el(doc, 'div', { class: 'agent-identity-container' }, identityMain, style);
++    return el(doc, 'div', { class: 'agent-identity-container' }, identityMain, renderAgentPortrait(doc));
+ }
+ 
+ // 首页立绘：行为在 modules/ui-system/agent-portrait-settings.js；
+@@ -385,37 +337,46 @@ function renderAgentPortrait(doc) {
+         el(doc, 'img', { class: 'agent-portrait-preview-image', alt: '', draggable: 'false', hidden: true }),
+         el(doc, 'span', { class: 'agent-portrait-preview-tabs', 'aria-hidden': 'true' }),
+         el(doc, 'span', { class: 'agent-portrait-focus-marker', 'aria-hidden': 'true', hidden: true }),
+-        el(doc, 'span', { class: 'agent-portrait-preview-empty' }, '还没有立绘，首页显示头像和名字'));
++        el(doc, 'span', { class: 'agent-portrait-preview-empty' }, '选择立绘'));
+     const themes = el(doc, 'div', { class: 'agent-portrait-segmented', role: 'group', 'aria-label': '选择预览和位置编辑的主题' },
+         el(doc, 'button', { type: 'button', 'data-portrait-preview-theme': 'default', 'aria-pressed': 'true' }, '深色'),
+         el(doc, 'button', { type: 'button', 'data-portrait-preview-theme': 'light', 'aria-pressed': 'false' }, '浅色'));
+     const height = el(doc, 'div', { class: 'agent-portrait-height' },
+-        el(doc, 'label', { for: 'agentPortraitHeight' }, '立绘渲染高度'),
++        el(doc, 'label', { for: 'agentPortraitHeight' }, '高度'),
+         el(doc, 'div', { class: 'slider-container' },
+             el(doc, 'input', { id: 'agentPortraitHeight', type: 'range', min: 180, max: 360, step: 4, value: 248 }),
+             el(doc, 'span', { id: 'agentPortraitHeightValue', class: 'slider-value-pill' }, '248px')));
+     return el(doc, 'div', { class: 'agent-portrait-settings', id: 'agentPortraitSettings' },
+         el(doc, 'div', { class: 'agent-portrait-header-choice' },
+-            el(doc, 'span', { id: 'agentPortraitHeaderLabel', class: 'agent-portrait-header-label' }, '首页顶部显示'),
+-            el(doc, 'div', { class: 'agent-portrait-segmented', role: 'group', 'aria-labelledby': 'agentPortraitHeaderLabel' },
+-                el(doc, 'button', { type: 'button', 'data-portrait-header': 'portrait', 'aria-pressed': 'false' }, '立绘'),
+-                el(doc, 'button', { type: 'button', 'data-portrait-header': 'avatar', 'aria-pressed': 'true' }, '头像'))),
+-        el(doc, 'p', { class: 'agent-portrait-hint' }, '选「立绘」时，侧栏首页顶部是一张向下渐隐的立绘，不显示头像和名字；选「头像」时立绘留着但不显示。可以用图片、动图（GIF、WebP、APNG）或视频（MP4、WebM，静音循环播放）。改动点保存后生效。'),
++            el(doc, 'span', { id: 'agentPortraitHeaderLabel', class: 'agent-portrait-header-label' }, '显示立绘'),
++            el(doc, 'button', { id: 'agentPortraitVisibility', role: 'switch', type: 'button', 'aria-labelledby': 'agentPortraitHeaderLabel', 'aria-checked': 'false' })),
+         preview,
+         el(doc, 'div', { class: 'agent-portrait-preview-toolbar' }, themes,
+-            el(doc, 'button', { type: 'button', id: 'agentPortraitResetBtn', class: 'small-button' }, '重置当前主题位置')),
+-        el(doc, 'p', { class: 'agent-portrait-hint' }, '深色、浅色的位置分别保存：先切换上方主题，再点按、拖动或用方向键调整位置。未上传浅色版时也可单独调整浅色位置。立绘渲染高度两种主题共用，只改变立绘本身，不移动下方组件；重置只恢复当前主题的位置和共用高度。'),
++            el(doc, 'button', { type: 'button', id: 'agentPortraitResetBtn', class: 'small-button' }, '复位')),
+         slot('default', '立绘', '深色主题和没有浅色版时都用这张'),
+-        slot('light', '浅色主题立绘（可选）', '浅色主题优先用这张'),
++        slot('light', '浅色立绘', '浅色主题优先用这张'),
+         PORTRAIT_EXPRESSIONS_ENABLED && el(doc, 'details', { class: 'agent-portrait-variants', 'data-portrait-variants-slot': '' },
+             el(doc, 'summary', { class: 'agent-portrait-variants-summary' }, '表情差分（可选）'),
+-            el(doc, 'p', { class: 'agent-portrait-hint' }, '对话时立绘会跟着回复的情绪换成对应的差分；缺哪张就用相近情绪的图，都没有就用默认立绘。思考、调用工具、出错时优先显示对应的状态图。'),
+             ...PORTRAIT_VARIANT_SLOTS.map(([variant, title]) => slot(variant, title, '没有这张时用相近情绪的差分或默认立绘'))),
          height);
  }
  
@@ -12699,9 +12838,12 @@ index 77eba70c16e403ef20f2963e914f3e3700bb742d..8ef5fbfca58277fbc765412c72d8085c
 +}
 +
  function renderAgentParams(doc) {
-     const content = el(doc, 'div', { class: 'params-content', id: 'paramsContent' });
+-    const content = el(doc, 'div', { class: 'params-content', id: 'paramsContent' });
++    const content = el(doc, 'div', { class: 'params-content' });
      agentFields.slice(2, 7).forEach(spec => content.append(renderField(doc, spec)));
-@@ -504,11 +519,13 @@ export function renderAgentSettingsSurface(host, doc = host?.ownerDocument || do
+     content.append(renderField(doc, agentFields.at(-1)));
+     const stream = el(doc, 'div', { class: 'form-group-inline agent-stream-mode-group' },
+@@ -504,11 +465,13 @@ export function renderAgentSettingsSurface(host, doc = host?.ownerDocument || do
      const form = el(doc, 'form', { id: 'agentSettingsForm', novalidate: true });
      form.append(el(doc, 'input', { type: 'hidden', id: 'editingAgentId', name: 'agentId' }));
      form.append(renderSection(doc, { kind: 'agent', key: 'identity', title: '基础信息', summaryId: 'identitySummary', content: renderAgentIdentity }));
@@ -12752,7 +12894,7 @@ index 156047ab324f1eb7d9ecc3b5a4f8c75e27057965..813680688696db5898e8ef51e62b8ee0
      // 资料卡内部的用户名与颜色对 + 已退役控件的常量键：
      // userUseThemeColorsInChat 在整个设置表单里没有控件（同名复选框属于
 diff --git a/modules/settingsManager.js b/modules/settingsManager.js
-index ceb5736fd72852d6cc4b85165061e598cd6bf7e8..1722e63ab6eb5274c4a32c90cc8855f39ced8005 100644
+index ceb5736fd72852d6cc4b85165061e598cd6bf7e8..80242e8746195685eff4fb47414336aa15c104a0 100644
 --- a/modules/settingsManager.js
 +++ b/modules/settingsManager.js
 @@ -75,6 +75,22 @@ const settingsManager = (() => {
@@ -12819,7 +12961,24 @@ index ceb5736fd72852d6cc4b85165061e598cd6bf7e8..1722e63ab6eb5274c4a32c90cc8855f3
              temperature: parseOptionalNumberInput(agentTemperatureInput, Number.parseFloat),
              contextTokenLimit: parseOptionalNumberInput(agentContextTokenLimitInput, value => Number.parseInt(value, 10)),
              contextMessageWindowSize: parseOptionalNumberInput(getAgentControl('agentContextMessageWindowSize'), Number),
-@@ -605,6 +624,11 @@ const settingsManager = (() => {
+@@ -561,15 +580,7 @@ const settingsManager = (() => {
+             ttsDirectorPrompts: [...currentAgentTtsDirectorPrompts],
+             ttsSpeed: parseFloat(agentTtsSpeedSlider?.value || 1),
+             stripRegexes: structuredClone(currentAgentRegexes),
+-            avatarBorderColor: agentAvatarBorderColorInput?.value || '',
+-            nameTextColor: agentNameTextColorInput?.value || '',
+-            customCss: agentCustomCssInput?.value?.trim?.() || '',
+-            cardCss: getAgentControl('agentCardCss')?.value?.trim?.() || '',
+-            chatCss: getAgentControl('agentChatCss')?.value?.trim?.() || '',
+-            toolPresentation: getAgentControl('agentToolPresentation')?.value || 'inherit',
+-            toolExpansion: getAgentControl('agentToolExpansion')?.value || 'inherit',
+-            disableCustomColors: getAgentControl('disableCustomColors')?.checked || false,
+-            useThemeColorsInChat: getAgentControl('useThemeColorsInChat')?.checked || false,
++            // Style fields are no longer edited here. Preserve existing per-agent values.
+             ...(portraitSettings ? { portraitDisplay: portraitSettings.getDisplay() } : {}),
+             uiCollapseStates: getCurrentCollapseStates()
+         };
+@@ -605,6 +616,11 @@ const settingsManager = (() => {
  
          // Prompt 子模块只维护草稿；统一保存时一次性收集快照。
          const saveRevision = agentSettingsRevision;
@@ -12831,7 +12990,7 @@ index ceb5736fd72852d6cc4b85165061e598cd6bf7e8..1722e63ab6eb5274c4a32c90cc8855f3
          const newConfig = collectAgentDraftConfig(agentId);
          if (editingAgentIdInput?.value !== agentId || (promptManager && promptManager.getAgentId?.() !== agentId)) {
              reportSettingsSaveResult(agentSettingsForm, false, 'stale-agent');
-@@ -689,6 +713,8 @@ const settingsManager = (() => {
+@@ -689,6 +705,8 @@ const settingsManager = (() => {
  
          let result;
          try {
@@ -12840,7 +12999,7 @@ index ceb5736fd72852d6cc4b85165061e598cd6bf7e8..1722e63ab6eb5274c4a32c90cc8855f3
              result = await electronAPI.saveAgentConfig(agentId, newConfig);
          } catch (error) {
              console.error('[SettingsManager] Failed to save agent settings:', error);
-@@ -707,6 +733,7 @@ const settingsManager = (() => {
+@@ -707,6 +725,7 @@ const settingsManager = (() => {
          }
  
          unsavedAgentDrafts.delete(agentId);
@@ -12848,7 +13007,7 @@ index ceb5736fd72852d6cc4b85165061e598cd6bf7e8..1722e63ab6eb5274c4a32c90cc8855f3
          if (agentSettingsRevision === saveRevision) {
              isAgentSettingsDirty = false;
          }
-@@ -1296,6 +1323,9 @@ const settingsManager = (() => {
+@@ -1296,6 +1315,9 @@ const settingsManager = (() => {
                          }
                      }
                  });
@@ -12858,7 +13017,7 @@ index ceb5736fd72852d6cc4b85165061e598cd6bf7e8..1722e63ab6eb5274c4a32c90cc8855f3
                  agentSettingsForm.addEventListener('input', markAgentSettingsDirty);
                  agentSettingsForm.addEventListener('change', markAgentSettingsDirty);
              }
-@@ -1505,6 +1535,27 @@ const settingsManager = (() => {
+@@ -1505,6 +1527,27 @@ const settingsManager = (() => {
                  });
              }
          },
@@ -12886,7 +13045,16 @@ index ceb5736fd72852d6cc4b85165061e598cd6bf7e8..1722e63ab6eb5274c4a32c90cc8855f3
          displaySettingsForItem: displaySettingsForItem,
          populateAssistantAgentSelect: populateAssistantAgentSelect,
          // Expose for external use if needed, e.g., in the save function
-@@ -2253,8 +2304,6 @@ function resolveRegexSlots() {
+@@ -2180,7 +2223,7 @@ function resolveRegexSlots() {
+      */
+     function getCurrentCollapseStates() {
+         return {
+-            identityCollapsed: getSectionContainer('identity')?.classList.contains('collapsed') ?? true,
++            identityCollapsed: agentSettingsForm?.aurora ? true : (getSectionContainer('identity')?.classList.contains('collapsed') ?? true),
+             promptCollapsed: getSectionContainer('prompt')?.classList.contains('collapsed') ?? true,
+             modelCollapsed: getSectionContainer('model')?.classList.contains('collapsed') ?? true,
+             paramsCollapsed: getSectionContainer('params')?.classList.contains('collapsed') ?? true,
+@@ -2253,8 +2296,6 @@ function resolveRegexSlots() {
      }
  
      async function buildPromptSummary() {
@@ -12895,7 +13063,7 @@ index ceb5736fd72852d6cc4b85165061e598cd6bf7e8..1722e63ab6eb5274c4a32c90cc8855f3
          let promptContent = '';
  
          try {
-@@ -2270,23 +2319,23 @@ function resolveRegexSlots() {
+@@ -2270,23 +2311,23 @@ function resolveRegexSlots() {
              promptContent = promptTextarea?.value?.trim() || '';
          }
  
@@ -12923,7 +13091,7 @@ index ceb5736fd72852d6cc4b85165061e598cd6bf7e8..1722e63ab6eb5274c4a32c90cc8855f3
      }
  
      function buildModelSummary() {
-@@ -2298,8 +2347,7 @@ function resolveRegexSlots() {
+@@ -2298,8 +2339,7 @@ function resolveRegexSlots() {
          const temperature = agentTemperatureInput?.value || '未设置';
          const contextLimit = agentContextTokenLimitInput?.value || '未设置';
          const maxOutput = agentMaxOutputTokensInput?.value || '未设置';
@@ -12933,7 +13101,7 @@ index ceb5736fd72852d6cc4b85165061e598cd6bf7e8..1722e63ab6eb5274c4a32c90cc8855f3
          const isStream = getAgentControl('agentStreamOutputTrue')?.checked;
  
          const formatTokens = val => {
-@@ -2310,18 +2358,7 @@ function resolveRegexSlots() {
+@@ -2310,18 +2350,7 @@ function resolveRegexSlots() {
              return String(num);
          };
  
@@ -12953,13 +13121,19 @@ index ceb5736fd72852d6cc4b85165061e598cd6bf7e8..1722e63ab6eb5274c4a32c90cc8855f3
      }
  
      function buildTtsSummary() {
-@@ -2506,7 +2543,8 @@ function resolveRegexSlots() {
+@@ -2506,7 +2535,14 @@ function resolveRegexSlots() {
              ttsCollapsed: true,
              regexCollapsed: true,
              styleCollapsed: true,
 -            ...(isFirstSettingsLoadThisSession ? {} : getCollapseStatesFromConfig(agentConfig))
 +            ...(isFirstSettingsLoadThisSession ? {} : getCollapseStatesFromConfig(agentConfig)),
-+            ...(agentSettingsForm?.aurora && isFirstSettingsLoadThisSession ? {promptCollapsed:false, modelCollapsed:false, paramsCollapsed:false} : {})
++            // Reset the Aurora editor on entry, independently of right-pane portrait visibility.
++            ...(agentSettingsForm?.aurora ? {
++                identityCollapsed: true,
++                promptCollapsed: false,
++                modelCollapsed: false,
++                paramsCollapsed: false
++            } : {})
          };
  
          if (agentId) {
@@ -14568,6 +14742,99 @@ index 21fae647c17630ea270391f47f33b23154e82758..5e422058ec6a9b9cd5e7496f0cfb5a54
                          <label class="tray-settings-item" style="display: flex; align-items: center; gap: 8px; background: rgba(255,255,255,0.05); padding: 8px; border-radius: 8px; cursor: pointer;">
                              <input type="checkbox" name="tray-app" value="${app.id}" ${pinnedAppIds.includes(app.id) ? 'checked' : ''} style="width: 16px; height: 16px;">
                              <span style="font-size: 0.9em; display: flex; align-items: center; gap: 5px;">${SVG_ICONS[app.icon] || ''} ${app.name}</span>
+diff --git a/modules/ui-system/agent-portrait-settings.js b/modules/ui-system/agent-portrait-settings.js
+index 064e64955cc147db2fa5dc0f1f11160143effc51..b5f0da4903069e95731b1cfa6557ed6e925aae75 100644
+--- a/modules/ui-system/agent-portrait-settings.js
++++ b/modules/ui-system/agent-portrait-settings.js
+@@ -37,7 +37,7 @@ export function createAgentPortraitSettings({ host, api, win = globalThis.window
+     let previewImage = find('.agent-portrait-preview-image');
+     const focusMarker = find('.agent-portrait-focus-marker');
+     const themeButtons = [...(host?.querySelectorAll?.('[data-portrait-preview-theme]') || [])];
+-    const headerButtons = [...(host?.querySelectorAll?.('[data-portrait-header]') || [])];
++    const visibility = find('#agentPortraitVisibility');
+     const heightInput = find('#agentPortraitHeight');
+     const heightValue = find('#agentPortraitHeightValue');
+     const resetButton = find('#agentPortraitResetBtn');
+@@ -127,7 +127,7 @@ export function createAgentPortraitSettings({ host, api, win = globalThis.window
+             if (slot.status) {
+                 slot.status.textContent = change
+                     ? (change.remove ? '保存后移除' : '保存后生效')
+-                    : (url ? '已设置' : (variant === 'default' ? '未设置' : '未设置，沿用默认'));
++                    : (url ? '已设置' : (variant === 'default' ? '未设置' : '沿用默认'));
+             }
+             if (slot.pick) slot.pick.textContent = url ? '更换' : '上传';
+             if (slot.remove) {
+@@ -143,11 +143,11 @@ export function createAgentPortraitSettings({ host, api, win = globalThis.window
+         // 首页顶部显示什么：没有立绘时只能是头像
+         const header = defaultUrl ? display.header : 'avatar';
+         host.dataset.header = header;
+-        headerButtons.forEach(button => {
+-            const mode = button.getAttribute('data-portrait-header');
+-            button.setAttribute('aria-pressed', String(mode === header));
+-            button.disabled = mode === 'portrait' && !defaultUrl;
+-        });
++        if (visibility) {
++            visibility.disabled = !defaultUrl;
++            visibility.setAttribute('aria-checked', String(header === 'portrait'));
++        }
++        host.dataset.previewTheme = previewTheme;
+         const shownVariant = previewTheme === 'light' && effectiveUrl('light') ? 'light' : 'default';
+         const shownUrl = effectiveUrl(shownVariant);
+         if (preview) {
+@@ -210,6 +210,7 @@ export function createAgentPortraitSettings({ host, api, win = globalThis.window
+         releaseChange(map.get(variant));
+         map.set(variant, { file, url: win.URL.createObjectURL(file) });
+         pendingByAgent.set(agentId, map);
++        if (variant === 'default') display = { ...display, header: 'portrait' };
+         if (variant === 'light') previewTheme = 'light';
+         else if (variant === 'default' && previewTheme === 'light' && !effectiveUrl('light')) previewTheme = 'default';
+         changed();
+@@ -275,9 +276,7 @@ export function createAgentPortraitSettings({ host, api, win = globalThis.window
+     on(doc, 'visibilitychange', syncPreviewPlayback);
+     on(reducedMotion, 'change', syncPreviewPlayback);
+ 
+-    headerButtons.forEach(button => on(button, 'click', () => {
+-        setDisplay({ header: button.getAttribute('data-portrait-header') });
+-    }));
++    on(visibility, 'click', () => setDisplay({ header: display.header === 'portrait' ? 'avatar' : 'portrait' }));
+ 
+     themeButtons.forEach(button => on(button, 'click', () => {
+         previewTheme = button.getAttribute('data-portrait-preview-theme') === 'light' ? 'light' : 'default';
+diff --git a/modules/ui-system/appearance-engine.js b/modules/ui-system/appearance-engine.js
+index b7ed8ef77ebbe24b34e5a141fe340c72a7eac77a..054ffb5a5ce70a264c011ab77bafbd0488b40d37 100644
+--- a/modules/ui-system/appearance-engine.js
++++ b/modules/ui-system/appearance-engine.js
+@@ -7,7 +7,7 @@
+ 
+         radius: new Set(['square', 'small', 'medium', 'round', 'custom']),
+         typography: new Set(['system', 'humanist', 'serif']),
+-        fontScale: new Set(['small', 'normal', 'large']),
++        fontScale: new Set(['small', 'normal', 'px15', 'px16', 'px17', 'large']),
+         contentWidth: new Set(['full', 'centered']),
+         wallpaperScope: new Set(['theme', 'panel', 'global']),
+         surface: new Set(['solid', 'translucent', 'custom']),
+diff --git a/modules/ui-system/appearance-studio.js b/modules/ui-system/appearance-studio.js
+index 0fa279149d3ad211f6037e39a4f18b0e495b67d0..01a6f3036f13700ac1d7b303dd95c8606ea38ae9 100644
+--- a/modules/ui-system/appearance-studio.js
++++ b/modules/ui-system/appearance-studio.js
+@@ -137,7 +137,7 @@
+         density: Object.freeze({ compact: '紧凑', comfortable: '舒适', relaxed: '宽松' }),
+         radius: Object.freeze({ square: '直角', small: '小圆角', medium: '中圆角', round: '大圆角', custom: '自定义圆角' }),
+         typography: Object.freeze({ system: '系统字体', humanist: '人文字体', serif: '衬线字体' }),
+-        fontScale: Object.freeze({ small: '小字号', normal: '标准字号', large: '大字号' }),
++        fontScale: Object.freeze({ small: '13px', normal: '14px', px15: '15px', px16: '16px', px17: '17px', large: '17.5px' }),
+         contentWidth: Object.freeze({ full: '全宽', centered: '居中' }),
+         wallpaperScope: Object.freeze({ theme: '壁纸跟随主题', panel: '内容区壁纸', global: '全局壁纸' }),
+         messageWidth: Object.freeze({ normal: '标准消息宽度', wide: '宽屏消息宽度' }),
+@@ -575,7 +575,7 @@
+         ].join('');
+         const typeBody = [
+             segmented('typography', '字形', [['system', '系统'], ['humanist', '人文'], ['serif', '衬线']]),
+-            segmented('fontScale', '字号', [['small', '小'], ['normal', '标准'], ['large', '大']])
++            segmented('fontScale', '字号', [['small', '13'], ['normal', '14'], ['px15', '15'], ['px16', '16'], ['px17', '17'], ['large', '17.5']])
+         ].join('');
+         const homeBody = [
+             segmented('wallpaperScope', '壁纸范围', [['theme', '跟随主题'], ['panel', '内容区'], ['global', '全局']]),
 diff --git a/modules/ui-system/conversation-scope.js b/modules/ui-system/conversation-scope.js
 index e7755500ada6b4401d5f0ebbc3c246abf1e9e789..3d890753fd45dd8007586a7d56dcd8d2ab286d4a 100644
 --- a/modules/ui-system/conversation-scope.js
@@ -15097,10 +15364,70 @@ index 04a286c633e82601b6f07b8ec2dfd9d6e7aa7a5b..e609d0e4117b8f53c177d93051d7d678
          provider
      });
  }
+diff --git a/modules/uiux/generated/primitives/font-size-row.js b/modules/uiux/generated/primitives/font-size-row.js
+index 283bc1401da5222cf7144e33b0f459c2ad5c72b0..d7e9d49b71ee873a85b6219678c26b069707bd4e 100644
+--- a/modules/uiux/generated/primitives/font-size-row.js
++++ b/modules/uiux/generated/primitives/font-size-row.js
+@@ -1,6 +1,6 @@
+ const STYLE_ID = 'vcp-uiux-uiux-font-size-row';
+-const SCALE_TO_PX = Object.freeze({ small: 13, normal: 14, large: 16 });
+-const SCALE_ORDER = Object.freeze(['small', 'normal', 'large']);
++const SCALE_TO_PX = Object.freeze({ small: 13, normal: 14, px15: 15, px16: 16, px17: 17, large: 17.5 });
++const SCALE_ORDER = Object.freeze(Object.keys(SCALE_TO_PX));
+ function ensureStyles() {
+     if (typeof document === 'undefined' || document.getElementById(STYLE_ID))
+         return;
+@@ -29,9 +29,9 @@ function makeChevron(path) {
+ // （buildFontSizeRowStructure），本函数只给直出结构绑事件（px 读数同步 /
+ // 编辑器归一化 / 箭头步进），mount 与 activateFontSizeRow 共用同一份行为实现。
+ function bindFontSizeRowBehavior(select, value, up, down, scope) {
+-    const sync = () => { const px = SCALE_TO_PX[select.value] ?? 14; value.value = String(px); up.disabled = px >= 16; down.disabled = px <= 13; };
++    const sync = () => { const px = SCALE_TO_PX[select.value] ?? 14; value.value = String(px); up.disabled = px >= SCALE_TO_PX.large; down.disabled = px <= 13; };
+     const applyEditorValue = () => {
+-        const px = Math.max(13, Math.min(16, Number(value.value) || 14));
++        const px = Math.max(13, Math.min(SCALE_TO_PX.large, Number(value.value) || 14));
+         const nearest = SCALE_ORDER.reduce((best, candidate) => Math.abs(SCALE_TO_PX[candidate] - px) < Math.abs(SCALE_TO_PX[best] - px) ? candidate : best, 'normal');
+         value.value = String(SCALE_TO_PX[nearest]);
+         if (select.value !== nearest) {
+@@ -53,6 +53,12 @@ function bindFontSizeRowBehavior(select, value, up, down, scope) {
+     // replay) into the px readout, matching the Select primitive contract.
+     scope.listen(select, 'change', sync);
+     scope.listen(select, 'vcp-uiux-sync', sync);
++    scope.listen(value, 'keydown', event => {
++        if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
++        event.preventDefault();
++        applyEditorValue();
++        change(event.key === 'ArrowUp' ? 1 : -1);
++    });
+     scope.listen(value, 'change', applyEditorValue);
+     scope.listen(value, 'blur', applyEditorValue);
+     scope.listen(up, 'click', () => change(1));
+@@ -103,9 +109,9 @@ export function mountFontSizeRow(host, select, scope) {
+     value.className = 'vcp-uiux-font-size-row-value vcp-uiux-numeric-stepper-row-input';
+     value.style.cssText = 'width:42px;min-width:42px;height:24px;padding:0;border:0;outline:0;background:transparent;color:inherit;text-align:center;font:inherit;appearance:textfield;-webkit-appearance:none;';
+     value.min = '13';
+-    value.max = '16';
+-    value.step = '1';
+-    value.setAttribute('aria-label', '字号（13、14 或 16px）');
++    value.max = '17.5';
++    value.step = '0.5';
++    value.setAttribute('aria-label', '字号（13、14、15、16、17 或 17.5px）');
+     value.dataset.vcpAppearanceDraftControl = 'true';
+     const unit = document.createElement('span');
+     unit.className = 'vcp-uiux-font-size-row-unit';
 diff --git a/modules/utils/appSettingsManager.js b/modules/utils/appSettingsManager.js
-index 01e57825aae970f2ab87ca142e25fd4092dfd8f8..582704dfa4b736191c92f8c55906c949855fd82e 100644
+index 01e57825aae970f2ab87ca142e25fd4092dfd8f8..3c215ab47945eced829dbab692d1ce857fd168a3 100644
 --- a/modules/utils/appSettingsManager.js
 +++ b/modules/utils/appSettingsManager.js
+@@ -164,7 +164,7 @@ class SettingsValidator {
+ 
+             radius: new Set(['square', 'small', 'medium', 'round', 'custom']),
+             typography: new Set(['system', 'humanist', 'serif']),
+-            fontScale: new Set(['small', 'normal', 'large']),
++            fontScale: new Set(['small', 'normal', 'px15', 'px16', 'px17', 'large']),
+             contentWidth: new Set(['full', 'centered']),
+             wallpaperScope: new Set(['theme', 'panel', 'global']),
+             surface: new Set(['solid', 'translucent', 'custom']),
 @@ -316,6 +316,7 @@ class SettingsManager extends EventEmitter {
              filterRules: [],
              toolAutoApprovalEnabled: false,
@@ -17260,6 +17587,32 @@ index 3d8430c87a473788b801a0265e79e29392163741..1b8faee9697c66326ad329b590ca8fd6
                  host: "127.0.0.1".to_string(),
                  port: 0,
                  notify_enabled: false,
+diff --git a/styles/appearance.css b/styles/appearance.css
+index de1b36e41fd64f364adfb834334063b392d9cf4a..fc2de9544874f321201fe880da6d52a50ecc46eb 100644
+--- a/styles/appearance.css
++++ b/styles/appearance.css
+@@ -29,8 +29,11 @@
+         --vcp-appearance-font-family: "Noto Serif SC", "Source Han Serif SC", "Songti SC", Georgia, serif;
+     }
+ 
+-    html[data-vcp-font-scale="small"] { --vcp-appearance-font-scale: 0.92; }
+-    html[data-vcp-font-scale="large"] { --vcp-appearance-font-scale: 1.1; }
++    html[data-vcp-font-scale="small"] { --vcp-appearance-font-scale: calc(13 / 14); }
++    html[data-vcp-font-scale="px15"] { --vcp-appearance-font-scale: calc(15 / 14); }
++    html[data-vcp-font-scale="px16"] { --vcp-appearance-font-scale: calc(16 / 14); }
++    html[data-vcp-font-scale="px17"] { --vcp-appearance-font-scale: calc(17 / 14); }
++    html[data-vcp-font-scale="large"] { --vcp-appearance-font-scale: 1.25; }
+     html[data-vcp-density="compact"] { --vcp-appearance-space-factor: 0.82; }
+     html[data-vcp-density="relaxed"] { --vcp-appearance-space-factor: 1.18; }
+ 
+@@ -427,3 +430,7 @@ html body:is(.light-theme, [data-vcp-theme="light"]) .tavern-popover .tavern-swi
+     }
+ }
+ /* stylelint-enable property-no-unknown, function-no-unknown */
++html[data-vcp-fold-minimal="true"] .vcp-ui-scope.sidebar { --vcp-ui-sidebar-font-size: var(--vcp-ui-text-base,14px); }
++html[data-vcp-fold-minimal="true"] .chat-messages-container :is(.vcp-tool-use-bubble,.vcp-tool-result-bubble,.vcp-tool-call-summary-bubble):not(.vcp-tool-presented){
++ --vcp-tool-card-text-size:var(--vcp-ui-text-base,14px); --vcp-tool-card-meta-size:var(--vcp-ui-text-caption,13px);
++}
 diff --git a/styles/chat.css b/styles/chat.css
 index b612605f9a1f9bda4e192354919c1fc26f4232c2..c5111a3d5544155c88cb9a94871a29bdd6ddecd3 100644
 --- a/styles/chat.css
@@ -18225,10 +18578,22 @@ index c49004e55b0e228e9e0d94ae4e119f82ccfebc48..3b4fc059d395395f3125844201d9a8c0
 +    background-image: none;
  }
 diff --git a/styles/ui-system/settings-sidebar.css b/styles/ui-system/settings-sidebar.css
-index fafef2173252e1969e7475a4e0fb7798ce8de6e6..38e88dd50f72c752ab19270527612fc8f64b240c 100644
+index fafef2173252e1969e7475a4e0fb7798ce8de6e6..f1e90e35a3f0244222c81af6b6f0a7ea44cebd67 100644
 --- a/styles/ui-system/settings-sidebar.css
 +++ b/styles/ui-system/settings-sidebar.css
-@@ -3452,3 +3452,618 @@ html .vcp-ui-scope .vcp-settings-schema-surface .agent-portrait-height label {
+@@ -3345,10 +3345,7 @@ html .vcp-ui-scope .vcp-settings-schema-surface .agent-portrait-header-label {
+     color: var(--vcp-settings-text);
+ }
+ 
+-/* 选了头像：立绘还留着、还能调，预览淡一点表示首页现在不用它 */
+-html .vcp-ui-scope .vcp-settings-schema-surface .agent-portrait-settings[data-header="avatar"][data-has-portrait="true"] .agent-portrait-preview {
+-    opacity: 0.5;
+-}
++/* Visibility controls the home header only; keep the editor at full contrast. */
+ 
+ html .vcp-ui-scope .vcp-settings-schema-surface .agent-portrait-slot {
+     display: grid;
+@@ -3452,3 +3449,649 @@ html .vcp-ui-scope .vcp-settings-schema-surface .agent-portrait-height label {
  html .vcp-ui-scope .vcp-settings-schema-surface .agent-portrait-settings[data-has-portrait="false"] :is(.agent-portrait-preview-toolbar, .agent-portrait-height) {
      display: none;
  }
@@ -18612,6 +18977,7 @@ index fafef2173252e1969e7475a4e0fb7798ce8de6e6..38e88dd50f72c752ab19270527612fc8
 +        gap:9px;
 +        width:100%;
 +    }
++ .agent-settings-section.collapsed:not([data-section-key="identity"]) > .agent-settings-section-content, .agent-settings-section.collapsed #agentPortraitSettings { display:none !important; }
 + #paramsContent{
 +        display:block;
 +        min-width:0;
@@ -18847,8 +19213,38 @@ index fafef2173252e1969e7475a4e0fb7798ce8de6e6..38e88dd50f72c752ab19270527612fc8
 +:is(html[data-vcp-theme=light],html.light-theme,body.light-theme) #chatContextMenu:not([data-side-chat-menu]) > .context-menu-item.danger-item {color:#b33742!important}
 +#chatContextMenu:not([data-side-chat-menu]) > .context-menu-item.danger-item:is(:hover,:focus-visible){background:color-mix(in srgb,currentColor 12%,transparent)!important}
 +#chatContextMenu:not([data-side-chat-menu]) > .context-menu-item:is(.danger-item,:hover,:focus-visible) > i:first-child {color:inherit}
++/* Portrait editor: one disclosure, no secondary style form. */
++#agentSettingsForm.ar-form #agentPortraitSettings {width:100%;min-width:0;box-sizing:border-box;gap:10px;margin-top:9px;padding:11px 0 4px;border-top:1px solid var(--ar-stroke);color:var(--ar-fg);}
++#agentSettingsForm.ar-form #agentPortraitSettings[data-has-portrait=false] :is(.agent-portrait-preview,.agent-portrait-header-choice,.agent-portrait-slot[data-portrait-variant=light][data-state=empty]) {display:none}
++#agentSettingsForm.ar-form #agentPortraitSettings .agent-portrait-slot {grid-template-columns:minmax(0,1fr) auto;grid-template-areas:'text actions';gap:6px;padding:3px 0;min-width:0}
++#agentSettingsForm.ar-form #agentPortraitSettings .agent-portrait-slot-thumb {display:none}
++#agentSettingsForm.ar-form #agentPortraitSettings .agent-portrait-slot:is([data-state=set],[data-state=empty]) .agent-portrait-slot-status {display:none}
++#agentSettingsForm.ar-form #agentPortraitSettings :is(.agent-portrait-slot-title,.agent-portrait-header-label,.agent-portrait-height label){font-size:var(--ar-size);color:var(--ar-fg);font-weight:550}
++#agentSettingsForm.ar-form #agentPortraitSettings button {font:inherit;font-size:clamp(13px,.9em,15px);padding:4px 8px;min-height:29px;cursor:pointer;white-space:nowrap;box-shadow:none;border:0;border-radius:6px;background:transparent;color:var(--ar-muted)}
++#agentSettingsForm.ar-form #agentPortraitSettings button:is(:hover,[aria-pressed=true],[data-portrait-action=pick]) {background:color-mix(in srgb,var(--ar-accent) 11%,transparent);color:var(--ar-accent)}
++#agentSettingsForm.ar-form #agentPortraitSettings .agent-portrait-segmented {background:var(--ar-pad);border-radius:8px;padding:2px}
++#agentSettingsForm.ar-form #agentPortraitSettings .agent-portrait-preview {border-radius:10px;overflow:hidden}
++#agentSettingsForm.ar-form #agentPortraitSettings .agent-portrait-height input {min-width:0;accent-color:var(--ar-accent)}
++#agentSettingsForm.ar-form #agentPortraitSettings .agent-portrait-slot-actions {gap:3px}
++
++#agentSettingsForm.ar-form .agent-avatar-wrapper button.avatar-upload-overlay {position:absolute;inset:0;display:grid;place-items:center;width:100%;height:100%;min-height:0;padding:0;border:none;border-radius:50%;color:white;background:#0e172b88;cursor:pointer;opacity:0}
++#agentSettingsForm.ar-form .agent-avatar-wrapper button.avatar-upload-overlay:is(:hover,:focus-visible) {opacity:1}
++#agentSettingsForm.ar-form #agentPortraitSettings {gap:8px}
++#agentSettingsForm.ar-form #agentPortraitSettings #agentPortraitVisibility {display:flex;align-items:center;width:34px;height:20px;min-height:0;padding:3px;border-radius:20px;background:color-mix(in srgb,var(--ar-fg) 28%,transparent)}
++#agentSettingsForm.ar-form #agentPortraitSettings #agentPortraitVisibility::after {content:'';height:14px;width:14px;border-radius:50%;background:white;box-shadow:0 1px 3px #0003}
++#agentSettingsForm.ar-form #agentPortraitSettings #agentPortraitVisibility[aria-checked=true] {justify-content:flex-end;background:var(--ar-accent)}
++#agentSettingsForm.ar-form #agentPortraitSettings .agent-portrait-preview {background:transparent;border:0}
++#agentSettingsForm.ar-form #agentPortraitSettings .agent-portrait-preview-image {mask-image:var(--tf-portrait-fade,linear-gradient(#000 18%,transparent 96%))}
++#agentSettingsForm.ar-form #agentPortraitSettings .agent-portrait-focus-marker {opacity:0}
++#agentSettingsForm.ar-form #agentPortraitSettings .agent-portrait-preview:is(:hover,:focus-visible,:active) .agent-portrait-focus-marker {opacity:1}
++#agentSettingsForm.ar-form #agentPortraitSettings[data-preview-theme=default][data-has-portrait=true] [data-portrait-variant=light],
++#agentSettingsForm.ar-form #agentPortraitSettings[data-preview-theme=light][data-has-portrait=true] [data-portrait-variant=default] {display:none}
++#agentSettingsForm.ar-form #agentPortraitSettings .agent-portrait-slot-actions {flex-wrap:wrap;justify-content:end}
++#agentSettingsForm.ar-form #agentPortraitSettings .agent-portrait-slot-status {font-size:12px}
++
++#agentSettingsForm.ar-form #agentPortraitSettings .agent-portrait-preview-tabs {display:none}
 diff --git a/styles/ui-system/side-pane-launcher.css b/styles/ui-system/side-pane-launcher.css
-index c31137effbf8253f359e03bd661d2214d0fc4574..5adedbd349f868e22de948e10162c7c166a24882 100644
+index c31137effbf8253f359e03bd661d2214d0fc4574..a48b53c35d822a26398ea6887c61310d4975b742 100644
 --- a/styles/ui-system/side-pane-launcher.css
 +++ b/styles/ui-system/side-pane-launcher.css
 @@ -24,7 +24,7 @@ html .side-pane-open-tab-content:where(.vcp-ui-scope, .vcp-ui-scope *) {
@@ -19029,7 +19425,7 @@ index c31137effbf8253f359e03bd661d2214d0fc4574..5adedbd349f868e22de948e10162c7c1
  }
  
  
-@@ -718,3 +785,37 @@ html .side-pane-launcher-notice-chevron:where(.vcp-ui-scope, .vcp-ui-scope *) {
+@@ -718,3 +785,50 @@ html .side-pane-launcher-notice-chevron:where(.vcp-ui-scope, .vcp-ui-scope *) {
      opacity: 0.45;
      --vcp-ui-icon-size: 16px;
  }
@@ -19067,6 +19463,36 @@ index c31137effbf8253f359e03bd661d2214d0fc4574..5adedbd349f868e22de948e10162c7c1
 +.side-pane-view[data-tab-id="launcher"]:where(.vcp-ui-scope, .vcp-ui-scope *) { color-scheme: dark; }
 +
 +body[data-vcp-theme="light"] .side-pane-view[data-tab-id="launcher"]:where(.vcp-ui-scope, .vcp-ui-scope *) { color-scheme: light; }
++/* Let both rails use the same soft portrait mask. */
++:root { --tf-portrait-fade: linear-gradient(180deg, #000 0%, #000 18%, #000e 34%, #000b 48%, #0006 64%, #0002 80%, transparent 96%); }
++html #sidePaneViewLauncher[data-launcher-portrait] .side-pane-launcher-portrait {mask-image:var(--tf-portrait-fade)}
++html #sidePaneViewLauncher[data-launcher-portrait]:not([data-launcher-segment="notifications"]) .side-pane-launcher-profile:not([hidden]) {height:clamp(90px,calc(var(--side-pane-portrait-height,248px) - 96px),264px);max-height:none;flex-shrink:0}
++html #sidePaneViewLauncher .side-pane-open-tab-content {gap:12px}
++html #sidePaneViewLauncher[data-launcher-portrait] .side-pane-launcher-tabs {margin-inline:auto;width:100%;border:1px solid color-mix(in srgb,currentColor 9%,transparent);background:color-mix(in srgb,var(--vcp-ui-bg-primary) 74%,transparent);border-radius:10px;backdrop-filter:blur(14px);box-sizing:border-box}
++html #sidePaneViewLauncher .side-pane-open-tab-list:not(:empty) {padding:3px;gap:0;border-radius:12px;border:1px solid color-mix(in srgb,currentColor 8%,transparent);background:color-mix(in srgb,currentColor 3%,transparent);box-sizing:border-box}
++html #sidePaneViewLauncher .side-pane-open-tab-list > .side-pane-open-tab-button {position:relative;min-height:60px;padding:9px 10px;gap:12px;border-radius:9px}
++html #sidePaneViewLauncher .side-pane-open-tab-list > .side-pane-open-tab-button:not(:last-child)::after {content:'';position:absolute;bottom:-1px;inset-inline:55px 11px;height:1px;background:color-mix(in srgb,currentColor 8%,transparent);pointer-events:none}
++html #sidePaneViewLauncher .side-pane-open-tab-list .side-pane-open-tab-button-body {gap:2px}
++html #sidePaneViewLauncher .side-pane-open-tab-list .side-pane-open-tab-button-sub {opacity:.72;white-space:normal;overflow-wrap:anywhere}
++html #sidePaneViewLauncher .side-pane-open-tab-list > .side-pane-open-tab-button > .vcp-ui-icon {height:34px;width:34px;border-radius:10px;--vcp-ui-icon-size:21px}
++html #sidePaneViewLauncher .side-pane-open-tab-list > .side-pane-open-tab-button > .vcp-ui-icon svg {width:21px;height:21px}
+diff --git a/styles/ui-system/sidebar.css b/styles/ui-system/sidebar.css
+index 0c982ef102db6173bd385b7fc5f67d8cc9b76b86..fbdd7c7798f2f07108fa7d83aa345c4024a8b1c3 100644
+--- a/styles/ui-system/sidebar.css
++++ b/styles/ui-system/sidebar.css
+@@ -684,9 +684,9 @@
+     html .vcp-ui-scope.sidebar .agent-list img.avatar,
+     html .vcp-ui-scope.sidebar .topic-list .topic-item img.avatar,
+     html .vcp-ui-scope.sidebar .agent-list li.active img.avatar {
+-        flex: 0 0 26px;
+-        width: 26px;
+-        height: 26px;
++        flex: 0 0 var(--vcp-ui-sidebar-avatar-size);
++        width: var(--vcp-ui-sidebar-avatar-size);
++        height: var(--vcp-ui-sidebar-avatar-size);
+         margin-right: 8px;
+         border: 0;
+         border-radius: var(--vcp-ui-radius-full, 9999px);
 diff --git a/styles/ui-system/tool-presentation.css b/styles/ui-system/tool-presentation.css
 index a551b67c991bdd48e7acab8098cf5178cfe6c852..43773479ed48485d4fc34cda5e251fa99e884f6e 100644
 --- a/styles/ui-system/tool-presentation.css
