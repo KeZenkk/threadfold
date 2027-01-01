@@ -1,7 +1,7 @@
 {
   "vcpchat": "41464eb6f93c362f196367b6f45b69873e896d40",
-  "patchSha256": "5fea48e6d86541023de744f64154c996445fd36271f8d66e19d8f8c95d6acdf1",
-  "tree": "97bd50d80cf9cb46b6ae3ab084447eaf3626a7bb",
+  "patchSha256": "bf47f916d0816c766e47cc2b0d2ea9ee31b7f1184c41289d1f11075f2927a6bd",
+  "tree": "fbe42176483b494380098a132cf0307880f083eb",
   "removed": [
     "Agenttaskmodules/task.css",
     "Agenttaskmodules/task.html",
@@ -3614,7 +3614,7 @@
     },
     {
       "path": "modules/fold/model/topic-model.mjs",
-      "sha256": "c055f6d15e100ca4391f8238957da56b3143236d461d018a0932dceb8d58dffe"
+      "sha256": "72fa5f4b149b87766bca7b95cb846b17bba476bc41a003a720137e62d01c486c"
     },
     {
       "path": "modules/fold/native/assembly.mjs",
@@ -3866,7 +3866,7 @@
     },
     {
       "path": "modules/fold/runtime/agent.mjs",
-      "sha256": "84ef7b36b3ffd7db6bc128c9f64103f38e5f37cdf0be854b67cf8ca395322fe2"
+      "sha256": "273d2dfd93c38e3c71eac1f22136a43dd4f756d970345bcc880091b7dbf9b6cc"
     },
     {
       "path": "modules/fold/runtime/archive.mjs",
@@ -3882,7 +3882,7 @@
     },
     {
       "path": "modules/fold/runtime/compact.mjs",
-      "sha256": "b7f93e71b4bfefd22aff068c336f4144b781e0fd62faec27c183107248a11873"
+      "sha256": "18d4b19e7165563b3901ccf91f7f85605bb5d1e120880abf09f34d8bbbfa84f5"
     },
     {
       "path": "modules/fold/runtime/context.mjs",
@@ -3930,7 +3930,7 @@
     },
     {
       "path": "modules/fold/runtime/request-meter.mjs",
-      "sha256": "332905d96375e976e349c34f1f488fc883d3580758d2fe28d59fe7cf15480b8b"
+      "sha256": "2e3f549eec02ddfafa44951ae984eb4d78d7e697c4f431e8397a49b2e3c093b1"
     },
     {
       "path": "modules/fold/runtime/responses.mjs",
@@ -3942,7 +3942,7 @@
     },
     {
       "path": "modules/fold/runtime/session.mjs",
-      "sha256": "5ddc95d21b38f3c57c29eec1fb5c644acc9f769da832d97be2d0f0d94ae66ebe"
+      "sha256": "88d36c667d47659eafd9dbab417265acbbef7a68d186c4ba7541013028d3a5b3"
     },
     {
       "path": "modules/fold/runtime/tool-cards.mjs",
@@ -3955,6 +3955,10 @@
     {
       "path": "modules/fold/test/archive.test.mjs",
       "sha256": "17f92386003157cf5ef28747f37cfa7ee2cb16e48dcf3c1e638fed38f879b99e"
+    },
+    {
+      "path": "modules/fold/test/cache-stats.test.mjs",
+      "sha256": "c620c3c91380642b90decc587704594b2567b45fe537385cb4bb4678cb1a39ec"
     },
     {
       "path": "modules/fold/test/compact.test.mjs",
@@ -4220,7 +4224,7 @@
     {
       "path": "modules/renderer/chatCoreClient.js",
       "baseBlob": "9d1418d89b7730a69771ee6dcabf0560d243a742",
-      "sha256": "a960c9b9e358b9897748e7fd96953803c7718768cdea02fb8b933d7589d85367"
+      "sha256": "b55f9f3287361682cc98e855bb05f3a9162f995e91d1e801343b2a17df28f749"
     },
     {
       "path": "modules/renderer/chatCoreFinishEffects.js",
@@ -4235,7 +4239,7 @@
     {
       "path": "modules/renderer/composerContextPressure.js",
       "baseBlob": "e7256889799bc3ed3a7a982e3636bd7069a037ae",
-      "sha256": "bbeb5e9de6935fab82763f3f4011ea4201016d69768383eb2bde458207dfec3c"
+      "sha256": "b72652d3477030a754b1f11df7c5fdb5bd55d93f495449c2c5734fd91b80fe7e"
     },
     {
       "path": "modules/renderer/contentProcessor.js",

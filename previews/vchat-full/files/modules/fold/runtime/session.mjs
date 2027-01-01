@@ -99,6 +99,7 @@ export function createSession(history, notify = () => {}, executor = respond, de
       limit: limit ?? 32768,
       estimate: estimateTotal,
       actual: prev?.actual ?? null,
+      cacheStats: executor.cacheStats ?? null,
       hop: prev?.hop ?? 0,
       runId: null,
       active: false,

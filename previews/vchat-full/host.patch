@@ -6573,13 +6573,13 @@ index 9d1418d89b7730a69771ee6dcabf0560d243a742..8fc87d9376cc9c83890d47c9a5b52e81
 +                if (!live() || signal.aborted || endpoint?.closed) return;
 +                if (endpoint?.success && endpoint.pilot) {
 +                    let ack = 0, nonce, unmount, saveRun, unmountSave;
-+                    let last;
++                    let last, settledCache = null;
 +                    const refresh = state => {
 +                        const key = JSON.stringify(state);
 +                        if (last === key) return;
 +                        last = key;
 +                        const {runId, hop} = state || {};
-+                        const entry = { state, through: throughMessageId => {
++                        const entry = { state, cacheStats: state == null ? settledCache : (settledCache = state.cacheStats ?? null), through: throughMessageId => {
 +                            if (!live() || signal.aborted || !sameScope(scope, getScope())) return {success:false, code:'STALE_VIEW'};
 +                            return command('fold-compact', {topic:target,cursor:endpoint.pilot,throughMessageId});
 +                        }, request: () => {
@@ -6820,18 +6820,39 @@ index e7256889799bc3ed3a7a982e3636bd7069a037ae..ddc7d5ec67b7d2ea0c8bbfb5f57183e7
          popover.sourceVal.textContent = snapshot.source === 'checkpoint' ? '存档后估算'
              : snapshot.source === 'provider_usage' ? '上游实报锚定' : '本地算法估算';
          const cpHint = snapshot.checkpointCount > 0 ? ` · ${snapshot.checkpointCount} 压缩点` : '';
-@@ -704,7 +757,9 @@ export function mountComposerContextPressure({
+@@ -704,7 +757,30 @@ export function mountComposerContextPressure({
          for (const stream of liveStreams.values()) {
              if (matchesLiveConversation(stream, selectedItem, topicId)) liveStream = stream;
          }
 -        const snapshot = computeContextPressureSnapshot({
 +        const entry = getFoldPressure?.();
 +        const fold = selectedItem?.type === 'agent' && topicId && (entry || doc?.documentElement?.dataset?.vcpFoldMinimal === 'true');
++        if (doc?.createElement && button.appendChild) {
++            const stats = fold ? entry?.cacheStats ?? entry?.state?.cacheStats : null;
++            const pct = n => Number.isFinite(n) ? n.toFixed(1) + '%' : '—';
++            const average = Number.isFinite(stats?.percent) ? Math.round(stats.percent) + '%' : '—';
++            const ratio = Number.isFinite(stats?.lastPercent) ? ' (' + stats.read + ' / ' + stats.input + ')' : '';
++            const detail = '前缀缓存 · 近 10 次请求按输入加权 ' + pct(stats?.percent) + ' · 上次 ' + pct(stats?.lastPercent) + ratio;
++            for (const [root, cls, text] of [[button, 'fold-cache-pill', '⚡ ' + average], [popover?.root, 'fold-cache-detail', detail]]) {
++                if (!root?.appendChild) continue;
++                let el = root.querySelector?.('.' + cls);
++                if (!el && fold) {
++                    el = doc.createElement('span');
++                    el.className = cls;
++                    el.style.cssText = 'border-radius:6px;padding:3px 6px;font-size:12px;background:color-mix(in srgb,currentColor 8%,transparent);font-variant-numeric:tabular-nums;';
++                    root.appendChild(el);
++                }
++                if (!el) continue;
++                el.hidden = !fold;
++                el.title = detail;
++                el.textContent = text;
++            }
++        }
 +        const snapshot = fold ? foldSnapshot(entry, selectedItem, topicId, manualCompactRunning) : computeContextPressureSnapshot({
              selectedItem,
              topicId,
              history: getHistory?.() || [],
-@@ -799,8 +854,12 @@ export function mountComposerContextPressure({
+@@ -799,8 +875,12 @@ export function mountComposerContextPressure({
      };
  
      const onCompactClick = async () => {
@@ -6845,7 +6866,7 @@ index e7256889799bc3ed3a7a982e3636bd7069a037ae..ddc7d5ec67b7d2ea0c8bbfb5f57183e7
          if (!snap?.canCompact) {
              if (snap?.compactDisabledReason) notify?.(snap.compactDisabledReason, 'info');
              return;
-@@ -808,7 +867,10 @@ export function mountComposerContextPressure({
+@@ -808,7 +888,10 @@ export function mountComposerContextPressure({
          manualCompactRunning = true;
          render();
          try {

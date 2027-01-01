@@ -65,3 +65,85 @@ export function createRequestMeter(report) {
     };
   };
 }
+
+const pct = (read, input) => Math.max(0, Math.min(100, Math.round((read / input) * 1000) / 10));
+
+// Tracks upstream cache usage across the last `limit` dispatched requests for
+// one (agent, topic, model) binding. Missing reports stay null (never 0) and
+// are excluded from samples and token-weighted percent. Never uses prefix
+// similarity or synthetic Pi cache values.
+export function createCacheStats(limit = 10) {
+  const max = Number.isSafeInteger(limit) && limit > 0 ? limit : 10;
+  const entries = [];
+  let pending = null;
+
+  function normalize(usage) {
+    const input = count(usage?.input);
+    const read = input !== null && count(usage?.cacheRead) !== null && usage.cacheRead <= input ? usage.cacheRead : null;
+    const write = input !== null && count(usage?.cacheWrite) !== null && usage.cacheWrite <= input ? usage.cacheWrite : null;
+    return { input, read, write };
+  }
+
+  function pushEntry(usage) {
+    entries.push(normalize(usage));
+    if (entries.length > max) entries.splice(0, entries.length - max);
+  }
+
+  function snapshot() {
+    let sumRead = 0;
+    let sumInput = 0;
+    const samples = [];
+    for (const item of entries) {
+      if (item.input !== null && item.input > 0 && item.read !== null) {
+        sumRead += item.read;
+        sumInput += item.input;
+        samples.push(pct(item.read, item.input));
+      }
+    }
+    const last = entries.at(-1) ?? null;
+    const lastPercent = last && last.input !== null && last.input > 0 && last.read !== null
+      ? pct(last.read, last.input)
+      : null;
+    const percent = sumInput > 0 ? pct(sumRead, sumInput) : null;
+    return Object.freeze({
+      percent,
+      lastPercent,
+      read: last ? last.read : null,
+      input: last ? last.input : null,
+      write: last ? last.write : null,
+      samples: Object.freeze(samples),
+    });
+  }
+
+  return {
+    begin() {
+      if (pending && !pending.committed) pushEntry(pending.usage);
+      pending = { usage: null, committed: false };
+    },
+    record(usage) {
+      if (!pending) pending = { usage: null, committed: false };
+      // Streaming usage frames are snapshots: replace, never accumulate.
+      pending.usage = usage ? { input: usage.input, cacheRead: usage.cacheRead, cacheWrite: usage.cacheWrite } : null;
+      const entry = normalize(pending.usage);
+      if (pending.committed) {
+        entries[entries.length - 1] = entry;
+      } else {
+        entries.push(entry);
+        if (entries.length > max) entries.splice(0, entries.length - max);
+        pending.committed = true;
+      }
+      return snapshot();
+    },
+    finish() {
+      if (!pending) return snapshot();
+      if (!pending.committed) pushEntry(pending.usage);
+      pending = null;
+      return snapshot();
+    },
+    stats: snapshot,
+    clear() {
+      entries.length = 0;
+      pending = null;
+    },
+  };
+}
