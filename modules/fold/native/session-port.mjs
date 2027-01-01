@@ -238,6 +238,10 @@ export async function openPilotPort(root, loopbackPort, { historyFactory = openH
         if(!isId(body.runId)||!Number.isSafeInteger(body.hop))return reject('STALE_VIEW');
         return session.compact(body.runId,body.hop)?{success:true}:reject('NOT_AVAILABLE');
       }
+      if (name==='fold-retry-now') {
+        if(closing || revoked || !desktop || !isId(body.runId) || !isId(body.ticket) || !view.isCurrent(body.cursor))return reject('STALE_VIEW');
+        return session.retryNow(body.runId,body.ticket)?{success:true}:reject('STALE_VIEW');
+      }
       if (name==='fold-retry-save') {
         if (Object.keys(body).length!==3 || !isId(body.runId) || !view.isCurrent(body.cursor) || session.activeRunId!==body.runId) return reject('STALE_VIEW');
         return await session.retry(body.runId) ? {success:true} : reject('NOT_SAVED');

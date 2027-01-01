@@ -14,9 +14,15 @@
 
 单聊最新回复（含失败、取消）直接重答，不再强制弹窗；重答从原问题重新开始，可能重复执行工具。有后续对话时仍遵循原有确认设置。
 
+## 桌面模型请求与凭据
+
+- 服务连接的模型列表协议可选 OpenAI（默认，含 Responses）、Gemini、Anthropic，刷新列表不切换助手的聊天协议。
+- 保存其他设置时留空保留已存的模型和搜索密钥，删除请使用移除操作。
+- 临时 HTTP 错误按上游指示或退避等待，首次请求后最多重试 5 次，仅重发当前模型请求；不从头执行工具。聊天中可查看等待和恢复记录。已开始输出的流不自动重放。
+
 ## 结构与规模
 
-- `manifest.json` + `prepare.mjs`：从本机已有底稿离线还原，移除 3399 个外围文件、修改 151 个宿主文件、新增 207 个源码及测试文件。共 2194 个文件；还原树 `175260bf2b30b77e522e94bd8fd564f07f15539e`。
+- `manifest.json` + `prepare.mjs`：从本机已有底稿离线还原，移除 3399 个外围文件、修改 151 个宿主文件、新增 214 个源码及测试文件。共 2201 个文件；还原树 `9f861d90857dd465d475b24d8aaa8dbab0295c57`。
 - `host.patch`：保留宿主界面、零环境变量原生桌面直启、设置面板、`#vcp-root` 分层增量锁定流式渲染、3,000 楼长话题按需尾窗分页、重型引擎流式后台预热、毛玻璃排版隔离、SVG 自动渲染、未读观看同步、窗口尺寸持久化与 Fold/Pi 路由接线补丁。
 - 仓库根 [modules/fold/](../../modules/fold/)、`extension-center/`、`modules/services/winHistory/` 与本目录 `files/` 按原相对路径装配。`modules/fold/`： 单一 Pi 循环、桌面系统级 `safeStorage` 密钥钥匙扣、仓库原生工具集（`web_fetch`、`web_search`、`read_note`、`memory_search` 等）、VCP 浪潮日记/Todo 增量召回、可逆原文归档与压缩、全工作区独立 `ProjectForge` 桥接、`vcpRootIncrementalStream` 与 `heavyEnginePreloader`、可选 `winHistory` 共享读者原子替换源码及配套回归测试。
 

@@ -85,6 +85,7 @@ async function open(context,env,dedicated) {
         safeStorage:context.safeStorage,
         urlFetchOptions:context.urlFetchOptions,
         webSearchOptions:context.webSearchOptions,
+        retryTransient:context.retryTransient,
       })
     : experience
     ? (await import('./experience-provider.mjs')).experienceProvider(trial)

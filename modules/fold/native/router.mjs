@@ -277,10 +277,10 @@ export async function openRouter({root,initial,getWindow,url,verifyCreation,grou
     const kind=classify(body?.topic);
     if(kind==='original') return original(name,body);
     if(kind!=='pilot') return deny();
-    if((name==='fold-compact'||name==='fold-retry-save') && (watched!==key(body.topic) || !sessions.has(watched))) return deny();
+    if((name==='fold-compact'||name==='fold-retry-save' || name==='fold-retry-now') && (watched!==key(body.topic) || !sessions.has(watched))) return deny();
     return use(body.topic,host=>{
       if(closing || !trusted(event)) return deny();
-      if ((name==='fold-compact'||name==='fold-review' || name==='fold-retry-save') && watched!==key(body.topic)) return deny();
+      if ((name==='fold-compact'||name==='fold-review' || name==='fold-retry-save' || name==='fold-retry-now') && watched!==key(body.topic)) return deny();
       return host.route(event,name,body,deny);
     });
   };

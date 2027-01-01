@@ -145,9 +145,13 @@ export function openDirectory({anchor, panel, api, selected, choose, manage=fals
         const rev=++generation;
         refresh.disabled=true;error();
         try{
-            if(force && (await api.refreshModels())?.success===false)throw Error('refresh');
+            async function refreshList(){
+                const reply=await api.refreshModels();
+                if(reply?.success===false)throw Error(reply.catalogError||'refresh');
+            }
+            if(force)await refreshList();
             let raw=normalizeAgentModels(await api.getCachedModels());
-            if(!raw.length&&!force&&center&&api.refreshModels){await api.refreshModels();raw=normalizeAgentModels(await api.getCachedModels())}
+            if(!raw.length&&!force&&center&&api.refreshModels){await refreshList();raw=normalizeAgentModels(await api.getCachedModels())}
             let stars;
             try { stars=await api.getFavoriteModels?.(); }
             catch { if(rev===generation&&!controller.signal.aborted)error('收藏暂不可用，仍可选择模型'); }
@@ -162,7 +166,10 @@ export function openDirectory({anchor, panel, api, selected, choose, manage=fals
             }
             rows=[...unique.values()].sort((a,b)=>sortIds.compare(a.id,b.id)||(a.id<b.id?-1:a.id>b.id?1:0));
             render(center);
-        }catch{if(rev===generation&&!controller.signal.aborted){error('模型列表加载失败，请刷新');render()}}
+         }catch(e){if(rev===generation&&!controller.signal.aborted){
+            const code=/^CATALOG_HTTP_(\d{3})$/.exec(e.message)?.[1];
+            error('模型列表加载失败'+(code?'（HTTP '+code+'）':'')+'，请检查列表协议、地址和密钥');render();
+        }}
         finally{if(rev===generation)refresh.disabled=false;}
     }
     owners.set(doc,close);anchor.setAttribute('aria-expanded','true');

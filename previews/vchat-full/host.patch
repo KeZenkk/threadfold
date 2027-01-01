@@ -2504,7 +2504,7 @@ index 3a879a9980b1a4a07dc7919a51fe406a29ace474..2dd712f8d5861b46f6969568272f40e7
      <!-- User Emoticon Panel -->
      <div id="emoticonPanel" class="emoticon-panel"></div>
 diff --git a/main.js b/main.js
-index 1ace50beaf1cb2bff9c996ac901156f9af815b92..738b756724b4b304ba6373f13911f92f5bc5530b 100644
+index 1ace50beaf1cb2bff9c996ac901156f9af815b92..82b8d576c4713ecbd1e63f0732fdbb883122fb43 100644
 --- a/main.js
 +++ b/main.js
 @@ -1,5 +1,11 @@
@@ -3464,7 +3464,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..738b756724b4b304ba6373f13911f92f
 +                }
 +            } else {
 +                const { openConfiguredFold } = await import('./modules/fold/native/deployment.mjs');
-+                foldHost = await openConfiguredFold({ ...context, localGrant: foldLocalGrant, experienceGrant: foldExperienceGrant });
++                foldHost = await openConfiguredFold({ ...context, retryTransient:true, localGrant: foldLocalGrant, experienceGrant: foldExperienceGrant });
 +            }
 +        } catch (error) {
 +            // No partial startup: the original CDS must not claim an owned topic.
@@ -3655,7 +3655,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..738b756724b4b304ba6373f13911f92f
          for (const channel of ['jev:get-status', 'jev:decide']) {
              ipcMain.removeHandler(channel);
          }
-@@ -1467,34 +1343,22 @@ if (!gotTheLock) {
+@@ -1467,48 +1343,41 @@ if (!gotTheLock) {
                  };
              }
          });
@@ -3680,7 +3680,9 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..738b756724b4b304ba6373f13911f92f
          // "启动后自动打开桌面窗口"的标志，所有 IPC 始终完整初始化。
  
          // Function to fetch and cache models from the VCP server
++        let catalogRequest = 0;
          async function fetchAndCacheModels() {
++            const revision = ++catalogRequest;
 +            if (foldHost?.experienceModels) {
 +                cachedModels = foldHost.experienceModels.map(id => ({ id }));
 +                return;
@@ -3695,7 +3697,15 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..738b756724b4b304ba6373f13911f92f
  
                  if (!vcpServerUrl) {
                      console.warn('[Main] VCP Server URL is not configured. Cannot fetch models.');
-@@ -1504,11 +1368,8 @@ if (!gotTheLock) {
+                     cachedModels = []; // Clear cache if URL is not set
+                     return;
+                 }
++                if (foldHost?.keyStore) {
++                    const {fetchCatalog} = await import('./modules/fold/native/catalog-fetch.mjs');
++                    const models = await fetchCatalog(vcpServerUrl,vcpApiKey,settings.modelCatalogProtocol || 'openai');
++                    if (revision === catalogRequest) cachedModels = models;
++                    return;
++                }
                  const modelsUrl = vcpServerEndpoint(vcpServerUrl, 'models');
  
                  console.log(`[Main] Fetching models from: ${modelsUrl}`);
@@ -3709,7 +3719,19 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..738b756724b4b304ba6373f13911f92f
                  if (!response.ok) {
                      throw new Error(`HTTP error! status: ${response.status}`);
                  }
-@@ -1523,7 +1384,7 @@ if (!gotTheLock) {
+@@ -1516,14 +1385,17 @@ if (!gotTheLock) {
+                 cachedModels = data.data || []; // Assuming the response has a 'data' field containing the models array
+                 console.log('[Main] Models fetched and cached successfully:', cachedModels.map(m => m.id));
+             } catch (error) {
+-                console.error('[Main] Failed to fetch and cache models:', error);
+-                cachedModels = []; // Clear cache on error
++                if (revision !== catalogRequest) return;
++                cachedModels = [];
++                const code = /^CATALOG_(?:CONFIG|FORMAT|HTTP_\d{3})$/.test(error?.message) ? error.message : 'CATALOG_UNAVAILABLE';
++                console.warn('[Main] Model list unavailable:',code);
++                return code;
+             }
+         }
  
          // Create the native window first, but load the renderer only after IPC registration.
          createWindow({ deferLoad: true });
@@ -3718,7 +3740,19 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..738b756724b4b304ba6373f13911f92f
          reportLauncherProgress('window-created', 0.38, '主窗口骨架已创建');
          // --- Application Menu ---
          const isMac = process.platform === 'darwin';
-@@ -1723,29 +1584,33 @@ if (!gotTheLock) {
+@@ -1689,9 +1561,10 @@ if (!gotTheLock) {
+         // IPC handler to trigger a refresh of the model list
+         ipcMain.handle('refresh-models', async (event) => {
+             console.log('[Main] Received refresh-models request. Re-fetching models...');
+-            await fetchAndCacheModels();
++            const catalogError = await fetchAndCacheModels();
+ 
+             const result = {
++                ...(catalogError ? {catalogError} : {}),
+                 success: Array.isArray(cachedModels) && cachedModels.length > 0,
+                 models: cachedModels,
+                 count: Array.isArray(cachedModels) ? cachedModels.length : 0
+@@ -1723,29 +1596,33 @@ if (!gotTheLock) {
  
  
          // Group Chat IPC Handlers are now in modules/ipc/groupChatHandlers.js
@@ -3760,7 +3794,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..738b756724b4b304ba6373f13911f92f
          // 侧栏几个领域启动时只登记通道，第一次调用才 require 并 initialize（状态见 lifecycle:get-main-snapshot 的 domains）
          domainActivator.register('terminal', {
              allowSender: sidePaneGuard('terminal'),
-@@ -1755,12 +1620,6 @@ if (!gotTheLock) {
+@@ -1755,12 +1632,6 @@ if (!gotTheLock) {
              dispose: mod => mod.disposeAll(),
          });
          // 助手的长期心情（Agents/<id>/mood.json）：聊天请求经 chatHandlers 喂进来，变化广播给所有窗口（侧栏立绘和其他显示助手形象的界面）
@@ -3773,7 +3807,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..738b756724b4b304ba6373f13911f92f
          domainActivator.register('modelTrajectory', {
              allowSender: sidePaneGuard('modelTrajectory'),
              channels: channelsForDomain(preloadApis, 'modelTrajectory'),
-@@ -1778,28 +1637,33 @@ if (!gotTheLock) {
+@@ -1778,28 +1649,33 @@ if (!gotTheLock) {
              eager: true,
          });
  
@@ -3818,7 +3852,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..738b756724b4b304ba6373f13911f92f
  
          // ⚠️ agentHandlers 必须在 assistantHandlers 之前初始化
          // 因为 assistantHandlers 依赖 getAgentConfigById 函数，该函数需要 AGENT_DIR_CACHE 已被初始化
-@@ -1808,15 +1672,14 @@ if (!gotTheLock) {
+@@ -1808,15 +1684,14 @@ if (!gotTheLock) {
              USER_DATA_DIR,
              SETTINGS_FILE,
              USER_AVATAR_FILE,
@@ -3837,7 +3871,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..738b756724b4b304ba6373f13911f92f
          reportLauncherProgress('assistant-ready', 0.56, '小助手已经醒来');
          fileDialogHandlers.initialize(mainWindow, {
              USER_DATA_DIR,
-@@ -1826,9 +1689,9 @@ if (!gotTheLock) {
+@@ -1826,9 +1701,9 @@ if (!gotTheLock) {
              historyMutationQueue,
              // 附件编辑要找的在途消息：单聊与群聊的都在聊天核心里
              topicAdmission: createQueuedMessageSource({ core: coreHistoryWriter }),
@@ -3850,7 +3884,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..738b756724b4b304ba6373f13911f92f
              openChildWindows,
              getMainWindow: () => mainWindow,
              getHistoryMutationQueue: () => historyMutationQueue,
-@@ -1837,44 +1700,21 @@ if (!gotTheLock) {
+@@ -1837,44 +1712,21 @@ if (!gotTheLock) {
              settingsManager: appSettingsManager,
              agentConfigManager,
          });
@@ -3898,7 +3932,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..738b756724b4b304ba6373f13911f92f
          require('./modules/ipc/topicLibraryHandlers').initializeTopicLibrary({
              getMainWindow: () => mainWindow, agentDir: AGENT_DIR, groupDir: path.join(APP_DATA_ROOT_IN_PROJECT, 'AgentGroups'),
              userAvatarFile: USER_AVATAR_FILE, openChildWindows,
-@@ -1912,50 +1752,29 @@ if (!gotTheLock) {
+@@ -1912,50 +1764,29 @@ if (!gotTheLock) {
              }
          });
  
@@ -3961,7 +3995,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..738b756724b4b304ba6373f13911f92f
              'embedded-vchat-app:create',
              'embedded-vchat-app:list',
              'embedded-vchat-app:activate',
-@@ -1979,6 +1798,10 @@ if (!gotTheLock) {
+@@ -1979,6 +1810,10 @@ if (!gotTheLock) {
                  return { success: false, error: error.message };
              }
          };
@@ -3972,7 +4006,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..738b756724b4b304ba6373f13911f92f
          ipcMain.handle('embedded-vchat-app:create', (event, payload) => {
              embeddedAppSessions.assertMainRenderer(event);
              const request = normalizeEmbeddedRequest(payload);
-@@ -2045,6 +1868,7 @@ if (!gotTheLock) {
+@@ -2045,6 +1880,7 @@ if (!gotTheLock) {
          ipcMain.on('lifecycle:renderer-ready', event => {
              if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) return;
              if (launchMarks.mark('renderer-ready')) stabilityLog.note('launch', launchMarks.summary());
@@ -3980,7 +4014,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..738b756724b4b304ba6373f13911f92f
              // 兜底：即使启动耗时超过 20s 轮询死线或窗口处于后台不可见，收到就绪信号仍确保拉起分布式服务器
              setImmediate(() => {
                  void startDistributedServerAfterRenderer();
-@@ -2087,16 +1911,15 @@ if (!gotTheLock) {
+@@ -2087,16 +1923,15 @@ if (!gotTheLock) {
              mainWindow,
              openChildWindows
          });
@@ -3999,7 +4033,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..738b756724b4b304ba6373f13911f92f
              workspace: () => ({
                  workspaces: workspaceHandlers.workspaceService.list(),
                  activeWorkspaceId: workspaceHandlers.getActiveWorkspaceId(),
-@@ -2105,13 +1928,11 @@ if (!gotTheLock) {
+@@ -2105,13 +1940,11 @@ if (!gotTheLock) {
              rules: () => tavernHandlers.readStore(),
          });
          tavernHandlers.initialize({ APP_DATA_ROOT_IN_PROJECT });
@@ -4015,7 +4049,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..738b756724b4b304ba6373f13911f92f
              mainWindow,
              projectRoot: PROJECT_ROOT,
              appDataRoot: APP_DATA_ROOT_IN_PROJECT,
-@@ -2124,6 +1945,7 @@ if (!gotTheLock) {
+@@ -2124,6 +1957,7 @@ if (!gotTheLock) {
          });
  
          ipcMain.on('minimize-to-tray', () => {
@@ -4023,7 +4057,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..738b756724b4b304ba6373f13911f92f
              if (mainWindow) {
                  mainWindow.hide();
              }
-@@ -2146,16 +1968,10 @@ if (!gotTheLock) {
+@@ -2146,16 +1980,10 @@ if (!gotTheLock) {
              }
          });
  
@@ -4041,7 +4075,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..738b756724b4b304ba6373f13911f92f
  
          // 移除全局 Command+Q 快捷键，改用标准的应用程序菜单
  
-@@ -2183,14 +1999,6 @@ if (!gotTheLock) {
+@@ -2183,14 +2011,6 @@ if (!gotTheLock) {
  
          // --- 自动打开桌面窗口 ---
          // 当使用 --desktop-only 参数启动时，在所有 IPC 初始化完成后自动打开桌面窗口
@@ -4056,7 +4090,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..738b756724b4b304ba6373f13911f92f
      });
  
      // --- Python Execution IPC Handler ---
-@@ -2233,6 +2041,9 @@ if (!gotTheLock) {
+@@ -2233,6 +2053,9 @@ if (!gotTheLock) {
      });
  
      app.on('window-all-closed', () => {
@@ -4066,7 +4100,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..738b756724b4b304ba6373f13911f92f
          if (process.platform !== 'darwin') {
              app.quit();
          }
-@@ -2258,6 +2069,31 @@ if (!gotTheLock) {
+@@ -2258,6 +2081,31 @@ if (!gotTheLock) {
              return;
          }
  
@@ -4098,7 +4132,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..738b756724b4b304ba6373f13911f92f
          // 优化：立即隐藏所有窗口提供即时反馈，因为主进程清理（如音频引擎、分布式服务器）可能耗时数秒
          BrowserWindow.getAllWindows().forEach(w => {
              if (!w.isDestroyed()) w.hide();
-@@ -2287,16 +2123,12 @@ if (!gotTheLock) {
+@@ -2287,16 +2135,12 @@ if (!gotTheLock) {
  
          // 1. 停止所有底层监听器
          console.log('[Main] App is quitting. Stopping all listeners...');
@@ -4116,7 +4150,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..738b756724b4b304ba6373f13911f92f
  
          // 4. 关闭WebSocket连接
          if (vcpLogWebSocket) {
-@@ -2309,7 +2141,6 @@ if (!gotTheLock) {
+@@ -2309,7 +2153,6 @@ if (!gotTheLock) {
          // 5. Distributed server cleanup is handled in before-quit.
  
          // 6. Stop the dice server & synchronously clean temporary attachment edit sessions
@@ -4124,7 +4158,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..738b756724b4b304ba6373f13911f92f
          fileDialogHandlers.disposeAttachmentEditSessionsSync?.();
  
          // 7. Audio engine cleanup is handled in before-quit.
-@@ -2384,7 +2215,6 @@ if (!gotTheLock) {
+@@ -2384,7 +2227,6 @@ if (!gotTheLock) {
              console.log('VCPLog 收到消息:', event.data);
              try {
                  const data = JSON.parse(event.data.toString());
@@ -4132,7 +4166,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..738b756724b4b304ba6373f13911f92f
                  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('vcp-log-message', data);
              } catch (e) {
                  console.error('VCPLog 解析消息失败:', e);
-@@ -2441,7 +2271,6 @@ if (!gotTheLock) {
+@@ -2441,7 +2283,6 @@ if (!gotTheLock) {
          if (vcpLogWebSocket && vcpLogWebSocket.readyState === 1) { // 1 is WebSocket.OPEN
              console.log('VCPLog 发送消息:', data);
              vcpLogWebSocket.send(JSON.stringify(data));
@@ -6005,7 +6039,7 @@ index a83a582468e59d2bb16d1afcfd3433eadf5a2fb0..e6fbc158cbdb10144bfa772f73b65def
 +    dispose,
 +};
 diff --git a/modules/ipc/settingsHandlers.js b/modules/ipc/settingsHandlers.js
-index 984f52579906e1ee14067e6c0e1ad8275bc940f5..2d841aca7f516db5754447341e17b076a434b03f 100644
+index 984f52579906e1ee14067e6c0e1ad8275bc940f5..c9f5b4ac11d18434c4e1a3a60a6484c9a3c6816f 100644
 --- a/modules/ipc/settingsHandlers.js
 +++ b/modules/ipc/settingsHandlers.js
 @@ -21,7 +21,7 @@ function getLiveMainWindow(resolveMainWindow) {
@@ -6113,7 +6147,7 @@ index 984f52579906e1ee14067e6c0e1ad8275bc940f5..2d841aca7f516db5754447341e17b076
              return settings;
          } catch (error) {
              console.error('加载设置失败:', error);
-@@ -185,6 +115,35 @@ function initialize(paths) {
+@@ -185,6 +115,50 @@ function initialize(paths) {
              }
  
              const win = resolveMainWindow();
@@ -6121,35 +6155,50 @@ index 984f52579906e1ee14067e6c0e1ad8275bc940f5..2d841aca7f516db5754447341e17b076
 +            let effectiveOps = ops;
 +            let effectiveSettingsToSave = settingsToSave;
 +            let credentialsTouched = false;
++            const keyUpdates = new Map();
 +            if (foldKeyStore) {
 +                const currentSettings = await settingsManager.readSettings();
++                // Blank fields are normal on password forms. Only explicit forget actions remove credentials.
++                const keyIntent = (value, url) => {
++                    if (value === '__FOLD_FORGET_KEY__:'+url) {
++                        if (url !== currentSettings.vcpServerUrl) throw Error('请先保存服务器地址，再移除密钥');
++                        return '';
++                    }
++                    if(typeof value==='string' && value.trim().startsWith('__FOLD_FORGET_KEY__'))throw Error('移除目标已变化，请重新选择');
++                    return typeof value === 'string' && value.trim() && value.trim() !== '__FOLD_SAVED_KEY__' ? value.trim() : undefined;
++                };
 +                if (Array.isArray(ops)) {
 +                    const urlOp = ops.find(op => op?.path?.[0] === 'vcpServerUrl');
 +                    const targetUrl = urlOp ? String(urlOp.value ?? '').trim() : (currentSettings.vcpServerUrl || '');
-+                    if (urlOp) credentialsTouched = true;
++                    if (urlOp || ops.some(op=>op?.path?.[0]==='modelCatalogProtocol')) credentialsTouched = true;
 +                    effectiveOps = [];
 +                    for (const op of ops) {
 +                        const topKey = op?.path?.[0];
-+                        if (topKey === 'vcpApiKey') {
-+                            credentialsTouched = true;
-+                            await foldKeyStore.interceptSettingsSave({ vcpServerUrl: targetUrl, vcpApiKey: op.value }, currentSettings);
-+                            effectiveOps.push({ ...op, value: '' });
-+                        } else if (topKey === 'vcpToolKey') {
-+                            await foldKeyStore.interceptSettingsSave({ vcpServerUrl: targetUrl, vcpToolKey: op.value }, currentSettings);
-+                            effectiveOps.push({ ...op, value: '' });
++                        if (topKey === 'vcpApiKey' || topKey === 'vcpToolKey') {
++                            if (op.path.length !== 1) throw Error('Invalid credential path');
++                            const value = keyIntent(op.value, targetUrl);
++                            if (value === undefined) continue;
++                            credentialsTouched ||= topKey === 'vcpApiKey';
++                            keyUpdates.set(topKey,{vcpServerUrl: targetUrl, [topKey]: value});
++                            effectiveOps.push({...op, value: ''});
 +                        } else {
 +                            effectiveOps.push(op);
 +                        }
 +                    }
 +                } else {
-+                    if ('vcpServerUrl' in settingsToSave || 'vcpApiKey' in settingsToSave) credentialsTouched = true;
-+                    effectiveSettingsToSave = await foldKeyStore.interceptSettingsSave(settingsToSave, currentSettings);
++                    const url=settingsToSave.vcpServerUrl ?? currentSettings.vcpServerUrl;
++                    for (const key of ['vcpApiKey','vcpToolKey']) {
++                        const value = keyIntent(settingsToSave[key], url);
++                        delete settingsToSave[key];
++                        if(value!==undefined)keyUpdates.set(key,{vcpServerUrl:url,[key]:value});
++                    }
++                    credentialsTouched = 'vcpServerUrl' in settingsToSave || keyUpdates.has('vcpApiKey') || 'modelCatalogProtocol' in settingsToSave;
 +                }
 +            }
              // 仅对携带 expectedRevision 的 CAS 保存（如设置表单 / typed 字段）抑制回声；
              // 主窗口内未带 expectedRevision 的旁路写入（如外观工作台、侧栏拖拽、主题切换等）
              // 仍需向渲染进程同步最新 revision，防止后续保存持有过期版本号触发 SETTINGS_CONFLICT。
-@@ -194,10 +153,17 @@ function initialize(paths) {
+@@ -194,10 +168,20 @@ function initialize(paths) {
              if (isTrackedMainRendererSave) mainRendererSavingDepth += 1;
              let result;
              try {
@@ -6158,6 +6207,9 @@ index 984f52579906e1ee14067e6c0e1ad8275bc940f5..2d841aca7f516db5754447341e17b076
              } finally {
                  if (isTrackedMainRendererSave) mainRendererSavingDepth = Math.max(0, mainRendererSavingDepth - 1);
              }
++            if (foldKeyStore && result?.success === true && keyUpdates.size) {
++                for(const update of keyUpdates.values()) await foldKeyStore.interceptSettingsSave(update,{});
++            }
 +            if (foldKeyStore && result?.settings) {
 +                const masked = await foldKeyStore.maskSettingsForRenderer(result.settings);
 +                result = { ...result, settings: { ...result.settings, vcpApiKey: masked.vcpApiKey, vcpToolKey: masked.vcpToolKey } };
@@ -6737,10 +6789,10 @@ index 5bcff253007852c14b8a4ca1d503c48f258cb247..fb4da927c4937b16f9ed6764b896eab3
      }
      return ancestors;
 diff --git a/modules/messageRenderer.js b/modules/messageRenderer.js
-index 8ef98e99bce00bb3ddd0cf52559e2978541270fa..5ef19e05a86c79c353b1e7d3c780290d9cef5735 100644
+index 8ef98e99bce00bb3ddd0cf52559e2978541270fa..1ad610865531b22f4e28e460354e5d3833e1c65d 100644
 --- a/modules/messageRenderer.js
 +++ b/modules/messageRenderer.js
-@@ -10,12 +10,13 @@ import { stripToolBatches, collectToolBatchRanges } from './renderer/toolBatchRe
+@@ -10,14 +10,16 @@ import { stripToolBatches, collectToolBatchRanges } from './renderer/toolBatchRe
  import { splitToolBatchDomains, transformToolBatchText, composeToolBatchHtml } from './renderer/toolBatchDomains.js';
  import { isContextCheckpoint } from './chat/contextCompactionState.js';
  import { createProjectForgeTopicSurface } from './renderer/projectForgeTopicSurface.js';
@@ -6754,8 +6806,11 @@ index 8ef98e99bce00bb3ddd0cf52559e2978541270fa..5ef19e05a86c79c353b1e7d3c780290d
 +import { ensurePeleEngine } from './renderer/heavyEnginePreloader.js';
  import { createVisibilityOptimizer } from './renderer/visibilityOptimizer.js';
  
++import { mountRetryHistory } from './renderer/foldRetryStatus.js';
  import { createMessageSkeleton, formatMessageTimestamp } from './renderer/domBuilder.js';
-@@ -144,7 +145,7 @@ function prepareAnimationIslands(source, messageItem, { terminal = false } = {})
+ import { createEmoticonUrlFixer } from './renderer/emoticonUrlFixer.js';
+ import {
+@@ -144,7 +146,7 @@ function prepareAnimationIslands(source, messageItem, { terminal = false } = {})
      const used = new Set();
      let output = '';
      let cursor = 0;
@@ -6764,7 +6819,7 @@ index 8ef98e99bce00bb3ddd0cf52559e2978541270fa..5ef19e05a86c79c353b1e7d3c780290d
          const raw = source.slice(range.start, range.end);
          let record = terminal && [...records.values()].find(entry =>
              !used.has(entry.key) && entry.source === raw && entry.node?.isConnected
-@@ -703,6 +704,13 @@ async function renderMermaidDiagrams(container, diagramOptions = {}) {
+@@ -703,6 +705,13 @@ async function renderMermaidDiagrams(container, diagramOptions = {}) {
  
      // Get the list of actual .mermaid elements to render
      const elementsToRender = placeholders.filter(el => el.classList.contains('mermaid'));
@@ -6778,7 +6833,7 @@ index 8ef98e99bce00bb3ddd0cf52559e2978541270fa..5ef19e05a86c79c353b1e7d3c780290d
  
      for (const el of elementsToRender) {
          el.classList.add('pele-diagram');
-@@ -2837,6 +2845,7 @@ function disposeRendererResources() {
+@@ -2837,6 +2846,7 @@ function disposeRendererResources() {
  async function disposeRootResources(root) {
      if (!root?.querySelectorAll) return;
      projectForgeTopicSurface.clear(root);
@@ -6786,7 +6841,7 @@ index 8ef98e99bce00bb3ddd0cf52559e2978541270fa..5ef19e05a86c79c353b1e7d3c780290d
      invalidateRenderSession(root);
      await renderTaskOwner.dispose(root);
      root.querySelectorAll('.message-item').forEach(item => cleanupMessageDomResources(item, item.dataset?.messageId || null));
-@@ -2938,6 +2947,15 @@ function cleanupMessageDomResources(messageItem, messageId = null, cleanupOption
+@@ -2938,6 +2948,15 @@ function cleanupMessageDomResources(messageItem, messageId = null, cleanupOption
  }
  
  function removeMessageById(messageId, saveHistory = false, root = mainRendererReferences.chatMessagesDiv) {
@@ -6802,7 +6857,7 @@ index 8ef98e99bce00bb3ddd0cf52559e2978541270fa..5ef19e05a86c79c353b1e7d3c780290d
      projectForgeTopicSurface.remove(root, messageId);
      const item = root?.querySelector?.(`.message-item[data-message-id="${messageId}"]`);
      if (item) {
-@@ -2958,22 +2976,7 @@ function removeMessageById(messageId, saveHistory = false, root = mainRendererRe
+@@ -2958,22 +2977,7 @@ function removeMessageById(messageId, saveHistory = false, root = mainRendererRe
          mainRendererReferences.currentChatHistoryRef.set(currentChatHistoryArray);
          mainRendererReferences.messageCommands.updateSendButtonState?.();
  
@@ -6826,7 +6881,7 @@ index 8ef98e99bce00bb3ddd0cf52559e2978541270fa..5ef19e05a86c79c353b1e7d3c780290d
      }
  }
  
-@@ -2985,6 +2988,7 @@ function clearChat(root = mainRendererReferences.chatMessagesDiv) {
+@@ -2985,6 +2989,7 @@ function clearChat(root = mainRendererReferences.chatMessagesDiv) {
      autoRepairedMermaidKeys.clear();
      summaryViewer?.closeAll?.();
      projectForgeTopicSurface.clear(root);
@@ -6834,8 +6889,11 @@ index 8ef98e99bce00bb3ddd0cf52559e2978541270fa..5ef19e05a86c79c353b1e7d3c780290d
      invalidateRenderSession(root);
      chartEmbedHost?.clear();
      mainRendererReferences.uiHelper.resetChatScrollFollow?.();
-@@ -4851,7 +4855,9 @@ async function renderMessage(message, isInitialLoad = false, appendToDom = true,
+@@ -4849,9 +4854,12 @@ async function renderMessage(message, isInitialLoad = false, appendToDom = true,
+         currentSelectedItem,
+         { document: mainRendererReferences.document, window: mainRendererReferences.window }
      );
++    if (message.role==='assistant' && message.foldRetries) mountRetryHistory(messageItem,message);
      applyKnownMessageHeight(messageItem, message, renderRoot, renderContext.expectedShellWidth);
      if (floorProjectionEnabled) {
 -        applyMessageFloor(messageItem, message.id, computeFloorMap(currentChatHistory));
@@ -6845,7 +6903,7 @@ index 8ef98e99bce00bb3ddd0cf52559e2978541270fa..5ef19e05a86c79c353b1e7d3c780290d
      }
      renderContext.batchOwned?.add(messageItem);
      // DOM 气泡拥有只用于交互解析的消息快照。JEV 的历史同步可能在右键事件
-@@ -5368,7 +5374,9 @@ async function renderMessage(message, isInitialLoad = false, appendToDom = true,
+@@ -5368,7 +5376,9 @@ async function renderMessage(message, isInitialLoad = false, appendToDom = true,
          // uiHelper 会取消该请求，不会把用户重新拉回底部。
          const shouldReengageBottomFollow = message.role === 'user' && !isInitialLoad;
          mainRendererReferences.uiHelper.scrollToBottom({
@@ -6856,7 +6914,7 @@ index 8ef98e99bce00bb3ddd0cf52559e2978541270fa..5ef19e05a86c79c353b1e7d3c780290d
          });
      }
      return messageItem;
-@@ -5671,8 +5679,141 @@ function prepareUserMessageText(text) {
+@@ -5671,8 +5681,141 @@ function prepareUserMessageText(text) {
   * @param {number} options.batchSize - Size of subsequent batches (default: 10)
   * @param {number} options.batchDelay - Delay between batches in ms (default: 100)
   */
@@ -6998,7 +7056,7 @@ index 8ef98e99bce00bb3ddd0cf52559e2978541270fa..5ef19e05a86c79c353b1e7d3c780290d
      cachedShellWidth = renderRoot?.clientWidth || cachedShellWidth;
      renderRoot.setAttribute('data-vcp-projectforge-root', '');
      projectForgeTopicSurface.replaceHistory(renderRoot, history || []);
-@@ -5693,8 +5834,12 @@ async function renderHistory(history, options = {}) {
+@@ -5693,8 +5836,12 @@ async function renderHistory(history, options = {}) {
          const {
              initialBatch = 5,
              batchSize = 10,
@@ -7012,7 +7070,7 @@ index 8ef98e99bce00bb3ddd0cf52559e2978541270fa..5ef19e05a86c79c353b1e7d3c780290d
          const lockHistoryPhase = renderRoot === mainRendererReferences.chatMessagesDiv
              && history?.length > initialBatch;
  
-@@ -5791,21 +5936,36 @@ async function renderHistory(history, options = {}) {
+@@ -5791,21 +5938,36 @@ async function renderHistory(history, options = {}) {
          };
          console.debug(`[MessageRenderer] 首批 ${latestMessages.length} 条最新消息已渲染`);
  
@@ -7062,7 +7120,7 @@ index 8ef98e99bce00bb3ddd0cf52559e2978541270fa..5ef19e05a86c79c353b1e7d3c780290d
              }
          }
  
-@@ -6125,6 +6285,12 @@ const messageRenderer = {
+@@ -6125,6 +6287,12 @@ const messageRenderer = {
          return release;
      },
      getOffscreenStats: () => offscreenWindow?.getStats() || null,
@@ -7113,10 +7171,10 @@ index b7e31ef3941fe38b8104020ebd9e6970b097aa36..f76133b974b2af2d9bbdb268d9ca926c
          .catch(error => {
              if (controller.isCurrent()) failExecution(error);
 diff --git a/modules/renderer/chatCoreClient.js b/modules/renderer/chatCoreClient.js
-index 9d1418d89b7730a69771ee6dcabf0560d243a742..8fc87d9376cc9c83890d47c9a5b52e81f0bfc7be 100644
+index 9d1418d89b7730a69771ee6dcabf0560d243a742..fbe95a827641e87c6387aa864c939ad7fd0c785c 100644
 --- a/modules/renderer/chatCoreClient.js
 +++ b/modules/renderer/chatCoreClient.js
-@@ -13,6 +13,63 @@ const sameScope = (a, b) => (!a && !b) || (a && b && kindOf(a.itemType) === kind
+@@ -13,6 +13,64 @@ const sameScope = (a, b) => (!a && !b) || (a && b && kindOf(a.itemType) === kind
      && a.itemId === b.itemId && a.topicId === b.topicId);
  const keyOf = scope => `${kindOf(scope.itemType)}/${scope.itemId}/${scope.topicId}`;
  
@@ -7148,6 +7206,7 @@ index 9d1418d89b7730a69771ee6dcabf0560d243a742..8fc87d9376cc9c83890d47c9a5b52e81
 +    return () => box.remove();
 +}
 +
++import {mountWaiting, mountRetryHistory} from './foldRetryStatus.js';
 +function mountSaveRetry(frame, retry) {
 +    const box=document.createElement('aside');
 +    box.dataset.foldSave='unsaved';
@@ -7180,7 +7239,7 @@ index 9d1418d89b7730a69771ee6dcabf0560d243a742..8fc87d9376cc9c83890d47c9a5b52e81
  async function* readFrames(body) {
      let buffer = '';
      for await (const chunk of body.pipeThrough(new TextDecoderStream())) {
-@@ -26,7 +83,7 @@ async function* readFrames(body) {
+@@ -26,7 +84,7 @@ async function* readFrames(body) {
  }
  
  export function createChatCoreClient({
@@ -7189,7 +7248,7 @@ index 9d1418d89b7730a69771ee6dcabf0560d243a742..8fc87d9376cc9c83890d47c9a5b52e81
  }) {
      const turns = new Map(); // 回复标识 -> { topic, speaker, context, started, terminal }
      const restored = new Set();
-@@ -45,6 +102,12 @@ export function createChatCoreClient({
+@@ -45,6 +103,12 @@ export function createChatCoreClient({
      const turnListeners = new Set();
  
      const command = (name, body) => api.chatCoreCommand(name, body);
@@ -7202,7 +7261,62 @@ index 9d1418d89b7730a69771ee6dcabf0560d243a742..8fc87d9376cc9c83890d47c9a5b52e81
  
      // 回复属于谁：单聊是话题的 Agent；群聊是这一条的发言成员，名字与头像由窗口从成员表取（可以是异步的）。
      async function speakerContext(topic, speaker) {
-@@ -113,6 +176,7 @@ export function createChatCoreClient({
+@@ -66,9 +130,42 @@ export function createChatCoreClient({
+         }
+     }
+ 
++    function syncRetry(state, turn, cursor, live) {
++        if(turn.retryWait && cursor && typeof document!=='undefined' && /^[0-9a-f-]{36}$/.test(turn.id)){
++            const info=turn.retryWait;
++            if(state.retryBadge?.isConnected && state.retryBadge.dataset.foldWait===info.ticket){state.retryBadge.updateRetry();return;}
++            state.retryBadge?.remove();
++            const row=document.querySelector('.message-item[data-message-id="'+turn.id+'"]');
++            if(!row)return;
++            state.retryBadge=mountWaiting(row,info,type=>{
++                if(!live() || turns.get(turn.id)!==state || state.retryBadge?.dataset.foldWait!==info.ticket)return {success:false};
++                return type==='stop'?command('stop',{topic:turn.topic,reply:turn.id,retractWithinMs:0}):
++                    command('fold-retry-now',{topic:turn.topic,runId:turn.id,cursor,ticket:info.ticket});
++            });
++            return;
++        }
++        if (!turn.retryStatus) {
++            state.retryBadge?.remove();
++            delete state.retryBadge;
++            return;
++        }
++        if (!state.retryBadge?.isConnected) {
++            if (typeof document === 'undefined' || !/^[a-f0-9-]{36}$/.test(turn.id)) return;
++            const row = document.querySelector('.message-item[data-message-id="'+turn.id+'"]');
++            if (!row) return;
++            const badge = document.createElement('div');
++            badge.setAttribute('role','status');
++            badge.style.cssText='font-size:.92em;color:var(--secondary-text,inherit);padding:5px 0;align-self:center;white-space:normal';
++            (row.querySelector('.details-and-bubble-wrapper') || row).append(badge);
++            state.retryBadge=badge;
++        }
++        state.retryBadge.textContent=turn.retryStatus;
++    }
++
+     function forget() {
+         for (const [id, state] of turns) {
+             if (!state.started) continue;
++            state.retryBadge?.remove();
+             stream.discardStreamingMessage(id);
+             orphans.add(id);
+             emitTurn({ type: 'discard', messageId: id });
+@@ -76,9 +173,10 @@ export function createChatCoreClient({
+         turns.clear();
+     }
+ 
+-    async function applyTurn(turn, scope, live) {
++    async function applyTurn(turn, scope, live, cursor) {
+         const id = turn.id;
+         if (turn.gone) {
++            turns.get(id)?.retryBadge?.remove();
+             preview?.end(turn);
+             if (turns.get(id)?.started) {
+                 stream.discardStreamingMessage(id);
+@@ -113,6 +211,7 @@ export function createChatCoreClient({
              const message = {
                  id, role: 'assistant', ...author, agentId: context.agentId, topicId: context.topicId,
                  content: '', isThinking: true, timestamp: Date.now(), context, streamOperationId: id,
@@ -7210,7 +7324,25 @@ index 9d1418d89b7730a69771ee6dcabf0560d243a742..8fc87d9376cc9c83890d47c9a5b52e81
              };
              if (!context.isGroupMessage) preview?.start(turn, message);
              await stream.startStreamingMessage(message);
-@@ -218,16 +282,17 @@ export function createChatCoreClient({
+@@ -141,6 +240,7 @@ export function createChatCoreClient({
+             const preview = turn.draft ? { replace: true, parts: turn.draft } : null;
+             stream.appendStreamChunk(id, { vcpFcPreview: preview }, context, id);
+         }
++        if(turn.retryWait || turn.retryStatus || state.retryBadge) syncRetry(state, turn, cursor, live);
+         if (!settled) return;
+         turns.delete(id);
+         preview?.end(turn);
+@@ -155,6 +255,9 @@ export function createChatCoreClient({
+             stream.discardStreamingMessage(id);
+             history.remove(id);
+         } else if (message) await history.sync(scope);
++        if (live() && message?.foldRetries && typeof document!=='undefined' && /^[0-9a-f-]{36}$/.test(id)) {
++            mountRetryHistory(document.querySelector('.message-item[data-message-id="'+id+'"]'),message);
++        }
+         if (state.started) emitTurn({ type: turn.phase === 'failed' ? 'error' : 'end', messageId: id, context, phase: turn.phase, error: turn.error });
+         onChange?.();
+     }
+@@ -218,16 +321,17 @@ export function createChatCoreClient({
              if (fresh.length) returned.restore(fresh.map(entry => entry.message).filter(Boolean), scope);
              // 放回过、核心却还列着的（上次草稿没存成，或签收没送到）：不再放回，只重新签收。
              const unsigned = item.returned.map(entry => entry.id).filter(id => !signing.has(id));
@@ -7231,7 +7363,25 @@ index 9d1418d89b7730a69771ee6dcabf0560d243a742..8fc87d9376cc9c83890d47c9a5b52e81
              const result = await command('confirm-returned', { topic, ids });
              if (!result?.success) throw new Error(result?.error || '签收失败');
          } catch (error) {
-@@ -308,7 +373,67 @@ export function createChatCoreClient({
+@@ -257,7 +361,7 @@ export function createChatCoreClient({
+         (change.upsert && history.confirm(target, change.upsert)) || history.shows?.(target, change)
+         || (Array.isArray(change.remove) && history.drop?.(target, change.remove)));
+ 
+-    async function accept(frame, scope, live) {
++    async function accept(frame, scope, live, cursor) {
+         // 刚选中的话题历史首批还没上屏：先等，免得回复气泡被随后的清屏和历史渲染重复或排错位置。
+         // 核心在窗口取下一帧之前会合并内容，等待期间不丢正文。
+         if (scope) await history.ready?.(scope);
+@@ -299,7 +403,7 @@ export function createChatCoreClient({
+         // 处理期间可能换了话题：旧帧余下的部分作废，不然会在新订阅里留下没人收尾的回复。
+         for (const turn of frame.turns || []) {
+             if (!live()) return;
+-            await applyTurn(turn, scope, live);
++            await applyTurn(turn, scope, live, cursor);
+         }
+         if (frame.activity && live()) applyActivity(frame.activity);
+     }
+@@ -308,7 +412,67 @@ export function createChatCoreClient({
          const live = () => mine === generation && !disposed;
          for (let attempt = 0; mine === generation && !disposed;) {
              try {
@@ -7281,7 +7431,7 @@ index 9d1418d89b7730a69771ee6dcabf0560d243a742..8fc87d9376cc9c83890d47c9a5b52e81
 +                                    });
 +                                }
 +                            }
-+                            await accept(result.frame, scope, live);
++                            await accept(result.frame, scope, live, endpoint.pilot);
 +                            if (!live() || signal.aborted) return;
 +                            const runId=result.frame.saveRunId;
 +                            if (saveRun!==runId) {
@@ -7300,7 +7450,7 @@ index 9d1418d89b7730a69771ee6dcabf0560d243a742..8fc87d9376cc9c83890d47c9a5b52e81
                  if (!endpoint?.success) throw new Error(endpoint?.error || '聊天核心未启动');
                  const response = await fetch(endpoint.url, {
                      method: 'POST', signal,
-@@ -357,6 +482,7 @@ export function createChatCoreClient({
+@@ -357,6 +521,7 @@ export function createChatCoreClient({
      return {
          watch,
          command,
@@ -11017,7 +11167,7 @@ index 4f5879965fc982e08519e60a7ab5118645b186df..c912f6e516750c893835d15a131a74cd
  
  /** 群成员的一次请求只进调用记录（旧行为）：不观察心情，参数只记这三项。 */
 diff --git a/modules/services/chatCoreHost.js b/modules/services/chatCoreHost.js
-index a50ab3227882a6bfcc09498c18d9df1652165216..7f0dd651a42ec96a7ad65079fe8fa7aff2066828 100644
+index a50ab3227882a6bfcc09498c18d9df1652165216..4fdb120dec96043af17f4ad08c7fc1a8f2d3329b 100644
 --- a/modules/services/chatCoreHost.js
 +++ b/modules/services/chatCoreHost.js
 @@ -19,6 +19,7 @@ const SUBMIT_RETRY_MS = [500, 1000, 2000, 5000, 10000, 15000, 30000, 30000];
@@ -11074,7 +11224,7 @@ index a50ab3227882a6bfcc09498c18d9df1652165216..7f0dd651a42ec96a7ad65079fe8fa7af
 -        (isMain(event) ? COMMANDS : AUX_COMMANDS).has(name) ? command(name, body) : { success: false, error: '未知命令' }
 +        name==='fold-experience' ? { success: !!(isMain(event) && foldHost?.experienceModels &&
 +            foldHost.trusted(event) && body?.topic?.ownerType==='agent' && foldHost.classify(body.topic)==='pilot') } :
-+        (name==='fold-compact' || name==='fold-review' || name==='fold-retry-save'
++        (name==='fold-compact' || name==='fold-review' || name==='fold-retry-save' || name==='fold-retry-now'
 +            ? isMain(event) && foldHost?.classify(body?.topic)==='pilot'
 +            : (isMain(event) ? COMMANDS : AUX_COMMANDS).has(name))
 +            ? (foldHost && !(isAux(event) && !isMain(event) && foldHost.allowOriginalAux?.(body?.topic))
@@ -12624,9 +12774,18 @@ index 4d1252ada404c88c82220f0a74a5fd22a51b536a..e8704eaa9a2e5057e13e851fedd3aae6
              select('gpuPreference', {
                  rowId: 'gpuPreferenceSettingsRow',
 diff --git a/modules/settings/schema/server-connection.js b/modules/settings/schema/server-connection.js
-index 6b2fbefa910f59906f01959c1ee5e49b69cc00f3..bd4b628b0fe2d62ef3ad4b6f0d776d43187d241e 100644
+index 6b2fbefa910f59906f01959c1ee5e49b69cc00f3..fc2bcab62df03498315ec922cea8783caa5ed877 100644
 --- a/modules/settings/schema/server-connection.js
 +++ b/modules/settings/schema/server-connection.js
+@@ -1,7 +1,7 @@
+ // schema/server-connection — "服务器连接" 分区（M1）。
+ // 两张可折叠卡片（VCP 连接 / 网络笔记）；网络笔记的路径容器是运行时
+ // 动态追加子行的复合键，由分区 collect 钩子收集（M5-a）。
+-import { section, card, text, button, custom } from './kernel.js';
++import { section, card, text, select, button, custom } from './kernel.js';
+ 
+ // 网络笔记路径容器：子行由 typed-field-owners 动态追加，渲染器只出壳。
+ function buildNetworkNotesContainer(doc) {
 @@ -17,13 +17,13 @@ function buildNetworkNotesContainer(doc) {
  export const serverConnectionSection = section('server-connection', '服务器连接', [
      card('vcpConnection', {
@@ -12634,18 +12793,18 @@ index 6b2fbefa910f59906f01959c1ee5e49b69cc00f3..bd4b628b0fe2d62ef3ad4b6f0d776d43
 -        title: 'VCP 连接',
 -        description: '连接 VCP 主服务与 WebSocket 的地址和鉴权。',
 +        title: '模型服务与联网配置',
-+        description: '直接填写兼容 OpenAI 接口的模型服务地址与密钥。密钥均在本机系统级加密记住，重启无需重填。',
++        description: '填写网关根地址和密钥，密钥在本机加密保存。对话协议在助手设置里按模型选择。',
          fields: [
              text('vcpServerUrl', {
                  inputType: 'url',
 -                label: 'VCP 服务器根地址',
 -                placeholder: '例如 http://localhost:5890（不填 /v1）',
 +                label: '模型服务地址',
-+                placeholder: '例如 https://api.openai.com 或 http://localhost:11434（自动补全 /v1）',
++                placeholder: '例如 https://api.openai.com 或 http://localhost:11434',
                  required: true,
                  stacked: true,
                  hintStyle: null,
-@@ -32,25 +32,25 @@ export const serverConnectionSection = section('server-connection', '服务器
+@@ -32,25 +32,50 @@ export const serverConnectionSection = section('server-connection', '服务器
                      transform: (value, scope) => scope.settingsManager.completeVcpUrl(value),
                  },
              }),
@@ -12654,24 +12813,49 @@ index 6b2fbefa910f59906f01959c1ee5e49b69cc00f3..bd4b628b0fe2d62ef3ad4b6f0d776d43
 -            text('vcpToolUrl', { inputType: 'url', label: 'HumanTool 独立地址（可选）', placeholder: '留空使用主端口 + 2', stacked: true, save: { trim: true } }),
 -            text('vcpLogUrl', { inputType: 'url', label: 'VCP WebSocket服务器 URL', stacked: true, save: { trim: true } }),
 -            text('fileKey', {
++            select('modelCatalogProtocol', {
++                languageRow:{title:'模型列表协议',description:'只影响刷新列表。聚合网关通常选 OpenAI；不改变聊天协议。'},
++                options:[{value:'openai',label:'OpenAI（含 Responses）'},{value:'gemini',label:'Google Gemini'},{value:'anthropic',label:'Anthropic Claude'}],
++                defaultValue:'openai', save:{allowed:['openai','gemini','anthropic'],fallback:'openai'},
++            }),
 +            text('vcpApiKey', {
++                inputType: 'password',
++                label: '模型 API Key（本机加密自动记住）',
++                placeholder: '留空保留原密钥，输入新密钥可替换',
++                stacked: true,
++            }),
++            custom('foldKeyActions', doc => {
++                const row = doc.createElement('div'); row.id='foldKeyActions';
++                row.style.cssText='display:flex;gap:14px;flex-wrap:wrap;font-size:.9em';
++                for (const [id,label] of [['vcpApiKey','模型'],['vcpToolKey','搜索']]) {
++                    const btn=doc.createElement('button'); btn.type='button'; btn.className='sidebar-button small-button';
++                    btn.textContent='移除'+label+'密钥';
++                    btn.dataset.removeKey=id;
++                    const reset=()=>{delete btn.dataset.removeAt;btn.textContent='移除'+label+'密钥';};
++                    btn.addEventListener('click',()=>{
++                        const field=doc.getElementById(id), url=doc.getElementById('vcpServerUrl'); if(!field||!url)return;
++                        if(btn.dataset.removeAt!==undefined){reset();return;}
++                        if(!doc.defaultView.confirm('保存设置时移除已记住的'+label+'密钥？'))return;
++                        field.value='';field.dispatchEvent(new doc.defaultView.Event('input',{bubbles:true}));
++                        btn.dataset.removeAt=url.value.trim();btn.textContent='撤销移除'+label+'密钥';
++                        field.addEventListener('input',reset,{once:true});url.addEventListener('input',reset,{once:true});
++                    });
++                    row.append(btn);
++                }
++                return row;
++            }),
++            text('vcpToolKey', {
                  inputType: 'password',
 -                label: 'VCP文件/图床密码',
 -                placeholder: '用于拼接表情包图片地址',
-+                label: '模型 API Key（本机加密自动记住）',
-+                placeholder: '输入一次保存即自动加密记住，重启免重填',
++                label: '联网搜索 Key（Brave Search，选填）',
++                placeholder: '选填：填入后自动开启公网搜索工具；读网页与读本地笔记无需此项',
                  stacked: true,
 -                hint: '用于访问VCP返回的文件/图片地址，将拼接为 [`/pw=密码/images或files/分类/文件名`]。',
 -                save: { falsy: '' },
++                save: { trim: true },
              }),
 -            text('vcpLogKey', { inputType: 'password', label: 'VCP WebSocket鉴权 Key', stacked: true, save: { trim: true } }),
-+            text('vcpToolKey', {
-+                inputType: 'password',
-+                label: '联网搜索 Key（Brave Search，选填）',
-+                placeholder: '选填：填入后自动开启公网搜索工具；读网页与读本地笔记无需此项',
-+                stacked: true,
-+                save: { trim: true },
-+            }),
          ],
      }),
      card('networkNotes', {
@@ -12683,6 +12867,19 @@ index 6b2fbefa910f59906f01959c1ee5e49b69cc00f3..bd4b628b0fe2d62ef3ad4b6f0d776d43
          fields: [
              custom('networkNotesPathsContainer', buildNetworkNotesContainer),
              button('addNetworkPathBtn', {
+@@ -69,6 +94,11 @@ export const serverConnectionSection = section('server-connection', '服务器
+                 .map(input => input.value.trim())
+                 .filter(path => path)
+             : [];
+-        return { networkNotesPaths: paths };
++        const result={ networkNotesPaths: paths };
++        for(const btn of scope.doc?.querySelectorAll('#foldKeyActions [data-remove-at]')??[]){
++            const field=scope.doc.getElementById(btn.dataset.removeKey);
++            if(field && !field.value) result[btn.dataset.removeKey]='__FOLD_FORGET_KEY__:'+btn.dataset.removeAt;
++        }
++        return result;
+     },
+ });
 diff --git a/modules/settings/schema/sidebar-surfaces.js b/modules/settings/schema/sidebar-surfaces.js
 index 77eba70c16e403ef20f2963e914f3e3700bb742d..7be2d0787947c3d2e4bd0b21ceb49b9dbc6601b5 100644
 --- a/modules/settings/schema/sidebar-surfaces.js

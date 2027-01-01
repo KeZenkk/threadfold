@@ -97,7 +97,7 @@ export async function desktopProvider(root, options = {}) {
             forge, archive,
             ...(options.semanticBatchCompact === true ? { semanticBatchCompact: true } : {}),
             keyStamp: digest([origin, storedKey, ...(river ? [river.stamp] : []), ...(forge?['forge',forge.replayStamp]:[])]),
-            protocol,
+            protocol: options.retryTransient === true ? {...protocol,retryTransient:true} : protocol,
           };
         },
         capabilities(_config, _system, river, forge, archive) {

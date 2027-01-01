@@ -1,4 +1,5 @@
 import {Agent} from 'undici';
+import {decision, rejectionKind, maxRetries} from './upstream.mjs';
 import { nativeBody, nativeHeaders, nativeResponse } from './vendor-wire.mjs';
 import {randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -142,7 +143,9 @@ export function openRequest({profile,signal,sdkSignal,wire,reason,activity,prefl
     });
   }
   async function open() {
+    const until=performance.now()+policy.totalMs;
     total=setTimeout(timeout,policy.totalMs);
+    let ticket, startedAt;
     for(let attempt=1;;attempt++) {
       arm(policy.headersMs);
       activity?.('等待模型回复');
@@ -160,9 +163,13 @@ export function openRequest({profile,signal,sdkSignal,wire,reason,activity,prefl
       beforeSend(attempt);
       bound.throwIfAborted();
       active=true;
+      startedAt=performance.now();
+      if (ticket) activity?.('正在重试 '+(attempt-1)+'/'+maxRetries,{type:'dispatch',ticket});
       const r=await fetch(url,{method:'POST',signal:bound,dispatcher,redirect:'manual',credentials:'omit',body:outbound,
         headers:{...nativeHeaders(profile.nativeApi,authorization),'content-type':'application/json',accept:stream?'text/event-stream':'application/json'}});
       clearTimeout(phase);
+      const elapsed=Math.round(performance.now()-startedAt);
+      if(ticket) activity?.('等待模型回复',{type:'result',ticket,status:r.status,elapsed});
       const type=stream?/^text\/event-stream(?:\s*;|$)/i:/^application\/json(?:\s*;|$)/i;
       // A successful HTTP response starts a new desktop reply even if parsing later fails.
       if (profile.desktop && r.ok) {
@@ -179,6 +186,29 @@ export function openRequest({profile,signal,sdkSignal,wire,reason,activity,prefl
       }
       active=false;
       // Retry the frozen POST, never re-enter Pi or dispatch the tools again.
+      if(profile.desktop && policy.retryTransient && r.status>=400 && r.status<=599){
+        const kind=await rejectionKind(r,bound);
+        bound.throwIfAborted();
+        const {wait,report}=decision(r,kind,attempt-1,until-performance.now());
+        if(report){
+          const code='HTTP_'+r.status;
+          onFailure(code,report);throw Error(code);
+        }
+        const due=performance.now()+wait;
+        const manual=!r.headers.has('retry-after')&&!r.headers.has('retry-after-ms');
+        ticket=randomUUID();
+        const wake=new AbortController();
+        const sleepSignal=AbortSignal.any([bound,wake.signal]);
+        const retry={type:'wait',ticket,attempt,status:r.status,elapsed,wait,kind,until:Date.now()+wait,manual,
+          wake:()=>{if(!manual||sleepSignal.aborted||performance.now()>=due)return false;wake.abort();return true;}};
+        for(let left=wait;left>0;left=due-performance.now()){
+          activity?.('HTTP '+r.status+' · '+Math.ceil(left/1000)+' 秒后重试 '+attempt+'/'+maxRetries,retry);
+          try{await delay(Math.min(1000,Math.ceil(left)),undefined,{signal:sleepSignal});}
+          catch(error){bound.throwIfAborted();if(!wake.signal.aborted)throw error;break;}
+        }
+        activity?.('准备重新请求',{type:'ready',ticket,waited:Math.round(performance.now()-(due-wait))});
+        continue;
+      }
       const retryable = reason === 'initial' || (profile.desktop === true && reason === 'tools');
       const wait = retryable && attempt === 1 && r.status === 503 ? retryDelay(r.headers) : null;
       await r.body?.cancel();
