@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { validateReasoningEffort, profileRevocation } from '../runtime/model-profile.mjs';
 import { createResponder, respond } from '../runtime/agent.mjs';
 import { createSemanticSummarizer, planTurnCompaction } from '../runtime/compact-summary.mjs';
+import { createCacheStats } from '../runtime/request-meter.mjs';
 
 export function createTopicModel(publish, optionalPacks = []) {
   const grants = new Map();
@@ -20,6 +21,8 @@ export function createTopicModel(publish, optionalPacks = []) {
   }
 
   function dispose(grant) {
+    grant.cacheStats?.forEach(c => c.clear());
+    grant.cacheStats?.clear();
     grant.controller.abort();
     grant.memory?.revoke?.();
     grant.profile.revoke();
@@ -61,6 +64,13 @@ export function createTopicModel(publish, optionalPacks = []) {
       const bound=await source.services.open(profile,...args);
       return {...bound,packs:wrap(bound.packs)};
     }} : source;
+    const modelKey = `${profile.config.baseUrl}\0${profile.config.modelId}`;
+    const cacheMap = (grant.cacheStats ??= new Map());
+    let cacheTracker = cacheMap.get(modelKey);
+    if (!cacheTracker) {
+      cacheTracker = createCacheStats(10);
+      cacheMap.set(modelKey, cacheTracker);
+    }
     const run = createResponder(profile, dynamic, ({ runId, usage, foldedGroups, requestBytes, estimatedInputTokens }) => {
       const row = grant.current;
       if (active !== grant || controller.signal.aborted || row?.id !== runId) return;
@@ -73,11 +83,11 @@ export function createTopicModel(publish, optionalPacks = []) {
       (row.hops ??= []).push({input:usage.input,output:usage.output,cached:usage.cacheRead});
       row.requests++;
       if (estimatedInputTokens !== undefined) (row.budget ??= []).push({foldedGroups,requestBytes,estimatedInputTokens});
-    }, abilities, profile.evidence, grant.fixedTools);
+    }, abilities, profile.evidence, grant.fixedTools, cacheTracker);
     grant.controller?.abort();
     if (grant.memory !== memory) grant.memory?.revoke?.();
     if (profile !== grant.profile) grant.usage = null;
-    Object.assign(grant, { profile, run, controller, note, memory });
+    Object.assign(grant, { profile, run, controller, note, memory, cacheTracker });
   }
 
   function activate(profile, prompt, resources, readers = [], saved, {approvedRuns = [], fixedTools = false, packs = optionalPacks} = {}) {
@@ -118,6 +128,8 @@ export function createTopicModel(publish, optionalPacks = []) {
       active.resources?.revoke();
       Object.assign(active, { prompt: role, resources: null, readers: [] });
     }
+    active.cacheStats?.forEach(c => c.clear());
+    active.cacheStats?.clear();
     configure(active, active.profile, null, null);
     active.runs.clear();
     active.current = undefined;
@@ -275,6 +287,7 @@ export function createTopicModel(publish, optionalPacks = []) {
   }
 
   return { activate, select, revokeProvider, revoke, bindRun, suggestTitle, sources, setSource, forget, compactTurns,
+    get cacheStats() { return active?.online ? active.cacheTracker?.stats() : undefined; },
     get contextWindow() { return active?.online ? active.profile.config.contextWindow : null; },
     get systemTokens() { return active?.online ? (active.systemTokens ?? 0) : 0; },
     get canCompactTurns() { return !!active?.online && active.profile.desktop === true; },

@@ -24,7 +24,7 @@ function render(tier,id,f,note){
     note?`要点：${note}`:''].filter(Boolean).join('\n');
 }
 // Never retain a journal/receipt in the UI snapshot. One request per dispatched hop.
-export function pressureMeter(limit,compact,publish){
+export function pressureMeter(limit,compact,publish,cache){
   let state;
   const emit=()=>publish({...state},request);
   function request(hop){
@@ -32,13 +32,25 @@ export function pressureMeter(limit,compact,publish){
     state={...state,manual:'queued',canRequest:false};emit();return true;
   }
   return {sent(estimate,remaining){
+    cache?.begin();
     const stats=compact?.stats();
+    const cacheStats=cache?.stats();
     state={limit,estimate,actual:null,hop:(state?.hop??0)+1,enabled:!!compact,
       canRequest:!!stats?.eligible&&remaining>0,folded:stats?.folded??0,t1:stats?.t1??0,t2:stats?.t2??0,
-      manual:state?.manual==='queued'?(stats.folded>state.folded||stats.t2>state.t2?'applied':'skipped'):state?.manual??null};
+      manual:state?.manual==='queued'?(stats.folded>state.folded||stats.t2>state.t2?'applied':'skipped'):state?.manual??null,
+      ...(cacheStats?{cacheStats}:{})};
     emit();
-  },usage({input}){
-    if(state&&input!==state.actual){state={...state,actual:input};emit();}
+  },usage(u){
+    const input=u?.input??null;
+    const cacheStats=cache?cache.record(u):undefined;
+    if(state&&(input!==state.actual||(cache&&cacheStats!==state.cacheStats))){
+      state={...state,actual:input,...(cacheStats?{cacheStats}:{})};
+      emit();
+    }
+  },finish(){
+    if(!cache)return;
+    const cacheStats=cache.finish();
+    if(state){state={...state,cacheStats};emit();}
   }};
 }
 export function compactor(journal,window,summarizer=null){
