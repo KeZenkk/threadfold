@@ -8752,7 +8752,7 @@ index a68cd6127d01d634538834663d33f7a9ac27d143..638fead0d3962f3c184ef2f96dc13fab
          }
          if (stopping?.id === target.id) stopping.id = turn.id;
 diff --git a/modules/renderer/messageContextMenu.js b/modules/renderer/messageContextMenu.js
-index f5f9dcaacfcfe5544691adc1029f4277e65f8d8d..c64036aae5fdbf100ec588735f1e1b58063dfee7 100644
+index f5f9dcaacfcfe5544691adc1029f4277e65f8d8d..b50a9911df267b5357ff7c77ddd0fc65e1370d93 100644
 --- a/modules/renderer/messageContextMenu.js
 +++ b/modules/renderer/messageContextMenu.js
 @@ -20,6 +20,7 @@ let ownerWindow = null;
@@ -9144,7 +9144,7 @@ index f5f9dcaacfcfe5544691adc1029f4277e65f8d8d..c64036aae5fdbf100ec588735f1e1b58
 -            // 后面还有对话：确认之后再收起。
 +        const incomplete = target.finishReason === 'failed' || target.finishReason === 'cancelled';
 +        const hasTail = !tailState.isLatestSubstantive;
-+        if (incomplete || (hasTail && mainRefs.globalSettingsRef.get()?.enableRegenerateConfirmation !== false)) {
++        if (hasTail && mainRefs.globalSettingsRef.get()?.enableRegenerateConfirmation !== false) {
 +            const warning = incomplete ? '将从原提问重新开始，已执行的工具可能再次执行。' : '';
 +            const tail = `收到成功响应头后即替换本条回复${hasTail ? `并清除后续 ${tailState.subsequentCount} 条对话记录` : ''}，无需等到正文生成。此后停止将保留新回复的已收内容，不恢复旧记录。`;
              const confirmed = await uiHelper.showConfirmDialog(

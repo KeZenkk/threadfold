@@ -1,7 +1,7 @@
 {
   "vcpchat": "41464eb6f93c362f196367b6f45b69873e896d40",
-  "patchSha256": "33a12145582c513b5503dd5192a47e477415e73f5438fda6693e90cce9ee4c35",
-  "tree": "f9fbd97796dcd001c928149496ae34b2df2d43e6",
+  "patchSha256": "eeceb2bd1276034813a691c1520d079e0b03a03877f9e08ad7484fcc2952a54e",
+  "tree": "175260bf2b30b77e522e94bd8fd564f07f15539e",
   "removed": [
     "Agenttaskmodules/task.css",
     "Agenttaskmodules/task.html",
@@ -3975,7 +3975,7 @@
     },
     {
       "path": "modules/fold/test/cross-turn-compact.test.mjs",
-      "sha256": "db6d0abf31ead60ff5b804529a7bc44c6a3c0c44c53e95e417c81fe157ebf8ba"
+      "sha256": "e32fca621da3638050fc63c5b213b79b866f4a04639a721d160f15ad1ce831a8"
     },
     {
       "path": "modules/fold/test/desktop-ink.test.mjs",
@@ -4342,7 +4342,7 @@
     {
       "path": "modules/renderer/messageContextMenu.js",
       "baseBlob": "f5f9dcaacfcfe5544691adc1029f4277e65f8d8d",
-      "sha256": "3c7e7771122c8529675aa1eccd43b8f2178223c2e683c07d5cefc61cac63ab22"
+      "sha256": "bf2fdf99cbd498ec10013dcf1d88f58c902cf5334e45cf74d4f655421b97e293"
     },
     {
       "path": "modules/renderer/middleClickHandler.js",

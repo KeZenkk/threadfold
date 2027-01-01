@@ -12,9 +12,11 @@
 
 助手栏默认仅收起立绘编辑，头像单击更换，深浅立绘分别取景。支持 13、14、15、16、17、17.5px 字号，侧栏头像和行高跟随外观设置。
 
+单聊最新回复（含失败、取消）直接重答，不再强制弹窗；重答从原问题重新开始，可能重复执行工具。有后续对话时仍遵循原有确认设置。
+
 ## 结构与规模
 
-- `manifest.json` + `prepare.mjs`：从本机已有底稿离线还原，移除 3399 个外围文件、修改 151 个宿主文件、新增 207 个源码及测试文件。共 2194 个文件；还原树 `f9fbd97796dcd001c928149496ae34b2df2d43e6`。
+- `manifest.json` + `prepare.mjs`：从本机已有底稿离线还原，移除 3399 个外围文件、修改 151 个宿主文件、新增 207 个源码及测试文件。共 2194 个文件；还原树 `175260bf2b30b77e522e94bd8fd564f07f15539e`。
 - `host.patch`：保留宿主界面、零环境变量原生桌面直启、设置面板、`#vcp-root` 分层增量锁定流式渲染、3,000 楼长话题按需尾窗分页、重型引擎流式后台预热、毛玻璃排版隔离、SVG 自动渲染、未读观看同步、窗口尺寸持久化与 Fold/Pi 路由接线补丁。
 - 仓库根 [modules/fold/](../../modules/fold/)、`extension-center/`、`modules/services/winHistory/` 与本目录 `files/` 按原相对路径装配。`modules/fold/`： 单一 Pi 循环、桌面系统级 `safeStorage` 密钥钥匙扣、仓库原生工具集（`web_fetch`、`web_search`、`read_note`、`memory_search` 等）、VCP 浪潮日记/Todo 增量召回、可逆原文归档与压缩、全工作区独立 `ProjectForge` 桥接、`vcpRootIncrementalStream` 与 `heavyEnginePreloader`、可选 `winHistory` 共享读者原子替换源码及配套回归测试。
 
