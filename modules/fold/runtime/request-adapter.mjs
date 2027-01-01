@@ -49,6 +49,7 @@ export function encodeRequest(profile,text) {
   if (profile.desktop) {
     if (policy.interrupt) throw Error('FORBIDDEN');
     const permitted=['model','messages','stream','max_tokens','temperature','top_p','tools'];
+    if (profile.desktopEffort !== undefined) permitted.push('reasoning_effort');
     const chat=Object.fromEntries(permitted.filter(k=>Object.hasOwn(body,k)).map(k=>[k,body[k]]));
     if (stream) chat.stream_options={include_usage:true};
     return {stream,body:JSON.stringify(chat)};

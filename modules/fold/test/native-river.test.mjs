@@ -77,10 +77,63 @@ export async function setup(t,pairs=0,scenario) {
   return {send,watch,window:()=>({host,wc,event}),requests,lookups,grant,root,origin,deny:()=>{reject=true;},intercept:fn=>{intercept=fn;},
     switchModel:async id=>{config.model=id;await save();},
     chatModels:async ids=>{config.foldChatModels=ids;await save();},
+    efforts:async rows=>{config.foldEffortPresets=rows;await save();},
     editCard:async text=>{config.systemPrompt=text;await save();},
     shutdown:async()=>{assert.ok(await host.drain());host=null;},
     reopen:async()=>{if(host)assert.ok(await host.drain());await open();}};
 }
+for (const chat of [false,true]) test('desktop effort on the wire, including tool continuation, chat='+chat, async t=>{
+  const x=await setup(t,0,{chatReply:chat});
+  if(chat) await x.chatModels([model,'other']);
+  const set=mode=>x.efforts([{model,mode,selected:1,levels:[{label:'低',value:'low'},{label:'深',value:'xhigh'}],off:'none'}]);
+  const verify=(req,expected)=>{
+    assert.equal(req.url,chat?'/v1/chat/completions':'/v1/responses');
+    assert.equal(chat?req.raw.reasoning_effort:req.raw.reasoning?.effort,expected);
+    assert(!Object.hasOwn(req.raw,chat?'reasoning':'reasoning_effort'));
+    if(!expected) assert(!Object.hasOwn(req.raw,chat?'reasoning_effort':'reasoning'));
+    assert(!JSON.stringify(req.raw).includes('foldEffortPresets'));
+  };
+  await set('set');await x.send('start');assert.equal(x.requests.length,2);
+  x.requests.forEach(r=>verify(r,'xhigh'));
+  async function next(expected){
+    const before=x.requests.length;await x.send('continue');
+    assert.equal(x.requests.length,before+1);verify(x.requests.at(-1),expected);
+  }
+  await x.switchModel('other');await next(undefined);
+  await x.switchModel(model);await next('xhigh');
+  await set('off');await next('none');
+  await set('default');await next(undefined);
+  await x.efforts([{model,mode:'set',selected:0,levels:[{value:'max'},{value:'high'}]}]);
+  await x.reopen();await next('max');
+});
+
+for (const chat of [false,true]) test('streamed desktop custom effort, chat='+chat, async t=>{
+  const wire=[];
+  const f=await setup(t,0,{stream:true,wire:body=>wire.push(body),handle(req,res,body){
+    if(req.url==='/v1/threadfold/context')return false;
+    res.writeHead(200,{'content-type':'text/event-stream'});
+    if(chat){
+      wire.push(body);
+      const chunk={id:'chatcmpl-1',model,choices:[{index:0,delta:{role:'assistant',content:'ok'},finish_reason:'stop'}]};
+      res.end('data: '+JSON.stringify(chunk)+'\n\ndata: [DONE]\n\n');
+    } else {
+      const item={id:'msg_1',type:'message',role:'assistant',content:[{type:'output_text',text:'ok',annotations:[]}]};
+      const emit=(type,event)=>res.write('event: '+type+'\ndata: '+JSON.stringify({type,...event})+'\n\n');
+      emit('response.output_item.added',{output_index:0,item:{...item,content:[]}});
+      emit('response.output_text.delta',{output_index:0,delta:'ok'});
+      emit('response.output_item.done',{output_index:0,item});
+      emit('response.completed',{response:{id:'resp_1',status:'completed',output:[item]}});res.end();
+    }
+    return true;
+  }});
+  if(chat)await f.chatModels([model]);
+  await f.efforts([{model,mode:'set',selected:0,levels:[{label:'自定义',value:'custom_high'},{value:'low'}]}]);
+  const rows=await f.send('custom');
+  assert.equal(wire.length,1);assert.equal(wire[0].stream,true);
+  assert.equal(chat?wire[0].reasoning_effort:wire[0].reasoning.effort,'custom_high');
+  assert.equal(rows.at(-1).content,'ok');
+});
+
 test('desktop River: recall current document text and captions, not image bytes, paths or prior files',async t=>{
   const f=await setup(t,0,{answer:()=>({role:'assistant',content:'received'})});
   const dir=join(f.root,'UserData','attachments');await mkdir(dir,{recursive:true});

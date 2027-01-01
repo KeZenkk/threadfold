@@ -26,7 +26,8 @@ function hasOutput(delta) {
 
 export function chatProvider(profile) {
   const { baseUrl, modelId, contextWindow, temperature } = profile.config;
-  const reasoningEffort = Object.hasOwn(profile.config, 'reasoningEffort') ? profile.config.reasoningEffort : undefined;
+  const reasoningEffort = profile.desktop ? profile.desktopEffort :
+    Object.hasOwn(profile.config, 'reasoningEffort') ? profile.config.reasoningEffort : undefined;
   const models = createModels();
   models.setProvider(createProvider({ id: providerId, api: profile.responses ? responses : completions, auth, models: [{
     id: modelId, name: modelId, provider: providerId, api: profile.responses ? 'openai-responses' : 'openai-completions', baseUrl,

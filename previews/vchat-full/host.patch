@@ -6896,6 +6896,325 @@ index e7256889799bc3ed3a7a982e3636bd7069a037ae..ddc7d5ec67b7d2ea0c8bbfb5f57183e7
          } catch (error) {
              const detail = error?.message || '未知错误';
              notify?.(detail.startsWith('上下文压缩失败') ? detail : `上下文压缩失败：${detail}`, 'error');
+diff --git a/modules/renderer/composerModelSelect.js b/modules/renderer/composerModelSelect.js
+index a87fdeb5dbca4a0c8b6126e4f3fcc637aa481183..986107a0a025987559134e55faec6f13f5b85d64 100644
+--- a/modules/renderer/composerModelSelect.js
++++ b/modules/renderer/composerModelSelect.js
+@@ -6,12 +6,12 @@
+ (function () {
+     const STYLE_ID = 'vcp-composer-model-select-style';
+     const CSS = `
+-.vcp-model-select { position: relative; display: inline-flex; margin-left: auto !important; margin-right: 2px; flex: 0 0 auto; min-width: max-content; }
++.vcp-model-select { position: relative; display: inline-flex; margin-left: auto !important; margin-right: 2px; flex: 0 1 auto; min-width: 0; max-width: min(42vw,440px); }
+ .vcp-model-select:not([hidden]) ~ :is(#mainVoiceInputBtn, #optimizeInputBtn) { margin-left: 0 !important; }
+ .vcp-model-select:not([hidden]) ~ :is(#sendMessageBtn, .chat-send-button) { margin-left: 0 !important; }
+ .vcp-model-select[hidden] { display: none !important; }
+ .vcp-model-select-trigger {
+-    display: inline-flex; align-items: center; gap: 4px; min-height: 28px; height: auto; padding: 4px 4px 4px 8px; max-width: none;
++    display: inline-flex; align-items: center; gap: 4px; min-height: 28px; height: auto; padding: 4px 4px 4px 8px; max-width: 100%; min-width:0; user-select:none;
+     border: 0; border-radius: 8px; background: transparent; cursor: pointer;
+     color: var(--vcp-ui-text-2, #a7afb1); font: inherit; font-size: 13px; line-height: 20px;
+     transition: background-color .15s, color .15s;
+@@ -19,7 +19,7 @@
+ .vcp-model-select-trigger:hover, .vcp-model-select-trigger[aria-expanded="true"] {
+     background: var(--vcp-ui-interactive-hover, rgba(127,127,127,.16)); color: var(--vcp-ui-text-0, currentColor);
+ }
+-.vcp-model-select-label { overflow: visible; text-overflow: clip; white-space: normal; overflow-wrap: anywhere; text-align: left; }
++.vcp-model-select-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: anywhere; text-align: left; }
+ .vcp-model-select-trigger svg { width: 12px; height: 12px; opacity: .7; flex: none; }
+ `;
+ 
+@@ -40,15 +40,24 @@
+         const trigger = document.createElement('button');
+         trigger.type = 'button';
+         trigger.className = 'vcp-model-select-trigger';
+-        trigger.setAttribute('aria-haspopup', 'listbox');
++        trigger.setAttribute('aria-haspopup', 'dialog');
+         trigger.setAttribute('aria-expanded', 'false');
+         const labelEl = document.createElement('span');
+         labelEl.className = 'vcp-model-select-label';
+-        const chevron = document.createElement('span');
+-        chevron.className = 'vcp-ui-icon';
+-        chevron.setAttribute('aria-hidden', 'true');
+-        chevron.textContent = 'chevron-down';
+-        trigger.append(labelEl, chevron);
++        const chevron = document.createElementNS('http://www.w3.org/2000/svg','svg');
++        chevron.setAttribute('viewBox','0 0 16 16');
++        chevron.setAttribute('aria-hidden','true');
++        chevron.setAttribute('width','13');
++        chevron.setAttribute('height','13');
++        const arrow = document.createElementNS(chevron.namespaceURI,'path');
++        arrow.setAttribute('d','M3 6L8 11L13 6');
++        arrow.setAttribute('stroke','currentColor');
++        arrow.setAttribute('stroke-width','1.6');
++        arrow.setAttribute('fill','none');
++        chevron.append(arrow);
++        const badge = document.createElement('span');
++        badge.style.cssText='color:var(--vcp-ui-accent,#87cfea);font-weight:600;max-width:9em;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;flex:none';
++        trigger.append(labelEl,badge,chevron);
+         wrap.appendChild(trigger);
+ 
+         const anchor = document.getElementById('mainVoiceInputBtn')
+@@ -58,91 +67,82 @@
+         if (anchor && anchor.parentNode === actions) actions.insertBefore(wrap, anchor);
+         else actions.appendChild(wrap);
+ 
++        let disposed = false, controls, editor, owner, lastId;
+         const saves = new Map();
+-        let disposed = false;
+-
+         const currentItem = () => selectedItemRef.get?.() || null;
+-        const isAgent = item => !!item && item.type === 'agent' && !!item.id;
+-        const readModel = item => {
+-            if (!item) return '';
+-            const pendingState = isAgent(item) ? saves.get(item.id) : null;
+-            if (pendingState?.optimisticModel) return pendingState.optimisticModel;
+-            return (item?.config?.model ?? item?.model ?? '') || '';
++        const isAgent = item => item?.type === 'agent' && !!item.id;
++        const readModel = item => item?.config?.model ?? item?.model ?? '';
++        const modelButton = document.createElement('button');
++        modelButton.className='ar-model-face';
++        modelButton.type='button';
++        const modelText = document.createElement('span');
++        modelText.className='vcp-model-select-label';
++        modelButton.append(modelText,chevron.cloneNode(true));
++        const menu = document.createElement('section');
++        menu.className='ar-quick';
++        menu.setAttribute('role','dialog');
++        menu.setAttribute('aria-label','模型和思考强度');
++        menu.hidden=true;
++        const heading = document.createElement('div');
++        heading.className='ar-caption'; heading.textContent='模型';
++        const levels = document.createElement('div'); levels.hidden=true;
++        menu.append(heading,modelButton,levels);
++        wrap.append(menu);
++        const close = () => {
++            popup?.close();
++            menu.hidden=true;levels.hidden=true;
++            trigger.setAttribute('aria-expanded','false');
+         };
+-
+-        const syncAgentModelEverywhere = (agentId, modelId) => {
+-            window.itemListManager?.updateLoadedItemConfig?.(agentId, 'agent', { model: modelId });
+-            const latest = currentItem();
+-            if (isAgent(latest) && latest.id === agentId) {
+-                const next = { ...latest, model: modelId };
+-                if (latest.config) next.config = { ...latest.config, model: modelId };
++        function sync(id, patch) {
++            const item=currentItem();
++            window.itemListManager?.updateLoadedItemConfig?.(id,'agent',patch);
++            if (isAgent(item) && item.id===id) {
++                const next={...item,...patch};
++                if (item.config) next.config={...item.config,...patch};
+                 selectedItemRef.set(next);
+             }
+-            const settingsInput = document.getElementById('agentModel');
+-            if (settingsInput && document.getElementById('editingAgentId')?.value === agentId) {
+-                if (settingsInput.value !== modelId) {
+-                    settingsInput.value = modelId;
+-                    settingsInput.dispatchEvent(new Event('change', { bubbles: true }));
+-                }
+-            }
+-        };
+-
+-        const refresh = () => {
+-            const item = currentItem();
+-            const show = isAgent(item);
+-            wrap.hidden = !show;
+-            if (!show) { popup?.close?.(); return; }
+-            const model = readModel(item);
+-            labelEl.textContent = model || '选择模型';
+-            trigger.title = model
+-                ? `当前模型：${model}（左键切换 / 右键勾选候选列表）`
+-                : '左键选择模型 / 右键勾选候选模型';
+-        };
+-
+-        async function drainSaves(agentId, state) {
+-            try {
+-                while (state.pending !== null) {
+-                    const modelId = state.pending;
+-                    state.pending = null;
+-                    state.optimisticModel = modelId;
+-                    if (!disposed) refresh();
+-                    try {
+-                        const result = await electronAPI.saveAgentConfig(agentId, { model: modelId });
+-                        if (!result?.success) throw new Error(result?.error || 'save-failed');
+-                        if (disposed) continue;
+-                        syncAgentModelEverywhere(agentId, modelId);
+-                    } catch (error) {
+-                        console.error('[ComposerModelSelect] 切换模型失败:', error);
+-                        if (!disposed) {
+-                            window.uiHelperFunctions?.showToastNotification?.(`切换模型失败: ${error.message || error}`, 'error');
+-                        }
+-                    }
+-                }
+-            } finally {
+-                saves.delete(agentId);
+-                if (!disposed) refresh();
+-            }
+         }
+-
+-        function choose(modelId) {
+-            const item = currentItem();
+-            if (disposed || !isAgent(item)) return;
+-            const existing = saves.get(item.id);
+-            if (existing) {
+-                // 保存中的再次选择不能丢弃，包括切回尚未被替换的原模型。
+-                existing.pending = modelId;
+-                existing.optimisticModel = modelId;
+-                refresh();
+-                return;
+-            }
+-            if (modelId === (item?.config?.model ?? item?.model ?? '')) {
+-                refresh();
+-                return;
+-            }
+-            const state = { pending: modelId, optimisticModel: modelId };
+-            saves.set(item.id, state);
+-            refresh();
+-            void drainSaves(item.id, state);
++        function refresh() {
++            if (disposed) return;
++            const item=currentItem();
++            wrap.hidden=!isAgent(item);
++            if (wrap.hidden || lastId!==item.id) { close(); owner=null; }
++            lastId=wrap.hidden?null:item.id;
++            if (wrap.hidden) return;
++            const cfg=item.config||item, model=readModel(item);
++            trigger.title=(model||'模型')+' · 选择模型和思考强度（右键管理常用模型）';
++            labelEl.textContent=modelText.textContent=model||'选择模型';
++            if (!editor) return;
++            const preset=editor.presetFor(cfg,model);
++            controls.update(model,preset);
++            badge.textContent=model?editor.effortLabel(preset):'';
++            badge.title=badge.textContent;
++            if (!levels.hidden) showLevels();
++        }
++        // Serialize small patches per agent; never save the settings form from here.
++        async function choose(model,preset) {
++            const item=currentItem();
++            if(disposed || !isAgent(item) || owner!==item.id || !model) return;
++            const id=item.id;
++            const job=(saves.get(id)||Promise.resolve()).then(async()=>{
++                if (disposed) return;
++                const before=await electronAPI.getAgentConfig(id);
++                if(!before || before.error) throw Error(before?.error||'无法读取助手配置');
++                const patch={model};
++                if(preset){
++                    if(!editor.validEffort(preset)) throw Error('请先在左侧设置有效的档位发送值');
++                    const rows=Array.isArray(before.foldEffortPresets)?before.foldEffortPresets:[];
++                    patch.foldEffortPresets=[...rows.filter(row=>row?.model!==model),{...preset,model}];
++                }
++                const result=await electronAPI.saveAgentConfig(id,patch);
++                if(!result?.success)throw Error(result?.error||'保存失败');
++                if(disposed)return;
++                sync(id,{foldEffortPresets:before.foldEffortPresets,...patch});
++                window.settingsManager?.applyQuickChoice?.(id,before,model,preset);
++            }).catch(error=>window.uiHelperFunctions?.showToastNotification?.('切换失败: '+error.message,'error'));
++            saves.set(id,job);
++            await job;
++            if(saves.get(id)===job){saves.delete(id);refresh()}
+         }
+ 
+         function normalize(models) {
+@@ -181,15 +181,67 @@
+             if (typeof factory === 'function') {
+                 popup = factory({
+                     wrap,
+-                    trigger,
++                    trigger:modelButton,
+                     getCatalog: fetchModelsAndFavorites,
+                     getActiveModel: () => readModel(currentItem()),
+-                    onSelect: choose,
++                    onSelect: id => {void choose(id);modelButton.focus()},
+                     enableCheckMenu: true
+                 });
+             }
+         };
+ 
++        function showLevels(){
++            const model=readModel(currentItem()), item=currentItem();
++            if(!model||!editor)return;
++            const state=editor.presetFor(item.config||item,model);
++            levels.hidden=false;levels.replaceChildren();
++            const add=(name,action,disabled=false)=>{
++                const b=document.createElement('button');b.className='ar-level-choice';b.type='button';
++                b.textContent=name;b.disabled=disabled;
++                b.onclick=()=>{levels.hidden=true;action();controls.effort.querySelector('.ar-current').focus()};
++                levels.append(b);
++            };
++            add('‹ 返回',()=>{});
++            add('默认',()=>choose(model,{...state,mode:'default'}));
++            add('关闭',()=>choose(model,{...state,mode:'off'}),!state.off);
++            state.levels.forEach((l,i)=>add(l.label||l.value,()=>choose(model,{...state,mode:'set',selected:i})));
++        }
++        const events=new AbortController();
++        const watch=(el,type,fn,capture=false)=>el.addEventListener(type,fn,{signal:events.signal,capture});
++        const loaded=import('../settings/schema/aurora-rail.js').then(mod=>{
++            if(disposed)return;
++            editor=mod;
++            controls=mod.effortPanel(document,preset=>choose(readModel(currentItem()),preset),true);
++            menu.append(controls.effort);
++            const link=controls.effort.querySelector('.ar-current');
++            link.tabIndex=0;link.setAttribute('role','button');link.title='选择思考强度';
++            link.onclick=showLevels;
++            link.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();showLevels()}};
++            refresh();
++        }).catch(error=>console.error('[ComposerModelSelect] effort:',error));
++        watch(trigger,'click',async()=>{
++            if(!menu.hidden||popup?.isOpen()){close();return}
++            owner=currentItem()?.id;
++            await loaded;
++            if(disposed||!owner||owner!==currentItem()?.id)return;
++            bindPopup();
++            if(!controls){popup?.openSelectMenu();return}
++            refresh();menu.hidden=false;trigger.setAttribute('aria-expanded','true');
++            const rect=trigger.getBoundingClientRect();
++            menu.style.right=Math.min(0,rect.right-menu.offsetWidth-8)+'px';
++            menu.style.maxHeight=Math.max(80,rect.top-18)+'px';
++            modelButton.focus({preventScroll:true});
++        });
++        watch(trigger,'contextmenu',e=>{e.preventDefault();close();bindPopup();popup?.openCheckMenu()});
++        watch(document,'pointerdown',e=>{if(!menu.hidden&&!wrap.contains(e.target))close()},true);
++        watch(window,'blur',close);
++        watch(document,'keydown',e=>{
++            if(e.key!=='Escape'||menu.hidden||popup?.isOpen())return;
++            e.preventDefault();e.stopImmediatePropagation();
++            if(!levels.hidden){levels.hidden=true;controls.effort.querySelector('.ar-current').focus()}
++            else {close();trigger.focus()}
++        },true);
++        watch(document,'fold-agent-model-saved',({detail:{agentId,...patch}})=>{sync(agentId,patch);refresh()});
+         bindPopup();
+         if (!popup) {
+             if (typeof queueMicrotask === 'function') queueMicrotask(bindPopup);
+@@ -209,16 +261,7 @@
+         }
+         const offSelectionIntent = chatManager?.onSelectionIntent?.(scheduleRefresh) || null;
+         const offSelectionChange = chatManager?.onSelectionChange?.(scheduleRefresh) || null;
+-        const onSettingsSurfaceUpdated = () => {
+-            if (disposed) return;
+-            const item = currentItem();
+-            const editingId = document.getElementById('editingAgentId')?.value;
+-            const settingsModel = document.getElementById('agentModel')?.value?.trim?.();
+-            if (isAgent(item) && editingId === item.id && settingsModel && !saves.has(item.id)) {
+-                window.itemListManager?.updateLoadedItemConfig?.(item.id, 'agent', { model: settingsModel });
+-            }
+-            refresh();
+-        };
++        const onSettingsSurfaceUpdated = scheduleRefresh;
+         document.addEventListener('vcp-settings-surface-updated', onSettingsSurfaceUpdated);
+         window.addEventListener('vcp-tool-presentation-changed', scheduleRefresh);
+         window.addEventListener('focus', refresh);
+@@ -229,7 +272,8 @@
+             dispose() {
+                 if (disposed) return;
+                 disposed = true;
+-                for (const state of saves.values()) state.pending = null;
++                events.abort();
++                saves.clear();
+                 popup?.dispose();
+                 popup = null;
+                 offSelectionIntent?.();
 diff --git a/modules/renderer/contentProcessor.js b/modules/renderer/contentProcessor.js
 index 078a537a695d73cb3f936eaac81fe59321dac2f5..4b454365c3e8b1f3097ba24dba7985081ea575a2 100644
 --- a/modules/renderer/contentProcessor.js
@@ -10781,10 +11100,18 @@ index 6b2fbefa910f59906f01959c1ee5e49b69cc00f3..bd4b628b0fe2d62ef3ad4b6f0d776d43
              custom('networkNotesPathsContainer', buildNetworkNotesContainer),
              button('addNetworkPathBtn', {
 diff --git a/modules/settings/schema/sidebar-surfaces.js b/modules/settings/schema/sidebar-surfaces.js
-index 77eba70c16e403ef20f2963e914f3e3700bb742d..c133f76c0bc106507fda59081f961e295e556996 100644
+index 77eba70c16e403ef20f2963e914f3e3700bb742d..3998e490b0593647e649932332bc2cd4cbe19272 100644
 --- a/modules/settings/schema/sidebar-surfaces.js
 +++ b/modules/settings/schema/sidebar-surfaces.js
-@@ -31,7 +31,7 @@ const agentFields = Object.freeze([
+@@ -4,6 +4,7 @@
+ // the DOM contract: every field has a descriptor, every view is rendered from
+ // a descriptor, and dynamic business modules receive stable ids/slots.
+ 
++import { mountAurora } from './aurora-rail.js';
+ import { PORTRAIT_EXPRESSIONS_ENABLED } from '../../ui-system/side-pane/portrait-features.js';
+ 
+ const SVG_TOGGLE = '<svg class="toggle-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>';
+@@ -31,7 +32,7 @@ const agentFields = Object.freeze([
      field('agentNameInput', 'text', 'Agent 名称', { name: 'name', placeholder: 'Agent 名称', required: true, tooltip: '列表和聊天中显示的助手名称。', validation: { required: true } }),
      field('agentModel', 'text', 'Agent 模型', { name: 'model', placeholder: '例如 gemini-2.5-flash-preview-05-20', tooltip: '留空时使用服务端默认模型。' }),
      field('agentTemperature', 'number', 'Temperature (0-2)', { name: 'temperature', min: 0, max: 2, step: 0.1, validation: { min: 0, max: 2 } }),
@@ -10793,7 +11120,7 @@ index 77eba70c16e403ef20f2963e914f3e3700bb742d..c133f76c0bc106507fda59081f961e29
      field('agentMaxOutputTokens', 'number', '最大输出Token上限', { name: 'maxOutputTokens', min: 0, step: 50, validation: { min: 0 } }),
      field('agentTopP', 'number', 'Top P (0-2)', { name: 'top_p', min: 0, max: 2, step: 0.05, validation: { min: 0, max: 2 } }),
      field('agentTopK', 'number', 'Top K (0-64)', { name: 'top_k', min: 0, max: 64, step: 1, validation: { min: 0, max: 64 } }),
-@@ -74,7 +74,7 @@ const groupFields = Object.freeze([
+@@ -74,7 +75,7 @@ const groupFields = Object.freeze([
  export const settingsSidebarSchema = Object.freeze({
      version: 1,
      agent: Object.freeze({
@@ -10802,7 +11129,7 @@ index 77eba70c16e403ef20f2963e914f3e3700bb742d..c133f76c0bc106507fda59081f961e29
          fields: agentFields,
      }),
      group: Object.freeze({
-@@ -414,6 +414,19 @@ function renderAgentPortrait(doc) {
+@@ -414,6 +415,19 @@ function renderAgentPortrait(doc) {
          height);
  }
  
@@ -10822,17 +11149,25 @@ index 77eba70c16e403ef20f2963e914f3e3700bb742d..c133f76c0bc106507fda59081f961e29
  function renderAgentParams(doc) {
      const content = el(doc, 'div', { class: 'params-content', id: 'paramsContent' });
      agentFields.slice(2, 7).forEach(spec => content.append(renderField(doc, spec)));
-@@ -505,9 +518,8 @@ export function renderAgentSettingsSurface(host, doc = host?.ownerDocument || do
+@@ -504,11 +518,13 @@ export function renderAgentSettingsSurface(host, doc = host?.ownerDocument || do
+     const form = el(doc, 'form', { id: 'agentSettingsForm', novalidate: true });
      form.append(el(doc, 'input', { type: 'hidden', id: 'editingAgentId', name: 'agentId' }));
      form.append(renderSection(doc, { kind: 'agent', key: 'identity', title: '基础信息', summaryId: 'identitySummary', content: renderAgentIdentity }));
-     form.append(renderSection(doc, { kind: 'agent', key: 'prompt', title: '系统提示词', tooltip: '三个模块独立编辑后，注意保存以生效', summaryId: 'promptSummary', content: d => el(d, 'div', { class: 'agent-settings-card-shell' }, el(d, 'div', { id: 'systemPromptContainer', class: 'system-prompt-container' })) }));
+-    form.append(renderSection(doc, { kind: 'agent', key: 'prompt', title: '系统提示词', tooltip: '三个模块独立编辑后，注意保存以生效', summaryId: 'promptSummary', content: d => el(d, 'div', { class: 'agent-settings-card-shell' }, el(d, 'div', { id: 'systemPromptContainer', class: 'system-prompt-container' })) }));
 -    form.append(renderSection(doc, { kind: 'agent', key: 'model', title: '模型设置', summaryId: 'modelSummary', content: d => el(d, 'div', { class: 'agent-settings-card-shell' }, el(d, 'div', { 'data-schema-field': agentFields[1].id }, el(d, 'div', { class: 'model-input-container' }, renderControl(d, agentFields[1]), el(d, 'button', { type: 'button', id: 'openModelSelectBtn', class: 'small-button model-picker-toggle-btn', title: '选择模型', 'aria-label': '选择模型' }, el(d, 'span', { class: 'vcp-ui-icon', 'aria-hidden': 'true' }, 'expand_more'))))) }));
-+    form.append(renderSection(doc, { kind: 'agent', key: 'model', title: '模型设置', summaryId: 'modelSummary', content: renderAgentModel }));
-     form.append(renderSection(doc, { kind: 'agent', key: 'params', title: '模型参数配置', summaryId: 'paramsSummary', content: renderAgentParams }));
+-    form.append(renderSection(doc, { kind: 'agent', key: 'params', title: '模型参数配置', summaryId: 'paramsSummary', content: renderAgentParams }));
 -    form.append(renderSection(doc, { kind: 'agent', key: 'tts', title: '语音设置', summaryId: 'ttsSummary', content: renderAgentTts }));
-     form.append(renderRegexSection(doc));
+-    form.append(renderRegexSection(doc));
++    form.append(renderSection(doc, { kind: 'agent', key: 'prompt', title: '系统提示词', tooltip: '编辑后保存生效', summaryId: 'promptSummary', content: d => el(d, 'div', { class: 'agent-settings-card-shell' }, el(d, 'div', { id: 'systemPromptContainer', class: 'system-prompt-container' })) }));
++    form.append(renderSection(doc, { kind: 'agent', key: 'model', title: '模型', summaryId: 'modelSummary', content: renderAgentModel }));
++    form.append(renderSection(doc, { kind: 'agent', key: 'params', title: '参数', summaryId: 'paramsSummary', content: renderAgentParams }));
++    const regex = renderRegexSection(doc);
++    regex.hidden = true;
++    form.append(regex);
++    form.aurora = mountAurora(form);
      form.append(el(doc, 'div', { class: 'form-actions' },
          el(doc, 'div', { id: 'formSaveStateIndicator', class: 'form-save-state-indicator', 'data-state': 'done' },
+             el(doc, 'span', { id: 'formStateDotHost', class: 'form-state-dot-host' }),
 diff --git a/modules/settings/schema/user-identity.js b/modules/settings/schema/user-identity.js
 index 156047ab324f1eb7d9ecc3b5a4f8c75e27057965..813680688696db5898e8ef51e62b8ee06cd047ca 100644
 --- a/modules/settings/schema/user-identity.js
@@ -10865,10 +11200,10 @@ index 156047ab324f1eb7d9ecc3b5a4f8c75e27057965..813680688696db5898e8ef51e62b8ee0
      // 资料卡内部的用户名与颜色对 + 已退役控件的常量键：
      // userUseThemeColorsInChat 在整个设置表单里没有控件（同名复选框属于
 diff --git a/modules/settingsManager.js b/modules/settingsManager.js
-index ceb5736fd72852d6cc4b85165061e598cd6bf7e8..c5f282125e9d59d36eb44b325165c93db8b1e208 100644
+index ceb5736fd72852d6cc4b85165061e598cd6bf7e8..41a722d8be2b0bcf5f6b73b5fae78ddbc40c64f1 100644
 --- a/modules/settingsManager.js
 +++ b/modules/settingsManager.js
-@@ -75,6 +75,22 @@ const settingsManager = (() => {
+@@ -75,6 +75,23 @@ const settingsManager = (() => {
      // save). Like per-scope composer drafts, the draft comes back when that
      // Agent is shown again; Save or delete clears it.
      const unsavedAgentDrafts = new Map();
@@ -10887,11 +11222,25 @@ index ceb5736fd72852d6cc4b85165061e598cd6bf7e8..c5f282125e9d59d36eb44b325165c93d
 +        chat.disabled = responses.disabled = !id;
 +        chat.checked = foldChatModels.has(id);
 +        responses.checked = !chat.checked;
++        agentSettingsForm?.aurora?.sync();
 +    }
      // The Agent whose values the form fully holds. Cleared while a populate is
      // writing the form, so a half-written form is never kept as a draft.
      let settledAgentId = '';
-@@ -359,6 +375,8 @@ const settingsManager = (() => {
+@@ -90,11 +107,7 @@ const settingsManager = (() => {
+         }
+     }
+     const initializedCollapseStateAgents = new Set();
+-    const promptModeFallbackLabels = {
+-        original: '文本',
+-        modular: '模块',
+-        preset: '预置'
+-    };
++
+ 
+     function resolveAgentForm() {
+         if (agentSettingsForm && (agentSettingsForm.isConnected || !document.contains(agentSettingsForm))) {
+@@ -359,6 +372,8 @@ const settingsManager = (() => {
          if (agentNameInput) agentNameInput.value = agentConfig.name || agentId;
  
          if (agentModelInput) agentModelInput.value = agentConfig.model || '';
@@ -10900,15 +11249,53 @@ index ceb5736fd72852d6cc4b85165061e598cd6bf7e8..c5f282125e9d59d36eb44b325165c93d
          if (agentTemperatureInput) agentTemperatureInput.value = agentConfig.temperature === null ? '' : (agentConfig.temperature !== undefined ? agentConfig.temperature : 0.7);
          if (agentContextTokenLimitInput) agentContextTokenLimitInput.value = agentConfig.contextTokenLimit === null ? '' : (agentConfig.contextTokenLimit ?? '');
          if (agentMaxOutputTokensInput) agentMaxOutputTokensInput.value = agentConfig.maxOutputTokens === null ? '' : (agentConfig.maxOutputTokens ?? '');
-@@ -547,6 +565,7 @@ const settingsManager = (() => {
+@@ -373,6 +388,7 @@ const settingsManager = (() => {
+         if (streamOutputTrue) streamOutputTrue.checked = streamOutput === true || String(streamOutput) === 'true';
+         if (streamOutputFalse) streamOutputFalse.checked = streamOutput === false || String(streamOutput) === 'false';
+ 
++        agentSettingsForm?.aurora?.load(agentConfig);
+         // 获取头像包装器元素
+         const avatarWrapper = agentAvatarPreview?.closest('.agent-avatar-wrapper');
+ 
+@@ -547,6 +563,8 @@ const settingsManager = (() => {
              name: agentNameInput?.value?.trim?.() || (currentConfig ? currentConfig.name : agentId),
              ...systemPromptData,
              model: resolvedModel || 'gemini-pro',
 +            foldChatModels: [...foldChatModels],
++            ...agentSettingsForm?.aurora?.draft(),
              temperature: parseOptionalNumberInput(agentTemperatureInput, Number.parseFloat),
              contextTokenLimit: parseOptionalNumberInput(agentContextTokenLimitInput, value => Number.parseInt(value, 10)),
              contextMessageWindowSize: parseOptionalNumberInput(getAgentControl('agentContextMessageWindowSize'), Number),
-@@ -1296,6 +1315,9 @@ const settingsManager = (() => {
+@@ -605,6 +623,11 @@ const settingsManager = (() => {
+ 
+         // Prompt 子模块只维护草稿；统一保存时一次性收集快照。
+         const saveRevision = agentSettingsRevision;
++        if (agentSettingsForm?.aurora?.valid() === false) {
++            uiHelper.showToastNotification('请检查选中档位的发送值（1–32 位字母、数字、点、横线或下划线）。','error');
++            reportSettingsSaveResult(agentSettingsForm,false,'invalid-effort');
++            return {success:false,error:'invalid-effort'};
++        }
+         const newConfig = collectAgentDraftConfig(agentId);
+         if (editingAgentIdInput?.value !== agentId || (promptManager && promptManager.getAgentId?.() !== agentId)) {
+             reportSettingsSaveResult(agentSettingsForm, false, 'stale-agent');
+@@ -689,6 +712,8 @@ const settingsManager = (() => {
+ 
+         let result;
+         try {
++            // Hidden rule editor: do not rewrite regex_rules.json on an unrelated save.
++            if (agentSettingsForm?.aurora) delete newConfig.stripRegexes;
+             result = await electronAPI.saveAgentConfig(agentId, newConfig);
+         } catch (error) {
+             console.error('[SettingsManager] Failed to save agent settings:', error);
+@@ -707,6 +732,7 @@ const settingsManager = (() => {
+         }
+ 
+         unsavedAgentDrafts.delete(agentId);
++        document.dispatchEvent(new CustomEvent('fold-agent-model-saved',{detail:{agentId,model:newConfig.model,foldEffortPresets:newConfig.foldEffortPresets}}));
+         if (agentSettingsRevision === saveRevision) {
+             isAgentSettingsDirty = false;
+         }
+@@ -1296,6 +1322,9 @@ const settingsManager = (() => {
                          }
                      }
                  });
@@ -10918,6 +11305,111 @@ index ceb5736fd72852d6cc4b85165061e598cd6bf7e8..c5f282125e9d59d36eb44b325165c93d
                  agentSettingsForm.addEventListener('input', markAgentSettingsDirty);
                  agentSettingsForm.addEventListener('change', markAgentSettingsDirty);
              }
+@@ -1505,6 +1534,27 @@ const settingsManager = (() => {
+                 });
+             }
+         },
++        // Never replace a different model or effort draft when the composer commits a quick pick.
++        applyQuickChoice(id, previous, model, preset) {
++            const live = settledAgentId === id && editingAgentIdInput?.value === id && agentSettingsForm?.aurora;
++            const draft = live ? {model:agentModelInput.value.trim(),...live.draft()} : unsavedAgentDrafts.get(id);
++            if (!draft) return;
++            const rows = draft.foldEffortPresets || [];
++            const row = list => list?.find?.(p=>p.model===model);
++            const unsavedModel = draft.model !== previous.model;
++            const unsavedLevel = preset && JSON.stringify(row(rows)) !== JSON.stringify(row(previous.foldEffortPresets));
++            if (unsavedModel || unsavedLevel) {
++                uiHelper.showToastNotification('已切换。左栏仍保留未保存的模型草稿，保存左栏会应用草稿。','info');
++                return;
++            }
++            if (live) {
++                live.acceptQuick(model,preset);
++                syncModelProtocol();
++            } else {
++                draft.model=model;
++                if(preset)draft.foldEffortPresets=[...rows.filter(p=>p.model!==model),preset];
++            }
++        },
+         displaySettingsForItem: displaySettingsForItem,
+         populateAssistantAgentSelect: populateAssistantAgentSelect,
+         // Expose for external use if needed, e.g., in the save function
+@@ -2253,8 +2303,6 @@ function resolveRegexSlots() {
+     }
+ 
+     async function buildPromptSummary() {
+-        const mode = promptManager?.getMode?.() || 'original';
+-        const modeLabel = promptManager?.getModeName?.(mode) || promptModeFallbackLabels[mode] || mode;
+         let promptContent = '';
+ 
+         try {
+@@ -2270,23 +2318,23 @@ function resolveRegexSlots() {
+             promptContent = promptTextarea?.value?.trim() || '';
+         }
+ 
+-        return buildPromptSummaryText(`模式: ${modeLabel}`, promptContent);
++        return buildPromptSummaryText(promptContent);
+     }
+ 
+-    function buildPromptSummaryText(modeLine, promptContent) {
++    function buildPromptSummaryText(promptContent) {
+         const normalizedPrompt = (promptContent || '')
+             .replace(/\s+/g, ' ')
+             .trim();
+ 
+         if (!normalizedPrompt) {
+-            return `${modeLine}\n暂无提示词内容`;
++            return '暂无提示词内容';
+         }
+ 
+         const preview = normalizedPrompt.length > 96
+             ? `${normalizedPrompt.slice(0, 96)}...`
+             : normalizedPrompt;
+ 
+-        return `${modeLine}\n${preview}`;
++        return preview;
+     }
+ 
+     function buildModelSummary() {
+@@ -2298,8 +2346,7 @@ function resolveRegexSlots() {
+         const temperature = agentTemperatureInput?.value || '未设置';
+         const contextLimit = agentContextTokenLimitInput?.value || '未设置';
+         const maxOutput = agentMaxOutputTokensInput?.value || '未设置';
+-        const topP = agentTopPInput?.value || '未设置';
+-        const topK = agentTopKInput?.value || '未设置';
++
+         const isStream = getAgentControl('agentStreamOutputTrue')?.checked;
+ 
+         const formatTokens = val => {
+@@ -2310,18 +2357,7 @@ function resolveRegexSlots() {
+             return String(num);
+         };
+ 
+-        const pills = [
+-            { label: `Temp: ${temperature}`, active: temperature !== '未设置' },
+-            { label: `上下文: ${formatTokens(contextLimit)}` },
+-            { label: `输出: ${formatTokens(maxOutput)}` },
+-            { label: isStream ? '流式' : '非流式', active: isStream }
+-        ];
+-
+-        return {
+-            kind: 'pills',
+-            pills,
+-            text: `Temperature: ${temperature} 上下文: ${contextLimit} 输出: ${isStream ? '流式' : '非流式'}`
+-        };
++        return `温度 ${temperature} · ${formatTokens(contextLimit)} / ${formatTokens(maxOutput)} · ${isStream ? '流式' : '非流式'}`;
+     }
+ 
+     function buildTtsSummary() {
+@@ -2506,7 +2542,8 @@ function resolveRegexSlots() {
+             ttsCollapsed: true,
+             regexCollapsed: true,
+             styleCollapsed: true,
+-            ...(isFirstSettingsLoadThisSession ? {} : getCollapseStatesFromConfig(agentConfig))
++            ...(isFirstSettingsLoadThisSession ? {} : getCollapseStatesFromConfig(agentConfig)),
++            ...(agentSettingsForm?.aurora && isFirstSettingsLoadThisSession ? {promptCollapsed:false, modelCollapsed:false, paramsCollapsed:false} : {})
+         };
+ 
+         if (agentId) {
 diff --git a/modules/shared/embeddedAppAllowlist.js b/modules/shared/embeddedAppAllowlist.js
 index fb433794ee24a513dcf923a6075e49797bc1e87b..571e68a78b6767fb1a6884be8fd45e72e858450c 100644
 --- a/modules/shared/embeddedAppAllowlist.js
@@ -14555,6 +15047,530 @@ index c49004e55b0e228e9e0d94ae4e119f82ccfebc48..3b4fc059d395395f3125844201d9a8c0
 +    background-color: #edf1f5;
 +    background-image: none;
  }
+diff --git a/styles/ui-system/settings-sidebar.css b/styles/ui-system/settings-sidebar.css
+index fafef2173252e1969e7475a4e0fb7798ce8de6e6..8fd60ffa1adaae725b9060ba50dc4b2575ed1cea 100644
+--- a/styles/ui-system/settings-sidebar.css
++++ b/styles/ui-system/settings-sidebar.css
+@@ -3452,3 +3452,519 @@ html .vcp-ui-scope .vcp-settings-schema-surface .agent-portrait-height label {
+ html .vcp-ui-scope .vcp-settings-schema-surface .agent-portrait-settings[data-has-portrait="false"] :is(.agent-portrait-preview-toolbar, .agent-portrait-height) {
+     display: none;
+ }
++
++/* Agent rail only. No overrides on group settings, chat or the right pane. */
++:is(#agentSettingsContainer #agentSettingsForm.ar-form, .vcp-model-select .ar-quick) {
++ --ar-fg:#eef3f7; --ar-pad:#0e1318; --ar-bg:#131920; --ar-stroke:#2b3743; --ar-muted:#a4b3c4; --ar-accent:#5eead4; --ar-hot:#abcbff;
++ --ar-size:clamp(13px,calc(13px * var(--vcp-appearance-font-scale,1)),17px);
++ --ar-gradient:linear-gradient(90deg,#5eead4,#7dd3fc 35%,#a5b4fc 70%,#c4b5fd);
++ color:var(--ar-fg);background:var(--ar-bg);font-size:var(--ar-size);box-sizing:border-box;container-type:inline-size;gap:0;min-width:0;padding:0 9px 5px;
++ :is([hidden],.strip-regex-container,.section-title-icon-wrapper,.agent-settings-section-summary.summary-with-avatar,#identityToggleHeader .agent-settings-section-title-row) {display:none}
++ .agent-settings-section{
++        position:relative;
++        border:0;
++        border-radius:0;
++        border-bottom:1px solid var(--ar-stroke);
++        box-shadow:none;
++        background:none;
++        padding:6px 1px;
++        margin:0;
++        min-width:0;
++    }
++ .agent-settings-section-header{
++        display:flex;
++        align-items:center;
++        gap:5px;
++        padding:2px 0 5px;
++        min-height:28px;
++        background:none;
++        border:0;
++        box-shadow:none;
++        min-width:0;
++    }
++ .agent-settings-section-title-row{
++        flex:none;
++        min-width:0;
++        gap:3px;
++    }
++ .agent-settings-section-title{
++        color:var(--ar-fg);
++        font-size:var(--ar-size);
++        font-weight:650;
++    }
++ .agent-settings-section-summary{
++        white-space:nowrap;
++        overflow:hidden;
++        text-overflow:ellipsis;
++        font-size:12px;
++        margin-left:auto;
++        min-width:0;
++        color:var(--ar-muted);
++        border:0;
++        padding:0;
++        background:none;
++    }
++ .agent-settings-section-content,.agent-settings-card-shell{
++        padding-inline:0;
++        border:0;
++        background:transparent;
++        gap:6px;
++        box-shadow:none;
++    }
++ #identityToggleHeader{
++        position:absolute;
++        inset:10px 0 auto auto;
++        width:26px;
++        padding:0;
++        z-index:2;
++    }
++ #identityToggleBtn{
++        display:grid;
++        color:var(--ar-muted);
++        margin:0;
++    }
++ #identityContent,.agent-identity-container{
++        opacity:1;
++        pointer-events:auto;
++        visibility:visible;
++        background:none;
++        padding:0;
++        box-shadow:none;
++        border:0;
++        min-height:0;
++        gap:0;
++    }
++ .agent-identity-main{
++        padding:3px 29px 3px 0;
++        gap:10px;
++        display:flex;
++        min-width:0;
++        align-items:center;
++    }
++ .agent-avatar-wrapper,.agent-avatar-display{
++        width:42px;
++        height:42px;
++        min-width:42px;
++        max-width:42px;
++        min-height:42px;
++        max-height:42px;
++        flex:none;
++        border-radius:50%;
++    }
++ .agent-name-wrapper{
++        flex:1;
++        min-width:0;
++        display:block;
++    }
++ #agentNameInput{
++        color:var(--ar-fg);
++        background:transparent;
++        line-height:1.3;
++        font-size:1.14em;
++        font-weight:670;
++        border:0;
++        height:25px;
++        min-height:0;
++        box-shadow:none;
++        padding:0;
++        width:100%;
++    }
++ .ar-meta{
++        color:var(--ar-muted);
++        font-size:.9em;
++        overflow:hidden;
++        text-overflow:ellipsis;
++        white-space:nowrap;
++    }
++ #promptToggleHeader[aria-expanded="true"]::after{
++        content:'文本';
++        order:1;
++        margin-left:auto;
++        color:var(--ar-muted);
++        font-size:.86em;
++    }
++ .agent-settings-toggle-btn{
++        order:2;
++        margin-left:auto;
++        color:var(--ar-muted);
++    }
++ #promptToggleBtn{margin-left:0}
++ #systemPromptContainer{
++        background:var(--ar-pad);
++        border:1px solid var(--ar-stroke);
++        border-radius:7px;
++    }
++ #systemPromptContainer :is(.original-prompt-container,.prompt-content-container){
++        padding:0;
++        min-height:0;
++    }
++ #systemPromptContainer textarea{
++        font:var(--ar-size)/1.55 Consolas,monospace;
++        color:var(--ar-fg);
++        padding:8px 10px;
++        min-height:40px;
++        max-height:30vh;
++        resize:vertical;
++    }
++ .ar-model-face,.ar-select,.ar-row input,.ar-off input,.ar-extra input{
++        font-size:var(--ar-size);
++        color:var(--ar-fg);
++        background:var(--ar-pad);
++        border:1px solid var(--ar-stroke);
++        border-radius:7px;
++        min-width:0;
++        box-sizing:border-box;
++        width:100%;
++        height:34px;
++    }
++ #agentModel[hidden]{display:none!important}
++ .ar-model-face{
++        cursor:pointer;user-select:none;white-space:nowrap;overflow:hidden;text-align:left;
++        padding:4px 28px 4px 9px;
++        text-overflow:ellipsis;
++        font-family:Consolas,monospace;
++    }
++ .ar-model-name{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:100%}
++ .ar-custom-apply{border:0;background:transparent;color:var(--ar-accent);cursor:pointer}
++ .ar-model-face:hover,.ar-model-face:focus-visible{border-color:var(--ar-accent);outline:0}
++ .ar-manual{font-size:.9em;color:var(--ar-muted);margin-top:5px}
++ .ar-manual summary{cursor:pointer}
++ .ar-manual input{width:70%;margin-right:6px}
++ #openModelSelectBtn{
++        color:var(--ar-muted);
++        background:transparent;
++    }
++ :is(.ar-api,.ar-effort,.ar-grid,.ar-extra) button{
++        font:inherit;
++        background:none;
++        border:0;
++        box-shadow:none;
++        color:inherit;
++        min-width:0;
++        margin:0;
++        cursor:pointer;
++        padding:0;
++        transform:none;
++        letter-spacing:normal;
++        min-height:0;
++    }
++ :is(.ar-api,.ar-effort) button:disabled{
++        opacity:.55;
++        cursor:default;
++    }
++ .ar-caption,.ar-line,.ar-main .settings-schema-field{
++        font-size:var(--ar-size);
++        display:flex;
++        justify-content:space-between;
++        align-items:center;
++        gap:3px;
++        color:var(--ar-fg);
++        margin:0;
++        padding:0;
++        min-width:0;
++        flex-direction:row;
++    }
++ .ar-caption,.ar-effort>.ar-line{
++        margin:6px 0;
++        font-weight:600;
++    }
++ .ar-api :is(.ar-select,.ar-option){
++        background:var(--ar-pad);
++        border:1px solid var(--ar-stroke);
++        display:flex;
++        justify-content:flex-start;
++        align-items:center;
++        text-align:left;
++        gap:7px;
++        width:100%;
++        font-size:var(--ar-size);
++        padding:6px 8px;
++        border-radius:7px;
++        color:var(--ar-fg);
++    }
++ .ar-chevron{margin-left:auto}.ar-name{
++        overflow:hidden;
++        text-overflow:ellipsis;
++        white-space:nowrap;
++    }
++ .ar-badge{
++        flex:none;
++        background:var(--ar-stroke);
++        color:var(--ar-fg);
++        width:1.45em;
++        text-align:center;
++        border-radius:4px;
++        line-height:1.45;
++    }
++ .ar-list{
++        background:var(--ar-pad);
++        border-radius:8px;
++        margin-top:4px;
++        padding:3px;
++        border:1px solid var(--ar-stroke);
++    }
++ .ar-list .ar-option{
++        border:0;
++        line-height:1.35;
++        white-space:normal;
++        overflow-wrap:anywhere;
++    }
++ .ar-option small{
++        display:block;
++        color:var(--ar-muted);
++    }
++ .ar-list .ar-focus,.ar-list .ar-option:enabled:hover{background:var(--ar-stroke)}
++ .ar-option[aria-selected="true"] .ar-badge,.ar-tabs .ar-tab[aria-pressed="true"]{
++        background:var(--ar-fg);
++        color:var(--ar-bg);
++    }
++ .ar-tabs{
++        display:grid;
++        grid-template-columns:1fr 1fr 1.46fr;
++        gap:2px;
++        padding:3px;
++        background:var(--ar-pad);
++        border-radius:8px;
++    }
++ .ar-tabs .ar-tab{
++        font-size:.92em;
++        color:var(--ar-muted);
++        padding:6px 1px;
++        border-radius:5px;
++        white-space:nowrap;
++    }
++ .ar-current{
++        color:var(--ar-hot);
++        font-weight:600;
++    }
++ .ar-effort .ar-range{
++        display:block;
++        appearance:none;
++        padding:0;
++        margin:6px 0 0;
++        width:100%;
++        height:30px;
++        background:transparent;
++        box-shadow:none;
++        border:0;
++        cursor:pointer;
++    }
++ .ar-range::-webkit-slider-runnable-track{
++        height:6px;
++        background:linear-gradient(to right,transparent var(--pos),var(--ar-stroke) var(--pos)),var(--ar-gradient);
++        border-radius:4px;
++    }
++ .ar-range::-webkit-slider-thumb{
++        appearance:none;
++        background:white;
++        width:16px;
++        height:16px;
++        margin-top:-5px;
++        border:2px solid var(--glow);
++        box-shadow:0 0 0 2px color-mix(in srgb,var(--glow),transparent 60%),0 0 12px color-mix(in srgb,var(--glow),transparent 38%);
++        border-radius:50%;
++    }
++ .ar-effort:not([data-mode="set"]) .ar-range{
++        filter:grayscale(1);
++        opacity:.52;
++    }
++ .ar-marks{
++        display:flex;
++        margin:0 -1px 6px;
++        justify-content:space-between;
++        gap:2px;
++    }
++ .ar-marks .ar-mark{
++        font-size:.88em;
++        max-width:26%;
++        text-overflow:ellipsis;
++        overflow:hidden;
++        white-space:nowrap;
++        color:var(--ar-muted);
++        line-height:1.7;
++    }
++ .ar-mark[aria-pressed="true"]{
++        color:var(--ar-hot);
++        font-weight:700;
++    }
++ :is(.ar-editor,.ar-extra)>summary{
++        cursor:pointer;
++        color:var(--ar-accent);
++        font-size:.92em;
++        padding:3px 0;
++        list-style:none;
++    }
++ :is(.ar-editor,.ar-extra)>summary::after{
++        content:'＋';
++        float:right;
++    }
++ :is(.ar-editor,.ar-extra)[open]>summary::after{content:'−'}
++ .ar-hint{
++        display:block;
++        color:var(--ar-muted);
++        font-size:max(12px,.86em);
++        margin-top:3px;
++    }
++ .ar-row,.ar-off{
++        display:grid;
++        grid-template-columns:minmax(0,1fr) minmax(0,1fr) 22px;
++        align-items:center;
++        gap:4px;
++        margin:4px 0;
++    }
++ .ar-off{grid-template-columns:auto minmax(0,1fr)}.ar-rows .ar-add{
++        color:var(--ar-accent);
++        padding:5px;
++    }
++ .ar-grid{
++        display:grid;
++        grid-template-columns:32% minmax(0,1fr);
++        align-items:center;
++        gap:9px;
++        width:100%;
++    }
++ #paramsContent{
++        display:block;
++        min-width:0;
++        padding:0;
++    }
++ .ar-main{min-width:0}.ar-main :is(.ar-line,.settings-schema-field){
++        min-height:31px;
++        border-bottom:1px solid var(--ar-stroke);
++    }
++ .ar-main label,.ar-extra label,.ar-dial label{
++        color:var(--ar-muted);
++        font-size:.94em;
++        white-space:nowrap;
++        margin:0;
++    }
++ .ar-main input[type="number"],#agentTemperature{
++        font:600 1em/1.1 Consolas,monospace;
++        flex:1;
++        width:0;
++        min-width:0;
++        height:26px;
++        min-height:0;
++        background:none;
++        box-shadow:none;
++        border:0;
++        padding:0;
++        color:var(--ar-fg);
++        text-align:right;
++        appearance:textfield;
++    }
++ .ar-grid input::-webkit-inner-spin-button{appearance:none}
++ .ar-main input.ar-stream{
++        appearance:none;
++        width:32px;
++        height:18px;
++        border-radius:20px;
++        background:var(--ar-stroke);
++        position:relative;
++        cursor:pointer;
++        margin:0;
++        border:none;
++    }
++ .ar-stream::before{
++        content:'';
++        position:absolute;
++        top:3px;
++        left:3px;
++        width:12px;
++        height:12px;
++        border-radius:50%;
++        background:var(--ar-fg);
++    }
++ .ar-main input.ar-stream:checked{background:var(--ar-accent)}
++ .ar-stream:checked::before{
++        left:17px;
++        background:var(--ar-bg);
++    }
++ .ar-dial{
++        position:relative;
++        max-width:98px;
++        aspect-ratio:1;
++        display:grid;
++        place-items:center;
++    }
++ .ar-dial::before{
++        content:'';
++        position:absolute;
++        inset:0;
++        border-radius:50%;
++        background:conic-gradient(from 270deg,var(--ar-accent) var(--temp),var(--ar-stroke) var(--temp) 180deg,transparent 180deg);
++        mask:radial-gradient(closest-side,transparent 85%,black 87%);
++        pointer-events:none;
++    }
++ .ar-dial .settings-schema-field{
++        display:flex;
++        flex-direction:column-reverse;
++        gap:0;
++        align-items:center;
++        margin-top:12%;
++        min-width:0;
++        width:80%;
++    }
++ #agentTemperature{
++        width:100%;
++        text-align:center;
++        flex:none;
++    }.ar-dial label{font-size:.86em}
++ .ar-main .settings-schema-field{position:relative}
++ .ar-compact{
++        display:none;
++        pointer-events:none;
++        position:absolute;
++        right:0;
++        font:600 1em Consolas,monospace;
++    }
++ .ar-short:not(:focus-within) .ar-compact{display:block}
++ .ar-main .ar-short:not(:focus-within) input[type="number"]{color:transparent}
++ .agent-settings-section-header::before{display:none}
++ .ar-extra{margin-top:6px}.ar-extra label{white-space:normal}
++ .form-actions button[type="submit"]{
++        background:var(--ar-accent);
++        color:var(--ar-bg);
++        font-weight:650;
++        font-size:var(--ar-size);
++    }
++ :is(input,button,summary,textarea):focus-visible{
++        outline:2px solid var(--ar-accent);
++        outline-offset:-2px;
++    }
++}
++:is(html[data-vcp-theme="light"],html.light-theme,body.light-theme) :is(#agentSettingsContainer #agentSettingsForm.ar-form, .vcp-model-select .ar-quick){
++        --ar-bg:#f7f9fb;
++        --ar-pad:#fff;
++        --ar-fg:#17212a;
++        --ar-muted:#466078;
++        --ar-stroke:#d7e0e8;
++        --ar-accent:#08796d;
++        --ar-hot:#5043a7;
++        --ar-gradient:linear-gradient(90deg,#0d9488,#0284c7 35%,#4f46e5 70%,#7c3aed);
++    }
++
++.vcp-model-select .ar-quick{
++ position:absolute;bottom:calc(100% + 9px);right:0;z-index:1001;
++ width:min(306px,calc(100vw - 32px));max-height:min(68vh,430px);overflow:auto;
++ border:1px solid var(--ar-stroke);border-radius:12px;box-shadow:0 14px 40px #080e1638;
++ padding:13px 14px!important;text-align:left;line-height:1.5;
++}
++.vcp-model-select .ar-quick .ar-model-face{background:var(--ar-pad);padding-right:9px;display:flex;align-items:center;justify-content:space-between;gap:6px}
++.vcp-model-select .ar-quick .ar-effort{border-top:1px solid var(--ar-stroke);margin-top:13px;padding-top:5px}
++.vcp-model-select .ar-quick .ar-current{cursor:pointer;max-width:55%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
++.vcp-model-select .ar-quick .ar-current::after{content:' ›'}
++.vcp-model-select .ar-quick .ar-tab{text-align:center}
++.vcp-model-select .ar-quick[hidden]{display:none}
++.vcp-model-select .ar-quick .ar-level-choice{display:block;width:100%;padding:6px 8px;text-align:left;color:inherit;background:none;border:0;cursor:pointer}
++.vcp-model-select .ar-quick .ar-level-choice:hover{background:var(--ar-stroke)}
++.vcp-model-select:has(>.vcp-model-picker-popup)>.ar-quick{visibility:hidden}
++.vcp-model-select .ar-quick:has(>div:not([hidden])>.ar-level-choice) > :is(.ar-effort,.ar-model-face,.ar-caption){display:none}
++.vcp-model-select .ar-quick .ar-model-face{position:relative}
++.vcp-model-select .ar-quick .ar-model-face svg{position:absolute;right:8px;top:50%;transform:translateY(-50%);color:var(--ar-muted)}
++.vcp-model-select .ar-quick .ar-effort input.ar-range:focus-visible{outline:0;box-shadow:none}
++.vcp-model-select .ar-quick .ar-effort input.ar-range:focus-visible::-webkit-slider-thumb{outline:2px solid var(--ar-accent);outline-offset:2px}
++.vcp-model-select-trigger[aria-expanded="true"] svg{transform:rotate(180deg)}
++.vcp-model-select .ar-quick .ar-model-face .vcp-model-select-label{color:var(--ar-fg);font-weight:400}
++.vcp-model-select .ar-quick .ar-tabs .ar-tab{width:auto;height:auto}
++#agentSettingsContainer #agentSettingsForm.ar-form .model-input-container .ar-model-face {flex:1 1 auto;min-width:0;width:100%}
 diff --git a/styles/ui-system/side-pane-launcher.css b/styles/ui-system/side-pane-launcher.css
 index c31137effbf8253f359e03bd661d2214d0fc4574..5adedbd349f868e22de948e10162c7c166a24882 100644
 --- a/styles/ui-system/side-pane-launcher.css

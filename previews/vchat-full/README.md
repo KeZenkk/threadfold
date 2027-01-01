@@ -2,9 +2,13 @@
 
 本目录提供基于完整 VCPChat（`41464eb6f93c362f196367b6f45b69873e896d40`）还原桌面工作树的离线快照。不依赖外部服务、个人配置或预编译产物。
 
+## 模型与思考强度
+
+左侧设置按助手和模型保存档位；右下角统一入口只快切模型和思考强度。沿用助手范围，右键可管理候选，左侧保留自定义模型 ID。默认不指定推理强度，关闭使用配置的关闭值（初始 `none`），指定档位发送对应值而非显示名。Responses 使用 `reasoning.effort`，Chat Completions 使用 `reasoning_effort`。实际可选值和是否支持关闭取决于网关与模型；不支持时请选默认。未接入新的原生协议。
+
 ## 结构与规模
 
-- `manifest.json` + `prepare.mjs`：从本机已有底稿离线还原，移除 3398 个外围文件、修改 132 个宿主文件、新增 198 个源码及测试文件。共 2186 个文件；还原树 `ec8e27bb55e54284c4f68ef6c6d9db0d7b614e17`。
+- `manifest.json` + `prepare.mjs`：从本机已有底稿离线还原，移除 3398 个外围文件、修改 134 个宿主文件、新增 203 个源码及测试文件。共 2191 个文件；还原树 `9d4b9bce32119053fd8e3f9e8c966b7bf93624ca`。
 - `host.patch`：保留宿主界面、零环境变量原生桌面直启、设置面板、`#vcp-root` 分层增量锁定流式渲染、3,000 楼长话题按需尾窗分页、重型引擎流式后台预热、毛玻璃排版隔离、SVG 自动渲染、未读观看同步、窗口尺寸持久化与 Fold/Pi 路由接线补丁。
 - 仓库根 [modules/fold/](../../modules/fold/)、`extension-center/`、`modules/services/winHistory/` 与本目录 `files/` 按原相对路径装配。`modules/fold/`： 单一 Pi 循环、桌面系统级 `safeStorage` 密钥钥匙扣、仓库原生工具集（`web_fetch`、`web_search`、`read_note`、`memory_search` 等）、VCP 浪潮日记/Todo 增量召回、可逆原文归档与压缩、全工作区独立 `ProjectForge` 桥接、`vcpRootIncrementalStream` 与 `heavyEnginePreloader`、可选 `winHistory` 共享读者原子替换源码及配套回归测试。
 

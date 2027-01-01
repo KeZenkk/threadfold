@@ -11,6 +11,17 @@ async function json(file) {
   if (!(await lstat(file)).isFile()) deny();
   return JSON.parse(await readFile(file,'utf8'));
 }
+// Desktop gateways can define their own effort names. Keep the generic profile enum unchanged.
+function desktopEffort(agent) {
+  if (!Array.isArray(agent.foldEffortPresets)) return;
+  const preset = agent.foldEffortPresets.find(p => p?.model === agent.model);
+  if (!preset || preset.mode === 'default') return;
+  const value = preset.mode === 'off' ? preset.off :
+    preset.mode === 'set' && Number.isInteger(preset.selected) && Array.isArray(preset.levels)
+      ? preset.levels[preset.selected]?.value : undefined;
+  if (typeof value === 'string' && /^[a-zA-Z0-9_.-]{1,32}$/.test(value)) return value;
+  // Incomplete saved previews from older editors must not prevent normal chat.
+}
 function number(value,min,max,integer=false) {
   if (value==null || value==='') return undefined;
   if (typeof value==='string' && /^(?:\d+\.?\d*|\.\d+)$/.test(value)) value=Number(value);
@@ -39,6 +50,7 @@ export function modelAccess(root,issue) {
       const chatModels=scope.desktop && a.foldChatModels!==undefined ? a.foldChatModels : [];
       if (!Array.isArray(chatModels) || !chatModels.every(id=>typeof id==='string')) deny();
       const chatOverride=chatModels.includes(a.model);
+      const effort=scope.desktop ? desktopEffort(a) : undefined;
       const raw=a.systemPrompt ?? '',name=a.name || topic.ownerId;
       const system=agentTemplate(raw,name);
       if ((scope.helium || scope.desktop) && (s.enableDistributedServer || s.assistantEnabled)) deny();
@@ -76,12 +88,12 @@ export function modelAccess(root,issue) {
       const legacyBinding=editable && system ? digest([...baseBinding,system]) : undefined;
       // Keep existing stream-only queue stamps stable. Credentials and protocol
       // grants are covered by the issuer's policy, mode by the selected preset.
-      const preset=digest([binding,...(editable?['card',system]:[]),config,params,...(chatOverride?['chat-completions']:[]),...(stream?[]:['json']),...(grant.archive?['archive',grant.archive]:[]),...(grant.forge?.mode==='profile'?['connection',grant.forge.stamp]:[])]);
+      const preset=digest([binding,...(editable?['card',system]:[]),config,params,...(effort ? ['effort',effort] : []),...(chatOverride?['chat-completions']:[]),...(stream?[]:['json']),...(grant.archive?['archive',grant.archive]:[]),...(grant.forge?.mode==='profile'?['connection',grant.forge.stamp]:[])]);
       const semanticBatchCompact=scope.desktop && (s.foldSemanticBatchCompact===true || grant.semanticBatchCompact===true);
-      return {name,binding,legacyBinding,preset,config,params,system,key,river:grant.river,forge:grant.forge,archive:grant.archive,semanticBatchCompact,transport:Object.freeze({...protocol,stream}),responses:scope.desktop===true && !chatOverride};
+      return {name,binding,legacyBinding,preset,config,params,effort,system,key,river:grant.river,forge:grant.forge,archive:grant.archive,semanticBatchCompact,transport:Object.freeze({...protocol,stream}),responses:scope.desktop===true && !chatOverride};
     }
     async function resolve() {
-      const {name,preset,binding,legacyBinding,config,params,system,key,transport,river,forge,archive,semanticBatchCompact,responses}=await read();
+      const {name,preset,binding,legacyBinding,config,params,effort,system,key,transport,river,forge,archive,semanticBatchCompact,responses}=await read();
       const base=createModelProfile(config,key,{interrupt:transport.interrupt,responses});
       const fingerprint=digest([key,transport]);
       async function checkSelection() {
@@ -92,7 +104,7 @@ export function modelAccess(root,issue) {
       const tools=scope.capabilities?.(config,system,river,forge,archive);
       const profile=Object.freeze({...base,transport,nativeParams:Object.freeze(params),checkSelection,
         ...(dedicated ? {claimRequest:scope.claimRequest,fixedTools:true,helium:scope.helium===true} : {}),
-        ...(scope.desktop ? {desktop:true,...(semanticBatchCompact?{semanticBatchCompact:true}:{})} : {}),
+        ...(scope.desktop ? {desktop:true,desktopEffort:effort,...(semanticBatchCompact?{semanticBatchCompact:true}:{})} : {}),
         ...(tools ? {checkAbility:checkSelection,evidence:tools.evidence} : {})});
       return {displayName:(scope.helium || scope.desktop) ? name : undefined,profile,preset,binding,legacyBinding,...(tools ? tools.bind(profile,prompt,await tools.prepare?.()) : {prompt})};
     }
