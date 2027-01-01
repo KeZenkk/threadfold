@@ -1,4 +1,5 @@
 import {Agent} from 'undici';
+import { nativeBody, nativeHeaders, nativeResponse } from './vendor-wire.mjs';
 import {randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 import {modelEndpoint,profileRevocation} from './model-profile.mjs';
@@ -115,6 +116,7 @@ export function openRequest({profile,signal,sdkSignal,wire,reason,activity,prefl
   const local=new AbortController(),revoked=profileRevocation(profile);
   const bound=AbortSignal.any([signal,sdkSignal,revoked,local.signal].filter(Boolean));
   const url=modelEndpoint(profile);
+  const outbound = profile.nativeApi ? nativeBody(profile, JSON.parse(body)) : body;
   let active=false,total,phase,reader,size=0,closed=false,started=false;
   const fail=code=>{onFailure(code);throw Error(code);};
   function timeout() {
@@ -158,8 +160,8 @@ export function openRequest({profile,signal,sdkSignal,wire,reason,activity,prefl
       beforeSend(attempt);
       bound.throwIfAborted();
       active=true;
-      const r=await fetch(url,{method:'POST',signal:bound,dispatcher,redirect:'manual',credentials:'omit',body,
-        headers:{authorization,'content-type':'application/json',accept:stream?'text/event-stream':'application/json'}});
+      const r=await fetch(url,{method:'POST',signal:bound,dispatcher,redirect:'manual',credentials:'omit',body:outbound,
+        headers:{...nativeHeaders(profile.nativeApi,authorization),'content-type':'application/json',accept:stream?'text/event-stream':'application/json'}});
       clearTimeout(phase);
       const type=stream?/^text\/event-stream(?:\s*;|$)/i:/^application\/json(?:\s*;|$)/i;
       // A successful HTTP response starts a new desktop reply even if parsing later fails.
@@ -172,7 +174,7 @@ export function openRequest({profile,signal,sdkSignal,wire,reason,activity,prefl
       if(r.status===200 && r.body && type.test(r.headers.get('content-type')??'') && r.headers.get('x-vcp-tool-loop-handoff')!=='1') {
         bound.throwIfAborted();
         if (!profile.desktop) delivered();
-        reader=r.body.getReader();
+        reader=(profile.nativeApi ? nativeResponse(r.body, profile.nativeApi, stream, policy.maxBytes, onFailure) : r.body).getReader();
         return;
       }
       active=false;
@@ -197,12 +199,12 @@ export function openRequest({profile,signal,sdkSignal,wire,reason,activity,prefl
           clearTimeout(phase);
           bound.throwIfAborted();
           if(part.done){
-            if(!stream) controller.enqueue((profile.responses ? responsesJSON : completion)(Buffer.concat(chunks,size),fail));
+            if(!stream && !profile.nativeApi) controller.enqueue((profile.responses ? responsesJSON : completion)(Buffer.concat(chunks,size),fail));
             finish();controller.close();return;
           }
           size+=part.value.byteLength;
           if(size>policy.maxBytes) fail('RESPONSE_LIMIT');
-          if(stream){controller.enqueue(part.value);return;}
+          if(stream || profile.nativeApi){controller.enqueue(part.value);return;}
           chunks.push(part.value);
         }
       } catch {

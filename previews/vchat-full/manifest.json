@@ -1,7 +1,7 @@
 {
   "vcpchat": "41464eb6f93c362f196367b6f45b69873e896d40",
-  "patchSha256": "a689b19e637825f818c2f1758a35b9250baa02c832d04c27f80b4c1eed9c8379",
-  "tree": "e82c6c25056f68d0846d36cfd73cacd32823c012",
+  "patchSha256": "bf82d689eca21f2fdff8fae479dcdd1673c7740a7ef07010ac1bd2ac8f06007c",
+  "tree": "61738939194d975a5a6a314040385177533a3594",
   "removed": [
     "Agenttaskmodules/task.css",
     "Agenttaskmodules/task.html",
@@ -3779,7 +3779,7 @@
     },
     {
       "path": "modules/fold/native/model-access.mjs",
-      "sha256": "6dd539763453207f0554fff19766e96386404d3a9d3b072a836e63efd4bbe1a4"
+      "sha256": "7ff296690c55c636dc4922669ccae5565825595154b28f096e6c3c892315b93e"
     },
     {
       "path": "modules/fold/native/model-keys.mjs",
@@ -3875,7 +3875,7 @@
     },
     {
       "path": "modules/fold/runtime/chat-provider.mjs",
-      "sha256": "ad9431a5970da53776e49f3e766153ba9407b5fc1d3a4dd56afcb0746c2aa46e"
+      "sha256": "867415025a1dd77095dafe32b2fcd5038013be83fef242f82a44108509c394d0"
     },
     {
       "path": "modules/fold/runtime/compact-summary.mjs",
@@ -3911,7 +3911,7 @@
     },
     {
       "path": "modules/fold/runtime/model-profile.mjs",
-      "sha256": "701f0c8be8a091b467490bf6c074b2f08a05089ed4aee112de5488af2c673ea2"
+      "sha256": "27333fab54af143b5840d47e5958d892d70055123631bf3e5f4e234628f4d7da"
     },
     {
       "path": "modules/fold/runtime/own-data.mjs",
@@ -3927,7 +3927,7 @@
     },
     {
       "path": "modules/fold/runtime/request-adapter.mjs",
-      "sha256": "a3566f1fc9c57bd087834d3720b3413a90820eab4326bb73527c2b2e873a8a92"
+      "sha256": "8cda573997ff33712be64b189631b9e10a7bde2ab1f08412b6ebe28fbc6a83b3"
     },
     {
       "path": "modules/fold/runtime/request-meter.mjs",
@@ -3952,6 +3952,14 @@
     {
       "path": "modules/fold/runtime/topic-sessions.mjs",
       "sha256": "5af78374f193e04854631a6881579d192cb6f97764b76b7d029e0558c93b3299"
+    },
+    {
+      "path": "modules/fold/runtime/vendor-events.mjs",
+      "sha256": "ec94160372422029aea7f76083b4f896859ed7e49d6360c1ba459806b9bc53ea"
+    },
+    {
+      "path": "modules/fold/runtime/vendor-wire.mjs",
+      "sha256": "2b63194b8505dee4e9c7478b1ed550e32d29904cefb7c096ba53f9b5a073a93a"
     },
     {
       "path": "modules/fold/test/archive.test.mjs",
@@ -4115,7 +4123,7 @@
     },
     {
       "path": "modules/fold/test/native-protocol-picker.test.mjs",
-      "sha256": "b70c66ef499c0df47299536d6bc10d4032f9e1735f96062a68fdff02592512b9"
+      "sha256": "5bfd15e3f837c3524c1164eabc9cec86ec7f871e65daf7ace8bd8982d88c71fe"
     },
     {
       "path": "modules/fold/test/native-protocol.test.mjs",
@@ -4135,7 +4143,7 @@
     },
     {
       "path": "modules/fold/test/native-river.test.mjs",
-      "sha256": "6d7214106a6d6d32a46302f141e208630bd654febb4fd3e9cc8d3e2acf696abc"
+      "sha256": "e3df3ec5dfcf6719acc6187dec95deacd441a5764674e9d4a2d217f34cade6c2"
     },
     {
       "path": "modules/fold/test/native-router.test.mjs",
@@ -4152,6 +4160,10 @@
     {
       "path": "modules/fold/test/responses.test.mjs",
       "sha256": "83c8e6c5191910dc78011e6e3ae87b593999947b4083e2b5d46b6cc69a5483ce"
+    },
+    {
+      "path": "modules/fold/test/vendor-boundary.test.mjs",
+      "sha256": "ace6acf02059f53f1d2a06cc2f1a1b0078c857af274896c31af887ac440e8535"
     },
     {
       "path": "modules/fold/test/workspace-picker.test.mjs",
@@ -4520,7 +4532,7 @@
     },
     {
       "path": "modules/settings/schema/aurora-rail.js",
-      "sha256": "533889621e6089cc7e2eaf154f765a83e9f75d9c6f02e4bd2258d77c137c443b"
+      "sha256": "ef7e31277744a04329b700f410c5473b362cc949830c16a561ecb16b5cfd43a8"
     },
     {
       "path": "modules/settings/schema/quick-actions.js",
@@ -4540,7 +4552,7 @@
     {
       "path": "modules/settings/schema/sidebar-surfaces.js",
       "baseBlob": "77eba70c16e403ef20f2963e914f3e3700bb742d",
-      "sha256": "302e5d24d3d0df079d64f7d2a99db787732cdb9dbd9980df78e5e899e7da5030"
+      "sha256": "5641cdbefb5b0e0e35b811a33333a8767d9202fe01376a7ca24146dde75cfcf5"
     },
     {
       "path": "modules/settings/schema/user-identity.js",
@@ -4550,7 +4562,7 @@
     {
       "path": "modules/settingsManager.js",
       "baseBlob": "ceb5736fd72852d6cc4b85165061e598cd6bf7e8",
-      "sha256": "cc6983a61cd42f2adbea13556481b66628176edcdcbd95237b5f8731df29b639"
+      "sha256": "9181abec10e6fe129a2bcd11ee0c4dfeaa2864a53e4a6e4c20553905439f1ec5"
     },
     {
       "path": "modules/shared/embeddedAppAllowlist.js",

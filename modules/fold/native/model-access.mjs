@@ -49,7 +49,11 @@ export function modelAccess(root,issue) {
       // Desktop defaults to Responses; only explicit Chat overrides are persisted.
       const chatModels=scope.desktop && a.foldChatModels!==undefined ? a.foldChatModels : [];
       if (!Array.isArray(chatModels) || !chatModels.every(id=>typeof id==='string')) deny();
-      const chatOverride=chatModels.includes(a.model);
+      const table = scope.desktop ? a.foldNativeProtocols ?? {} : {};
+      if (!table || typeof table !== 'object' || Array.isArray(table)) deny();
+      const nativeApi = Object.hasOwn(table, a.model) ? table[a.model] : undefined;
+      if (nativeApi !== undefined && !['gemini','anthropic'].includes(nativeApi)) deny();
+      const chatOverride=!nativeApi && chatModels.includes(a.model);
       const effort=scope.desktop ? desktopEffort(a) : undefined;
       const raw=a.systemPrompt ?? '',name=a.name || topic.ownerId;
       const system=agentTemplate(raw,name);
@@ -88,13 +92,13 @@ export function modelAccess(root,issue) {
       const legacyBinding=editable && system ? digest([...baseBinding,system]) : undefined;
       // Keep existing stream-only queue stamps stable. Credentials and protocol
       // grants are covered by the issuer's policy, mode by the selected preset.
-      const preset=digest([binding,...(editable?['card',system]:[]),config,params,...(effort ? ['effort',effort] : []),...(chatOverride?['chat-completions']:[]),...(stream?[]:['json']),...(grant.archive?['archive',grant.archive]:[]),...(grant.forge?.mode==='profile'?['connection',grant.forge.stamp]:[])]);
+      const preset=digest([binding,...(editable?['card',system]:[]),config,params,...(effort ? ['effort',effort] : []),...(nativeApi ? ['native',nativeApi] : chatOverride?['chat-completions']:[]),...(stream?[]:['json']),...(grant.archive?['archive',grant.archive]:[]),...(grant.forge?.mode==='profile'?['connection',grant.forge.stamp]:[])]);
       const semanticBatchCompact=scope.desktop && (s.foldSemanticBatchCompact===true || grant.semanticBatchCompact===true);
-      return {name,binding,legacyBinding,preset,config,params,effort,system,key,river:grant.river,forge:grant.forge,archive:grant.archive,semanticBatchCompact,transport:Object.freeze({...protocol,stream}),responses:scope.desktop===true && !chatOverride};
+      return {name,binding,legacyBinding,preset,config,params,effort,system,key,river:grant.river,forge:grant.forge,archive:grant.archive,semanticBatchCompact,transport:Object.freeze({...protocol,stream}),nativeApi,responses:scope.desktop===true && !nativeApi && !chatOverride};
     }
     async function resolve() {
-      const {name,preset,binding,legacyBinding,config,params,effort,system,key,transport,river,forge,archive,semanticBatchCompact,responses}=await read();
-      const base=createModelProfile(config,key,{interrupt:transport.interrupt,responses});
+      const {name,preset,binding,legacyBinding,config,params,effort,system,key,transport,river,forge,archive,semanticBatchCompact,responses,nativeApi}=await read();
+      const base=createModelProfile(config,key,{interrupt:transport.interrupt,responses,nativeApi,nativeStream:transport.stream});
       const fingerprint=digest([key,transport]);
       async function checkSelection() {
         const now=await read();

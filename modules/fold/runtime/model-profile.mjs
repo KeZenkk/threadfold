@@ -157,7 +157,16 @@ export async function discoverModels(base, key, caller) {
 
 // Keep the controller private and the profile's public three-key contract intact.
 const revocations = new WeakMap();
-export const modelEndpoint = ({config, responses}) => config.baseUrl + (responses === true ? '/responses' : '/chat/completions');
+export function modelEndpoint({config, responses, nativeApi, nativeStream}) {
+  if (nativeApi === 'anthropic') return config.baseUrl + '/messages';
+  if (nativeApi === 'gemini') {
+    const model = config.modelId.replace(/^models\//,'');
+    if (!model || model.split('/').some(s => !s || s === '.' || s === '..')) invalidProfile();
+    const verb = nativeStream ? 'streamGenerateContent?alt=sse' : 'generateContent';
+    return new URL(config.baseUrl).origin + '/v1beta/models/' + encodeURIComponent(model) + ':' + verb;
+  }
+  return config.baseUrl + (responses === true ? '/responses' : '/chat/completions');
+}
 // Model variants share the same credential closure, not the same config object.
 export const profileRevocation = profile => revocations.get(profile.authorize);
 
@@ -184,7 +193,10 @@ export function createModelProfile(config, apiKey, permission) {
 
   const frozenConfig = Object.freeze(normalized);
   const responses = Object.hasOwn(permission ?? {}, 'responses') && permission.responses === true;
-  const endpoint = modelEndpoint({config:frozenConfig,responses});
+  const nativeApi = Object.hasOwn(permission ?? {},'nativeApi') ? permission.nativeApi : undefined;
+  if (nativeApi !== undefined && (!['gemini','anthropic'].includes(nativeApi) || responses || permission.interrupt || typeof permission.nativeStream !== 'boolean')) invalidProfile();
+  const route = nativeApi ? {nativeApi,nativeStream:permission.nativeStream} : {};
+  const endpoint = modelEndpoint({config:frozenConfig,responses,...route});
   const control = permission && Object.hasOwn(permission, 'interrupt') && permission.interrupt === true
     ? `${baseUrl}/interrupt` : null;
 
@@ -201,7 +213,7 @@ export function createModelProfile(config, apiKey, permission) {
 
   const profile = Object.freeze({
     config: frozenConfig,
-    ...(responses ? {responses:true} : {}),
+    ...(responses ? {responses:true} : {}), ...route,
     authorize: Object.freeze(authorize),
     revoke: Object.freeze(revoke),
   });

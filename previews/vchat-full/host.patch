@@ -12651,7 +12651,7 @@ index 6b2fbefa910f59906f01959c1ee5e49b69cc00f3..bd4b628b0fe2d62ef3ad4b6f0d776d43
              custom('networkNotesPathsContainer', buildNetworkNotesContainer),
              button('addNetworkPathBtn', {
 diff --git a/modules/settings/schema/sidebar-surfaces.js b/modules/settings/schema/sidebar-surfaces.js
-index 77eba70c16e403ef20f2963e914f3e3700bb742d..3998e490b0593647e649932332bc2cd4cbe19272 100644
+index 77eba70c16e403ef20f2963e914f3e3700bb742d..8ef5fbfca58277fbc765412c72d8085c24f72644 100644
 --- a/modules/settings/schema/sidebar-surfaces.js
 +++ b/modules/settings/schema/sidebar-surfaces.js
 @@ -4,6 +4,7 @@
@@ -12680,7 +12680,7 @@ index 77eba70c16e403ef20f2963e914f3e3700bb742d..3998e490b0593647e649932332bc2cd4
          fields: agentFields,
      }),
      group: Object.freeze({
-@@ -414,6 +415,19 @@ function renderAgentPortrait(doc) {
+@@ -414,6 +415,20 @@ function renderAgentPortrait(doc) {
          height);
  }
  
@@ -12693,14 +12693,15 @@ index 77eba70c16e403ef20f2963e914f3e3700bb742d..3998e490b0593647e649932332bc2cd4
 +            el(d, 'span', { class: 'agent-stream-mode-title', id: 'foldProtocolLabel' }, 'API 协议', makeHelpBadge(d, '按当前助手和模型分别保存。仅支持旧接口时选 Chat Completions，失败不会自动切换协议。')),
 +            el(d, 'div', { class: 'agent-stream-mode-segmented', role: 'group', 'aria-labelledby': 'foldProtocolLabel' },
 +                el(d, 'label', { class: 'agent-stream-mode-option', for: 'foldResponses', title: '/v1/responses' }, el(d, 'input', { id: 'foldResponses', type: 'radio', name: 'foldProtocol', value: 'responses', checked: true }), 'Responses'),
-+                el(d, 'label', { class: 'agent-stream-mode-option', for: 'foldChat', title: '/v1/chat/completions' }, el(d, 'input', { id: 'foldChat', type: 'radio', name: 'foldProtocol', value: 'chat' }), 'Chat Completions')));
++                el(d, 'label', { class: 'agent-stream-mode-option', for: 'foldChat', title: '/v1/chat/completions' }, el(d, 'input', { id: 'foldChat', type: 'radio', name: 'foldProtocol', value: 'chat' }), 'Chat Completions'),
++                ...[['foldGemini','gemini','Google Gemini'],['foldClaude','anthropic','Anthropic Claude']].map(([id,value,text])=>el(d,'label',{class:'agent-stream-mode-option',for:id},el(d,'input',{id,type:'radio',name:'foldProtocol',value}),text))));
 +    return el(d, 'div', { class: 'agent-settings-card-shell' }, model, protocol);
 +}
 +
  function renderAgentParams(doc) {
      const content = el(doc, 'div', { class: 'params-content', id: 'paramsContent' });
      agentFields.slice(2, 7).forEach(spec => content.append(renderField(doc, spec)));
-@@ -504,11 +518,13 @@ export function renderAgentSettingsSurface(host, doc = host?.ownerDocument || do
+@@ -504,11 +519,13 @@ export function renderAgentSettingsSurface(host, doc = host?.ownerDocument || do
      const form = el(doc, 'form', { id: 'agentSettingsForm', novalidate: true });
      form.append(el(doc, 'input', { type: 'hidden', id: 'editingAgentId', name: 'agentId' }));
      form.append(renderSection(doc, { kind: 'agent', key: 'identity', title: '基础信息', summaryId: 'identitySummary', content: renderAgentIdentity }));
@@ -12751,34 +12752,33 @@ index 156047ab324f1eb7d9ecc3b5a4f8c75e27057965..813680688696db5898e8ef51e62b8ee0
      // 资料卡内部的用户名与颜色对 + 已退役控件的常量键：
      // userUseThemeColorsInChat 在整个设置表单里没有控件（同名复选框属于
 diff --git a/modules/settingsManager.js b/modules/settingsManager.js
-index ceb5736fd72852d6cc4b85165061e598cd6bf7e8..41a722d8be2b0bcf5f6b73b5fae78ddbc40c64f1 100644
+index ceb5736fd72852d6cc4b85165061e598cd6bf7e8..1722e63ab6eb5274c4a32c90cc8855f39ced8005 100644
 --- a/modules/settingsManager.js
 +++ b/modules/settingsManager.js
-@@ -75,6 +75,23 @@ const settingsManager = (() => {
+@@ -75,6 +75,22 @@ const settingsManager = (() => {
      // save). Like per-scope composer drafts, the draft comes back when that
      // Agent is shown again; Save or delete clears it.
      const unsavedAgentDrafts = new Map();
-+    // A form draft owns only the explicit Chat overrides; model changes never copy a protocol.
-+    let foldChatModels = new Set();
++    let foldChatModels = new Set(), nativeProtocols = new Map();
 +    function syncModelProtocol(event) {
-+        const chat = getAgentControl('foldChat');
-+        const responses = getAgentControl('foldResponses');
-+        if (!chat || !responses || !agentModelInput) return;
++        const radios = ['foldResponses','foldChat','foldGemini','foldClaude'].map(getAgentControl);
++        if (!radios[0] || !radios[1] || !agentModelInput) return;
 +        const id = agentModelInput.value.trim();
-+        if (event && event.target !== agentModelInput && event.target !== chat && event.target !== responses) return;
-+        if (id && (event?.target === chat || event?.target === responses)) {
-+            if (chat.checked) foldChatModels.add(id);
-+            else foldChatModels.delete(id);
++        const kinds = ['responses','chat','gemini','anthropic'];
++        if (event && event.target !== agentModelInput) {
++            const i = radios.indexOf(event.target);
++            if (i < 0 || !id || !event.target.checked) return;
++            if (i === 1) foldChatModels.add(id); else foldChatModels.delete(id);
++            if (i >= 2) nativeProtocols.set(id,kinds[i]); else nativeProtocols.delete(id);
 +        }
-+        chat.disabled = responses.disabled = !id;
-+        chat.checked = foldChatModels.has(id);
-+        responses.checked = !chat.checked;
++        const selected = nativeProtocols.get(id) ?? (foldChatModels.has(id) ? 'chat' : 'responses');
++        radios.forEach((el,i)=>{if(el){el.disabled=!id;el.checked=kinds[i]===selected;}});
 +        agentSettingsForm?.aurora?.sync();
 +    }
      // The Agent whose values the form fully holds. Cleared while a populate is
      // writing the form, so a half-written form is never kept as a draft.
      let settledAgentId = '';
-@@ -90,11 +107,7 @@ const settingsManager = (() => {
+@@ -90,11 +106,7 @@ const settingsManager = (() => {
          }
      }
      const initializedCollapseStateAgents = new Set();
@@ -12791,11 +12791,12 @@ index ceb5736fd72852d6cc4b85165061e598cd6bf7e8..41a722d8be2b0bcf5f6b73b5fae78ddb
  
      function resolveAgentForm() {
          if (agentSettingsForm && (agentSettingsForm.isConnected || !document.contains(agentSettingsForm))) {
-@@ -359,6 +372,8 @@ const settingsManager = (() => {
+@@ -359,6 +371,9 @@ const settingsManager = (() => {
          if (agentNameInput) agentNameInput.value = agentConfig.name || agentId;
  
          if (agentModelInput) agentModelInput.value = agentConfig.model || '';
 +        foldChatModels = new Set(Array.isArray(agentConfig.foldChatModels) ? agentConfig.foldChatModels : []);
++        nativeProtocols = new Map(Object.entries(agentConfig.foldNativeProtocols ?? {}));
 +        syncModelProtocol();
          if (agentTemperatureInput) agentTemperatureInput.value = agentConfig.temperature === null ? '' : (agentConfig.temperature !== undefined ? agentConfig.temperature : 0.7);
          if (agentContextTokenLimitInput) agentContextTokenLimitInput.value = agentConfig.contextTokenLimit === null ? '' : (agentConfig.contextTokenLimit ?? '');
@@ -12808,16 +12809,17 @@ index ceb5736fd72852d6cc4b85165061e598cd6bf7e8..41a722d8be2b0bcf5f6b73b5fae78ddb
          // 获取头像包装器元素
          const avatarWrapper = agentAvatarPreview?.closest('.agent-avatar-wrapper');
  
-@@ -547,6 +563,8 @@ const settingsManager = (() => {
+@@ -547,6 +563,9 @@ const settingsManager = (() => {
              name: agentNameInput?.value?.trim?.() || (currentConfig ? currentConfig.name : agentId),
              ...systemPromptData,
              model: resolvedModel || 'gemini-pro',
 +            foldChatModels: [...foldChatModels],
++            foldNativeProtocols: Object.fromEntries(nativeProtocols),
 +            ...agentSettingsForm?.aurora?.draft(),
              temperature: parseOptionalNumberInput(agentTemperatureInput, Number.parseFloat),
              contextTokenLimit: parseOptionalNumberInput(agentContextTokenLimitInput, value => Number.parseInt(value, 10)),
              contextMessageWindowSize: parseOptionalNumberInput(getAgentControl('agentContextMessageWindowSize'), Number),
-@@ -605,6 +623,11 @@ const settingsManager = (() => {
+@@ -605,6 +624,11 @@ const settingsManager = (() => {
  
          // Prompt 子模块只维护草稿；统一保存时一次性收集快照。
          const saveRevision = agentSettingsRevision;
@@ -12829,7 +12831,7 @@ index ceb5736fd72852d6cc4b85165061e598cd6bf7e8..41a722d8be2b0bcf5f6b73b5fae78ddb
          const newConfig = collectAgentDraftConfig(agentId);
          if (editingAgentIdInput?.value !== agentId || (promptManager && promptManager.getAgentId?.() !== agentId)) {
              reportSettingsSaveResult(agentSettingsForm, false, 'stale-agent');
-@@ -689,6 +712,8 @@ const settingsManager = (() => {
+@@ -689,6 +713,8 @@ const settingsManager = (() => {
  
          let result;
          try {
@@ -12838,7 +12840,7 @@ index ceb5736fd72852d6cc4b85165061e598cd6bf7e8..41a722d8be2b0bcf5f6b73b5fae78ddb
              result = await electronAPI.saveAgentConfig(agentId, newConfig);
          } catch (error) {
              console.error('[SettingsManager] Failed to save agent settings:', error);
-@@ -707,6 +732,7 @@ const settingsManager = (() => {
+@@ -707,6 +733,7 @@ const settingsManager = (() => {
          }
  
          unsavedAgentDrafts.delete(agentId);
@@ -12846,7 +12848,7 @@ index ceb5736fd72852d6cc4b85165061e598cd6bf7e8..41a722d8be2b0bcf5f6b73b5fae78ddb
          if (agentSettingsRevision === saveRevision) {
              isAgentSettingsDirty = false;
          }
-@@ -1296,6 +1322,9 @@ const settingsManager = (() => {
+@@ -1296,6 +1323,9 @@ const settingsManager = (() => {
                          }
                      }
                  });
@@ -12856,7 +12858,7 @@ index ceb5736fd72852d6cc4b85165061e598cd6bf7e8..41a722d8be2b0bcf5f6b73b5fae78ddb
                  agentSettingsForm.addEventListener('input', markAgentSettingsDirty);
                  agentSettingsForm.addEventListener('change', markAgentSettingsDirty);
              }
-@@ -1505,6 +1534,27 @@ const settingsManager = (() => {
+@@ -1505,6 +1535,27 @@ const settingsManager = (() => {
                  });
              }
          },
@@ -12884,7 +12886,7 @@ index ceb5736fd72852d6cc4b85165061e598cd6bf7e8..41a722d8be2b0bcf5f6b73b5fae78ddb
          displaySettingsForItem: displaySettingsForItem,
          populateAssistantAgentSelect: populateAssistantAgentSelect,
          // Expose for external use if needed, e.g., in the save function
-@@ -2253,8 +2303,6 @@ function resolveRegexSlots() {
+@@ -2253,8 +2304,6 @@ function resolveRegexSlots() {
      }
  
      async function buildPromptSummary() {
@@ -12893,7 +12895,7 @@ index ceb5736fd72852d6cc4b85165061e598cd6bf7e8..41a722d8be2b0bcf5f6b73b5fae78ddb
          let promptContent = '';
  
          try {
-@@ -2270,23 +2318,23 @@ function resolveRegexSlots() {
+@@ -2270,23 +2319,23 @@ function resolveRegexSlots() {
              promptContent = promptTextarea?.value?.trim() || '';
          }
  
@@ -12921,7 +12923,7 @@ index ceb5736fd72852d6cc4b85165061e598cd6bf7e8..41a722d8be2b0bcf5f6b73b5fae78ddb
      }
  
      function buildModelSummary() {
-@@ -2298,8 +2346,7 @@ function resolveRegexSlots() {
+@@ -2298,8 +2347,7 @@ function resolveRegexSlots() {
          const temperature = agentTemperatureInput?.value || '未设置';
          const contextLimit = agentContextTokenLimitInput?.value || '未设置';
          const maxOutput = agentMaxOutputTokensInput?.value || '未设置';
@@ -12931,7 +12933,7 @@ index ceb5736fd72852d6cc4b85165061e598cd6bf7e8..41a722d8be2b0bcf5f6b73b5fae78ddb
          const isStream = getAgentControl('agentStreamOutputTrue')?.checked;
  
          const formatTokens = val => {
-@@ -2310,18 +2357,7 @@ function resolveRegexSlots() {
+@@ -2310,18 +2358,7 @@ function resolveRegexSlots() {
              return String(num);
          };
  
@@ -12951,7 +12953,7 @@ index ceb5736fd72852d6cc4b85165061e598cd6bf7e8..41a722d8be2b0bcf5f6b73b5fae78ddb
      }
  
      function buildTtsSummary() {
-@@ -2506,7 +2542,8 @@ function resolveRegexSlots() {
+@@ -2506,7 +2543,8 @@ function resolveRegexSlots() {
              ttsCollapsed: true,
              regexCollapsed: true,
              styleCollapsed: true,

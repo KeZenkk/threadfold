@@ -5,8 +5,8 @@ const modes = {default:'默认', off:'关闭', set:'指定档位'};
 const protocols = [
  ['foldResponses','O','OpenAI Responses','/v1/responses'],
  ['foldChat','O','OpenAI Chat Completions','/v1/chat/completions'],
- [null,'G','Google Gemini','预留 · 尚未接入'],
- [null,'A','Anthropic Claude','预留 · 尚未接入']
+ ['foldGemini','G','Google Gemini','/v1beta/models/…:generateContent'],
+ ['foldClaude','A','Anthropic Claude','/v1/messages']
 ];
 export function effortLabel(s){return s.mode==='set'?s.levels[s.selected].label||s.levels[s.selected].value||'未命名':modes[s.mode]}
 export function presetFor(config,model){
@@ -84,7 +84,8 @@ export function mountAurora(form) {
  const toggle=button('ar-select','',()=>show(list.hidden));toggle.setAttribute('role','combobox');toggle.setAttribute('aria-controls',list.id);toggle.setAttribute('aria-expanded','false');toggle.setAttribute('aria-label','API 协议');
  const icon=make('b','ar-badge'),name=make('span','ar-name');toggle.append(icon,name,make('span','ar-chevron','⌄'));
  let active=0;
- function show(open,index=$('foldChat').checked?1:0){
+ const protocolIndex=()=>Math.max(0,protocols.findIndex(([id])=>$(id)?.checked));
+ function show(open,index=protocolIndex()){
    list.hidden=!open;toggle.setAttribute('aria-expanded',String(open)); active=index;
    for(const [i,n] of Array.from(list.children).entries())n.classList.toggle('ar-focus',open&&i===index);
    if(open)toggle.setAttribute('aria-activedescendant','ar-option-'+index);else toggle.removeAttribute('aria-activedescendant');
@@ -96,7 +97,7 @@ export function mountAurora(form) {
   e.preventDefault();e.stopPropagation();
   if(e.key==='Escape')show(false);else if(list.hidden)show(true);
   else if(['Enter',' '].includes(e.key))choose(active);
-  else show(true,e.key==='Home'?0:e.key==='End'?1:1-active);
+  else show(true,e.key==='Home'?0:e.key==='End'?protocols.length-1:(active+(e.key==='ArrowDown'?1:protocols.length-1))%protocols.length);
  });
  api.addEventListener('focusout',e=>{if(!api.contains(e.relatedTarget))show(false)});
  list.addEventListener('mousedown',e=>e.preventDefault());
@@ -117,10 +118,10 @@ export function mountAurora(form) {
   const off=make('label','ar-off','关闭值');off.append(input('留空不可关闭',state.off,v=>{state.off=v;if(!v&&state.mode==='off')state.mode='default'}));rows.append(add,off);
  }
  function paint(){
-  const idx=$('foldChat').checked?1:0, [,mark,title]=protocols[idx];icon.textContent=mark;name.textContent=title;toggle.disabled=!key;
+  const idx=protocolIndex(), [,mark,title]=protocols[idx];icon.textContent=mark;name.textContent=title;toggle.disabled=!key;
   [...list.children].forEach((n,i)=>n.setAttribute('aria-selected',String(i===idx)));
   controls.update(key,state);
-  meta.textContent=(idx?'Chat':'Responses')+' · 思考 '+effortLabel(state);
+  meta.textContent=['Responses','Chat','Gemini','Claude'][idx]+' · 思考 '+effortLabel(state);
   summary.textContent='编辑档位 · '+state.levels.length+' 档';
  }
  function sync(){const next=model.value.trim();faceLabel.textContent=next||'选择模型';face.title=faceLabel.textContent;face.disabled=model.disabled;if(key!==next){key=next;state=presets.get(key)||defaults();editor.open=false;editor.hidden=!key;fields();show(false)}paint()}

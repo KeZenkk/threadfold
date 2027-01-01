@@ -90,4 +90,11 @@ test('desktop model protocol: form draft, quick switch, save, reload and reset',
   el('agentTemperature').value='0.47';
   ui.applyQuickChoice('alice',selected.config,'two');
   check('two',false);assert.equal(el('agentTemperature').value,'0.47');
+  el('ar-option-2').click();assert(el('foldGemini').checked);await save();
+  switchTo('one');el('ar-option-3').click();assert(el('foldClaude').checked);await save();
+  assert.deepEqual(saved.at(-1).foldNativeProtocols,{two:'gemini',one:'anthropic'});
+  await ui.reloadAgentSettings('alice');assert(el('foldClaude').checked);
+  switchTo('two');assert(el('foldGemini').checked);el('ar-option-1').click();await save();
+  assert.deepEqual(saved.at(-1).foldNativeProtocols,{one:'anthropic'});
+  assert.deepEqual(saved.at(-1).foldChatModels,['two']);
 });

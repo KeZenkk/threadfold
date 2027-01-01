@@ -77,11 +77,70 @@ export async function setup(t,pairs=0,scenario) {
   return {send,watch,window:()=>({host,wc,event}),requests,lookups,grant,root,origin,deny:()=>{reject=true;},intercept:fn=>{intercept=fn;},
     switchModel:async id=>{config.model=id;await save();},
     chatModels:async ids=>{config.foldChatModels=ids;await save();},
+    native:async mapping=>{config.foldNativeProtocols=mapping;await save();},
     efforts:async rows=>{config.foldEffortPresets=rows;await save();},
     editCard:async text=>{config.systemPrompt=text;await save();},
     shutdown:async()=>{assert.ok(await host.drain());host=null;},
     reopen:async()=>{if(host)assert.ok(await host.drain());await open();}};
 }
+for(const api of ['gemini','anthropic'])for(const stream of [false,true])test('native v1: '+api+' stream='+stream,async t=>{
+  const google=api==='gemini',seen=[],args={tool:'calculator',op:'multiply',a:3,b:7};
+  const f=await setup(t,0,{stream,handle(req,res,b){
+    if(req.url==='/v1/threadfold/context')return false;
+    seen.push({url:req.url,h:req.headers,b});
+    const use=seen.length===1;
+    const blocks=use?[{type:'thinking',thinking:'synthetic',signature:'sig-A'},{type:'tool_use',name:'fc',input:args,id:'call_21'}]:[{type:'text',text:'答复21'}];
+    const reason=use?'tool_use':'end_turn';
+    const g={candidates:[{content:{role:'model',parts:use?[{functionCall:{name:'fc',args},thoughtSignature:'sig-G'}]:[{text:'答复21'}]},finishReason:'STOP'}],usageMetadata:{promptTokenCount:88,candidatesTokenCount:7}};
+    const a={type:'message',role:'assistant',content:blocks,stop_reason:reason,usage:{input_tokens:88,output_tokens:7}};
+    if(!stream)res.end(JSON.stringify(google?g:a));
+    else {
+      res.setHeader('content-type','text/event-stream');
+      const events=[{type:'message_start',message:{role:'assistant',usage:{input_tokens:88}}}];
+      blocks.forEach((block,index)=>{
+        events.push({type:'content_block_start',index,content_block:block.type==='tool_use'?{...block,input:{}}:block.type==='text'?{...block,text:''}:block});
+        if(block.type==='tool_use')for(const part of [JSON.stringify(args).slice(0,4),JSON.stringify(args).slice(4)])events.push({type:'content_block_delta',index,delta:{type:'input_json_delta',partial_json:part}});
+        if(block.type==='text')events.push({type:'content_block_delta',index,delta:{type:'text_delta',text:block.text}});
+        events.push({type:'content_block_stop',index});
+      });
+      events.push({type:'message_delta',delta:{stop_reason:reason},usage:{output_tokens:7}},{type:'message_stop'});
+      const buf=Buffer.from((google?[g]:events).map(e=>'data: '+JSON.stringify(e)+'\r\n\r\n').join(''));
+      for(let i=0;i<buf.length;i+=7)res.write(buf.subarray(i,i+7));res.end();
+    }
+    return true;
+  }});
+  await f.native({[model]:api});
+  const mode=mode=>f.efforts([{model,mode,selected:0,levels:[{value:'high'},{value:'low'}],off:'none'}]);
+  await mode('set');
+  const dir=join(f.root,'UserData','attachments');await mkdir(dir,{recursive:true});
+  async function file(name,type,bytes){
+    const hash=createHash('sha256').update(bytes).digest('hex');
+    const path=join(dir,hash+name.slice(name.lastIndexOf('.')));await writeFile(path,bytes);
+    const data={name,type,hash,size:bytes.length,internalPath:'file://'+path};
+    assert(await f.window().host.registerFile(agent,topicId,data));
+    return {name,type,size:data.size,src:data.internalPath,_fileManagerData:data};
+  }
+  const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=';
+  const image=await file('private.png','image/png',Buffer.from(png,'base64'));
+  const rows=await f.send('算一下',[image]);
+  assert.equal(rows.at(-1).content,'答复21',JSON.stringify({last:rows.at(-1),calls:seen.length}));assert.equal(seen.length,2);
+  for(const {url,h,b} of seen){
+    assert.equal(url,google?'/v1beta/models/synthetic:'+(stream?'streamGenerateContent?alt=sse':'generateContent'):'/v1/messages');
+    assert.equal(h.authorization,undefined);assert.equal(h[google?'x-goog-api-key':'x-api-key'],'model-key-999');
+    assert(!b.reasoning_effort);assert(!JSON.stringify(b).includes('reasoning_opaque'));
+    assert(JSON.stringify(b).includes('已展开角色'));assert(JSON.stringify(b).includes(png));
+    if(google){assert.equal(b.generationConfig.thinkingConfig.thinkingLevel,'HIGH');assert(b.tools[0].functionDeclarations.some(x=>x.name==='fc'));}
+    else {assert.equal(b.output_config.effort,'high');assert.equal(b.thinking.type,'adaptive');assert.equal(b.stream,stream);assert(b.tools.some(x=>x.name==='fc'&&x.input_schema));assert.equal(h['anthropic-version'],'2023-06-01');}
+  }
+  const follow=seen[1].b;
+  assert(JSON.stringify(follow).includes(google?'sig-G':'sig-A'));
+  const result=google?follow.contents.at(-1).parts[0].functionResponse.response.result:follow.messages.at(-1).content[0].content;
+  assert.match(result,/21/);
+  await f.reopen();await mode('off');assert.equal((await f.send('再来')).at(-1).content,'答复21');
+  const off=seen.at(-1).b;assert(google?off.generationConfig.thinkingConfig.thinkingBudget===0:off.thinking.type==='disabled');
+  await mode('default');await f.send('默认');assert.equal(seen.length,4);
+  const def=seen.at(-1).b;assert(!def.thinking&&!def.output_config&&!def.generationConfig?.thinkingConfig);
+});
 for (const chat of [false,true]) test('desktop effort on the wire, including tool continuation, chat='+chat, async t=>{
   const x=await setup(t,0,{chatReply:chat});
   if(chat) await x.chatModels([model,'other']);

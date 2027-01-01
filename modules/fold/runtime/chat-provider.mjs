@@ -73,7 +73,7 @@ export function chatProvider(profile) {
     let failure;
     async function post(url, init) {
       if (projection?.failure) throw new Error(projection.failure);
-      if (!permit || init?.method !== 'POST' || String(url) !== modelEndpoint(profile) ||
+      if (!permit || init?.method !== 'POST' || String(url) !== (profile.nativeApi ? profile.config.baseUrl + '/chat/completions' : modelEndpoint(profile)) ||
           typeof init.body !== 'string') throw new Error('FORBIDDEN');
       const limit = contextWindow - (toolRun ? 64 : 0);
       const wire=encodeRequest(profile,init.body);
