@@ -1,7 +1,7 @@
 {
   "vcpchat": "41464eb6f93c362f196367b6f45b69873e896d40",
-  "patchSha256": "bf47f916d0816c766e47cc2b0d2ea9ee31b7f1184c41289d1f11075f2927a6bd",
-  "tree": "76b3e601952507cba49e50cf1be70195ecf06bc8",
+  "patchSha256": "2654b80a85bdf7c574ba6bef91ad9ac5eb7a349a57867ade4f7bdd97ca1d43d5",
+  "tree": "e4c1e9dea2a84198b77130f3fe4e7600fb7d4dd1",
   "removed": [
     "Agenttaskmodules/task.css",
     "Agenttaskmodules/task.html",
@@ -3545,7 +3545,7 @@
     {
       "path": "main.js",
       "baseBlob": "1ace50beaf1cb2bff9c996ac901156f9af815b92",
-      "sha256": "1cc824414bfe4704ed254a0b9fae3e2a51629c9ade084d7b8cea81491094db32"
+      "sha256": "4b204708ec353d34efbe707ffa57070ffe9cfca23e101c890a6fc3d98c0f06de"
     },
     {
       "path": "modules/appFeatures.js",
@@ -3590,7 +3590,7 @@
     },
     {
       "path": "modules/fold/forge-host.mjs",
-      "sha256": "8fb34e1a1eda7008a8919fb4d3fe3069167d4683587756cb03ae7b830ec46e83"
+      "sha256": "d7b83810fd95e6eb2513b6a2d2e08c08c7340256aae9ec3b6c378ac7f5005be4"
     },
     {
       "path": "modules/fold/helium-chat.cjs",
@@ -3994,7 +3994,7 @@
     },
     {
       "path": "modules/fold/test/forge-host.test.mjs",
-      "sha256": "6e5d47bda30250f2c79b3166afd3e13dd69a1733bea324968c85e3128aefb19f"
+      "sha256": "29a42ce4c9ce2b5f8b08008330d7a742d0f1d3ecc2a426ff0bdaa703ee49f4ef"
     },
     {
       "path": "modules/fold/test/integration/daily-index.mjs",
@@ -4153,8 +4153,20 @@
       "sha256": "83c8e6c5191910dc78011e6e3ae87b593999947b4083e2b5d46b6cc69a5483ce"
     },
     {
+      "path": "modules/fold/test/workspace-picker.test.mjs",
+      "sha256": "20e872bc1d2e1d17da5a7ca93c113b330694ada38b0837de60715674ad865e83"
+    },
+    {
       "path": "modules/fold/verify-workspace.mjs",
       "sha256": "2e8caf6269baa5331fdf724a2a45099e32eb015bee140442fd672eee32440b78"
+    },
+    {
+      "path": "modules/fold/workspace-button.js",
+      "sha256": "8b5dd8d4a9f3606304052a25b97cbbc1afd1d81a1ca26a33a2d93baef31a2eb4"
+    },
+    {
+      "path": "modules/fold/workspace-picker.mjs",
+      "sha256": "3f5cb194503ad6b5119bb6a5183588d8fed50d3b7a23576076c54e28cccacc04"
     },
     {
       "path": "modules/ipc/agentHandlers.js",
@@ -4174,7 +4186,7 @@
     {
       "path": "modules/ipc/projectForgeHandlers.js",
       "baseBlob": "a83a582468e59d2bb16d1afcfd3433eadf5a2fb0",
-      "sha256": "2f161c6c2c471519ebc6b7dbd6bd37d9a58b6005bd11ac1ff737eeb255275bcd"
+      "sha256": "84da32bb3f0266b84e1e19155bf66c89b01f415daeaad23ba8f78cd10195b7c6"
     },
     {
       "path": "modules/ipc/settingsHandlers.js",
@@ -4616,7 +4628,7 @@
     {
       "path": "preloads/api/desktop.js",
       "baseBlob": "d71bcea3ce987af4f8b7977ee3fd6747e06a8a2e",
-      "sha256": "19a10c1f9c36acddc45026225cbd9512b292f8a40b9463ed8d03cc783ad9e55f"
+      "sha256": "e8303504cddfa5553f8b56cc43e2a7c55479b02e042c8bfbe51df78d8bb07d81"
     },
     {
       "path": "preloads/api/embeddedApps.js",
@@ -4641,7 +4653,7 @@
     {
       "path": "renderer.js",
       "baseBlob": "44baf10c121b2343fd6580373ef182ff36c47ca3",
-      "sha256": "b6c227488859a3d22708b1b01026021bcb90953275f3b080760328a1f78689c1"
+      "sha256": "59ab4f31655ad92cb2446288751f6e70e684db14696e0907b6109e494fd0de96"
     },
     {
       "path": "rust_chat_data_service/src/config.rs",

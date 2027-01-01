@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdir,mkdtemp,rm} from 'node:fs/promises';
+import {mkdir,mkdtemp,rm,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {createDispatch,transition} from '../native/forge-dispatch.mjs';
@@ -352,4 +352,74 @@ test('desktop draft: invalid blank selection never becomes a retry; preserve nes
   assert.equal(calls.length,1);
   assert.equal(calls[0].name,'forge_edit_code');
   assert.deepEqual(calls[0].args,{projectId:'p1',capsuleId:'cap_d_example',reason:'resolve',draftRevision:1,fixes:[{index:1,pick:2}]});
+});
+
+test('workspace registry hot-reload validates entries, preserves startup workspaces, and only appends new ones',async t=>{
+  const {createWorkspaceRegistry}=await import('../forge-host.mjs');
+  const root=await mkdtemp(join(tmpdir(),'fold-ws-reload-'));
+  t.after(async()=>{await rm(root,{recursive:true,force:true,maxRetries:4});});
+  const startDir=join(root,'start'),extraDir=join(root,'extra'),otherDir=join(root,'other'),filePath=join(root,'not-a-dir.txt');
+  await mkdir(startDir,{recursive:true});
+  await mkdir(extraDir,{recursive:true});
+  await mkdir(otherDir,{recursive:true});
+  await writeFile(filePath,'x','utf8');
+  const reg=createWorkspaceRegistry([{id:'ws_start',alias:'code',path:startDir,enabled:true}],root);
+  assert.equal(reg.getActiveWorkspaceId(),'ws_start');
+  // Missing workspaces.json is a no-op.
+  const empty=await reg.reload();
+  assert.deepEqual(empty.added,[]);
+  assert.equal(empty.workspaces.length,1);
+  // Attempting to remove/modify/disable startup workspace is ignored; invalid entries are skipped; valid new entry appends.
+  await writeFile(join(root,'workspaces.json'),JSON.stringify([
+    {id:'ws_override',alias:'code',path:otherDir,enabled:false},
+    {alias:'bad alias!',path:otherDir},
+    {alias:'rel',path:'relative/path'},
+    {alias:'missing',path:join(root,'does-not-exist')},
+    {alias:'file',path:filePath},
+    {alias:'dup_path',path:startDir},
+    {alias:'disabled_new',path:otherDir,enabled:false},
+    {alias:' Extra_2 ',path:extraDir},
+    {alias:'dup_id',id:'ws_start',path:otherDir},
+  ]),'utf8');
+  const res=await reg.reload();
+  assert.equal(res.added.length,1);
+  assert.equal(res.added[0].alias,'extra_2');
+  assert.equal(res.workspaces.length,2);
+  assert.deepEqual(res.workspaces[0],{id:'ws_start',alias:'code',path:startDir,enabled:true});
+  assert.equal(reg.getActiveWorkspaceId(),'ws_start');
+  assert.equal(res.skipped.some(s=>s.reason==='invalid_entry'),true);
+  assert.equal(res.skipped.some(s=>s.reason==='not_directory'),true);
+  assert.equal(res.skipped.some(s=>s.reason==='duplicate_path'),true);
+  assert.equal(res.skipped.some(s=>s.reason==='disabled'),true);
+  assert.equal(res.skipped.some(s=>s.reason==='duplicate_id'),true);
+  // Deleting entries from workspaces.json never removes already-registered workspaces.
+  await writeFile(join(root,'workspaces.json'),'[]','utf8');
+  const after=await reg.reload();
+  assert.deepEqual(after.added,[]);
+  assert.equal(after.workspaces.length,2);
+  // Returned list snapshots cannot mutate internal state.
+  const snap=reg.list();snap[0].alias='mutated';snap.push({id:'x',alias:'x',path:otherDir,enabled:true});
+  assert.equal(reg.list()[0].alias,'code');
+  assert.equal(reg.list().length,2);
+});
+
+test('picker persists concurrent adds, rejects stale disk state without overwriting',async t=>{
+  const {createWorkspaceRegistry}=await import('../forge-host.mjs');
+  const fs=await import('node:fs/promises');
+  const {join}=await import('node:path');
+  const dir=await fs.realpath(await fs.mkdtemp(join((await import('node:os')).tmpdir(),'tf-ws-')));
+  t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+  const file=join(dir,'workspaces.json');
+  const initial=[{alias:'base',id:'ws_base',path:dir,enabled:true}];
+  await fs.writeFile(file,JSON.stringify(initial));
+  const reg=createWorkspaceRegistry(initial,dir);
+  const add=async name=>{const p=join(dir,name);await fs.mkdir(p);return reg.add(name,p)};
+  await Promise.all(['one','two'].map(add));
+  assert.equal(reg.list().length,3);
+  assert.deepEqual(JSON.parse(await fs.readFile(file,'utf8')),reg.list());
+  await assert.rejects(reg.add('one',dir));
+  await fs.writeFile(file,'[]');
+  await assert.rejects(add('three'),/WORKSPACE_LIST_CHANGED/);
+  assert.equal(await fs.readFile(file,'utf8'),'[]');
+  assert.equal(reg.list().length,3);
 });
