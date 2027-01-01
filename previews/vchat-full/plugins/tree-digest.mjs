@@ -1,1 +1,1 @@
-export * from '../files/extension-center/tree-digest.mjs';
+export * from '../../../extension-center/tree-digest.mjs';

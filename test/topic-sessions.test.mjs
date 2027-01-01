@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { openRegistry } from '../runtime/registry.mjs';
-import { openHistory } from '../runtime/history.mjs';
-import { topicSessions } from '../runtime/topic-sessions.mjs';
+import { openRegistry } from '../modules/fold/runtime/registry.mjs';
+import { openHistory } from '../modules/fold/runtime/history.mjs';
+import { topicSessions } from '../modules/fold/runtime/topic-sessions.mjs';
 
 test('select shares one open, validates ownership even on cache hits and drains before exit', async t => {
   const root = await mkdtemp(join(tmpdir(), 'fold-pool-'));

@@ -4,7 +4,7 @@ import * as fs from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { openHistory } from '../runtime/history.mjs';
+import { openHistory } from '../modules/fold/runtime/history.mjs';
 
 for (const stage of ['begin', 'finish']) {
   for (const fault of ['changed', 'deleted', 'full']) {

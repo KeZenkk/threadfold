@@ -1,1 +1,1 @@
-export * from '../files/extension-center/pi-store.mjs';
+export * from '../../../extension-center/pi-store.mjs';

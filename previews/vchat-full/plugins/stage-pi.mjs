@@ -1,1 +1,1 @@
-export * from '../files/extension-center/stage-pi.mjs';
+export * from '../../../extension-center/stage-pi.mjs';

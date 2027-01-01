@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { obj } from '@earendil-works/pi-schema';
-import { createModelProfile } from '../runtime/model-profile.mjs';
-import { createResponder } from '../runtime/agent.mjs';
-import { createSession } from '../runtime/session.mjs';
+import { createModelProfile } from '../modules/fold/runtime/model-profile.mjs';
+import { createResponder } from '../modules/fold/runtime/agent.mjs';
+import { createSession } from '../modules/fold/runtime/session.mjs';
 
 test('real retry and reasoning events show only fixed labels up to visible text', async t => {
   let count = 0;
@@ -54,7 +54,7 @@ function start(execute) {
       this.turns = [{ runId, user, status: 'pending' }];
     },
     read() { return { revision: this.revision, turns: this.turns }; },
-    async finish(...args) { saved.resolve(args); },
+    async finish(runId, revision, status, text) { saved.resolve([runId, revision, status, text]); },
   };
   const session = createSession(history, event => {
     events.push(event);

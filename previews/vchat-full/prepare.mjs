@@ -34,7 +34,10 @@ for (const {path, baseBlob, sha256} of entries.changes) {
   if (baseBlob) {
     assert.equal(git(repository, 'rev-parse', `${base}:${path}`), baseBlob, path);
   } else {
-    const file = join(dir, 'files', path);
+    // Read the canonical Fold tree without copying it into the overlay.
+    const file = path.startsWith('modules/fold/') || path.startsWith('extension-center/') || path.startsWith('modules/services/winHistory/')
+      ? resolve(dir, '../..', path)
+      : join(dir, 'files', path);
     assert(lstatSync(file).isFile());
     const data = readFileSync(file);
     assert.equal(sha(data), sha256, path);

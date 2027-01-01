@@ -5,12 +5,12 @@ import { execFile } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { openHistory } from '../runtime/history.mjs';
+import { openHistory } from '../modules/fold/runtime/history.mjs';
 
 const child = `
   import * as fs from 'node:fs/promises';
   import { randomUUID } from 'node:crypto';
-  import { openHistory } from '${new URL('../runtime/history.mjs', import.meta.url).href}';
+  import { openHistory } from '${new URL('../modules/fold/runtime/history.mjs', import.meta.url).href}';
   const [, dir, point] = process.argv;
   let n = 0;
   const h = await openHistory(dir, { ...fs, async rename(...args) {

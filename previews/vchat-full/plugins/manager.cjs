@@ -1,6 +1,6 @@
 'use strict';
 const path = require('node:path');
-const center = require('../files/extension-center/manager.cjs');
+const center = require('../../../extension-center/manager.cjs');
 module.exports = center;
 
 if (require.main === module) {

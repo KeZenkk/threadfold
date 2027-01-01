@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {transcript,reply} from '../files/modules/fold/test/fixtures/responses.mjs';
+import {transcript,reply} from '../../../modules/fold/test/fixtures/responses.mjs';
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
@@ -8,8 +8,8 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 
-import { createModelKeyStore } from '../files/modules/fold/native/model-keys.mjs';
-import { openConfiguredFold } from '../files/modules/fold/native/deployment.mjs';
+import { createModelKeyStore } from '../../../modules/fold/native/model-keys.mjs';
+import { openConfiguredFold } from '../../../modules/fold/native/deployment.mjs';
 
 function createFakeSafeStorage() {
   return {

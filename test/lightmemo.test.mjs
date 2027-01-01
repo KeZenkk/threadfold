@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
-import { createModelProfile } from '../runtime/model-profile.mjs';
-import { createSession } from '../runtime/session.mjs';
-import { openHistory } from '../runtime/history.mjs';
+import { createModelProfile } from '../modules/fold/runtime/model-profile.mjs';
+import { createSession } from '../modules/fold/runtime/session.mjs';
+import { openHistory } from '../modules/fold/runtime/history.mjs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -42,8 +42,8 @@ async function loopback(t, reply) {
   return { profile, requests };
 }
 
-import { createTopicModel } from '../desktop/topic-model.mjs';
-import { lightMemo } from '../desktop/lightmemo.mjs';
+import { createTopicModel } from '../modules/fold/model/topic-model.mjs';
+import { lightMemo } from '../modules/fold/model/lightmemo.mjs';
 
 for (const replay of [false, true]) test(`explicit grant: no diary replay (filtered Ink: ${replay})`, async t => {
   const search = id => toolReply(toolCall(0,id,'memory_search',{query:'mint'}));

@@ -16,8 +16,8 @@ jobs:
         with:
           node-version: 24
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: npm test
-      - run: node --test previews/vchat-full/plugins/*.test.mjs
+      - name: Test canonical Fold and extension center
+        run: npm test
       - uses: actions/checkout@v5
         with:
           repository: lioensky/VCPChat

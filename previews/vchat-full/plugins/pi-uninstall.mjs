@@ -1,1 +1,1 @@
-export * from '../files/extension-center/pi-uninstall.mjs';
+export * from '../../../extension-center/pi-uninstall.mjs';

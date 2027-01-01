@@ -1,3 +1,5 @@
+> 历史设计记录，旧接口不再维护。现行实现见 [Fold](../modules/fold/)，开发入口见[装配说明](native-handoff.md)。
+
 # H2 后端接口 · v1
 
 > 历史设计记录。旧主窗已移除，其中的桌面路径和命令不再适用。当前入口见[桌面开发说明](native-handoff.md)。
@@ -66,10 +68,10 @@ const session = createSession(history, notify, execute);
 
 桌面新模型默认上下文 1,000,000，Pi 目录输出 128,000，不向服务强塞输出上限。保存时自动保存全局模型和同址加密密钥。资料选取即生效；留空复用同址密钥且不更换资料时，更新目录保留话题绑定。宿主设置 THREADFOLD_BRAVE_SEARCH_KEY 或 THREADFOLD_URL_FETCH=1 即启用对应网页工具，不再逐次弹窗。查询词会发往 Brave，抓取会访问目标公网 HTTPS 地址。
 
-- [createVcpMemory](../runtime/vcp-memory.mjs) 只接受端口整数 1–65535、单一库名（最长 128）和独立的只读令牌。只向 `http://127.0.0.1:<port>/v1/memory/search` 发送带 Bearer 的 POST，禁止重定向。请求为 `{ query: user, diaries: [diary], k: 3, associate: false }`，不附带历史、模板或模型密钥。VCP 服务可能调用外部嵌入或重排服务。
+- createVcpMemory（旧路径：`runtime/vcp-memory.mjs`） 只接受端口整数 1–65535、单一库名（最长 128）和独立的只读令牌。只向 `http://127.0.0.1:<port>/v1/memory/search` 发送带 Bearer 的 POST，禁止重定向。请求为 `{ query: user, diaries: [diary], k: 3, associate: false }`，不附带历史、模板或模型密钥。VCP 服务可能调用外部嵌入或重排服务。
 - 查询 JSON 最多 64 KiB，响应最多 256 KiB。只收同库 `direct[].text`，最多三条，含换行的正文总计最多 8192 UTF-8 字节。设置仅接收 `sources.memory = { name, port, hits, unavailable }`。未查询时 hits 为 null，零命中为 0。该值记录检索结果，预算仍可能丢弃整块。
 - 查询过大、5 秒超时、503 或连接建立时拒绝、重置、超时会跳过，标记 unavailable。401/403、跨库、重定向、异常格式或响应超限阻止模型派发。撤权会中止检索，迟到响应无效。
-- `{ op: 'forget' }` 需要再次确认，返回 `{ sources, isolated }`。确认后保留模型授权，撤销两种资料权限并清空可出站轮次、用量和当前统计。已提交的本机问答仍可见，重启不恢复授权。相关测试见[适配器](../test/vcp-memory.test.mjs)和[话题隔离](../test/topic-model.test.mjs#L172)。
+- `{ op: 'forget' }` 需要再次确认，返回 `{ sources, isolated }`。确认后保留模型授权，撤销两种资料权限并清空可出站轮次、用量和当前统计。已提交的本机问答仍可见，重启不恢复授权。相关测试见适配器（旧路径：`test/vcp-memory.test.mjs`）和话题隔离（旧路径：`test/topic-model.test.mjs#L172`）。
 
 ## H2.5 · 混合方案 v1（主进程，显式注入）
 

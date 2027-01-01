@@ -6,9 +6,9 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {installPlugin,enablePlugin,disablePlugin} from './cli.mjs';
-import {preparePi} from '../files/modules/fold/native/local-plugins.mjs';
-import {createModelProfile} from '../files/modules/fold/runtime/model-profile.mjs';
-import {bindAbilities} from '../files/modules/fold/runtime/run-tools.mjs';
+import {preparePi} from '../../../modules/fold/native/local-plugins.mjs';
+import {createModelProfile} from '../../../modules/fold/runtime/model-profile.mjs';
+import {bindAbilities} from '../../../modules/fold/runtime/run-tools.mjs';
 const root=mkdtempSync(join(tmpdir(),'pi-test-'));
 try {
 const src=join(root,'src');mkdirSync(src);

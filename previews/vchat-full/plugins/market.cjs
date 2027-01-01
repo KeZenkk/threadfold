@@ -1,1 +1,1 @@
-module.exports = require('../files/extension-center/market.cjs');
+module.exports = require('../../../extension-center/market.cjs');

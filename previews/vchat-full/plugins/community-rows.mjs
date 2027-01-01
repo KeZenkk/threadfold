@@ -1,1 +1,1 @@
-export * from '../files/extension-center/community-rows.mjs';
+export * from '../../../extension-center/community-rows.mjs';

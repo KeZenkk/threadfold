@@ -1,0 +1,3 @@
+modules/fold/** -text whitespace=cr-at-eol
+extension-center/** -text whitespace=cr-at-eol
+modules/services/winHistory/** -text whitespace=cr-at-eol

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { openRegistry } from '../runtime/registry.mjs';
+import { openRegistry } from '../modules/fold/runtime/registry.mjs';
 
 async function sandbox(t) {
   const root = await fs.mkdtemp(join(tmpdir(), 'threadfold-reg-'));

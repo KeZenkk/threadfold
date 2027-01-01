@@ -1,1 +1,1 @@
-export * from '../files/extension-center/pi-grants.mjs';
+export * from '../../../extension-center/pi-grants.mjs';

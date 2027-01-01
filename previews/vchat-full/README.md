@@ -4,9 +4,9 @@
 
 ## 结构与规模
 
-- `manifest.json` + `prepare.mjs`：从本机已有底稿离线还原，移除 3398 个外围文件、修改 132 个宿主文件、新增 198 个源码及测试文件。共 2186 个文件；还原树 `97bd50d80cf9cb46b6ae3ab084447eaf3626a7bb`。
+- `manifest.json` + `prepare.mjs`：从本机已有底稿离线还原，移除 3398 个外围文件、修改 132 个宿主文件、新增 198 个源码及测试文件。共 2186 个文件；还原树 `ec8e27bb55e54284c4f68ef6c6d9db0d7b614e17`。
 - `host.patch`：保留宿主界面、零环境变量原生桌面直启、设置面板、`#vcp-root` 分层增量锁定流式渲染、3,000 楼长话题按需尾窗分页、重型引擎流式后台预热、毛玻璃排版隔离、SVG 自动渲染、未读观看同步、窗口尺寸持久化与 Fold/Pi 路由接线补丁。
-- `files/`：`modules/fold/` 单一 Pi 循环、桌面系统级 `safeStorage` 密钥钥匙扣、仓库原生工具集（`web_fetch`、`web_search`、`read_note`、`memory_search` 等）、VCP 浪潮日记/Todo 增量召回、可逆原文归档与压缩、全工作区独立 `ProjectForge` 桥接、`vcpRootIncrementalStream` 与 `heavyEnginePreloader`、可选 `winHistory` 共享读者原子替换源码及配套回归测试。
+- 仓库根 [modules/fold/](../../modules/fold/)、`extension-center/`、`modules/services/winHistory/` 与本目录 `files/` 按原相对路径装配。`modules/fold/`： 单一 Pi 循环、桌面系统级 `safeStorage` 密钥钥匙扣、仓库原生工具集（`web_fetch`、`web_search`、`read_note`、`memory_search` 等）、VCP 浪潮日记/Todo 增量召回、可逆原文归档与压缩、全工作区独立 `ProjectForge` 桥接、`vcpRootIncrementalStream` 与 `heavyEnginePreloader`、可选 `winHistory` 共享读者原子替换源码及配套回归测试。
 
 ## Pi 极简人类施工台、选择性/批量撤销与侧栏精修
 
@@ -80,7 +80,7 @@ node modules/fold/archive-grant.mjs $profileDir A1 topic_demo on
 - **授权含义**：从启用后开始，在本地保留该话题前台文本 Run 的实际工具返回文本（含没有被折叠的批次，可能含源码、笔记或命令输出），并允许模型主动调阅同一有效回放范围内的内容。按 Run 写入话题历史目录下 `fold-original-*.gz`，gzip 不是加密。保护好目录和备份。移除原笔记或修改源文件不会改写历史证据；需要清除副本时用 off，清理报错请在排除文件占用后重试。
 - **输入栏压力环**：点开原有「上下文压力」浮卡，查看当前话题本次或最近一次请求的输入量（出站估算 / 上游实报，不含草稿）、已折叠工具批次与 T1/T2 次数。已授权的活动轮有可申请的旧批次时可点「申请压缩」。请求只在下一次自然工具续跳前尝试，不增加模型请求；没有续跳则过期，受保护或无收益时跳过。切换话题不沿用旧读数，未启用归档时不能从浮卡授权，不改写聊天历史。
 - **触发与保护**：已知活跃 Todo 真实转入 done，或无 Todo 时也可由输入压力触发 T1。结合上跳 usage（缺失则本地估算）、本批回执体积及缓存命中率；收益不足不折。T2 对同轮邻接检查点按结构化事实递归归并，不读回执首行生成事实。仅在完整原生批次边界替换模型投影，保护最新批、混合正文、换装、回读、已识别签名链，保留插话及 Todo 资料边界；退出码不代表验收。没有新模型循环、自动续跑或增购跳数。
-- **桌面 FC**：`fc` 指定 `tool:"archive_recall"`，其余字段同层：`{"action":"blocks"}` 枚举块；`{"action":"search","query":"字面量"}` 查原文；`{"action":"user_messages"}` 只列真实提问；`{"action":"read","blockId":"sb:<runId>:<序号>"}` 返回摘要与 sources，沿来源对 b: 块使用 read 读原文。沿用动作和参数，把 nextOffset 传作 offset 直到 null；NOT_AVAILABLE 表示不可用。只读当时交给 Pi 的文本，不能还原上游已截断内容、二进制或工具参数，不能证明当前文件仍一致。
+- **桌面 FC**：`fc` 指定 `tool:"archive_recall"`，其余字段同层：`{"action":"blocks"}` 枚举块；`{"action":"search","query":"字面量"}` 查原文；`{"action":"user_messages"}` 只列真实提问；`{"action":"read","blockId":"sb:<runId>:<序号>"}` 返回摘要与 sources，沿来源对 b: 块使用 read 读原文。沿用动作和参数，把 nextOffset 传作 offset 直到 null；cp: 来源独立分页，使用 read 与同一 blockId，把 nextSourceOffset 传作 sourceOffset 直到 null；NOT_AVAILABLE 表示不可用。只读当时交给 Pi 的文本，不能还原上游已截断内容、二进制或工具参数，不能证明当前文件仍一致。
 - **隔离**：归档不复制系统提示、自动召回和 Todo 增量、模型协议签名、私有推理、VAbility 或回读结果。用户原文及终稿取自获准历史；成功提交才发布，取消、失败或撤权不扩大可见范围。改写问答后原回执失效，删除、重生成替换及回放资格丧失时清退相关侧档。重新绑定工程或模型可能改变回放范围。摘要不会自动常驻下一轮，也不会替代真实聊天。仅迁移确定性回执折叠与可逆查读，不是完整 DSH 事件存储或语义摘要服务。
 
 ## 还原与离线验证

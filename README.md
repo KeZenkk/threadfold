@@ -34,7 +34,7 @@ Windows 上使用 Node 24 和 Git Bash，按[桌面开发说明](docs/native-han
 
 桌面工具的添加、注册、授权和调用见[折页工具开发指南](docs/desktop-tools.md)。
 
-根目录的 `npm test` 验证独立内核。桌面测试请在还原目录运行 `bash ../previews/vchat-full/test-node.sh`。接入本地日记或工程工具见 [VCP 接入教程](docs/vcp-integration.md)。
+[modules/fold](modules/fold/) 是唯一内核。根目录 `npm test` 验证现役内核和扩展中心。桌面测试请在还原目录运行 `bash ../previews/vchat-full/test-node.sh`。接入本地日记或工程工具见 [VCP 接入教程](docs/vcp-integration.md)。
 
 ## 参与与致谢
 

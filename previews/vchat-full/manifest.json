@@ -1,7 +1,7 @@
 {
   "vcpchat": "41464eb6f93c362f196367b6f45b69873e896d40",
   "patchSha256": "5fea48e6d86541023de744f64154c996445fd36271f8d66e19d8f8c95d6acdf1",
-  "tree": "97bd50d80cf9cb46b6ae3ab084447eaf3626a7bb",
+  "tree": "ec8e27bb55e54284c4f68ef6c6d9db0d7b614e17",
   "removed": [
     "Agenttaskmodules/task.css",
     "Agenttaskmodules/task.html",
@@ -3822,7 +3822,7 @@
     },
     {
       "path": "modules/fold/native/river.mjs",
-      "sha256": "f8c351f56dc92574be35311dd393792f905ecb328816bcbbebbed2e6e9fe1ce0"
+      "sha256": "c9783f05995aee5def162d2fbe0a028d94a22d583a364dcbddebfb4714d8aa57"
     },
     {
       "path": "modules/fold/native/router.mjs",
@@ -3866,19 +3866,19 @@
     },
     {
       "path": "modules/fold/runtime/agent.mjs",
-      "sha256": "84ef7b36b3ffd7db6bc128c9f64103f38e5f37cdf0be854b67cf8ca395322fe2"
+      "sha256": "9063a6874fa05d3418bf82109924385e34e8467feb3bd43e72834890a38b99c5"
     },
     {
       "path": "modules/fold/runtime/archive.mjs",
-      "sha256": "6b1f31d69d633b8cfa66b09b65f43e19bf327fe79ba7a541462879012b26516c"
+      "sha256": "c1ebe93767f9b3511aee08556da297c00e4d345e782275eea5ebb89a5093a9a1"
     },
     {
       "path": "modules/fold/runtime/chat-provider.mjs",
-      "sha256": "4c43f765aaba9d91523671dab6bae102ce45d07e619241ab047e54dcc08204c8"
+      "sha256": "5a32b8f579ffe8afe9f76db6e29ea33fe768093f610310b7dbab664773543b35"
     },
     {
       "path": "modules/fold/runtime/compact-summary.mjs",
-      "sha256": "b9fe7a995bf78c572a669a32aa434e4d926c8b40a058168621034d47ffe927c7"
+      "sha256": "a5d859c9b5630dc59d93876b0c5c8245c90e4f448e825f52e44492e3d201e896"
     },
     {
       "path": "modules/fold/runtime/compact.mjs",
@@ -3902,7 +3902,7 @@
     },
     {
       "path": "modules/fold/runtime/history.mjs",
-      "sha256": "25ac6a10e05337e8652baba16401f07a3378a548bee320d219e86ab2b76c98e3"
+      "sha256": "eb1f53e2bbf3ce212e78af04e87fcbfab456a003567b8d3ffcbdd9e7552d545d"
     },
     {
       "path": "modules/fold/runtime/ink.mjs",
@@ -3938,11 +3938,11 @@
     },
     {
       "path": "modules/fold/runtime/run-tools.mjs",
-      "sha256": "fd42a3eeb35a5ec19aa1c7b5fbe0387b4f974d0fcd36af88b58166674071603f"
+      "sha256": "49b79aac9be846320cf8cffd83023b89dff7d0bb87008a7825f8c80bffcb0619"
     },
     {
       "path": "modules/fold/runtime/session.mjs",
-      "sha256": "5ddc95d21b38f3c57c29eec1fb5c644acc9f769da832d97be2d0f0d94ae66ebe"
+      "sha256": "0f471ac1e026011d4b32e83c5f5eba4dee671b9c8676b525eb4de7ddce9c913c"
     },
     {
       "path": "modules/fold/runtime/tool-cards.mjs",
@@ -3954,11 +3954,11 @@
     },
     {
       "path": "modules/fold/test/archive.test.mjs",
-      "sha256": "17f92386003157cf5ef28747f37cfa7ee2cb16e48dcf3c1e638fed38f879b99e"
+      "sha256": "f80965b0b6811cb61540e4413fdc4ad422c86cee9ef7ab8001dd9bb8ebe0a4c8"
     },
     {
       "path": "modules/fold/test/compact.test.mjs",
-      "sha256": "04a0f62888a4e7b989f527cca2bbf0a325a06a592442ed4b59df6d3f00db7417"
+      "sha256": "6ab2b4db2eb3f526bad0a93221d4169f974a1b3d6f998cad683a5c084f2c5a90"
     },
     {
       "path": "modules/fold/test/cross-turn-compact.test.mjs",
@@ -4130,7 +4130,7 @@
     },
     {
       "path": "modules/fold/test/native-river.test.mjs",
-      "sha256": "a21e85c3122b941eb6b1c2b1035c1e7d485573cf3f61c22f9281a07637f0965b"
+      "sha256": "1b47de43af7de972f337dc081b9cb2e6681ab7d19cd1f83e23112650d28196b1"
     },
     {
       "path": "modules/fold/test/native-router.test.mjs",

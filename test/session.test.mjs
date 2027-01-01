@@ -4,12 +4,12 @@ import * as fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { openHistory } from '../runtime/history.mjs';
-import { createSession } from '../runtime/session.mjs';
-import { project } from '../runtime/context.mjs';
-import { createResponder } from '../runtime/agent.mjs';
-import { createModelProfile } from '../runtime/model-profile.mjs';
-import { createInk } from '../runtime/ink.mjs';
+import { openHistory } from '../modules/fold/runtime/history.mjs';
+import { createSession } from '../modules/fold/runtime/session.mjs';
+import { project } from '../modules/fold/runtime/context.mjs';
+import { createResponder } from '../modules/fold/runtime/agent.mjs';
+import { createModelProfile } from '../modules/fold/runtime/model-profile.mjs';
+import { createInk } from '../modules/fold/runtime/ink.mjs';
 
 test('ink deletion and generation changes fence late derived receipts even with reused call IDs', () => {
   const controller = new AbortController();
@@ -24,9 +24,10 @@ test('ink deletion and generation changes fence late derived receipts even with 
   a.stage('late', 'peek', 'stale-summary');
   const b = begin('b');
   b.stage('k', 'peek', 'second');
+  assert.equal(b.rows('a').length, 1);
   b.settle(false);
   assert.deepEqual(b.rows('b'), []);
-  assert.equal(b.rows('a').length, 1);
+  assert.deepEqual(b.rows('a'), []);
   assert.deepEqual(other.begin('b', controller.signal).rows('a'), []);
   const c = begin('c');
   c.stage('k', 'peek', 'pending');

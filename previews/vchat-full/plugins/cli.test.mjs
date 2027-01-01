@@ -290,7 +290,7 @@ test('demo plugin executes cleanly with no relative dependencies', async () => {
   await assert.rejects(mod.execute('demo_reverse', { text: 123 }), TypeError);
 });
 
-import { localReaders } from '../files/modules/fold/native/local-plugins.mjs';
+import { localReaders } from '../../../modules/fold/native/local-plugins.mjs';
 test('CLI to desktop: agent scope, collision, stale reference and changed bytes', async () => {
   await withTempDir(async tmp => {
     const root = path.join(tmp, 'root');

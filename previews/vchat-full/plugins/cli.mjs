@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { runCli } from '../files/extension-center/cli.mjs';
-export * from '../files/extension-center/cli.mjs';
+import { runCli } from '../../../extension-center/cli.mjs';
+export * from '../../../extension-center/cli.mjs';
 
 const isDirectRun =
   typeof process.argv[1] === 'string' &&

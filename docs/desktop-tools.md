@@ -1,6 +1,6 @@
 # 折页桌面工具：添加、注册与使用
 
-适用范围：`previews/vchat-full` 还原出的 Fold 桌面前台（`profile.desktop`）。下文 `native/`、`runtime/`、`test/` 相对 [modules/fold](../previews/vchat-full/files/modules/fold/)，不是仓库顶层的 `runtime/`。非桌面兼容档案不适用这份调用约定。
+适用范围：`previews/vchat-full` 还原出的 Fold 桌面前台（`profile.desktop`）。下文 `native/`、`runtime/`、`test/` 相对 [modules/fold](../modules/fold/)，不是仓库顶层的 `runtime/`。非桌面兼容档案不适用这份调用约定。
 
 **已授权就能执行；不会用才查手册。** 安装把代码放到本机，授权决定哪个角色能用，注册把真实工具绑定给宿主，VAbility 告诉模型怎么用。四件事互不替代。
 
@@ -158,9 +158,9 @@ npm Pi 包在桌面扩展中心选择固定版本，安装后再为目标角色�
 
 ### 4.1 定义与注册
 
-1. 在 [native/desktop-tools.mjs](../previews/vchat-full/files/modules/fold/native/desktop-tools.mjs) 定义 Reader，把 `createTextLengthReader()` 加入 `buildDesktopToolReaders()` 返回的 `readers` 数组。依赖凭据或可选服务时，在构建处按实际可用性加入，参考 `web_search`。不要让模型传入执行函数或宿主密钥。
-2. 在同文件的 `DESKTOP_TOOL_NAMES` 加入 `text_length`，让 `isDesktopTool` 能识别卡片。**只加名字不会注册执行器，只加 Reader 也不保证有历史卡片。** 核对 `validDesktopToolCard`、`summarizeDesktopToolReceipt` 及 [runtime/tool-cards.mjs](../previews/vchat-full/files/modules/fold/runtime/tool-cards.mjs) 的写入、重开与脱敏逻辑。普通桌面卡片 `key` 最长 512 字符，避免用它保存长正文或秘密。
-3. 在 [native/desktop-provider.mjs](../previews/vchat-full/files/modules/fold/native/desktop-provider.mjs) 的 `desktop-native` 手册补用途、计量单位和示例。`bindAbilities` 自动附上目标签名；说明必须与实际注册条件一致。若是独立授权服务，单独提供 `{id, version, manual, readers}` 并在授权成立时才加入，参考 [runtime/agent.mjs](../previews/vchat-full/files/modules/fold/runtime/agent.mjs) 的工程、日记、归档分支。
+1. 在 [native/desktop-tools.mjs](../modules/fold/native/desktop-tools.mjs) 定义 Reader，把 `createTextLengthReader()` 加入 `buildDesktopToolReaders()` 返回的 `readers` 数组。依赖凭据或可选服务时，在构建处按实际可用性加入，参考 `web_search`。不要让模型传入执行函数或宿主密钥。
+2. 在同文件的 `DESKTOP_TOOL_NAMES` 加入 `text_length`，让 `isDesktopTool` 能识别卡片。**只加名字不会注册执行器，只加 Reader 也不保证有历史卡片。** 核对 `validDesktopToolCard`、`summarizeDesktopToolReceipt` 及 [runtime/tool-cards.mjs](../modules/fold/runtime/tool-cards.mjs) 的写入、重开与脱敏逻辑。普通桌面卡片 `key` 最长 512 字符，避免用它保存长正文或秘密。
+3. 在 [native/desktop-provider.mjs](../modules/fold/native/desktop-provider.mjs) 的 `desktop-native` 手册补用途、计量单位和示例。`bindAbilities` 自动附上目标签名；说明必须与实际注册条件一致。若是独立授权服务，单独提供 `{id, version, manual, readers}` 并在授权成立时才加入，参考 [runtime/agent.mjs](../modules/fold/runtime/agent.mjs) 的工程、日记、归档分支。
 
 ```js
 function createTextLengthReader() {
@@ -192,7 +192,7 @@ function createTextLengthReader() {
   → 同轮 Pi 用原外层调用配对结果；卡片和留档按实际目标归属
 ```
 
-分发真源：[runtime/run-tools.mjs](../previews/vchat-full/files/modules/fold/runtime/run-tools.mjs)。不要为普通新工具加外层 FC 声明、`loaded` 状态、专用模型协议或全局直连分支。写文件、外发数据、执行命令等有副作用的工具必须有对应的授权范围、审批和错误处理；通用 `fc` 不会自动提供这些业务保护。
+分发真源：[runtime/run-tools.mjs](../modules/fold/runtime/run-tools.mjs)。不要为普通新工具加外层 FC 声明、`loaded` 状态、专用模型协议或全局直连分支。写文件、外发数据、执行命令等有副作用的工具必须有对应的授权范围、审批和错误处理；通用 `fc` 不会自动提供这些业务保护。
 
 修改 `files/` 内置源码后按[还原流程](../previews/vchat-full/README.md)同步 `manifest.json` 的文件摘要与树哈希；新增文件还要核对 `prepare.mjs` 的路径计数。用空目录还原、运行定向测试，再更新正式应用并完整退出重开。只改仓库文件不会使旧 Electron 进程自动加载新版。外部插件走安装授权流程，不需改还原清单。
 
@@ -219,7 +219,7 @@ node --test previews/vchat-full/plugins/cli.test.mjs
 node --test previews/vchat-full/plugins/native-fc.test.mjs
 ```
 
-隔离跑第二条时，把 `previews/vchat-full/` 下的 `plugins/` 和 `files/` 一起复制到临时目录，保留相对位置。使用同版本还原应用的两层依赖：应用根的 `node_modules` 对应 `files/node_modules`，`modules/fold/node_modules` 对应 `files/modules/fold/node_modules`。从临时目录运行 `node --test plugins/native-fc.test.mjs`。不要复制用户档案、密钥或真实授权。
+隔离测试请使用干净的仓库副本，在仓库根运行 `npm ci --ignore-scripts` 和 `npm test`，其中已包含上述两组插件测试。不要复制用户档案、密钥或真实授权。
 
 已按预览 README 还原并装好两层依赖时，在**还原应用根目录**运行：
 

@@ -1,1 +1,1 @@
-require('../files/extension-center/manager-preload.cjs');
+require('../../../extension-center/manager-preload.cjs');

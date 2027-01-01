@@ -1,6 +1,6 @@
 # Threadfold 桌面开发
 
-唯一桌面源码是 [previews/vchat-full](../previews/vchat-full/)。目录名沿用早期约定。仓库根不再是 Electron 应用；`npm start` 转到 `.fold-app` 的 `npm run desktop`，由 `modules/fold/fold-desktop.cjs` 启动 `main.js`。根目录的 `runtime/` 与 `desktop/*.mjs` 仅供独立内核、无界面适配器与实验使用，不会改变桌面行为。
+[Fold](../modules/fold/) 是唯一内核。[桌面装配](../previews/vchat-full/) 从本地 VCPChat 底稿生成 `.fold-app`，根目录 `npm start` 转发到还原目录。
 
 ## Windows · Git Bash · Node 24
 
@@ -23,9 +23,9 @@ npm start
 
 ## 修改与验证
 
-- 宿主差异保存在 `host.patch`，新增文件保存在 `files/`，两者按相对路径还原。`files/modules/fold` 是桌面内核；`plugins/` 是独立的扩展开发与测试目录。
+- `host.patch` 存放宿主差异。`modules/fold/`、`modules/services/winHistory/`、`extension-center/` 从仓库根读取，其余新增文件来自 `previews/vchat-full/files/`。修改后同步 manifest.json 的文件摘要和还原树，不要在覆盖目录维护副本。
 - 还原目录是一个变更已暂存的独立 Git 仓库。不要直接提交该仓库，也不要把其整个目录拷回根目录。回写差异时保留原始行尾，同步 `manifest.json` 的源文件摘要、补丁摘要和树标识，文件数有变时同步 `prepare.mjs` 的计数。用新目录重新还原并复测。
-- 根目录运行 `npm ci --ignore-scripts`、`npm test` 和 `node --test previews/vchat-full/plugins/*.test.mjs`。它们不替代上面还原后的桌面测试。桌面改动也应使用独立档案做界面验收。
+- 根目录运行 `npm ci --ignore-scripts`、`npm test`（含插件）。它们不替代上面还原后的桌面测试。桌面改动也应使用独立档案做界面验收。
 
 ## 来源与许可
 

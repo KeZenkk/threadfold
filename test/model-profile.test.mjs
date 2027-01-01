@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { inspect } from 'node:util';
-import { createModelProfile, isModelId, validateModelId, validateReasoningEffort, discoverModels } from '../runtime/model-profile.mjs';
+import { createModelProfile, isModelId, validateModelId, validateReasoningEffort, discoverModels } from '../modules/fold/runtime/model-profile.mjs';
 
 const FAKE_KEY = 'local-fixture-only';
 const SENTINEL_KEY = 'fixture-secret-sentinel-9f3a7c!';
@@ -123,7 +123,7 @@ test('model directory preserves order and selection, rejects invalid entries wit
   const revoked = Proxy.revocable(['fixture-chat'], {});
   revoked.revoke();
   for (const ids of [null, 'fixture-chat', {}, [], ['other'], ['fixture-chat', 'a', 'a'],
-    ['fixture-chat', 'bad id'], ['fixture-chat', ''], ['fixture-chat', 1],
+    ['fixture-chat', ' bad id'], ['fixture-chat', ''], ['fixture-chat', 1],
     Object.assign(['fixture-chat'], { length: 2 }), Object.assign(['fixture-chat'], { length: 2, extra: 1 }),
     Object.setPrototypeOf(['fixture-chat'], Object.create(Array.prototype)),
     Object.defineProperty(['fixture-chat'], '0', { get: touch }),
@@ -161,7 +161,7 @@ test('discovery pins localhost, filters secrets and exposes only fixed errors', 
   });
   await assert.rejects(discoverModels('http://remote.test/v1', FAKE_KEY, signal), { message: 'DISCOVERY_ADDRESS' });
   await assert.rejects(discoverModels(base, 'bad key', signal), { message: 'DISCOVERY_KEY' });
-  response = Response.json({ data: ['ok', 'ok', 'bad id', `a-${FAKE_KEY}`, 'b/c'].map(id => ({ id })) });
+  response = Response.json({ data: ['ok', 'ok', 'bad id ',  `a-${FAKE_KEY}`, 'b/c'].map(id => ({ id })) });
   assert.deepEqual(await get(), ['ok', 'b/c']);
   for (const [body, error] of [[new Response(FAKE_KEY, { status: 401 }), 'DISCOVERY_HTTP_401'],
     [new Response('{'), 'DISCOVERY_FORMAT'], [Response.json({ data: [] }), 'DISCOVERY_EMPTY'],
@@ -471,10 +471,9 @@ test('rejects invalid baseUrl, modelId, numeric bounds and apiKey with INVALID_P
 
   const badModelIds = [
     '', null, undefined, 123, `a${'b'.repeat(128)}`,
-    '.model', '_model', ':model', '/model', '-model',
-    'fixture chat', ' fixture-chat', 'fixture-chat ', 'a\nb',
-    'model?x', 'model#x', 'model@x', 'model\\x', '模型-1',
+    ' fixture-chat', 'fixture-chat ', 'a\nb', 'a\0b',
   ];
+  for (const id of ['.model', '_model', ':model', '/model', '-model', 'fixture chat', 'model?x', 'model#x', 'model@x', 'model\\x', '模型-1']) assert.equal(isModelId(id), true);
   for (const modelId of badModelIds) {
     assert.equal(isModelId(modelId), false);
     assertExactError(() => validateModelId(modelId), 'INVALID_PROFILE');

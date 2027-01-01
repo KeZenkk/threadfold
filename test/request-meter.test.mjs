@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readUsage, createRequestMeter } from '../runtime/request-meter.mjs';
+import { readUsage, createRequestMeter } from '../modules/fold/runtime/request-meter.mjs';
 
 const missing = { input: null, output: null, cacheRead: null, cacheWrite: null };
 const body = (...texts) => JSON.stringify({ messages: texts.map(content => ({ role: 'user', content })) });

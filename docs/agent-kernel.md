@@ -1,3 +1,5 @@
+> 历史设计记录，旧接口不再维护。现行实现见 [Fold](../modules/fold/)，开发入口见[装配说明](native-handoff.md)。
+
 # Threadfold · Agent 内核开发指南
 
 > 历史设计记录。旧主窗已移除，其中的桌面路径和命令不再适用。当前入口见[桌面开发说明](native-handoff.md)。
@@ -41,14 +43,14 @@
 
 | 要回答的问题 | 唯一负责人 | 开发时从哪里入手 |
 | --- | --- | --- |
-| 输入是否已经接纳，能否取消，何时提交 | Session | [session.mjs](../runtime/session.mjs) |
-| 哪些问答已落盘，修订号是多少 | History | [history.mjs](../runtime/history.mjs) |
-| 这个话题能用哪个模型、哪些来源，哪些轮次允许出站 | 桌面宿主 | [topic-model.mjs](../desktop/topic-model.mjs)、model-bridge.mjs（旧路径：`../desktop/model-bridge.mjs`） |
-| 这次请求装入哪些信息 | Context | [context.mjs](../runtime/context.mjs)、[prompt](../runtime/prompt/) |
-| 模型何时继续、如何配对工具消息 | Pi，由 Agent 适配 | [agent.mjs](../runtime/agent.mjs) |
-| 这一跳的原始结束信号是否可靠 | 协议适配器 | [chat-provider.mjs](../runtime/chat-provider.mjs) |
-| 这个工具是否能真正执行 | 宿主工具绑定 | [run-tools.mjs](../runtime/run-tools.mjs) |
-| 发了几次请求，用量是否已知 | 只读观察者 | [request-meter.mjs](../runtime/request-meter.mjs) |
+| 输入是否已经接纳，能否取消，何时提交 | Session | session.mjs（旧路径：`runtime/session.mjs`） |
+| 哪些问答已落盘，修订号是多少 | History | history.mjs（旧路径：`runtime/history.mjs`） |
+| 这个话题能用哪个模型、哪些来源，哪些轮次允许出站 | 桌面宿主 | topic-model.mjs（旧路径：`desktop/topic-model.mjs`）、model-bridge.mjs（旧路径：`../desktop/model-bridge.mjs`） |
+| 这次请求装入哪些信息 | Context | context.mjs（旧路径：`runtime/context.mjs`）、prompt（旧路径：`runtime/prompt/`） |
+| 模型何时继续、如何配对工具消息 | Pi，由 Agent 适配 | agent.mjs（旧路径：`runtime/agent.mjs`） |
+| 这一跳的原始结束信号是否可靠 | 协议适配器 | chat-provider.mjs（旧路径：`runtime/chat-provider.mjs`） |
+| 这个工具是否能真正执行 | 宿主工具绑定 | run-tools.mjs（旧路径：`runtime/run-tools.mjs`） |
+| 发了几次请求，用量是否已知 | 只读观察者 | request-meter.mjs（旧路径：`runtime/request-meter.mjs`） |
 
 Run 是 Session 持有的一条临时记录。Step 表示一次模型决策及其引出的工具批次。当前关闭自动重试，一次模型请求由 `runId + hop` 即可定位。先沿用已有字段，等同一步真的出现多次请求尝试，再引入 `attemptId`。
 
@@ -60,7 +62,7 @@ UI 从快照渲染，模型从获准的历史与本轮数据构造输入。两�
 
 ### 3.1 在第一次异步等待前绑定执行环境
 
-桌面桥（旧路径：`../desktop/model-bridge.mjs`） 经 [topic-sessions.mjs](../runtime/topic-sessions.mjs) 向 Session 传入 `{ bindRun }`。[Session.send](../runtime/session.mjs) 仅在校验和去重通过后，同步调用一次 [TopicModel.bindRun](../desktop/topic-model.mjs)。固定执行函数仍可直接注入。以下伪代码展示顺序。
+桌面桥（旧路径：`../desktop/model-bridge.mjs`） 经 topic-sessions.mjs（旧路径：`runtime/topic-sessions.mjs`） 向 Session 传入 `{ bindRun }`。Session.send（旧路径：`runtime/session.mjs`） 仅在校验和去重通过后，同步调用一次 TopicModel.bindRun（旧路径：`desktop/topic-model.mjs`）。固定执行函数仍可直接注入。以下伪代码展示顺序。
 
 ```ts
 type RunBinding = Readonly<{
@@ -124,7 +126,7 @@ Pi 负责模型与工具循环。宿主检查它收到的协议事实，决定�
 | 断流且缺少结束原因，或只有思考块 | 拒绝成功，临时内容不进入下轮 |
 | VCP 结构化失败标志，即便 HTTP 为 200 | 按已有网关错误处理，不把错误体展示为正常回答 |
 
-在 [chat-provider.mjs](../runtime/chat-provider.mjs) 的原始流回调采集信号。必须在 Pi 触发工具执行前拒绝无效步骤，不能等整个循环返回后补判。无冲突的重复结束标记可以幂等处理。下一跳重新开始计数和判断，避免上一跳的 `tool_calls` 与这一跳的 `stop` 互相冲突。
+在 chat-provider.mjs（旧路径：`runtime/chat-provider.mjs`） 的原始流回调采集信号。必须在 Pi 触发工具执行前拒绝无效步骤，不能等整个循环返回后补判。无冲突的重复结束标记可以幂等处理。下一跳重新开始计数和判断，避免上一跳的 `tool_calls` 与这一跳的 `stop` 互相冲突。
 
 **三个完成点必须分开。** 模型完成一步，可能还要读工具。执行器给出终稿，可能还没保存。只有 History 确认提交后，窗口才能把该轮显示为已保存的正式回答。用量计量记录的是请求及执行器结果，不能用来证明落盘成功。
 
@@ -151,7 +153,7 @@ Pi 负责模型与工具循环。宿主检查它收到的协议事实，决定�
 
 ### 5.2 预算策略
 
-[project()](../runtime/context.mjs) 接收独立的 `snapshot.tail` 和 `snapshot.optional`。前者是强制模板托盘，超窗时[拒绝发送](../test/chat-provider.test.mjs#L277)。后者是宿主标为可选的单轮资料，超窗时整块舍弃。两者均只进入本轮出站副本。Pi 的初始输入、事件和返回值始终保留原文；同文不代表同一个输入。锚点缺失或重复时停止，不回退发送未筛选历史。
+project()（旧路径：`runtime/context.mjs`） 接收独立的 `snapshot.tail` 和 `snapshot.optional`。前者是强制模板托盘，超窗时拒绝发送（旧路径：`test/chat-provider.test.mjs#L277`）。后者是宿主标为可选的单轮资料，超窗时整块舍弃。两者均只进入本轮出站副本。Pi 的初始输入、事件和返回值始终保留原文；同文不代表同一个输入。锚点缺失或重复时停止，不回退发送未筛选历史。
 
 普通模式按 JSON 消息和请求封装（至少 64 字节）估算，发包前复核实际字节。工具模式另留 64 字节余量，按 JSON 字节估算消息、工具声明与模型名，另预留 128 字节请求封装和 256 字节续跳空间。实际工具结果可能更长，每跳仍按序列化后的请求体复核。仅在发生裁剪时向首跳观察者附上 `cuts`。
 
@@ -173,7 +175,7 @@ Pi 负责模型与工具循环。宿主检查它收到的协议事实，决定�
 
 ### 6.1 本机 VCP 日记和出站隔离
 
-[TopicModel](../desktop/topic-model.mjs) 只绑定一个记忆来源。[本地关键词](../desktop/local-memory.mjs) 与 [VCP 检索](../runtime/vcp-memory.mjs) 共用 `recall(user, signal)` 和本轮 `optional`。前者同步，后者异步。Session 无需了解日记库和检索算法。
+TopicModel（旧路径：`desktop/topic-model.mjs`） 只绑定一个记忆来源。本地关键词（旧路径：`desktop/local-memory.mjs`） 与 VCP 检索（旧路径：`runtime/vcp-memory.mjs`） 共用 `recall(user, signal)` 和本轮 `optional`。前者同步，后者异步。Session 无需了解日记库和检索算法。
 
 1. 隔离设置页确认当前话题、模型、回环端口和单个库。专用令牌只给本机查询使用。全文笔记工具独立授权。
 2. 写入 pending 后只查询一次，等待结束时复核授权。只接收同库直接命中，合计最多 3 条、8192 字节。命中数与最终进入请求的条数可能不同。故障分类与大小限制见[后端接口](./backend-api.md)。
@@ -238,7 +240,7 @@ node scripts/smoke.cjs
 node scripts/desktop-check.cjs --shots
 ```
 
-[导航撤权测试](../test/topic-model.test.mjs#L136) 在 `begin` 阻塞时触发桥接处理函数。[十轮召回与隔离](../test/topic-model.test.mjs#L172) 检查终稿引用、撤权、迟到响应和重启。[两批工具测试](../test/topic-model.test.mjs#L328) 覆盖 1C 和 3A。[来源变更测试](../test/topic-model.test.mjs#L368) 检查异步召回与旧授权。
+导航撤权测试（旧路径：`test/topic-model.test.mjs#L136`） 在 `begin` 阻塞时触发桥接处理函数。十轮召回与隔离（旧路径：`test/topic-model.test.mjs#L172`） 检查终稿引用、撤权、迟到响应和重启。两批工具测试（旧路径：`test/topic-model.test.mjs#L328`） 覆盖 1C 和 3A。来源变更测试（旧路径：`test/topic-model.test.mjs#L368`） 检查异步召回与旧授权。
 
 ## 8. 什么情况下才扩大内核
 

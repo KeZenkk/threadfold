@@ -1,3 +1,5 @@
+> 历史设计记录，旧接口不再维护。现行实现见 [Fold](../modules/fold/)，开发入口见[装配说明](native-handoff.md)。
+
 # Threadfold · 折页｜独立桌面 Agent 施工图
 
 > 历史设计记录。旧主窗已移除，其中的桌面路径和命令不再适用。当前入口见[桌面开发说明](native-handoff.md)。

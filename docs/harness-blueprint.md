@@ -1,3 +1,5 @@
+> 历史设计记录，旧接口不再维护。现行实现见 [Fold](../modules/fold/)，开发入口见[装配说明](native-handoff.md)。
+
 # Threadfold · 折页｜通用 Agent Harness 总施工图
 
 > 历史设计记录。旧主窗已移除，其中的桌面路径和命令不再适用。当前入口见[桌面开发说明](native-handoff.md)。
@@ -25,12 +27,12 @@
 
 | 现有入口 | 当前行为 | 本图要替换或补齐的部分 |
 |---|---|---|
-| [Session](../runtime/session.mjs) / [History](../runtime/history.mjs) | 单活动轮，先绑定再落盘；v1 保存原文、状态、成功终稿 | 保持裁决权；按需增加有身份的纠偏、留存与忘却，不复制消息史 |
-| [TopicModel](../desktop/topic-model.mjs) | 模型授权世代、可见 runId、可撤权的只读笔记和单一记忆来源 | 把能力、被动求值及出站资格分开；保留旧上下文隔离 |
-| [角色文件](../runtime/prompt/agent.mjs) / [模板](../runtime/prompt/template.mjs) | 每轮读非空 system.md；变量、时钟、资源、记忆思维区；桌面未接满全部提供者 | 允许明确空白配置，区分读取失败；建立数据与指令来源边界 |
-| [Context](../runtime/context.mjs) / [Agent](../runtime/agent.mjs) | `tail`、`optional` 追加到用户副本；首跳选历史；`convertToLlm` 原样返回 | 保留真实 U，改成一次取材、逐跳纯投影；不再拼第二遍 |
-| [RunTools](../runtime/run-tools.mjs) / [Transport](../runtime/chat-provider.mjs) | 受信 readers 固定绑定，串行工具，原始续接字段按 ID 还原；出站检查 | 动态能力集合、可保留的 FC 子集、非工具续跳均需显式适配 |
-| [Meter](../runtime/request-meter.mjs) | 每跳 usage、完整消息公共前缀和首跳裁剪观测 | 补实际工具声明变更、折叠收益和峰值；不依据前缀猜账单 |
+| Session（旧路径：`runtime/session.mjs`） / History（旧路径：`runtime/history.mjs`） | 单活动轮，先绑定再落盘；v1 保存原文、状态、成功终稿 | 保持裁决权；按需增加有身份的纠偏、留存与忘却，不复制消息史 |
+| TopicModel（旧路径：`desktop/topic-model.mjs`） | 模型授权世代、可见 runId、可撤权的只读笔记和单一记忆来源 | 把能力、被动求值及出站资格分开；保留旧上下文隔离 |
+| 角色文件（旧路径：`runtime/prompt/agent.mjs`） / 模板（旧路径：`runtime/prompt/template.mjs`） | 每轮读非空 system.md；变量、时钟、资源、记忆思维区；桌面未接满全部提供者 | 允许明确空白配置，区分读取失败；建立数据与指令来源边界 |
+| Context（旧路径：`runtime/context.mjs`） / Agent（旧路径：`runtime/agent.mjs`） | `tail`、`optional` 追加到用户副本；首跳选历史；`convertToLlm` 原样返回 | 保留真实 U，改成一次取材、逐跳纯投影；不再拼第二遍 |
+| RunTools（旧路径：`runtime/run-tools.mjs`） / Transport（旧路径：`runtime/chat-provider.mjs`） | 受信 readers 固定绑定，串行工具，原始续接字段按 ID 还原；出站检查 | 动态能力集合、可保留的 FC 子集、非工具续跳均需显式适配 |
+| Meter（旧路径：`runtime/request-meter.mjs`） | 每跳 usage、完整消息公共前缀和首跳裁剪观测 | 补实际工具声明变更、折叠收益和峰值；不依据前缀猜账单 |
 
 ## 2. 一次回车，三个时间尺度
 
@@ -144,7 +146,7 @@ Pi 初始输入          context.messages = S,H      prompts = [U₁]
 
 **协议**：以独立逻辑片段保留来源。相同位置、生命周期和信任级别可合并。允许相邻 user 的适配器可将 M 编成明确标注的宿主资料消息；不支持时降级为 U 后的独立内容块或带边界的请求副本，不能改 History。不得冒充 assistant、伪造工具调用或把检索原文升成高权限指令。标签只帮助理解，不是安全边界。真正可信的 Runtime 指令另行适配。后置有望扩大公共前缀，但协议合并、工具声明和分词会改变缓存结果。
 
-**一套取材能力**：时钟、天气、世界书、论坛、项目快照、RiverMemo 都可作为动态来源。按需取用，分别授权、超时和计费。被动感知与主动工具可以来自同一能力包；允许手动查询不等于允许自动上传。当前 [单库 VCP](../runtime/vcp-memory.mjs) 默认只查询当前原文，最多三条、合计 8 KiB；扩展历史、角色或工具线索作查询须单独同意，检索算法留给提供者。未绑定不查；跨库、越权或畸形响应不得降级为成功。
+**一套取材能力**：时钟、天气、世界书、论坛、项目快照、RiverMemo 都可作为动态来源。按需取用，分别授权、超时和计费。被动感知与主动工具可以来自同一能力包；允许手动查询不等于允许自动上传。当前 单库 VCP（旧路径：`runtime/vcp-memory.mjs`） 默认只查询当前原文，最多三条、合计 8 KiB；扩展历史、角色或工具线索作查询须单独同意，检索算法留给提供者。未绑定不查；跨库、越权或畸形响应不得降级为成功。
 
 **一次取材，逐跳投影**：自动召回按 Run 冻结，连续调用不重查；主动查找沿真实工具链追加。事件更新从下个合法位置追加或替换失效片段，不为刷新时钟反复重建前缀。主动停用、撤权和过期优先于缓存。动态变量若写在稳定区会影响前缀，给出可见诊断，不擅自挪动用户要求的位置。
 
@@ -210,7 +212,7 @@ Pi 初始输入          context.messages = S,H      prompts = [U₁]
 
 | 里程 | 改动位置与前置 | 交付即可否决的验收例 |
 |---|---|---|
-| F0 固定基线 | [Pi 探针](../scripts/pi-probe.mjs) 与 [本地 HTTP 夹具](../test/chat-provider.test.mjs) | 锁版复现 §10，保存事件、Pi 投影、最终包、磁盘四份合成断言；无能力时仍能聊天 |
+| F0 固定基线 | [Pi 探针](../scripts/pi-probe.mjs) 与 本地 HTTP 夹具（旧路径：`test/chat-provider.test.mjs`） | 锁版复现 §10，保存事件、Pi 投影、最终包、磁盘四份合成断言；无能力时仍能聊天 |
 | F1 叶子 | F0 → `context.mjs`、`agent.mjs`、`prompt/`、TopicModel | 同文跨两轮，首轮两批工具三跳仅一次召回；每跳 M 一份，Pi 一条真实 U；下轮无旧 M。去除旧字符串追加；单条降级、超窗、撤权与并发同文均验 |
 | F2 生命周期 | F1 → Session、Pi 配置、传输许可 | steering 在工具配齐后只交付一次；普通新问题仍 BUSY；取消优先，未启用无注入。工具续跳与 continue 同时出现只发一次；无工具自续受限，`unsaved` 重试不重复触发 |
 | F3 VAbility | F2 → RunTools、能力适配、预算、出站 | 先迁只读笔记。加载、卸载、改名或换定义、撤权和并发隔离；核对真实包的有效声明与实际派发，加载同批不可偷用。被动来源单独授权 |
@@ -224,7 +226,7 @@ Pi 初始输入          context.messages = S,H      prompts = [U₁]
 
 ## 10. 可复验的 Pi 对照与验收账本
 
-环境：仓根、已按锁文件安装依赖、Node 24。现有入口 [scripts/pi-probe.mjs](../scripts/pi-probe.mjs) 与 [test/probe.test.mjs](../test/probe.test.mjs)。在 Git Bash 运行下面的内存对照；无网络、无账号、无文件写入。两组只改变换装时机。第二组故意断言落后一跳，作为负对照。
+环境：仓根、已按锁文件安装依赖、Node 24。现有入口 [scripts/pi-probe.mjs](../scripts/pi-probe.mjs) 与 test/probe.test.mjs（旧路径：`test/probe.test.mjs`）。在 Git Bash 运行下面的内存对照；无网络、无账号、无文件写入。两组只改变换装时机。第二组故意断言落后一跳，作为负对照。
 
 ```sh
 node --input-type=module <<'NODE'
