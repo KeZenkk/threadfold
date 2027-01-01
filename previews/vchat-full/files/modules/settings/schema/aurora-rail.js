@@ -1,3 +1,5 @@
+import {openDirectory, rememberModel} from '../../renderer/aurora-directory.js';
+export {openDirectory, rememberModel};
 const defaults = () => ({mode:'default', selected:2, off:'none', levels:['低','中','高','xhigh','max'].map((label,i)=>({label,value:['low','medium','high','xhigh','max'][i]}))});
 const modes = {default:'默认', off:'关闭', set:'指定档位'};
 const protocols = [
@@ -48,8 +50,24 @@ export function mountAurora(form) {
  const button=(cls,text,fn)=>{const b=make('button',cls,text);b.type='button';b.addEventListener('click',fn);return b};
  const change=(target,type='change') => target.dispatchEvent(new d.defaultView.Event(type,{bubbles:true}));
  const model=$('agentModel'), host=$('modelContent').firstElementChild;
- const face=button('ar-model-face','',()=>{if(!model.disabled)$('openModelSelectBtn').click()});
- face.setAttribute('aria-haspopup','listbox');
+ let dismissDirectory;
+ const face=button('ar-model-face','',openSettingsList);
+ face.setAttribute('aria-haspopup','dialog');face.setAttribute('aria-expanded','false');
+ function openSettingsList(){
+   if(model.disabled)return;
+   if(dismissDirectory){dismissDirectory(true);return}
+   const api=d.defaultView.chatAPI || d.defaultView.electronAPI;
+   if(!api?.getCachedModels){$('openModelSelectBtn').click();return}
+   dismissDirectory=openDirectory({anchor:face,api,selected:model.value,
+     choose(id){if(!model.disabled && model.isConnected){model.value=id;change(model,'input');change(model)}},
+     onClose(){dismissDirectory=null}
+   });
+ }
+ form.addEventListener('click',event=>{
+   if(event.target.closest?.('#openModelSelectBtn') && (d.defaultView.chatAPI || d.defaultView.electronAPI)?.getCachedModels){
+     event.preventDefault();event.stopImmediatePropagation();openSettingsList();
+   }
+ },true);
  const faceLabel=make('span','ar-model-name');face.append(faceLabel);
  model.hidden=true;model.tabIndex=-1;model.spellcheck=false;
  model.after(face);
@@ -123,6 +141,7 @@ export function mountAurora(form) {
  form.classList.add('ar-form');
  return {sync,meters,
    load(config){
+     dismissDirectory?.();
      presets=new Map();
      for(const item of Array.isArray(config.foldEffortPresets)?config.foldEffortPresets:[]){
        if(typeof item?.model==='string')presets.set(item.model,presetFor(config,item.model));

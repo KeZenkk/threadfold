@@ -1,7 +1,7 @@
 {
   "vcpchat": "41464eb6f93c362f196367b6f45b69873e896d40",
-  "patchSha256": "cf4a07751f72f8d447ae1bf7fe9ff9d7530c088eb37fea1d6c547fc1cba6dc01",
-  "tree": "9d4b9bce32119053fd8e3f9e8c966b7bf93624ca",
+  "patchSha256": "bb94986289968d462623caa92721c051339c721db263fc02252e438392bc20c3",
+  "tree": "40b462f6955dc2d19175739c1958e8eaa5c2417c",
   "removed": [
     "Agenttaskmodules/task.css",
     "Agenttaskmodules/task.html",
@@ -4234,6 +4234,10 @@
       "sha256": "d1c9f63db0871e9945f2acd53fc4d77290d6c30758233d32b3b24ec97cdd458e"
     },
     {
+      "path": "modules/renderer/aurora-directory.js",
+      "sha256": "5d4ece887e9d51f5425ce7364c6eb512330f5f22290b8c27e16d5cdca64b79ef"
+    },
+    {
       "path": "modules/renderer/chatCoreClient.js",
       "baseBlob": "9d1418d89b7730a69771ee6dcabf0560d243a742",
       "sha256": "b55f9f3287361682cc98e855bb05f3a9162f995e91d1e801343b2a17df28f749"
@@ -4256,7 +4260,7 @@
     {
       "path": "modules/renderer/composerModelSelect.js",
       "baseBlob": "a87fdeb5dbca4a0c8b6126e4f3fcc637aa481183",
-      "sha256": "70c7aac66f966fc8ca69df7571e9d3cfffaef00079724d121df421d8047c6104"
+      "sha256": "3d52546dcaef7cd1e92a6bcfdb738018fbcd55cf7f7805882f509fccf7223ded"
     },
     {
       "path": "modules/renderer/contentProcessor.js",
@@ -4490,7 +4494,7 @@
     },
     {
       "path": "modules/settings/schema/aurora-rail.js",
-      "sha256": "d4d89320778cb9d6f895d8acbbb99bdde1af61aeaed9b80eb0ebefdf5779b602"
+      "sha256": "533889621e6089cc7e2eaf154f765a83e9f75d9c6f02e4bd2258d77c137c443b"
     },
     {
       "path": "modules/settings/schema/quick-actions.js",
@@ -4721,7 +4725,7 @@
     {
       "path": "styles/ui-system/settings-sidebar.css",
       "baseBlob": "fafef2173252e1969e7475a4e0fb7798ce8de6e6",
-      "sha256": "948f46c2c064a9444e732eaa0da6df8f15aa48fd2625a9b863fed6e14c8667a7"
+      "sha256": "722a4958ccc9b076b0671676825f937ff405922340dcebc73e6aff9f00bec98d"
     },
     {
       "path": "styles/ui-system/side-pane-launcher.css",

@@ -6897,7 +6897,7 @@ index e7256889799bc3ed3a7a982e3636bd7069a037ae..ddc7d5ec67b7d2ea0c8bbfb5f57183e7
              const detail = error?.message || '未知错误';
              notify?.(detail.startsWith('上下文压缩失败') ? detail : `上下文压缩失败：${detail}`, 'error');
 diff --git a/modules/renderer/composerModelSelect.js b/modules/renderer/composerModelSelect.js
-index a87fdeb5dbca4a0c8b6126e4f3fcc637aa481183..986107a0a025987559134e55faec6f13f5b85d64 100644
+index a87fdeb5dbca4a0c8b6126e4f3fcc637aa481183..19c717d0b7a07d3eb95769aee1c0c4a7d02a2c80 100644
 --- a/modules/renderer/composerModelSelect.js
 +++ b/modules/renderer/composerModelSelect.js
 @@ -6,12 +6,12 @@
@@ -6955,7 +6955,7 @@ index a87fdeb5dbca4a0c8b6126e4f3fcc637aa481183..986107a0a025987559134e55faec6f13
          wrap.appendChild(trigger);
  
          const anchor = document.getElementById('mainVoiceInputBtn')
-@@ -58,91 +67,82 @@
+@@ -58,143 +67,158 @@
          if (anchor && anchor.parentNode === actions) actions.insertBefore(wrap, anchor);
          else actions.appendChild(wrap);
  
@@ -6988,8 +6988,9 @@ index a87fdeb5dbca4a0c8b6126e4f3fcc637aa481183..986107a0a025987559134e55faec6f13
 +        const levels = document.createElement('div'); levels.hidden=true;
 +        menu.append(heading,modelButton,levels);
 +        wrap.append(menu);
++        let dismissDirectory;
 +        const close = () => {
-+            popup?.close();
++            dismissDirectory?.();
 +            menu.hidden=true;levels.hidden=true;
 +            trigger.setAttribute('aria-expanded','false');
          };
@@ -7047,32 +7048,7 @@ index a87fdeb5dbca4a0c8b6126e4f3fcc637aa481183..986107a0a025987559134e55faec6f13
 -                            window.uiHelperFunctions?.showToastNotification?.(`切换模型失败: ${error.message || error}`, 'error');
 -                        }
 -                    }
--                }
--            } finally {
--                saves.delete(agentId);
--                if (!disposed) refresh();
--            }
-         }
--
--        function choose(modelId) {
--            const item = currentItem();
--            if (disposed || !isAgent(item)) return;
--            const existing = saves.get(item.id);
--            if (existing) {
--                // 保存中的再次选择不能丢弃，包括切回尚未被替换的原模型。
--                existing.pending = modelId;
--                existing.optimisticModel = modelId;
--                refresh();
--                return;
--            }
--            if (modelId === (item?.config?.model ?? item?.model ?? '')) {
--                refresh();
--                return;
--            }
--            const state = { pending: modelId, optimisticModel: modelId };
--            saves.set(item.id, state);
--            refresh();
--            void drainSaves(item.id, state);
++        }
 +        function refresh() {
 +            if (disposed) return;
 +            const item=currentItem();
@@ -7104,11 +7080,16 @@ index a87fdeb5dbca4a0c8b6126e4f3fcc637aa481183..986107a0a025987559134e55faec6f13
 +                    if(!editor.validEffort(preset)) throw Error('请先在左侧设置有效的档位发送值');
 +                    const rows=Array.isArray(before.foldEffortPresets)?before.foldEffortPresets:[];
 +                    patch.foldEffortPresets=[...rows.filter(row=>row?.model!==model),{...preset,model}];
-+                }
+                 }
+-            } finally {
+-                saves.delete(agentId);
+-                if (!disposed) refresh();
+-            }
 +                const result=await electronAPI.saveAgentConfig(id,patch);
 +                if(!result?.success)throw Error(result?.error||'保存失败');
 +                if(disposed)return;
 +                sync(id,{foldEffortPresets:before.foldEffortPresets,...patch});
++                if(!preset)editor.rememberModel(window,model);
 +                window.settingsManager?.applyQuickChoice?.(id,before,model,preset);
 +            }).catch(error=>window.uiHelperFunctions?.showToastNotification?.('切换失败: '+error.message,'error'));
 +            saves.set(id,job);
@@ -7116,22 +7097,65 @@ index a87fdeb5dbca4a0c8b6126e4f3fcc637aa481183..986107a0a025987559134e55faec6f13
 +            if(saves.get(id)===job){saves.delete(id);refresh()}
          }
  
-         function normalize(models) {
-@@ -181,15 +181,67 @@
-             if (typeof factory === 'function') {
-                 popup = factory({
-                     wrap,
--                    trigger,
-+                    trigger:modelButton,
-                     getCatalog: fetchModelsAndFavorites,
-                     getActiveModel: () => readModel(currentItem()),
--                    onSelect: choose,
-+                    onSelect: id => {void choose(id);modelButton.focus()},
-                     enableCheckMenu: true
-                 });
-             }
-         };
+-        function choose(modelId) {
+-            const item = currentItem();
+-            if (disposed || !isAgent(item)) return;
+-            const existing = saves.get(item.id);
+-            if (existing) {
+-                // 保存中的再次选择不能丢弃，包括切回尚未被替换的原模型。
+-                existing.pending = modelId;
+-                existing.optimisticModel = modelId;
+-                refresh();
+-                return;
+-            }
+-            if (modelId === (item?.config?.model ?? item?.model ?? '')) {
+-                refresh();
+-                return;
+-            }
+-            const state = { pending: modelId, optimisticModel: modelId };
+-            saves.set(item.id, state);
+-            refresh();
+-            void drainSaves(item.id, state);
++        function directory(manage=false) {
++            if(!editor || menu.hidden || owner!==currentItem()?.id)return;
++            levels.hidden=true;
++            dismissDirectory=editor.openDirectory({anchor:modelButton,panel:menu,api:electronAPI,
++                selected:readModel(currentItem()),manage,choose:id=>void choose(id),
++                onClose(){dismissDirectory=null;positionQuick()}
++            });
+         }
+-
+-        function normalize(models) {
+-            const list = Array.isArray(models) ? models
+-                : Array.isArray(models?.data) ? models.data
+-                    : Array.isArray(models?.models) ? models.models : [];
+-            return list.map(m => (typeof m === 'string' ? m : m?.id)).filter(Boolean);
++        function positionQuick(){
++            if(menu.hidden)return;
++            const rect=wrap.getBoundingClientRect();
++            menu.style.right=Math.min(0,rect.right-menu.offsetWidth-8)+'px';
++            menu.style.maxHeight=Math.max(90,rect.top-9-48)+'px';
+         }
  
+-        async function fetchModelsAndFavorites() {
+-            let models = [];
+-            let favorites = [];
+-            try {
+-                [models, favorites] = await Promise.all([
+-                    electronAPI.getCachedModels?.() ?? [],
+-                    electronAPI.getFavoriteModels?.() ?? [],
+-                ]);
+-                if ((!normalize(models).length) && electronAPI.refreshModels) {
+-                    electronAPI.refreshModels();
+-                    await new Promise(r => setTimeout(r, 1500));
+-                    models = await electronAPI.getCachedModels();
+-                }
+-            } catch (error) {
+-                console.warn('[ComposerModelSelect] 获取模型列表失败', error);
+-            }
+-            return {
+-                ids: normalize(models),
+-                favorites: new Set(Array.isArray(favorites) ? favorites : [])
 +        function showLevels(){
 +            const model=readModel(currentItem()), item=currentItem();
 +            if(!model||!editor)return;
@@ -7142,12 +7166,33 @@ index a87fdeb5dbca4a0c8b6126e4f3fcc637aa481183..986107a0a025987559134e55faec6f13
 +                b.textContent=name;b.disabled=disabled;
 +                b.onclick=()=>{levels.hidden=true;action();controls.effort.querySelector('.ar-current').focus()};
 +                levels.append(b);
-+            };
+             };
 +            add('‹ 返回',()=>{});
 +            add('默认',()=>choose(model,{...state,mode:'default'}));
 +            add('关闭',()=>choose(model,{...state,mode:'off'}),!state.off);
 +            state.levels.forEach((l,i)=>add(l.label||l.value,()=>choose(model,{...state,mode:'set',selected:i})));
-+        }
+         }
+-
+-        let popup = null;
+-        const bindPopup = () => {
+-            if (popup || !wrap.isConnected) return;
+-            const factory = window.ModelPickerPopup?.createModelPickerPopup;
+-            if (typeof factory === 'function') {
+-                popup = factory({
+-                    wrap,
+-                    trigger,
+-                    getCatalog: fetchModelsAndFavorites,
+-                    getActiveModel: () => readModel(currentItem()),
+-                    onSelect: choose,
+-                    enableCheckMenu: true
+-                });
+-            }
+-        };
+-
+-        bindPopup();
+-        if (!popup) {
+-            if (typeof queueMicrotask === 'function') queueMicrotask(bindPopup);
+-            else setTimeout(bindPopup, 0);
 +        const events=new AbortController();
 +        const watch=(el,type,fn,capture=false)=>el.addEventListener(type,fn,{signal:events.signal,capture});
 +        const loaded=import('../settings/schema/aurora-rail.js').then(mod=>{
@@ -7161,33 +7206,38 @@ index a87fdeb5dbca4a0c8b6126e4f3fcc637aa481183..986107a0a025987559134e55faec6f13
 +            link.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();showLevels()}};
 +            refresh();
 +        }).catch(error=>console.error('[ComposerModelSelect] effort:',error));
-+        watch(trigger,'click',async()=>{
-+            if(!menu.hidden||popup?.isOpen()){close();return}
++        async function openQuick(manage=false){
++            if(!menu.hidden && !manage){close();return}
 +            owner=currentItem()?.id;
 +            await loaded;
-+            if(disposed||!owner||owner!==currentItem()?.id)return;
-+            bindPopup();
-+            if(!controls){popup?.openSelectMenu();return}
++            if(disposed||!owner||owner!==currentItem()?.id||!controls)return;
 +            refresh();menu.hidden=false;trigger.setAttribute('aria-expanded','true');
-+            const rect=trigger.getBoundingClientRect();
-+            menu.style.right=Math.min(0,rect.right-menu.offsetWidth-8)+'px';
-+            menu.style.maxHeight=Math.max(80,rect.top-18)+'px';
-+            modelButton.focus({preventScroll:true});
-+        });
-+        watch(trigger,'contextmenu',e=>{e.preventDefault();close();bindPopup();popup?.openCheckMenu()});
++            positionQuick();
++            if(manage)directory(true);
++            else modelButton.focus({preventScroll:true});
+         }
++        modelButton.setAttribute('aria-haspopup','dialog');
++        watch(modelButton,'click',()=>directory());
++        watch(modelButton,'contextmenu',e=>{e.preventDefault();directory(true)});
++        watch(trigger,'click',()=>openQuick());
++        watch(trigger,'contextmenu',e=>{e.preventDefault();void openQuick(true)});
++        watch(window,'resize',positionQuick);
 +        watch(document,'pointerdown',e=>{if(!menu.hidden&&!wrap.contains(e.target))close()},true);
 +        watch(window,'blur',close);
 +        watch(document,'keydown',e=>{
-+            if(e.key!=='Escape'||menu.hidden||popup?.isOpen())return;
++            if(e.key!=='Escape'||menu.hidden||dismissDirectory)return;
 +            e.preventDefault();e.stopImmediatePropagation();
 +            if(!levels.hidden){levels.hidden=true;controls.effort.querySelector('.ar-current').focus()}
 +            else {close();trigger.focus()}
 +        },true);
-+        watch(document,'fold-agent-model-saved',({detail:{agentId,...patch}})=>{sync(agentId,patch);refresh()});
-         bindPopup();
-         if (!popup) {
-             if (typeof queueMicrotask === 'function') queueMicrotask(bindPopup);
-@@ -209,16 +261,7 @@
++        watch(document,'fold-agent-model-saved',({detail:{agentId,...patch}})=>{
++            if(currentItem()?.id===agentId && readModel(currentItem())!==patch.model)editor?.rememberModel(window,patch.model);
++            sync(agentId,patch);refresh();
++        });
+ 
+         // 切换 Agent / 保存设置后会刷新标题与触发事件，多路订阅确保显示强一致
+         let observer = null;
+@@ -209,16 +233,7 @@
          }
          const offSelectionIntent = chatManager?.onSelectionIntent?.(scheduleRefresh) || null;
          const offSelectionChange = chatManager?.onSelectionChange?.(scheduleRefresh) || null;
@@ -7205,16 +7255,19 @@ index a87fdeb5dbca4a0c8b6126e4f3fcc637aa481183..986107a0a025987559134e55faec6f13
          document.addEventListener('vcp-settings-surface-updated', onSettingsSurfaceUpdated);
          window.addEventListener('vcp-tool-presentation-changed', scheduleRefresh);
          window.addEventListener('focus', refresh);
-@@ -229,7 +272,8 @@
+@@ -229,9 +244,9 @@
              dispose() {
                  if (disposed) return;
                  disposed = true;
 -                for (const state of saves.values()) state.pending = null;
+-                popup?.dispose();
+-                popup = null;
 +                events.abort();
 +                saves.clear();
-                 popup?.dispose();
-                 popup = null;
++                dismissDirectory?.();
                  offSelectionIntent?.();
+                 offSelectionChange?.();
+                 document.removeEventListener('vcp-settings-surface-updated', onSettingsSurfaceUpdated);
 diff --git a/modules/renderer/contentProcessor.js b/modules/renderer/contentProcessor.js
 index 078a537a695d73cb3f936eaac81fe59321dac2f5..4b454365c3e8b1f3097ba24dba7985081ea575a2 100644
 --- a/modules/renderer/contentProcessor.js
@@ -15048,16 +15101,16 @@ index c49004e55b0e228e9e0d94ae4e119f82ccfebc48..3b4fc059d395395f3125844201d9a8c0
 +    background-image: none;
  }
 diff --git a/styles/ui-system/settings-sidebar.css b/styles/ui-system/settings-sidebar.css
-index fafef2173252e1969e7475a4e0fb7798ce8de6e6..8fd60ffa1adaae725b9060ba50dc4b2575ed1cea 100644
+index fafef2173252e1969e7475a4e0fb7798ce8de6e6..f40dfc0822bf76adcf622ddef861034604362928 100644
 --- a/styles/ui-system/settings-sidebar.css
 +++ b/styles/ui-system/settings-sidebar.css
-@@ -3452,3 +3452,519 @@ html .vcp-ui-scope .vcp-settings-schema-surface .agent-portrait-height label {
+@@ -3452,3 +3452,581 @@ html .vcp-ui-scope .vcp-settings-schema-surface .agent-portrait-height label {
  html .vcp-ui-scope .vcp-settings-schema-surface .agent-portrait-settings[data-has-portrait="false"] :is(.agent-portrait-preview-toolbar, .agent-portrait-height) {
      display: none;
  }
 +
 +/* Agent rail only. No overrides on group settings, chat or the right pane. */
-+:is(#agentSettingsContainer #agentSettingsForm.ar-form, .vcp-model-select .ar-quick) {
++:is(#agentSettingsContainer #agentSettingsForm.ar-form, .vcp-model-select .ar-quick, .ar-directory-left) {
 + --ar-fg:#eef3f7; --ar-pad:#0e1318; --ar-bg:#131920; --ar-stroke:#2b3743; --ar-muted:#a4b3c4; --ar-accent:#5eead4; --ar-hot:#abcbff;
 + --ar-size:clamp(13px,calc(13px * var(--vcp-appearance-font-scale,1)),17px);
 + --ar-gradient:linear-gradient(90deg,#5eead4,#7dd3fc 35%,#a5b4fc 70%,#c4b5fd);
@@ -15536,7 +15589,7 @@ index fafef2173252e1969e7475a4e0fb7798ce8de6e6..8fd60ffa1adaae725b9060ba50dc4b25
 +        outline-offset:-2px;
 +    }
 +}
-+:is(html[data-vcp-theme="light"],html.light-theme,body.light-theme) :is(#agentSettingsContainer #agentSettingsForm.ar-form, .vcp-model-select .ar-quick){
++:is(html[data-vcp-theme="light"],html.light-theme,body.light-theme) :is(#agentSettingsContainer #agentSettingsForm.ar-form, .vcp-model-select .ar-quick, .ar-directory-left){
 +        --ar-bg:#f7f9fb;
 +        --ar-pad:#fff;
 +        --ar-fg:#17212a;
@@ -15571,6 +15624,68 @@ index fafef2173252e1969e7475a4e0fb7798ce8de6e6..8fd60ffa1adaae725b9060ba50dc4b25
 +.vcp-model-select .ar-quick .ar-model-face .vcp-model-select-label{color:var(--ar-fg);font-weight:400}
 +.vcp-model-select .ar-quick .ar-tabs .ar-tab{width:auto;height:auto}
 +#agentSettingsContainer #agentSettingsForm.ar-form .model-input-container .ar-model-face {flex:1 1 auto;min-width:0;width:100%}
++
++/* The model directory replaces the quick page without changing its anchor. */
++.vcp-model-select .ar-quick.ar-browsing {
++    display:flex;flex-direction:column;overflow:hidden;padding:0!important;
++}
++.vcp-model-select .ar-quick.ar-browsing > :not(.ar-directory){display:none!important}
++.ar-directory-left.ar-directory {
++    position:fixed;z-index:10020;width:min(320px,calc(100vw - 16px));
++    max-height:calc(100vh - 56px);border:1px solid var(--ar-stroke);border-radius:12px;
++    box-shadow:0 14px 40px #080e1638;
++}
++.ar-directory.ar-directory {
++    --ard-row:max(36px,round(up,2.45em,1px));display:flex;flex-direction:column;gap:5px;min-height:0;
++    padding:10px!important;color:var(--ar-fg);background:var(--ar-bg);
++    font:var(--ar-size,14px)/1.45 'Segoe UI','Microsoft YaHei UI',sans-serif;
++    overflow:auto;text-align:left;box-sizing:border-box;overscroll-behavior:contain;
++    -webkit-app-region:no-drag;
++}
++.ar-directory [hidden]{display:none!important}
++.ar-directory :is(.ard-head,.ard-tabs,.ard-footer,.ard-row){display:flex;align-items:center;gap:6px;flex:none}
++.ar-directory :is(.ard-head,.ard-footer){justify-content:space-between}
++.ar-directory.ar-directory button {
++    display:inline-flex;align-items:center;gap:7px;cursor:pointer;user-select:none;
++    background:none;color:var(--ar-muted);font:inherit;text-align:left;white-space:nowrap;
++    min-width:0;min-height:0;height:auto;width:auto;box-shadow:none;border:0;border-radius:5px;
++    padding:4px;line-height:1.4;margin:0;
++}
++.ar-directory.ar-directory button:focus-visible{outline:2px solid var(--ar-accent);outline-offset:-2px}
++.ar-directory.ar-directory :is(.ard-back,.ard-pick){color:var(--ar-fg)}
++.ar-directory.ar-directory .ard-back{font-weight:650}
++.ar-directory.ar-directory :is(.ard-search,.ard-custom-id) {
++    border:1px solid var(--ar-stroke);border-radius:7px;padding:6px 10px;background:var(--ar-pad);
++    color:var(--ar-fg);font:inherit;width:100%;min-width:0;box-sizing:border-box;box-shadow:none;
++    height:2.55em;flex:none;
++}
++.ar-directory.ar-directory .ard-custom-id{flex:1}
++.ar-directory.ar-directory input:focus{outline:none;border-color:var(--ar-accent)}
++.ar-directory .ard-tabs{border-bottom:1px solid var(--ar-stroke);gap:clamp(2px,2.3cqw,12px)}
++.ar-directory.ar-directory .ard-tabs button{border-radius:0;gap:3px;border-bottom:2px solid transparent}
++.ar-directory.ar-directory .ard-tabs button[aria-pressed=true]{border-bottom-color:var(--ar-accent);color:var(--ar-accent);font-weight:600}
++.ar-directory .ard-tabs small{font-size:.8em;opacity:.8}
++.ar-directory .ard-list{
++    position:relative;height:calc(8 * var(--ard-row));flex:0 1 auto;min-height:var(--ard-row);
++    overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;
++    scrollbar-width:thin;scrollbar-color:var(--ar-stroke) transparent;
++}
++.ar-directory .ard-row{height:var(--ard-row);gap:0;border-radius:6px;box-sizing:border-box}
++.ar-directory .ard-row:is(:hover,:focus-within){background:color-mix(in srgb,var(--ar-fg) 7%,transparent)}
++.ar-directory .ard-row.is-selected{background:color-mix(in srgb,var(--ar-accent) 12%,transparent)}
++.ar-directory.ar-directory .ard-row .ard-pick{flex:1;height:100%;justify-content:flex-start;padding-inline:6px}
++.ar-directory.ar-directory :is(button:hover,.is-selected .ard-pick){color:var(--ar-accent)}
++.ar-directory .ard-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
++.ar-directory .ard-mark{width:1em;flex:none}
++.ar-directory.ar-directory .ard-star{width:30px;height:30px;justify-content:center;flex:none;font-size:1.25em}
++.ar-directory.ar-directory .ard-star[aria-pressed=true]{color:#dca23f}
++.ar-directory .ard-footer{border-top:1px solid var(--ar-stroke);padding-top:4px;font-size:.94em}
++.ar-directory .ard-empty{padding:12px 6px;text-align:center;color:var(--ar-muted)}
++.ar-directory .ard-status{color:var(--ar-fg);font-size:.92em}
++@media(prefers-reduced-motion:no-preference){
++    .ar-directory{animation:auroraDirectoryIn .15s ease-out}
++    @keyframes auroraDirectoryIn{from{opacity:0;translate:0 4px}to{opacity:1;translate:0 0}}
++}
 diff --git a/styles/ui-system/side-pane-launcher.css b/styles/ui-system/side-pane-launcher.css
 index c31137effbf8253f359e03bd661d2214d0fc4574..5adedbd349f868e22de948e10162c7c166a24882 100644
 --- a/styles/ui-system/side-pane-launcher.css
