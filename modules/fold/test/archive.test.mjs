@@ -27,7 +27,7 @@ const record={toolCallId:'call_1',toolName:'forge_query',content:[{type:'text',t
 const ask=async(j,a)=>JSON.parse(await j.reader.read(a,new AbortController().signal));
 async function fixture(t){
   const dir=await mkdtemp(join(tmpdir(),'fold-original-'));
-  t.after(()=>rm(dir,{force:true,recursive:true}));
+  t.after(()=>rm(dir,{force:true,recursive:true,maxRetries:5}));
   const store=archiveStore(dir);
   const j=openJournal(store,grant,[{...done,status:'pending'}]);
   const [block]=j.capture([record,{...record,toolName:'archive_recall',toolCallId:'read'}]);
@@ -74,7 +74,7 @@ test('only approved, retained completed runs; no other generation or background;
 import {openHistory,coveredHash} from '../runtime/history.mjs';
 test('History is the publish gate; crash before publication, retry and delete never resurrect an orphan',async t=>{
   const root=await mkdtemp(join(tmpdir(),'fold-publish-')),dir=join(root,'history');
-  t.after(()=>rm(root,{recursive:true,force:true}));
+  t.after(()=>rm(root,{recursive:true,force:true,maxRetries:5}));
   const open=async()=>{const h=await openHistory(dir,undefined,{daily:true});await h.bindReplay({binding:'1'.repeat(64),epoch:1,revoked:false});return h;};
   let h=await open();
   await h.begin({requestId:randomUUID(),user:'测试',revision:h.revision},id);
@@ -92,7 +92,7 @@ test('History is the publish gate; crash before publication, retry and delete ne
 test('same-ID history correction retires its receipts; leftover file after interrupted cleanup cannot revive them',async t=>{
   const {readFile,writeFile}=await import('node:fs/promises');
   const root=await mkdtemp(join(tmpdir(),'fold-revise-')),dir=join(root,'topic');
-  t.after(()=>rm(root,{recursive:true,force:true}));
+  t.after(()=>rm(root,{recursive:true,force:true,maxRetries:5}));
   async function open(){const h=await openHistory(dir,undefined,{daily:true});await h.bindReplay({binding:'a'.repeat(64),epoch:1,revoked:false});return h;}
   const h=await open();await h.begin({requestId:randomUUID(),user:'原问题',revision:h.revision},id);
   const j=openJournal(h.archive,grant,h.read().turns);j.capture([record]);
@@ -106,7 +106,7 @@ test('same-ID history correction retires its receipts; leftover file after inter
 
 test('cross-turn checkpoints survive reopen, merge C1->C2, recall originals without .gz grant, and invalidate on edit/delete/revoke',async t=>{
   const root=await mkdtemp(join(tmpdir(),'fold-cp-')),dir=join(root,'topic');
-  t.after(()=>rm(root,{recursive:true,force:true}));
+  t.after(()=>rm(root,{recursive:true,force:true,maxRetries:5}));
   async function open(){const h=await openHistory(dir,undefined,{daily:true});await h.bindReplay({binding:'b'.repeat(64),epoch:1,revoked:false});return h;}
   let h=await open();
   const r1=randomUUID(),r2=randomUUID(),r3=randomUUID();

@@ -90,7 +90,7 @@ test('model-keys encrypts API keys via safeStorage, keeps settings.json blank, a
     assert.equal(await store.loadForServerUrl('https://api.example.test'), null);
     assert.equal(await store.loadToolKey('brave-search'), null);
   } finally {
-    await rm(root, { recursive: true, force: true });
+    await rm(root, { recursive: true, force: true, maxRetries: 5 });
   }
 });
 

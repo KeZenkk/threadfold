@@ -108,7 +108,7 @@ test('desktop ink scope binds only role and topic: model, prompt, endpoint, key 
 
 test('desktop ink survives endpoint/credential replay.runs reset, but still drops on edit and revoke', async t => {
   const base = await mkdtemp(join(tmpdir(), 'fold-ink-survive-'));
-  t.after(() => rm(base, { recursive: true, force: true }));
+  t.after(() => rm(base, { recursive: true, force: true, maxRetries: 5 }));
   const dir = join(base, 'history'), policyHash = 'd'.repeat(64), grant = { binding: 'b'.repeat(64), epoch: 1, revoked: false, policy: policyHash };
   let h = await openHistory(dir);
   await h.bindReplay(grant);
@@ -138,7 +138,7 @@ test('desktop ink survives endpoint/credential replay.runs reset, but still drop
 
 for (const change of ['edit','delete','revoke','replace']) test(`desktop ink: cold read, then ${change} drops old receipt`,async t=>{
   const base=await mkdtemp(join(tmpdir(),'fold-ink-test-'));
-  t.after(()=>rm(base,{recursive:true,force:true}));
+  t.after(()=>rm(base,{recursive:true,force:true,maxRetries:5}));
   const dir=join(base,'history'), grant={binding:'a'.repeat(64),epoch:1,revoked:false};
   let h=await openHistory(dir);
   await h.bindReplay(grant);

@@ -1,6 +1,6 @@
 {
   "vcpchat": "41464eb6f93c362f196367b6f45b69873e896d40",
-  "tree": "f9e4f13bb86fae427e18d2923d1ed7d0c5c92058",
+  "tree": "7d8496c17d83093e4fdcdf77b01f4a85a651db8d",
   "patchSha256": "4d866ecd5d55166b59a81773bc38ad32f053b21ab59e0e17af1f6ca6bed6fcfa",
   "removed": [
     "Agenttaskmodules/task.css",
@@ -4036,7 +4036,7 @@
     },
     {
       "path": "modules/fold/test/archive.test.mjs",
-      "sha256": "f80965b0b6811cb61540e4413fdc4ad422c86cee9ef7ab8001dd9bb8ebe0a4c8"
+      "sha256": "414fcecc467069ac8a23aa9060b3dadaee51e3b6abf644b27a5072700ddabc64"
     },
     {
       "path": "modules/fold/test/ask-user.test.mjs",
@@ -4060,7 +4060,7 @@
     },
     {
       "path": "modules/fold/test/desktop-ink.test.mjs",
-      "sha256": "8d62cfaed6705c81e85091e7b117b9ea39c956f54f41f28f29545e8cbe4b5426"
+      "sha256": "19be3d0d7dc9dda6514492a17a266ae28d6d3e9e168c0cffabe1fad22f36feb8"
     },
     {
       "path": "modules/fold/test/desktop-retry-fixture.mjs",
@@ -4228,7 +4228,7 @@
     },
     {
       "path": "modules/fold/test/native-desktop-mode.test.mjs",
-      "sha256": "d9cd6632c634fbdba7226f69480db22f4d69d61c9b38ea25b6b8f80b94e6b61a"
+      "sha256": "3f0d5825d2781c02b01026153cb4d1b449fd47563c3f19b6052fe900466e45e4"
     },
     {
       "path": "modules/fold/test/native-experience.test.mjs",
