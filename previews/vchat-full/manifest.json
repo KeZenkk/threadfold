@@ -1,7 +1,7 @@
 {
   "vcpchat": "41464eb6f93c362f196367b6f45b69873e896d40",
-  "tree": "0ccd2db898cfd788bc642fe43a3974c07875677f",
-  "patchSha256": "1b9c77c375f34d7d4b5b0caec829906f436533ec01b0124d17e877bec4687e7d",
+  "tree": "49b588929efe9e5a3f1fe7bfc78d5c9103e8f65f",
+  "patchSha256": "4d4a1c7de8cc1158fe813041c5165d09141c3ebb8b9b8177eba2b62b6e8f6146",
   "removed": [
     "Agenttaskmodules/task.css",
     "Agenttaskmodules/task.html",
@@ -4404,7 +4404,7 @@
     {
       "path": "modules/loom/VCPLoomManager.js",
       "baseBlob": "0f25f022de1de9e68999c76b4c10d6eb716bbbf8",
-      "sha256": "6c039091aa9b934ad861350d77d6a731cfa25e228c931013d784e04f2c2f2270"
+      "sha256": "636a583f50d2372ad6c756256ba0e3b5e113a4b6c746954d067ebd62ee30c4e4"
     },
     {
       "path": "modules/messageImage/captureDocument.mjs",
@@ -5143,6 +5143,10 @@
       "sha256": "9760a026f0b87f8fd0f7664f642b51c47c61dcfa3c6f534c4a8134bb4f8bc8a7"
     },
     {
+      "path": "tests/loom-skill-directory.test.cjs",
+      "sha256": "f9a764e267b982e352d4ccdd2a93497a56d9cb5e2dff22703f7d53a3c5cf8742"
+    },
+    {
       "path": "tests/lutra-polish-suite.test.mjs",
       "sha256": "27b959e63d41ecaa7ffc7a2d2f1fdd8a98f1157f80773bb003f21519991d9292"
     },
@@ -5154,7 +5158,7 @@
     {
       "path": "tests/message-renderer-animation-island.test.mjs",
       "baseBlob": "f7e1ce62529cf697d9f2c20c4b7aa0cc1f881e2e",
-      "sha256": "42000c7220483dd76a5c31f8a045c2b3b059d92c33f2bf6b8a77f2cfe63b5a23"
+      "sha256": "ff60eb6973d9756d0452e87f3d76b5ed55296be9102e4fad6dd31b0da27cde67"
     },
     {
       "path": "tests/model-trajectory-recorder.test.js",

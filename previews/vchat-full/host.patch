@@ -6794,15 +6794,19 @@ index e4566cd..4b97406 100644
              return true;
          }
 diff --git a/modules/loom/VCPLoomManager.js b/modules/loom/VCPLoomManager.js
-index 0f25f02..f893db5 100644
+index 0f25f022de1de9e68999c76b4c10d6eb716bbbf8..c2f5a15117b0d83895bbde79f6f68c1d9787cda0 100644
 --- a/modules/loom/VCPLoomManager.js
 +++ b/modules/loom/VCPLoomManager.js
-@@ -2036,17 +2036,12 @@ class VCPLoomManager {
-         return null;
-     }
- 
--    async openSkillManagerInCanvas(instance = null) {
-+    async openSkillManagerInCanvas(_instance = null) {
+@@ -5,7 +5,6 @@ const {
+     WebContentsView,
+     ipcMain,
+     session,
+-    app,
+     dialog,
+     shell,
+ } = require('electron');
+@@ -2039,15 +2038,7 @@ class VCPLoomManager {
+     async openSkillManagerInCanvas(instance = null) {
          const skillsRoot = path.join(this.appDataRoot, 'LoomSkills');
          await fs.ensureDir(skillsRoot);
 -        const canvasHandlers = require('../ipc/canvasHandlers');
@@ -6813,12 +6817,11 @@ index 0f25f02..f893db5 100644
 -                appId: instance?.appId || null,
 -                title: 'Loom Skill',
 -            },
-+        const { shell } = require('electron');
+-        });
 +        await shell.openPath(skillsRoot);
-+        if (false) ({
-         });
          return {
              success: true,
+             appId: instance?.appId || null,
 diff --git a/modules/messageImage/captureDocument.mjs b/modules/messageImage/captureDocument.mjs
 index 9d53ff1..33d97ea 100644
 --- a/modules/messageImage/captureDocument.mjs
@@ -22065,10 +22068,56 @@ index 928afc5..c2d6599 100644
 -});
 -
 diff --git a/tests/message-renderer-animation-island.test.mjs b/tests/message-renderer-animation-island.test.mjs
-index f7e1ce6..f8721bc 100644
+index f7e1ce62529cf697d9f2c20c4b7aa0cc1f881e2e..b9eac53abf26b331b1f63c88809b8ab1fb3761e6 100644
 --- a/tests/message-renderer-animation-island.test.mjs
 +++ b/tests/message-renderer-animation-island.test.mjs
-@@ -1476,6 +1476,29 @@ test('closed stable JS island starts early and retains node, timer and initializ
+@@ -1344,12 +1344,44 @@ test('history preparation failure leaves the message root visible', async () =>
+     const fixture = await createRendererFixture('initial');
+     try {
+         fixture.renderer.clearChat();
+-        const invalid = { role: 'assistant', get content() { throw new Error('controlled history failure'); } };
++        // Fail while building the batch context, before individual messages are fault-isolated.
++        const options = { get initialBatch() {
++            assert.equal(fixture.root.dataset.vcpHistoryPresentation, 'preparing');
++            throw new Error('controlled history failure');
++        } };
++        await assert.rejects(fixture.renderer.renderHistory([{ id: 'prep', role: 'user', content: 'ok' }], options), /controlled history failure/);
++        assert.equal(fixture.root.dataset.vcpHistoryPresentation, undefined);
++    } finally { await disposeFixture(fixture); }
++});
++
++test('identified assistant row fails during project surface preparation before reveal', async () => {
++    const fixture = await createRendererFixture('initial');
++    try {
++        fixture.renderer.clearChat();
++        const invalid = { id: 'broken-row', role: 'assistant', get content() { throw new Error('controlled history failure'); } };
+         await assert.rejects(fixture.renderer.renderHistory([invalid]), /controlled history failure/);
+         assert.equal(fixture.root.dataset.vcpHistoryPresentation, undefined);
+     } finally { await disposeFixture(fixture); }
+ });
+ 
++test('a damaged legacy row without an id cannot hide its healthy sibling', async () => {
++    const fixture = await createRendererFixture('initial');
++    try {
++        const healthy = { ...fixture.historyRef.get()[0], id: 'healthy-row' };
++        fixture.renderer.clearChat();
++        let attempted = false;
++        // Rows without IDs bypass the project scan, reaching the per-message fault boundary.
++        const invalid = { role: 'assistant', get content() {
++            attempted = true;
++            throw new Error('controlled history failure');
++        } };
++        await fixture.renderer.renderHistory([invalid, healthy]);
++        assert.equal(attempted, true);
++        assert.equal(fixture.root.dataset.vcpHistoryPresentation, 'ready');
++        assert.deepEqual([...fixture.root.querySelectorAll('.message-item')].map(el => el.dataset.messageId), ['healthy-row']);
++    } finally { await disposeFixture(fixture); }
++});
++
+ 
+ test('four-message math history reveals before compilation and reuses formula strings after navigation', async () => {
+     const fixture = await createRendererFixture('initial');
+@@ -1476,6 +1508,29 @@ test('closed stable JS island starts early and retains node, timer and initializ
      } finally { await disposeFixture(fixture); }
  });
  

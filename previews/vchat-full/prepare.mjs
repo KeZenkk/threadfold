@@ -20,7 +20,7 @@ const repository = realpathSync(source);
 assert.equal(git(repository, 'rev-parse', '--verify', `${base}^{commit}`), base);
 const entries = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8'));
 assert.equal(entries.vcpchat, base);
-assert.equal(entries.changes.length, 409);
+assert.equal(entries.changes.length, 410);
 assert.equal(Array.isArray(entries.removed) && entries.removed.length, 3405);
 const sha = data => createHash('sha256').update(data).digest('hex');
 const patch = join(dir, 'host.patch');
@@ -44,7 +44,7 @@ for (const {path, baseBlob, sha256} of entries.changes) {
     added.set(path, data);
   }
 }
-assert.equal(added.size, 244);
+assert.equal(added.size, 245);
 // mkdir without recursive or force: an existing path (even empty) must not be reused.
 mkdirSync(target);
 const run = (...args) => git(target, ...args);
@@ -73,5 +73,5 @@ for (const {path, sha256} of entries.changes) {
 }
 run('-c', 'core.whitespace=cr-at-eol', 'diff', '--cached', '--diff-filter=M', '--check');
 assert.equal(run('write-tree'), entries.tree);
-console.log(`VCPChat ${base} - ${entries.removed.length} removed + ${entries.changes.length} verified paths; ${ 2225 } files; tree ${entries.tree}`);
+console.log(`VCPChat ${base} - ${entries.removed.length} removed + ${entries.changes.length} verified paths; ${ 2226 } files; tree ${entries.tree}`);
 console.log('Temporary review checkout only. Changes are staged; no application or install script has run.');

@@ -22,7 +22,7 @@
 
 ## 结构与规模
 
-- `manifest.json` + `prepare.mjs`：从本机已有底稿离线还原，移除 3405 个外围文件、修改 164 个宿主文件、新增 218 个源码及测试文件。共 2199 个文件；还原树 `753c957a22a15d7836be3b74a6292c2d1aead54d`。
+- `manifest.json` + `prepare.mjs`：从本机已有底稿离线还原，移除 3405 个外围文件、修改 165 个宿主文件、新增 245 个源码及测试文件。共 2226 个文件；还原树 `49b588929efe9e5a3f1fe7bfc78d5c9103e8f65f`。
 - `host.patch`：保留宿主界面、零环境变量原生桌面直启、设置面板、`#vcp-root` 分层增量锁定流式渲染、3,000 楼长话题按需尾窗分页、重型引擎流式后台预热、毛玻璃排版隔离、SVG 自动渲染、未读观看同步、窗口尺寸持久化与 Fold/Pi 路由接线补丁。
 - 仓库根 [modules/fold/](../../modules/fold/)、`extension-center/`、`modules/services/winHistory/` 与本目录 `files/` 按原相对路径装配。`modules/fold/`： 单一 Pi 循环、桌面系统级 `safeStorage` 密钥钥匙扣、仓库原生工具集（`web_fetch`、`web_search`、`read_note`、`memory_search` 等）、VCP 浪潮日记/Todo 增量召回、可逆原文归档与压缩、全工作区独立 `ProjectForge` 桥接、`vcpRootIncrementalStream` 与 `heavyEnginePreloader`、可选 `winHistory` 共享读者原子替换源码及配套回归测试。
 
