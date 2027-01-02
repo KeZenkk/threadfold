@@ -1,3 +1,4 @@
+import {wireEstimate} from './context.mjs';
 import { profileEntry } from '../native/forge-contract.mjs';
 import { diaryEntry, directDiary } from '../native/diary.mjs';
 import { resolveAskUserTimeoutMs } from '../native/ask-user.mjs';
@@ -172,7 +173,7 @@ function desktopDispatch(catalog, entry, guard) {
 }
 const piSource = Symbol("bound Pi reader");
 const pinned = Symbol('resident native tool');
-export function createToolRun(catalog, profile, runId, fold, fixedTools = false, limits, extension, compact) {
+export function createToolRun(catalog, profile, runId, fold, fixedTools = false, limits, extension, compact, hints) {
   if(limits && (!Number.isInteger(limits.hops)||limits.hops<1||limits.hops>32||!Number.isInteger(limits.calls)||limits.calls<1||limits.calls>64)) invalid();
   const revoked = profileRevocation(profile);
   const seen = new Set();
@@ -180,6 +181,7 @@ export function createToolRun(catalog, profile, runId, fold, fixedTools = false,
   let folded = 0;
   let signed = false;
   let loaded = profile.desktop ? undefined : new Set([...catalog.values()].filter(pack => pack.loaded).map(pack => pack.id));
+  const projectGranted = () => (next?.loaded ?? loaded ?? catalog).has('project');
   const entry = {
     name: 'vability', label: 'VAbility',
     description: profile.desktop ? '' : 'List granted capability packs, or load/get/unload a pack by ref. Loading a pack returns its manual and activates its tools for the next turn.',
@@ -194,7 +196,7 @@ export function createToolRun(catalog, profile, runId, fold, fixedTools = false,
       if (profile.desktop) {
         const describeGuide = ({id,version,tools}) => ({ref:id,version,tools:tools.map(t=>t.name)});
         if (action !== 'list' && action !== 'get') throw Error('Use list/get; no activation required.');
-        const value = action === 'list' ? [...catalog.values()].map(describeGuide) : {...describeGuide(pack),manual:pack.manual};
+        const value = action === 'list' ? [...catalog.values()].map(describeGuide) : {...describeGuide(pack),manual:ref==='project' && extension?.projectGuide ? extension.projectGuide(pack.manual,_id) : pack.manual};
         return {content:[{type:'text',text:JSON.stringify(value)}],details:{}};
       }
       const wasLoaded = !!pack && loaded.has(ref);
@@ -206,7 +208,7 @@ export function createToolRun(catalog, profile, runId, fold, fixedTools = false,
         next = { loaded: ids, tools: snapshot(ids) };
       }
       const value = action === 'list' ? [...catalog.values()].map(describe) : action === 'get'
-        ? { ...describe(pack), manual: pack.manual }
+        ? { ...describe(pack), manual: ref === 'project' && extension?.projectGuide ? extension.projectGuide(pack.manual, _id) : pack.manual }
         : { ref, version: pack.version, loaded: isLoaded, ...(wasLoaded && action === 'load' ? { alreadyLoaded: true } : {}), next: action };
       return { content: [{ type: 'text', text: JSON.stringify(value) }], details: {} };
     },
@@ -463,12 +465,16 @@ export function createToolRun(catalog, profile, runId, fold, fixedTools = false,
       return call.hostName ?? call.name;
     },
     observeBudget:compact?.observe,
-    projectLeaves:extension && ((body,limit,cuts)=>extension.project(body,limit,cuts,compact?.anchor)),
-    afterBatch:(extension || compact) && (async(items,signal)=>{
+    projectLeaves:(extension || hints) && ((body,limit,cuts)=>{
+      if (extension) body=extension.project(body,limit,cuts,compact?.anchor,projectGranted());
+      return hints?.project(body,limit,cuts,wireEstimate) ?? body;
+    }),
+    afterBatch:(extension || compact || hints) && (async(items,signal)=>{
       const group=groups.at(-1);
       if(!group)return;
       if(!group.calls || group.calls.length!==group.results.length)invalid();
-      if(extension)await extension.afterBatch(group.hostResults ?? group.results);
+      hints?.batch(group);
+      if(extension)await extension.afterBatch(group.hostResults ?? group.results,projectGranted());
       if(compact && !group.archived){
         revoked.throwIfAborted();
         let gap=false;

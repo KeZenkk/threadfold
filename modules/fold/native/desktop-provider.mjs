@@ -134,10 +134,14 @@ export async function desktopProvider(root, options = {}) {
                 toolStamp: digest([scope, allReaders.map(r => [r.name, r.pluginDigest, r.description, r.parameters])]),
                 prompt: {
                   signal: basePrompt?.signal,
+                  activityGuidance: options.tavernGuidance === true || process.env.FOLD_TAVERN_GUIDANCE === '1',
                   project: basePrompt?.project,
                   archive,
                   historyPairs: river?.historyPairs,
-                  openProject: forge ? (runId,signal,todo)=>openForgeRun(forge,_profile,runId,signal,todo) : undefined,
+                  openProject: forge ? (runId,signal,todo)=>openForgeRun(forge,_profile,runId,signal,todo,{
+                    enabled: options.tavernGuidance === true || process.env.FOLD_TAVERN_GUIDANCE === '1',
+                    observe: options.observeTavern,
+                  }) : undefined,
                   async snapshot(signal, user, activity, history, currentAttachments) {
                     if (river) {
                       await _profile.checkSelection();
