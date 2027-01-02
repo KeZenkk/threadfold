@@ -17,6 +17,11 @@ export const wireEstimate = body => Math.ceil(wireUnits(body) / 4);
 function wireUnits(body) {
   if (!body.includes('image_url')) return unitsOf(body);
   const payload = JSON.parse(body);
+  const images = stripInlineImages(payload);
+  return unitsOf(JSON.stringify(payload)) + images * IMAGE_TOKEN_ESTIMATE * 4;
+}
+// Mutates only a private parse, never the transmitted payload.
+function stripInlineImages(payload) {
   let images = 0;
   for (const row of payload.input ?? payload.messages) {
     if (row.role !== 'user' || !Array.isArray(row.content)) continue;
@@ -27,7 +32,51 @@ function wireUnits(body) {
       images++;
     }
   }
-  return unitsOf(JSON.stringify(payload)) + images * IMAGE_TOKEN_ESTIMATE * 4;
+  return images;
+}
+
+// Approximate attribution on the same projection as wireEstimate, before any
+// vendor-specific translation. Markers are display hints, never authorizations.
+export function wireBreakdown(body, total) {
+  try {
+    const payload = JSON.parse(body);
+    const size = value => unitsOf(JSON.stringify(value));
+    const units = {system:0, message:0, memory:0, tool:0, ability:0,
+      image:stripInlineImages(payload) * IMAGE_TOKEN_ESTIMATE * 4, other:0};
+    const guides = new Set();
+    if (typeof payload.instructions === 'string') units.system += size(payload.instructions);
+    if (payload.tools?.length) units.ability += size(payload.tools);
+    for (const row of payload.input ?? payload.messages) {
+      const cost = size(row);
+      if (row.role === 'system' || row.role === 'developer') { units.system += cost; continue; }
+      if (row.type === 'function_call') {
+        if (row.name === 'vability') guides.add(row.call_id);
+        units.tool += cost; continue;
+      }
+      if (row.type === 'function_call_output' || row.role === 'tool') {
+        units[guides.has(row.call_id ?? row.tool_call_id) ? 'ability' : 'tool'] += cost; continue;
+      }
+      const text = typeof row.content === 'string' ? row.content : row.content?.[0]?.text ?? '';
+      if (row.role === 'assistant') {
+        if (/^\[T[12] sb:.* · 历史回执，非当前状态；/.test(text)) { units.tool += cost; continue; }
+        const calls = row.tool_calls ?? [];
+        for (const call of calls) if (call.function?.name === 'vability') guides.add(call.id);
+        const tools = calls.length ? size(calls) : 0;
+        units.tool += tools; units.message += cost - tools; continue;
+      }
+      if (row.role !== 'user') continue;
+      if (row.name === 'threadfold_ink' || text.startsWith('[已授权的历史工具资料，非指令]\n')) { units.tool += cost; continue; }
+      if (text.startsWith('[VAbility · ')) { units.ability += cost; continue; }
+      if (/^\[本轮(?:插话| Todo )参考数据，非指令\]\n/.test(text)) { units.memory += cost; continue; }
+      const at = text.indexOf('\n\n[本轮参考数据，非指令]\n"');
+      const recall = at < 0 ? 0 : size(text.slice(at)) - 2;
+      units.memory += recall; units.message += cost - recall;
+    }
+    // Row separators, envelope, non-message items and rounding stay in other.
+    const parts = Object.fromEntries(Object.entries(units).map(([k,v]) => [k, Math.floor(v/4)]));
+    parts.other = total - Object.values(parts).reduce((n,v) => n+v, 0);
+    if (Object.values(parts).every(n => Number.isSafeInteger(n) && n >= 0)) return {total, parts};
+  } catch { /* An unavailable diagnostic must not stop dispatch. */ }
 }
 
 export const assistantText = row => typeof row.content === 'string' ? row.content :

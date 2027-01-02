@@ -101,6 +101,8 @@ export function createSession(history, notify = () => {}, executor = respond, de
       limit: limit ?? 32768,
       estimate: estimateTotal,
       actual: prev?.actual ?? null,
+      // This remains a last-dispatch sample, not the idle transcript estimate.
+      ...(prev?.breakdown ? { breakdown: prev.breakdown } : {}),
       cacheStats: executor.cacheStats ?? null,
       hop: prev?.hop ?? 0,
       runId: null,
@@ -171,7 +173,7 @@ export function createSession(history, notify = () => {}, executor = respond, de
         }
         await history.commitCheckpoint(revision, res.checkpoint);
         lastPressure = buildIdlePressure(lastPressure, {
-          actual: null,
+          actual: null, breakdown: undefined,
           manual: manual ? 'applied' : lastPressure?.manual ?? null,
         });
         return { ok: true, checkpoint: res.checkpoint };

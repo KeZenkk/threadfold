@@ -7830,9 +7830,15 @@ index 672cea9..e119d48 100644
      return {
          text: state.message || '聊天核心未运行，正在重新启动',
 diff --git a/modules/renderer/composerContextPressure.js b/modules/renderer/composerContextPressure.js
-index e725688..9f978b3 100644
+index e725688..efe5745 100644
 --- a/modules/renderer/composerContextPressure.js
 +++ b/modules/renderer/composerContextPressure.js
+@@ -1,4 +1,4 @@
+-import { createPressureReports, renderInputSources } from './contextPressureReport.js';
++import { createPressureReports, foldInputReport, renderInputSources } from './contextPressureReport.js';
+ /**
+  * 聊天输入栏「动态上下文压力」图标与详情浮卡控制器。
+  *
 @@ -8,17 +8,36 @@ import { createPressureReports, renderInputSources } from './contextPressureRepo
   * - 实时叠加当前话题的流式增长文本/工具调用与未发送草稿/附件估算。
   */
@@ -7948,7 +7954,7 @@ index e725688..9f978b3 100644
 +        source: !p ? 'fold_idle' : p.actual == null ? 'fold_estimate' : 'provider_usage',
 +        compactionEnabled, remindTokens, autoCompactTokens, isCompacting:p?.manual==='queued',
 +        isStreaming:Boolean(p?.active), canCompact:!reason, compactDisabledReason:reason,
-+        checkpointCount:p ? p.t1+p.t2+(p.checkpoints ?? 0) : 0, pressure:p, report:null};
++        checkpointCount:p ? p.t1+p.t2+(p.checkpoints ?? 0) : 0, pressure:p, report:foldInputReport(p?.breakdown)};
 +}
 +
  function buildButtonSummary(snapshot) {
@@ -7977,10 +7983,10 @@ index e725688..9f978b3 100644
 +            const isIdle = Boolean(p && !p.active && p.mode === 'idle');
 +            const status = {applied:'上次申请已生效', skipped:'未找到可安全缩短的内容', expired:'未再续跳，申请已结束', failed:'压缩失败，已保留原上下文'};
 +            popover.budget.textContent = !p ? '尚无请求读数'
-+                : isIdle ? '空闲估算 · 跨轮检查点可回查'
++                : isIdle ? (p.actual != null ? '最近输入 · 上游实报' : '空闲估算 · 跨轮检查点可回查')
 +                : (p.active ? '当前' : '最近') + '输入 · 第 ' + p.hop + ' 跳（不含草稿）';
 +            if (!p) { popover.tokensEl.textContent = '—'; popover.percentEl.textContent = ''; }
-+            popover.sourceVal.textContent = !p ? '待命' : p.actual == null ? '出站估算' : '上游实报';
++            popover.sourceVal.textContent = !p ? '待命' : p.actual != null ? '上游实报' : isIdle ? '空闲估算' : '出站估算';
 +            popover.fixedVal.textContent = !p ? '—' : showCrossTurn ? p.folded + ' / ' + (p.checkpoints ?? 0) : String(p.folded);
 +            popover.historyVal.textContent = !p ? '—' : showCrossTurn ? (p.c1 ?? 0) + '/' + (p.c2 ?? 0) + ' · ' + p.t1 + '/' + p.t2 : p.t1 + ' / ' + p.t2;
 +            const ratioPct = Math.round((Number.isFinite(p?.pressureRatio) ? p.pressureRatio : AUTO_COMPACT_RATIO) * 100);
@@ -8519,6 +8525,59 @@ index 078a537..4b45436 100644
              button.closest('.vcp-tool-result-header, .code-copy-toolbar, .mermaid-viewer-toolbar')
          ) {
              return;
+diff --git a/modules/renderer/contextPressureReport.js b/modules/renderer/contextPressureReport.js
+index 7dddc8e..fcee6ac 100644
+--- a/modules/renderer/contextPressureReport.js
++++ b/modules/renderer/contextPressureReport.js
+@@ -83,6 +83,26 @@ export function createPressureReports(win) {
+     return { get, accept };
+ }
+ 
++const foldLabels = {
++    message: '历史对话与本轮正文', memory: '浪潮 / 本轮参考', tool: '工具调用与回执',
++    system: '系统提示与角色卡', ability: '工具定义与能力手册', image: '内联图片', other: '协议及其他',
++};
++
++// Only fixed numeric buckets cross into this projection. Do not fit these
++// estimates to provider usage: native transports may translate the request.
++export function foldInputReport(sample) {
++    if (!valid(sample?.total) || !sample.total) return null;
++    const items = [];
++    let sum = 0;
++    for (const kind of Object.keys(foldLabels)) {
++        const tokensEstimate = sample.parts?.[kind];
++        if (!valid(tokensEstimate)) return null;
++        if (tokensEstimate) items.push({ kind, tokensEstimate });
++        sum += tokensEstimate;
++    }
++    return sum === sample.total ? { fold: true, total: sum, audit: { items } } : null;
++}
++
+ export function renderInputSources(root, bar, report, format) {
+     if (root.report === report) return;
+     root.report = report;
+@@ -111,16 +131,17 @@ export function renderInputSources(root, bar, report, format) {
+     const sum = [...groups.values()].reduce((n, g) => n + (g.tokens || 0), 0);
+     const total = report.input ?? report.total;
+     const scale = Math.max(sum, total, 1);
+-    root.append(node('div', `${parts ? '存档生效后' : '最近输入'} · 估算占比${report.audit?.truncated ? ' · 仅列部分' : ''}`));
++    root.append(node('div', report.fold ? `最近一次输入 · Fold 估算 ≈${format(total)} tokens`
++        : `${parts ? '存档生效后' : '最近输入'} · 估算占比${report.audit?.truncated ? ' · 仅列部分' : ''}`));
+     if (total > sum) groups.set('unknown', { tokens: total - sum, rows: [] });
+-    const names = { ...labels, retained: '保留原文', tail: '后续消息', unknown: '未归类' };
++    const names = report.fold ? foldLabels : { ...labels, retained: '保留原文', tail: '后续消息', unknown: '未归类' };
+     for (const [kind, group] of groups) {
+-        const expandable = kind === 'tool' || kind === 'image';
++        const expandable = !report.fold && (kind === 'tool' || kind === 'image');
+         const row = node(expandable ? 'details' : 'div');
+         const line = node(expandable ? 'summary' : 'div');
+         line.dataset.kind = kind;
+         const ratio = group.tokens / scale;
+-        const count = !parts && group.count ? ` ×${group.count}` : '';
++        const count = !report.fold && !parts && group.count ? ` ×${group.count}` : '';
+         line.append(node('span', names[kind] + count), node('span', group.tokens == null ? '未计量' : `≈${format(Math.round(ratio * total))} · ${(ratio * 100).toFixed(1)}%`));
+         row.append(line);
+         if (expandable) for (const item of group.rows) {
 diff --git a/modules/renderer/documentContentSurface.js b/modules/renderer/documentContentSurface.js
 index bb8b068..fa8f519 100644
 --- a/modules/renderer/documentContentSurface.js
@@ -19340,6 +19399,19 @@ index c49004e..3b4fc05 100644
 +    background-color: #edf1f5;
 +    background-image: none;
  }
+diff --git a/styles/ui-system/chat-input.css b/styles/ui-system/chat-input.css
+index 05fcf27..47bf92f 100644
+--- a/styles/ui-system/chat-input.css
++++ b/styles/ui-system/chat-input.css
+@@ -541,6 +541,8 @@ html .vcp-ui-scope .vcp-context-pressure-popover [data-kind="system"] { --source
+ html .vcp-ui-scope .vcp-context-pressure-popover :is([data-kind="archive"], [data-kind="image"]) { --source-color: var(--vcp-ui-palette-green); }
+ html .vcp-ui-scope .vcp-context-pressure-popover :is([data-kind="tool"], [data-kind="tail"]) { --source-color: var(--vcp-ui-palette-amber); }
+ html .vcp-ui-scope .vcp-context-pressure-popover :is([data-kind="message"], [data-kind="retained"]) { --source-color: var(--vcp-ui-palette-cyan); }
++html .vcp-ui-scope .vcp-context-pressure-popover [data-kind="memory"] { --source-color: var(--vcp-ui-palette-blue, #609ee0); }
++html .vcp-ui-scope .vcp-context-pressure-popover [data-kind="ability"] { --source-color: #b198ef; }
+ html .vcp-ui-scope .vcp-pressure-segments > span { background: var(--source-color); }
+ 
+ html .vcp-ui-scope .vcp-pressure-sources [data-kind] {
 diff --git a/styles/ui-system/settings-sidebar.css b/styles/ui-system/settings-sidebar.css
 index fafef21..f1e90e3 100644
 --- a/styles/ui-system/settings-sidebar.css

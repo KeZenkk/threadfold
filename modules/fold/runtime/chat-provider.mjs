@@ -1,5 +1,5 @@
 import {readUsage} from './request-meter.mjs';
-import { wireEstimate } from './context.mjs';
+import { wireEstimate, wireBreakdown } from './context.mjs';
 import { createModels, createProvider } from '@earendil-works/pi-ai';
 import * as completions from '@earendil-works/pi-ai/api/openai-completions';
 
@@ -112,7 +112,10 @@ export function chatProvider(profile) {
             throw error;
           }
           if (attempt === 1) {
-            if(pressure)pressure.sent(estimated??wireEstimate(body),remaining);
+            if (pressure) {
+              const total = estimated ?? wireEstimate(body);
+              pressure.sent(total, remaining, wireBreakdown(body, total));
+            }
             meter?.request(body, toolRun?.foldedGroups, estimated);
             batch?.dispatched();
           } else meter?.retry();
