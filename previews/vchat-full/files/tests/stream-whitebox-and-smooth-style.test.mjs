@@ -351,3 +351,19 @@ test('split opening <div id="vcp-root"> tag + 5KB <style> never flashes an empty
         await f.dispose();
     }
 });
+
+for (const hosted of [false,true]) test(`bubble summary survives stream root creation: hosted=${hosted}`, async t => {
+    const {syncThoughtPanels}=await import('../modules/renderer/toolPresentation.js');
+    const f=await createWhiteboxFixture(t);
+    try {
+        const body=f.root.querySelector('.md-content'), doc=body.ownerDocument;
+        const panel=doc.createElement('details');panel.className='fold-thought';panel.open=true;
+        panel.innerHTML='<summary>Summary</summary>Public';
+        syncThoughtPanels(body,new Map([[undefined,panel]]));panel.firstChild.focus();
+        if(hosted) f.appendHostedCall(); else f.append('海上日出');
+        f.stepSmooth();
+        assert(body.firstChild===panel && panel.open && panel.firstChild===doc.activeElement);
+        assert(body.querySelector(hosted?'[data-vcp-tool-call-id]':'.vcp-stream-tail-root'));
+        assert.equal(body.querySelector('.thinking-indicator'),null);
+    } finally { await f.dispose(); }
+});

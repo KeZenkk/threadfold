@@ -111,13 +111,13 @@ async function notifyStop(profile,requestId) {
 
 // Return the SDK response immediately. One stream owns the complete upstream
 // lifetime, including the body, any retry backoff, and downstream cancellation.
-export function openRequest({profile,signal,flowWire,sdkSignal,wire,reason,activity,preflight,beforeSend,delivered,onFailure}) {
+export function openRequest({profile,signal,flowWire,sdkSignal,wire,reason,activity,preflight,beforeSend,delivered,onFailure,nativeStats}) {
   const policy=profile.transport ?? defaults;
   const {stream,body,requestId}=wire;
   const local=new AbortController(),revoked=profileRevocation(profile);
   const bound=AbortSignal.any([signal,sdkSignal,revoked,local.signal].filter(Boolean));
   const url=modelEndpoint(profile);
-  const outbound = profile.nativeApi ? nativeBody(profile, JSON.parse(body)) : body;
+  const outbound = profile.nativeApi ? nativeBody(profile, JSON.parse(body), nativeStats) : body;
   let active=false,total,phase,reader,size=0,closed=false,started=false;
   const fail=code=>{onFailure(code);throw Error(code);};
   function timeout() {
@@ -182,7 +182,7 @@ export function openRequest({profile,signal,flowWire,sdkSignal,wire,reason,activ
         bound.throwIfAborted();
         if (!profile.desktop) delivered();
         if(ticket) activity?.('等待模型回复',{type:'accepted',ticket});
-        reader=(profile.nativeApi ? nativeResponse(r.body, profile.nativeApi, stream, policy.maxBytes, onFailure) : r.body).getReader();
+        reader=(profile.nativeApi ? nativeResponse(r.body, profile.nativeApi, stream, policy.maxBytes, onFailure, nativeStats) : r.body).getReader();
         return;
       }
       active=false;

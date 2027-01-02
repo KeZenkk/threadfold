@@ -71,7 +71,7 @@ export function createTopicModel(publish, optionalPacks = []) {
       cacheTracker = createCacheStats(10);
       cacheMap.set(modelKey, cacheTracker);
     }
-    const run = createResponder(profile, dynamic, ({ runId, usage, foldedGroups, requestBytes, estimatedInputTokens }) => {
+    const run = createResponder(profile, dynamic, ({ runId, usage, foldedGroups, requestBytes, estimatedInputTokens, summary }) => {
       const row = grant.current;
       if (active !== grant || controller.signal.aborted || row?.id !== runId) return;
       if (!row.total) row.total = { ...usage };
@@ -80,7 +80,7 @@ export function createTopicModel(publish, optionalPacks = []) {
         row.total[key] = a == null || b == null || !Number.isSafeInteger(a + b) ? null : a + b;
       }
       row.last = usage;
-      (row.hops ??= []).push({input:usage.input,output:usage.output,cached:usage.cacheRead});
+      (row.hops ??= []).push({input:usage.input,output:usage.output,cached:usage.cacheRead,...(summary ? {summary} : {})});
       row.requests++;
       if (estimatedInputTokens !== undefined) (row.budget ??= []).push({foldedGroups,requestBytes,estimatedInputTokens});
     }, abilities, profile.evidence, grant.fixedTools, cacheTracker);

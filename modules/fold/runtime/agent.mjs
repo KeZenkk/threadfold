@@ -115,8 +115,15 @@ export function createResponder(profile, prompt, onReport, abilities = [], fold,
       const replay=desktop ? {turns:history.turns.map(replayProse),checkpoints} : {...history,checkpoints};
       projection = project(replay, input.runId, profile.config, snapshot, toolRun?.tools, input.ink, desktop);
       meter = measure?.(input.meterScope, input.runId, projection.cuts);
-      transport = provider.transport(signal, meter, toolRun, projection, activity, pressure, desktop ? input.arrived : undefined);
-      const text = await run({ ...input, signal, activity, helium:profile.helium===true || profile.desktop===true, reasoning:(profile.helium || profile.desktop) ? undefined : input.reasoning }, projection, { model: provider.model, stream: transport.stream }, toolRun, transport.turns);
+      // Only count fragments sent to the session. Never pass text or signatures to the meter.
+      const display = desktop && input.reasoning ? (part, first) => {
+        meter?.summaryPart();
+        input.reasoning(part, first);
+      } : input.reasoning;
+      // Responses SDK merges raw blocks and summaries. Select only public summaries before that merge.
+      transport = provider.transport(signal, meter, toolRun, projection, activity, pressure,
+        desktop ? input.arrived : undefined, desktop && profile.responses ? display : undefined);
+      const text = await run({ ...input, signal, activity, helium:profile.helium===true || profile.desktop===true, reasoning:profile.helium || (desktop && profile.responses) ? undefined : display }, projection, { model: provider.model, stream: transport.stream }, toolRun, transport.turns);
       if(journal?.hasGrant && journal.rows.length){
         await profile.checkSelection();
         signal.throwIfAborted();

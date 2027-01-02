@@ -54,7 +54,7 @@ function transcript(rows,google){
   if(calls.size || !messages.length)throw Error('INVALID_PREFIX');
   return {system,messages};
 }
-export function nativeBody(profile,body){
+export function nativeBody(profile,body,stats){
   if (!profile.desktop || profile.responses || profile.transport.interrupt || body.stream!==profile.nativeStream) throw Error('FORBIDDEN');
   const google=profile.nativeApi==='gemini';
   const {system,messages}=transcript(body.messages,google);
@@ -69,7 +69,10 @@ export function nativeBody(profile,body){
       else if(numeric)generationConfig.thinkingConfig={thinkingBudget:Number(effort)};
       else if(/gemini-2\.5/i.test(model) && ['low','medium','high'].includes(effort))generationConfig.thinkingConfig={thinkingBudget:({low:1024,medium:4096,high:8192})[effort]};
       else generationConfig.thinkingConfig={thinkingLevel:effort.toUpperCase()};
+      // Gemini returns public thought summaries only on request. Keep default and zero-budget modes untouched.
+      if (generationConfig.thinkingConfig.thinkingBudget !== 0) generationConfig.thinkingConfig.includeThoughts = true;
     }
+    if (stats) stats.requested = generationConfig.thinkingConfig?.includeThoughts === true;
     return JSON.stringify({contents:messages,generationConfig,...(system.length?{systemInstruction:{parts:system}}:{}),...(tools?.length?{tools:[{functionDeclarations:tools}]}:{})});
   }
   const data={model,stream,max_tokens:max_tokens??8192,messages};
@@ -90,5 +93,6 @@ export function nativeBody(profile,body){
     if(temperature!==undefined)data.temperature=Math.min(temperature,1);
     else if(top_p!==undefined)data.top_p=top_p;
   }
+  if (stats) stats.requested = ['enabled','adaptive'].includes(data.thinking?.type);
   return JSON.stringify(data);
 }

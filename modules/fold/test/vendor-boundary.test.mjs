@@ -16,6 +16,7 @@ for(const nativeApi of ['anthropic','gemini'])test(nativeApi+' route binding',()
   assert(p.authorize(modelEndpoint(p)));assert.throws(()=>p.authorize(config.baseUrl+'/chat/completions'));assert.throws(()=>p.authorize(modelEndpoint(p)+'&redirect=1'));
   const b={model:'test',stream:true,messages:[{role:'user',content:'hello'}],reasoning_effort:'2048',max_tokens:4096};
   const doc=JSON.parse(nativeBody({...p,desktop:true,transport:{}},b));
-  assert.equal(nativeApi==='gemini'?doc.generationConfig.thinkingConfig.thinkingBudget:doc.thinking.budget_tokens,2048);
+  if(nativeApi==='gemini')assert.deepEqual(doc.generationConfig.thinkingConfig,{thinkingBudget:2048,includeThoughts:true});
+  else assert.equal(doc.thinking.budget_tokens,2048);
   p.revoke();assert.throws(()=>p.authorize(modelEndpoint(p)));
 });

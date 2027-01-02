@@ -34,6 +34,7 @@ export function planEdit(turns, identity, expected, next, topic, forDisplay = ro
     if (!user && !answer) continue;
     const t = { ...turn };
     delete t.failure; // transient session diagnostics are not history fields
+    delete t.reasoning; // provider display text belongs to the view, including on edits
     if (!user || user.content !== turn.user) {
       t.sourceHash = source.hash;
       t.user = user?.content ?? '';

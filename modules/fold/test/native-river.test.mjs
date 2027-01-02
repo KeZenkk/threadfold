@@ -83,6 +83,167 @@ export async function setup(t,pairs=0,scenario) {
     shutdown:async()=>{assert.ok(await host.drain());host=null;},
     reopen:async()=>{if(host)assert.ok(await host.drain());await open();}};
 }
+for (const choice of ['auto','open','closed']) test('desktop display text: bubble header, isolation and '+choice+' disclosure', {timeout:16000}, async t=>{
+  const {JSDOM}=await import('jsdom');
+  const {createChatCoreClient}=await import('../../renderer/chatCoreClient.js');
+  const {createMessageSkeleton}=await import('../../renderer/domBuilder.js');
+  const dom=new JSDOM('<div id="chatMessages"></div>',{pretendToBeVisual:true});
+  const complete=Promise.withResolvers();
+  const doc=dom.window.document, old=globalThis.document;
+  globalThis.document=doc;
+  t.after(()=>{if(old===undefined)delete globalThis.document;else globalThis.document=old;dom.window.close()});
+  const first='TEST_NOTE_883 <img src=x>', second='\n尾部', release=Promise.withResolvers(), finish=Promise.withResolvers();
+  const f=await setup(t,0,{stream:true,async handle(req,res){
+    if(req.url==='/v1/threadfold/context')return false;
+    if(req.url!=='/v1/chat/completions'){res.writeHead(400).end();return true}
+    res.setHeader('content-type','text/event-stream');
+    const send=(delta,finish_reason=null)=>res.write('data: '+JSON.stringify({id:'chatcmpl-test',model,choices:[{index:0,delta,finish_reason}]})+'\n\n');
+    send({role:'assistant',reasoning_content:first,thought_signature:'SYNTH_SIGNATURE_553'});
+    await release.promise;send({reasoning_content:second});await finish.promise;
+    send({content:'BODY_ONLY'});await complete.promise;
+    send({},'stop');res.end('data: [DONE]\n\n');return true;
+  }});
+  await f.chatModels([model]);
+  const {host,event}=f.window(),scope={itemType:'agent',itemId:agent,topicId};
+  const frames=[],errors=[],events=[],root=doc.getElementById('chatMessages');
+  const {createToolPresentation}=await import('../../renderer/toolPresentation.js');
+  const presenter=createToolPresentation({root});t.after(()=>presenter.dispose());
+  const client=createChatCoreClient({api:{async chatCoreView(target,key,ack){
+    const result=await host.view(event,key,ack,target);if(result.frame)frames.push(result.frame);return result;
+  }},getScope:()=>scope,describe:()=>({name:'Test'}),history:{sync(){},confirm:()=>true,reconcile(){},remove(){}},
+  queue:{set(){}},returned:{flush(){},restore(){}},reportError:(...e)=>errors.push(e),stream:{
+    startStreamingMessage(item){root.append(createMessageSkeleton(item,{},null,{document:doc}).messageItem)},
+    appendStreamChunk(){},discardStreamingMessage(){},
+    projectStreamTerminal(id,reason,ctx,payload){const body=root.querySelector('.md-content');body.textContent=payload.fullResponse;presenter.apply(body)}
+  }});
+  client.onTurn(e=>events.push(e));client.watch();
+  const pending=f.send('demo');const panel=()=>root.querySelector('details.fold-thought');
+  try {
+    await t.waitFor(()=>assert(panel()||errors.length),{timeout:4500,interval:10});assert.deepEqual(errors,[]);
+    const box=panel();assert(box.open);assert.equal(box.lastElementChild.textContent,first);assert(!box.querySelector('img'));
+    const summary=box.querySelector('summary'), clock=box.querySelector('.fold-thought-time');
+    assert.match(summary.textContent,/正在思考/);assert(box.classList.contains('is-thinking'));
+    assert.equal(summary.querySelectorAll('svg').length,2);
+    const initial=clock.textContent;
+    if(choice!=='auto')summary.click();
+    if(choice==='open')summary.click();
+    await t.waitFor(()=>assert.notEqual(clock.textContent,initial),{timeout:2000,interval:15});
+    release.resolve();
+    await t.waitFor(()=>assert.equal(box.lastElementChild.textContent,first+second),{timeout:3500,interval:10});
+    assert.equal(box.open,choice!=='closed');
+    finish.resolve();
+    await t.waitFor(()=>assert.match(summary.textContent,/思考摘要/),{timeout:3000,interval:10});
+    assert.equal(box.open,choice==='open');assert(!box.classList.contains('is-thinking'));
+    const finalTime=clock.textContent;
+    assert.match(finalTime,/^\d+\.\d 秒$/);
+    complete.resolve();const rows=await pending;
+    assert.equal(clock.textContent,finalTime);
+    await t.waitFor(()=>assert.equal(root.querySelector('.md-content').lastChild?.textContent,'BODY_ONLY'),{timeout:3500,interval:10});
+    const body=root.querySelector('.md-content');assert.equal(body.childNodes.length,2);assert(body.firstChild===box);
+    assert.equal(panel(),box);assert.equal(box.open,choice==='open');assert.equal(box.lastElementChild.textContent,first+second);
+    assert.equal(root.querySelectorAll('details.fold-thought').length,1);
+    assert(frames.some(frame=>frame.foldThoughts?.some(n=>n.append&&n.text===second)));
+    assert(!JSON.stringify(frames).includes('SYNTH_SIGNATURE_553'));
+    assert(!JSON.stringify([events,rows,frames.map(f=>f.changes)]).includes('TEST_NOTE_883'));
+    assert.deepEqual(errors,[]);
+  } finally {release.resolve();finish.resolve();complete.resolve();client.dispose();await pending}
+  const note=(await displaySnapshot(f)).foldThoughts[0];
+  assert.equal(note.text,first+second);assert.equal(note.thinking,false);assert(note.elapsedMs>=50);
+  assert.equal(note.elapsedMs,frames.flatMap(f=>f.foldThoughts??[]).find(n=>!n.thinking).elapsedMs);
+  await f.reopen();assert(!JSON.stringify(await displaySnapshot(f)).includes('TEST_NOTE_883'));
+});
+
+test('desktop thought timeline follows tools live, on regroup and on resubscribe', {timeout:20000}, async t=>{
+  const {JSDOM}=await import('jsdom');
+  const {createChatCoreClient}=await import('../../renderer/chatCoreClient.js');
+  const {createMessageSkeleton}=await import('../../renderer/domBuilder.js');
+  const {createHostedToolCallCard}=await import('../../renderer/hostedToolCallRendering.js');
+  const {createToolPresentation}=await import('../../renderer/toolPresentation.js');
+  const dom=new JSDOM('<div id="chatMessages"></div>',{pretendToBeVisual:true});
+  const doc=dom.window.document, old=globalThis.document, root=doc.getElementById('chatMessages');
+  globalThis.document=doc;doc.documentElement.dataset.uiMode='next';
+  const presenter=createToolPresentation({root,getProfile:()=>({toolPresentation:'process'})});
+  t.after(()=>{presenter.dispose();if(old===undefined)delete globalThis.document;else globalThis.document=old;dom.window.close()});
+  const gates=Array.from({length:3},()=>Promise.withResolvers());let n=0;
+  const f=await setup(t,0,{stream:true,async handle(req,res){
+    if(req.url==='/v1/threadfold/context')return false;
+    const i=n++;res.setHeader('content-type','text/event-stream');
+    const send=(parts,end=false)=>res.write('data: '+JSON.stringify({candidates:[{content:{role:'model',parts},...(end?{finishReason:'STOP'}:{})}]})+'\n\n');
+    send([{thought:true,text:'PUBLIC_'+i}]);await gates[i].promise;
+    send(i===2?[{text:'DONE_39'}]:[{functionCall:{name:'fc',args:{tool:'calculator',op:'multiply',a:i+2,b:7}},thoughtSignature:'sig-'+i}],true);
+    res.end();return true;
+  }});
+  await f.native({[model]:'gemini'});await f.efforts([{model,mode:'set',selected:0,levels:[{value:'high'}],off:'none'}]);
+  const {host,event}=f.window(),scope={itemType:'agent',itemId:agent,topicId},errors=[],events=[];
+  const content=()=>root.querySelector('.md-content');
+  const add=calls=>content().append(...createHostedToolCallCard(doc,calls).childNodes);
+  const client=createChatCoreClient({api:{chatCoreView:(target,key,ack)=>host.view(event,key,ack,target)},getScope:()=>scope,describe:()=>({name:'Test'}),
+    history:{sync(){},confirm:()=>true,reconcile(){},remove(){}},queue:{set(){}},returned:{flush(){},restore(){}},reportError:(...e)=>errors.push(e),stream:{
+      startStreamingMessage(item){root.append(createMessageSkeleton(item,{},null,{document:doc}).messageItem);content().replaceChildren();content().closest('.message-item').classList.add('streaming')},
+      appendStreamChunk(id,data){if(data?.vcpHostedToolCalls){add(data.vcpHostedToolCalls);presenter.apply(content())}},discardStreamingMessage(){},
+      projectStreamTerminal(id,reason,ctx,payload){content().closest('.message-item').classList.remove('streaming');content().replaceChildren();for(const s of payload.assistantSegments)s.tool_calls?add(s.tool_calls):content().append(s.content);presenter.apply(content())}
+    }});
+  const panels=()=>[...root.querySelectorAll('details.fold-thought')];
+  const order=()=>[...root.querySelectorAll('details.fold-thought,[data-vcp-tool-call-id]')].map(el=>el.matches('details.fold-thought')?el.lastElementChild.textContent:'tool');
+  client.onTurn(e=>events.push(e));client.watch();const pending=f.send('timeline');
+  try {
+    for(let i=0;i<3;i++){
+      await t.waitFor(()=>assert(root.textContent.includes('PUBLIC_'+i)||errors.length),{timeout:3500});assert.deepEqual(errors,[]);
+      assert.deepEqual(order(),['PUBLIC_0','tool','PUBLIC_1','tool','PUBLIC_2'].slice(0,i*2+1));
+      assert(panels().every(p=>p.parentElement===content()));
+      assert.deepEqual(panels().map(p=>p.classList.contains('is-thinking')),panels().map((_,j)=>j===i));
+      assert(panels()[i].open);if(!i){panels()[0].firstElementChild.click();panels()[0].firstElementChild.click()}
+      if(i===2)assert(!panels()[1].open);gates[i].resolve();
+    }
+    const rows=await pending;await t.waitFor(()=>assert(root.textContent.includes('DONE_39')),{timeout:3500});
+    for(const toolPresentation of ['legacy','compact','grouped','inline','process']){
+      presenter.apply(content(),{toolPresentation});
+      assert.deepEqual(order(),['PUBLIC_0','tool','PUBLIC_1','tool','PUBLIC_2']);
+      assert.equal(content().dataset.vcpToolPresentation,toolPresentation);
+      assert(panels().every(p=>p.parentElement===content()));
+      assert.deepEqual(panels().map(p=>p.open),[true,false,false]);assert(!root.querySelector('.vcp-tool-process .fold-thought'));
+    }
+    assert.equal(content().lastChild.textContent,'DONE_39');assert(!JSON.stringify([events,rows]).includes('PUBLIC_'));assert.deepEqual(errors,[]);
+  } finally {for(const g of gates)g.resolve();client.dispose();await pending}
+  const notes=(await displaySnapshot(f)).foldThoughts;
+  assert.deepEqual(notes.map(s=>s.text),['PUBLIC_0','PUBLIC_1','PUBLIC_2']);assert(notes.every(s=>!s.thinking&&Number.isSafeInteger(s.elapsedMs)));
+  assert.equal(new Set(notes.map(s=>s.afterCall)).size,3);
+});
+async function displaySnapshot(f) {
+  const {host,event}=f.window(), topic={ownerType:'agent',ownerId:agent,topicId};
+  const {pilot}=await host.view(event,undefined,0,topic);
+  return (await host.view(event,pilot,0,topic)).frame;
+}
+for(const stream of [false,true])test('desktop Responses display only public summary once stream='+stream,async t=>{
+  let wire;
+  const f=await setup(t,0,{stream,wire:b=>{wire=b},handle(req,res){
+    if(req.url==='/v1/threadfold/context')return false;
+    const response=JSON.parse(reply(1,{content:'BODY_731'}));
+    const note={id:'rs_public',type:'reasoning',summary:[{type:'summary_text',text:'SUMMARY_731'}],encrypted_content:'SECRET_731'};
+    if(wire?.reasoning?.summary==='auto')response.output.unshift(note);
+    if(!stream){res.end(JSON.stringify(response));return true}
+    res.setHeader('content-type','text/event-stream');
+    const send=(type,data)=>res.write(`data: ${JSON.stringify({type,...data})}\n\n`);
+    for(const [output_index,item] of response.output.entries()){
+      send('response.output_item.added',{output_index,item:{...item,summary:[],content:[]}});
+      if(item.type==='reasoning'){
+        send('response.reasoning_text.delta',{output_index,delta:'RAW_731'});
+        for(const delta of ['SUMMARY','_731'])send('response.reasoning_summary_text.delta',{output_index,summary_index:0,delta});
+      }else send('response.output_text.delta',{output_index,delta:'BODY_731'});
+      send('response.output_item.done',{output_index,item});
+    }
+    send('response.completed',{response});res.end();return true;
+  }});
+  await f.efforts([{model,mode:'set',selected:0,levels:[{value:'high'}],off:'none'}]);
+  const rows=await f.send('demo');assert.equal(rows.at(-1).content,'BODY_731');
+  assert.deepEqual(wire.reasoning,{effort:'high',summary:'auto'});
+  const frame=await displaySnapshot(f);
+  const elapsedMs=frame.foldThoughts[0].elapsedMs;
+  assert(Number.isSafeInteger(elapsedMs) && elapsedMs>=0);
+  assert.deepEqual(frame.foldThoughts,[{id:rows.at(-1).id,text:'SUMMARY_731',thinking:false,elapsedMs}]);
+  assert.doesNotMatch(JSON.stringify(frame),/SECRET_731|RAW_731/);
+  assert.doesNotMatch(JSON.stringify(rows),/SECRET_731|RAW_731|SUMMARY_731/);
+});
 for(const api of ['gemini','anthropic'])for(const stream of [false,true])test('native v1: '+api+' stream='+stream,async t=>{
   const google=api==='gemini',seen=[],args={tool:'calculator',op:'multiply',a:3,b:7};
   const f=await setup(t,0,{stream,handle(req,res,b){
@@ -91,7 +252,7 @@ for(const api of ['gemini','anthropic'])for(const stream of [false,true])test('n
     const use=seen.length===1;
     const blocks=use?[{type:'thinking',thinking:'synthetic',signature:'sig-A'},{type:'tool_use',name:'fc',input:args,id:'call_21'}]:[{type:'text',text:'答复21'}];
     const reason=use?'tool_use':'end_turn';
-    const g={candidates:[{content:{role:'model',parts:use?[{functionCall:{name:'fc',args},thoughtSignature:'sig-G'}]:[{text:'答复21'}]},finishReason:'STOP'}],usageMetadata:{promptTokenCount:88,candidatesTokenCount:7}};
+    const g={candidates:[{content:{role:'model',parts:use?[...(b.generationConfig?.thinkingConfig?.includeThoughts===true?[{text:'synthetic',thought:true}]:[]),{functionCall:{name:'fc',args},thoughtSignature:'sig-G'}]:[{text:'答复21'}]},finishReason:'STOP'}],usageMetadata:{promptTokenCount:88,candidatesTokenCount:7}};
     const a={type:'message',role:'assistant',content:blocks,stop_reason:reason,usage:{input_tokens:88,output_tokens:7}};
     if(!stream)res.end(JSON.stringify(google?g:a));
     else {
@@ -129,15 +290,23 @@ for(const api of ['gemini','anthropic'])for(const stream of [false,true])test('n
     assert.equal(h.authorization,undefined);assert.equal(h[google?'x-goog-api-key':'x-api-key'],'model-key-999');
     assert(!b.reasoning_effort);assert(!JSON.stringify(b).includes('reasoning_opaque'));
     assert(JSON.stringify(b).includes('已展开角色'));assert(JSON.stringify(b).includes(png));
-    if(google){assert.equal(b.generationConfig.thinkingConfig.thinkingLevel,'HIGH');assert(b.tools[0].functionDeclarations.some(x=>x.name==='fc'));}
+    if(google){assert.deepEqual(b.generationConfig.thinkingConfig,{thinkingLevel:'HIGH',includeThoughts:true});assert(b.tools[0].functionDeclarations.some(x=>x.name==='fc'));}
     else {assert.equal(b.output_config.effort,'high');assert.equal(b.thinking.type,'adaptive');assert.equal(b.stream,stream);assert(b.tools.some(x=>x.name==='fc'&&x.input_schema));assert.equal(h['anthropic-version'],'2023-06-01');}
   }
+  const display=await displaySnapshot(f);
+  const elapsedMs=display.foldThoughts[0].elapsedMs;
+  assert(Number.isSafeInteger(elapsedMs) && elapsedMs>=0);
+  assert.deepEqual(display.foldThoughts,[{id:rows.at(-1).id,text:'synthetic',thinking:false,elapsedMs}]);
+  assert.doesNotMatch(JSON.stringify(display),/sig-G|sig-A/);
+  assert.doesNotMatch(JSON.stringify(rows),/sig-G|sig-A|synthetic/);
   const follow=seen[1].b;
   assert(JSON.stringify(follow).includes(google?'sig-G':'sig-A'));
   const result=google?follow.contents.at(-1).parts[0].functionResponse.response.result:follow.messages.at(-1).content[0].content;
   assert.match(result,/21/);
   await f.reopen();await mode('off');assert.equal((await f.send('再来')).at(-1).content,'答复21');
-  const off=seen.at(-1).b;assert(google?off.generationConfig.thinkingConfig.thinkingBudget===0:off.thinking.type==='disabled');
+  const off=seen.at(-1).b;
+  if(google)assert.deepEqual(off.generationConfig.thinkingConfig,{thinkingBudget:0});
+  else assert.equal(off.thinking.type,'disabled');
   await mode('default');await f.send('默认');assert.equal(seen.length,4);
   const def=seen.at(-1).b;assert(!def.thinking&&!def.output_config&&!def.generationConfig?.thinkingConfig);
 });
@@ -150,6 +319,7 @@ for (const chat of [false,true]) test('desktop effort on the wire, including too
     assert.equal(chat?req.raw.reasoning_effort:req.raw.reasoning?.effort,expected);
     assert(!Object.hasOwn(req.raw,chat?'reasoning':'reasoning_effort'));
     if(!expected) assert(!Object.hasOwn(req.raw,chat?'reasoning_effort':'reasoning'));
+    if(!chat) assert.equal(req.raw.reasoning?.summary,expected==='xhigh'?'auto':undefined);
     assert(!JSON.stringify(req.raw).includes('foldEffortPresets'));
   };
   await set('set');await x.send('start');assert.equal(x.requests.length,2);

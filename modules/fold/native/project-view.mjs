@@ -171,7 +171,7 @@ export function toRows(turns, identity, binding = topic, desktop = false) {
 // The renderer acknowledges only after accept(). A missed notification cannot
 // strand a terminal reply. Browser reload or topic change starts a fresh cursor.
 const defaultTopic = topic;
-export function createView(snapshot, identity, queues, questionAge, topic = defaultTopic, desktop = false) {
+export function createView(snapshot, identity, queues, questionAge, topic = defaultTopic, desktop = false, thoughtClock) {
   let cursor, wake;
   let version = 0;
   function dirty(event) {
@@ -263,6 +263,46 @@ export function createView(snapshot, identity, queues, questionAge, topic = defa
         c.text = '';
       }
       frame.turns.push(turn);
+    }
+    // Display-only channel. Keep this out of answer(), toRows(), append and tool replay.
+    if (desktop) {
+      const notes = [];
+      function project(row, prior) {
+        const id = row.runId, text = row.reasoning ?? '';
+        const current = new Map();
+        if (!text) {
+          if (prior?.size) notes.push({id, text:''});
+          return current;
+        }
+        const spans = thoughtClock?.(id) ?? [{start:0}];
+        for (const [index, {start, afterCall, ...clock}] of spans.entries()) {
+          const part = text.slice(start, spans[index+1]?.start);
+          const old = prior?.get(afterCall);
+          current.set(afterCall, {text:part, thinking:clock.thinking});
+          if (old?.text === part && old.thinking === clock.thinking) continue;
+          const append = !!old?.text && part.length > old.text.length && part.startsWith(old.text);
+          notes.push({id, ...(afterCall ? {afterCall} : {}), text:append ? part.slice(old.text.length) : part,
+            ...(prior ? {append} : {}), ...clock});
+        }
+        return current;
+      }
+      if (frame.reset) {
+        for (const row of next.turns ?? snapshot().turns) {
+          if (row.status === 'completed' && row.reasoning) project(row);
+        }
+      }
+      if (live) {
+        const prior = !frame.reset && live.runId === c.last?.runId ? c.thought : undefined;
+        c.thought = project(live, prior);
+      } else {
+        // A fast response may settle before any streaming frame, or redraw the tool cards.
+        if (!frame.reset && t && frame.turns.some(turn => turn.id === t.runId) && (c.thought?.size || t.reasoning)) {
+          if (t.status === 'completed' && t.reasoning) project(t);
+          else notes.push({id:t.runId, text:''});
+        }
+        c.thought = undefined;
+      }
+      if (notes.length) frame.foldThoughts = notes;
     }
     Object.assign(c, { last: t, revision: next.revision, version, ack: ack + 1 });
     return frame;

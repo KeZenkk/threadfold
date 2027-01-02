@@ -4,7 +4,8 @@ function invalid(){throw Error('INVALID_RESPONSE');}
 function object(v){return v && typeof v==='object' && !Array.isArray(v);}
 // Keep Pi's existing tool validation, meter, and message projection. Native HTTP
 // streams are normalized here; no network request is made by this decoder.
-export function nativeResponse(apiBody,api,stream,maxBytes,onFailure){
+export function nativeResponse(apiBody,api,stream,maxBytes,onFailure,stats){
+  if (stats) stats.received = 0;
   const google=api==='gemini', decoder=new TextDecoder('utf-8',{fatal:true});
   const id='chatcmpl-'+randomUUID(),blocks=[];
   let size=0, buffer='', lines=[], reason='', usage={}, started=false, ended=false, open=null, rawArgs='';
@@ -13,15 +14,25 @@ export function nativeResponse(apiBody,api,stream,maxBytes,onFailure){
     out.enqueue(Buffer.from('data: '+JSON.stringify(event)+'\n\n'));
   }
   function text(out,s){if(typeof s!=='string')invalid();if(s)emit(out,{content:s});}
+  function thought(out,s){
+    if(typeof s!=='string' || !s)return;
+    if(stats)stats.received++;
+    emit(out,{reasoning_content:s});
+  }
   function gemini(out,event){
     if(event.promptFeedback?.blockReason || event.candidates?.length>1)invalid();
     const c=event.candidates?.[0];
     if(event.usageMetadata)Object.assign(usage,event.usageMetadata);
+    if(stats && event.usageMetadata?.thoughtsTokenCount != null) {
+      const tokens=event.usageMetadata.thoughtsTokenCount;
+      if(Number.isSafeInteger(tokens) && tokens>=0)stats.thoughtTokens=tokens;
+    }
     if(!c){if(!event.usageMetadata)invalid();return;}
     if((c.index??0)!==0 || reason)invalid();
     for(const p of c.content?.parts??[]){
       if(!object(p))invalid();
-      if(p.text!==undefined && !p.thought)text(out,p.text);
+      if(p.thought===true)thought(out,p.text);
+      else if(p.text!==undefined && !p.thought)text(out,p.text);
       else if(!p.functionCall && !p.thought && !p.thoughtSignature)invalid();
       blocks.push(p);
     }
@@ -31,7 +42,11 @@ export function nativeResponse(apiBody,api,stream,maxBytes,onFailure){
     if(ended)invalid();
     if(!stream){
       if(e.type!=='message' || e.role!=='assistant' || !Array.isArray(e.content))invalid();
-      for(const b of e.content){if(b.type==='text')text(out,b.text);blocks.push(b);}
+      for(const b of e.content){
+        if(b.type==='text')text(out,b.text);
+        if(b.type==='thinking')thought(out,b.thinking);
+        blocks.push(b);
+      }
       usage=e.usage??{};reason=e.stop_reason;ended=true;return;
     }
     if(e.type==='ping')return;
@@ -50,7 +65,9 @@ export function nativeResponse(apiBody,api,stream,maxBytes,onFailure){
     if(e.type==='content_block_start'){
       if(open || !object(e.content_block))invalid();
       open=e.content_block;rawArgs='';
-      if(open.type==='text')text(out,open.text??'');return;
+      if(open.type==='text')text(out,open.text??'');
+      if(open.type==='thinking')thought(out,open.thinking);
+      return;
     }
     if(!open)invalid();
     if(e.type==='content_block_stop'){
@@ -61,7 +78,9 @@ export function nativeResponse(apiBody,api,stream,maxBytes,onFailure){
     const d=e.delta;
     if(d.type==='text_delta' && open.type==='text'){text(out,d.text);open.text=(open.text??'')+d.text;}
     else if(d.type==='input_json_delta' && open.type==='tool_use' && typeof d.partial_json==='string')rawArgs+=d.partial_json;
-    else if(d.type==='thinking_delta' && open.type==='thinking')open.thinking=(open.thinking??'')+d.thinking;
+    else if(d.type==='thinking_delta' && open.type==='thinking' && typeof d.thinking==='string'){
+      thought(out,d.thinking);open.thinking=(open.thinking??'')+d.thinking;
+    }
     else if(d.type==='signature_delta' && open.type==='thinking')open.signature=(open.signature??'')+d.signature;
     else invalid();
   }

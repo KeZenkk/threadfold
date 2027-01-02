@@ -43,7 +43,7 @@ export function chatProvider(profile) {
   if (!model) throw new Error('INVALID_PROFILE');
 
   // One transport closure per run: the same profile may serve concurrent topics.
-  function transport(signal, meter, toolRun, projection, activity, pressure, arrived) {
+  function transport(signal, meter, toolRun, projection, activity, pressure, arrived, displaySummary) {
     // A transport belongs to one bound Run and authorization signal. A tool
     // batch, correction and explicit request can buy only ONE next POST.
     // Desktop ends on model completion or cancellation, not a fixed hop count.
@@ -93,7 +93,8 @@ export function chatProvider(profile) {
       const { batch, reason } = permit;
       permit = undefined;
       remaining--;
-      return openRequest({profile,signal,flowWire:toolRun?.flowWire,sdkSignal:init.signal,wire:{...wire,body},reason,activity,
+      const nativeStats = profile.desktop && profile.nativeApi && meter ? {} : undefined;
+      return openRequest({profile,signal,flowWire:toolRun?.flowWire,sdkSignal:init.signal,wire:{...wire,body},reason,activity,nativeStats,
         onFailure(code,report){if(!failure) {failure=code;upstream=report;}},
         async preflight(){
           if(!toolRun?.verifyService) return;
@@ -116,7 +117,8 @@ export function chatProvider(profile) {
               const total = estimated ?? wireEstimate(body);
               pressure.sent(total, remaining, wireBreakdown(body, total));
             }
-            meter?.request(body, toolRun?.foldedGroups, estimated);
+            const api = profile.desktop ? profile.nativeApi ?? (profile.responses ? 'responses' : 'chat') : undefined;
+            meter?.request(body, toolRun?.foldedGroups, estimated, api, nativeStats);
             batch?.dispatched();
           } else meter?.retry();
         },
@@ -139,7 +141,7 @@ export function chatProvider(profile) {
       const receive = profile.responses && responseEvents(toolRun?.captureResponse,observe,code=>{
         failure ??= code;
         throw Error(code);
-      });
+      }, displaySummary);
       return models.stream(model, context, {
         fetch: post, signal, maxRetries: 0, cacheRetention: 'none',
         onPayload(payload) {
@@ -148,7 +150,11 @@ export function chatProvider(profile) {
             const {top_p,max_tokens}=profile.nativeParams ?? {};
             if(top_p!==undefined) payload.top_p=top_p;
             if(max_tokens!==undefined) payload.max_output_tokens=max_tokens;
-            if(reasoningEffort!==undefined) payload.reasoning={effort:reasoningEffort};
+            if(reasoningEffort!==undefined) {
+              payload.reasoning={effort:reasoningEffort};
+              // Request the public summary only for standard, explicitly selected desktop efforts.
+              if (profile.desktop && /^(minimal|low|medium|high|xhigh)$/.test(reasoningEffort)) payload.reasoning.summary='auto';
+            }
             return;
           }
           if (profile.nativeParams) {

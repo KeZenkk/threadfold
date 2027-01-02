@@ -143,7 +143,7 @@ export async function openPilotPort(root, loopbackPort, { historyFactory = openH
         returned:box.returned.map(entry) };
     }
     queues(); // Verify the persisted intents before any replay or dispatch.
-    view = createView(session.peekSnapshot ?? session.snapshot, identity, queues, session.questionAge, topic, desktop);
+    view = createView(session.peekSnapshot ?? session.snapshot, identity, queues, session.questionAge, topic, desktop, session.thoughtClock);
     function schedule() {
       if (closing || stalled || revoked) return;
       void serialize(async () => {

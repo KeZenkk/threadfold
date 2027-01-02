@@ -39,7 +39,19 @@ export function responsesJSON(bytes, fail) {
 }
 
 // One guard per POST. Never execute a partial, mismatched or repeated call.
-export function responseEvents(capture, report, fail) {
+export function responseEvents(capture, report, fail, displaySummary) {
+  const displayed = new Set();
+  function summary(index, part, text, delta = false) {
+    if (!displaySummary || typeof text !== 'string' || !text || !Number.isSafeInteger(part) || part < 0) return;
+    const key = `${index}:${part}`;
+    const first = !displayed.has(key);
+    if (first || delta) displaySummary(text, first);
+    displayed.add(key);
+  }
+  function itemSummary(index,item) {
+    if (item?.type !== 'reasoning' || !Array.isArray(item.summary)) return;
+    item.summary.forEach((s,i) => { if (s?.type === 'summary_text') summary(index,i,s.text); });
+  }
   const calls=new Map(), started=new Map();
   let terminal=false;
   const invalid=()=>fail('INVALID_STREAM');
@@ -48,6 +60,12 @@ export function responseEvents(capture, report, fail) {
     const {type,item,output_index:index,response}=event;
     if(type==='error'||type==='response.failed'||event.error||response?.error)return fail('GATEWAY_ERROR');
     if(type==='response.incomplete')return fail(response?.incomplete_details?.reason==='max_output_tokens'?'OUTPUT_LIMIT':'INCOMPLETE');
+    if (Number.isSafeInteger(index) && index >= 0 && (!started.has(index) || started.get(index).type === 'reasoning')) {
+      const part = event.summary_index ?? 0;
+      if (type === 'response.reasoning_summary_text.delta') summary(index, part, event.delta, true);
+      if (type === 'response.reasoning_summary_text.done') summary(index, part, event.text);
+      if (type === 'response.reasoning_summary_part.done' && event.part?.type === 'summary_text') summary(index, part, event.part.text);
+    }
     if(type==='response.output_item.added'||type==='response.output_item.done') {
       if(!Number.isSafeInteger(index)||index<0||!['message','reasoning','function_call'].includes(item?.type))return invalid();
       if(type==='response.output_item.added') {
@@ -63,6 +81,7 @@ export function responseEvents(capture, report, fail) {
               (prior && (prior.call_id!==item.call_id||prior.name!==item.name)))return invalid();
           calls.set(index,item);
         }
+        itemSummary(index,item);
         capture?.(index,item);
       }
     }
@@ -77,6 +96,7 @@ export function responseEvents(capture, report, fail) {
       count++;
     }
     if(count!==calls.size)return invalid();
+    if (displaySummary) response.output.forEach((item,i)=>itemSummary(i,item));
     if(response.usage)report(response.usage);
   };
 }

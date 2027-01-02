@@ -70,6 +70,21 @@ export function createSession(history, notify = () => {}, executor = respond, de
   // Ephemeral display only. Bound both the per-frame IPC payload and the topic cache.
   const traces = new Map();
   const traceLimit = 65536;
+  // Monotonic display time, not provider compute time. Do not attach to history snapshots.
+  function pauseThought(run) {
+    if (run.thoughtStart === undefined) return;
+    run.thoughtSpans.at(-1).ms += performance.now() - run.thoughtStart;
+    run.thoughtStart = undefined;
+  }
+  // Offsets refer to the bounded display-only string, never the persisted answer.
+  function thoughtClock(id) {
+    if (active?.runId !== id) return traces.get(id)?.clock;
+    return active.thoughtSpans?.map(({start, afterCall, ms}, index, spans) => {
+      const thinking = index === spans.length - 1 && active.thoughtStart !== undefined;
+      const elapsedMs = Math.round(ms + (thinking ? performance.now() - active.thoughtStart : 0));
+      return {start, afterCall, thinking, elapsedMs};
+    });
+  }
   let active, lastPressure, idleCompact;
   let closing = false;
   let revising;
@@ -242,7 +257,7 @@ export function createSession(history, notify = () => {}, executor = respond, de
       const copy = { ...turn };
       delete copy.failure;
       delete copy.reasoning;
-      if (hasTrace) copy.reasoning = traces.get(turn.runId);
+      if (hasTrace) copy.reasoning = traces.get(turn.runId).text;
       if (hasFail) copy.failure = failures.get(turn.runId);
       return copy;
     });
@@ -255,7 +270,7 @@ export function createSession(history, notify = () => {}, executor = respond, de
     for (const turn of doc.turns) {
       delete turn.failure;
       delete turn.reasoning;
-      if (traces.has(turn.runId)) turn.reasoning = traces.get(turn.runId);
+      if (traces.has(turn.runId)) turn.reasoning = traces.get(turn.runId).text;
       if (turn.status === 'failed' && failures.has(turn.runId)) turn.failure = failures.get(turn.runId);
     }
     return { ...doc, live };
@@ -282,6 +297,7 @@ export function createSession(history, notify = () => {}, executor = respond, de
       publish(run, 'unsaved');
       return false;
     }
+    const clock = thoughtClock(run.runId);
     active = undefined;
     if (run.status === 'completed' || run.arrived) {
       if (run.replacing && executor.retainReplay) {
@@ -297,7 +313,7 @@ export function createSession(history, notify = () => {}, executor = respond, de
     if (run.status === 'completed' || replayIncomplete) run.commitReplay?.(run.runId);
     if (executor.canCompactTurns) lastPressure = buildIdlePressure(lastPressure);
     if (run.reasoning && run.text && run.status !== 'cancelled' && (!run.replacing || run.status === 'completed')) {
-      traces.set(run.runId, run.reasoning);
+      traces.set(run.runId, {text:run.reasoning, clock});
       if (traces.size > 12) traces.delete(traces.keys().next().value);
     }
     try { run.ink?.settle(run.status === 'completed'); }
@@ -354,6 +370,16 @@ export function createSession(history, notify = () => {}, executor = respond, de
       if (!running(run.runId) || !chunk || typeof chunk !== 'string') return;
       const prior = run.reasoning ?? '';
       if (prior.length > traceLimit) return;
+      if (run.desktop) {
+        const afterCall = run.cards?.at(-1)?.id;
+        const spans = run.thoughtSpans ??= [];
+        if (!spans.length || spans.at(-1).afterCall !== afterCall) {
+          pauseThought(run);
+          spans.push({start:prior.length, afterCall, ms:0});
+          newStep = false; // The panel boundary replaces the paragraph separator.
+        }
+        run.thoughtStart ??= performance.now();
+      }
       const next = prior + (prior && newStep ? '\n\n' : '') + chunk;
       run.reasoning = next.length > traceLimit
         ? next.slice(0, traceLimit).toWellFormed() + '\n…（思考内容过长，已截断）' : next;
@@ -388,6 +414,8 @@ export function createSession(history, notify = () => {}, executor = respond, de
       if (!running(run.runId)) return;
       if (typeof chunk !== 'string') return run.controller.abort('invalid');
       if (run.activity && isReplyText(chunk)) run.activity = '';
+      const paused = run.thoughtStart !== undefined && (mode === 'completeStep' || mode === 'next' || isReplyText(chunk));
+      if (paused) pauseThought(run);
       // A rendered card consumes run.text once. A rejected/unrenderable call
       // has no card: retain its public preamble before the next hop instead.
       if (mode === 'next') {
@@ -395,7 +423,10 @@ export function createSession(history, notify = () => {}, executor = respond, de
         chunk=run.prefix;
       } else if (mode === 'completeStep') chunk=(run.prefix??'')+chunk;
       if (mode === 'replace' || mode === 'next' || mode === 'completeStep') {
-        if (run.text === chunk) return;
+        if (run.text === chunk) {
+          if (paused) publish(run, 'text');
+          return;
+        }
         run.text = chunk;
       } else run.text += chunk;
       scheduleDraft();
@@ -420,7 +451,14 @@ export function createSession(history, notify = () => {}, executor = respond, de
         if (!running(run.runId)) throw Error('ABORTED');
         return arrival ??= history.arrived(run.runId,run.revision).then(()=>{ run.arrived = true; });
       };
-      input.beginTool = call => { if (running(run.runId)) { beginCard(run,call); scheduleDraft(); } };
+      input.beginTool = call => {
+        if (!running(run.runId)) return;
+        const thinking = run.thoughtStart !== undefined;
+        pauseThought(run);
+        beginCard(run,call);
+        scheduleDraft();
+        if (thinking) publish(run, 'text');
+      };
       input.endTool = (id, state, receipt) => {
         if (running(run.runId) && endCard(run,id,state,receipt)) { scheduleDraft(); publish(run,'receipt'); }
       };
@@ -435,7 +473,7 @@ export function createSession(history, notify = () => {}, executor = respond, de
           const {entries,replayIds}=promoted;
           for(const id of replayIds)run.commitReplay?.(id);
           const tail=entries.at(-1);
-          Object.assign(run,{revision:run.revision+1,requestId:tail.requestId,user:tail.user,files:undefined,text:'',prefix:'',cards:undefined,reasoning:undefined,steered:true});
+          Object.assign(run,{revision:run.revision+1,requestId:tail.requestId,user:tail.user,files:undefined,text:'',prefix:'',cards:undefined,reasoning:undefined,thoughtSpans:undefined,thoughtStart:undefined,steered:true});
           publish(run,'revised');
           return {messages:entries.map(e=>({role:'user',content:e.user,timestamp:Date.now()})),dispatched(){},delivered(){}};
         }
@@ -465,6 +503,7 @@ export function createSession(history, notify = () => {}, executor = respond, de
       clearTimeout(flush);
       // Await durable admission before finalizing a concurrent stop.
       if (arrival) await arrival.catch(()=>{});
+      pauseThought(run);
       if(run.promotion) await run.promotion.catch(()=>{});
       if (run.openCard) endCard(run, run.openCard.id, signal.aborted ? 'cancelled' : 'failed');
       if (run.status === 'cancelled' && run.stopMode !== 'stop') delete run.cards;
@@ -587,7 +626,7 @@ export function createSession(history, notify = () => {}, executor = respond, de
     if (!canRegenerate(turn)) return { error: 'INVALID' };
     return dispatch({ requestId: turn.requestId, user: turn.user, files:turn.files, revision }, target);
   }
-  return { snapshot, peekSnapshot, send: (input, admission) => dispatch(input, undefined, admission), revise, regenerate, steer, requestContinuation, stop, stopNative, retryNow, retry, close, resume,
+  return { snapshot, peekSnapshot, thoughtClock, send: (input, admission) => dispatch(input, undefined, admission), revise, regenerate, steer, requestContinuation, stop, stopNative, retryNow, retry, close, resume,
     mailbox: history.mailbox, updateMailbox: history.updateMailbox,
     questionAge(id) { return active?.runId === id && !active.replacing ? Math.max(0, Math.floor(performance.now()-active.admittedAt)) : 30001; },
     get pressure(){return active?.pressure??lastPressure;},

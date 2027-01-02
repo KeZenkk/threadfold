@@ -6,6 +6,8 @@
 
 左侧设置按助手和模型保存档位；右下角统一入口只快切模型和思考强度。沿用助手范围，右键可管理候选，左侧保留自定义模型 ID。默认不指定推理强度，关闭使用配置的关闭值（初始 `none`），指定档位发送对应值而非显示名。Responses 使用 `reasoning.effort`，Chat Completions 使用 `reasoning_effort`。实际可选值和是否支持关闭取决于网关与模型；不支持时请选默认。可按助手、模型显式选用 Gemini 原生 generateContent / streamGenerateContent 或 Anthropic Messages；仍使用当前网关，需对应路径与认证头支持。未选择的模型沿用原协议。
 
+模型提供可展示的思考文本时，桌面端在消息气泡内按工具批次显示可折叠摘要，计时从收到文本开始，不代表模型总耗时。摘要仅供本次会话查看，不写入聊天记录。Responses 只展示公开摘要，签名、密文和用量不作为摘要。没有可展示文本时不显示摘要栏。
+
 左右共用模型列表，支持搜索、收藏、最近选择和自定义模型 ID。右下角的列表在原快捷面板内打开，空间充足时显示 8 个完整行，窄小窗口自动减少行数，不限制模型总数。选中模型后返回思考强度面板。
 
 消息菜单与助手设置、模型快切跟随同一套主题。移除多选拼图和楼层阅读模式，保留复制单条图片、调用轨迹及通用文本预览。
@@ -22,7 +24,7 @@
 
 ## 结构与规模
 
-- `manifest.json` + `prepare.mjs`：从本机已有底稿离线还原，移除 3405 个外围文件、修改 165 个宿主文件、新增 245 个源码及测试文件。共 2226 个文件；还原树 `fed59291544b39394a1909d1ca1d8e1411ebc6c3`。
+- `manifest.json` + `prepare.mjs`：从本机已有底稿离线还原，移除 3405 个外围文件、修改 166 个宿主文件、新增 245 个源码及测试文件。共 2226 个文件；还原树 `f9e4f13bb86fae427e18d2923d1ed7d0c5c92058`。
 - `host.patch`：保留宿主界面、零环境变量原生桌面直启、设置面板、`#vcp-root` 分层增量锁定流式渲染、3,000 楼长话题按需尾窗分页、重型引擎流式后台预热、毛玻璃排版隔离、SVG 自动渲染、未读观看同步、窗口尺寸持久化与 Fold/Pi 路由接线补丁。
 - 仓库根 [modules/fold/](../../modules/fold/)、`extension-center/`、`modules/services/winHistory/` 与本目录 `files/` 按原相对路径装配。`modules/fold/`： 单一 Pi 循环、桌面系统级 `safeStorage` 密钥钥匙扣、仓库原生工具集（`web_fetch`、`web_search`、`read_note`、`memory_search` 等）、VCP 浪潮日记/Todo 增量召回、可逆原文归档与压缩、全工作区独立 `ProjectForge` 桥接、`vcpRootIncrementalStream` 与 `heavyEnginePreloader`、可选 `winHistory` 共享读者原子替换源码及配套回归测试。
 

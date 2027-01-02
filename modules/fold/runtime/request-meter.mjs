@@ -30,7 +30,7 @@ export function createRequestMeter(report) {
     let request;
     let settled = false;
     return {
-      request(body, foldedGroups, estimatedInputTokens) {
+      request(body, foldedGroups, estimatedInputTokens, api, nativeStats) {
         const payload = JSON.parse(body);
         const messages = payload.input ?? payload.messages;
         const hashes = messages.map(row => createHmac('sha256', key).update(JSON.stringify(row)).digest('hex'));
@@ -41,8 +41,11 @@ export function createRequestMeter(report) {
         }
         request = { hashes, common: prior ? common : null, usage: readUsage(null) };
         if (foldedGroups !== undefined) request.fold = { foldedGroups, requestBytes: Buffer.byteLength(body), estimatedInputTokens };
+        if (['gemini','anthropic','chat','responses'].includes(api)) request.summary = { api, parts: 0 };
+        if (nativeStats && (api === 'gemini' || api === 'anthropic')) request.nativeStats = nativeStats;
         requests.push(request);
       },
+      summaryPart() { if (request?.summary) request.summary.parts++; },
       retry() { request.attempts = (request.attempts ?? 1) + 1; },
       event(chunk) {
         if (request && chunk?.usage != null) request.usage = readUsage(chunk.usage);
@@ -54,6 +57,16 @@ export function createRequestMeter(report) {
         if (outcome === 'completed' && scope) previous.set(scope, requests[0].hashes);
         for (const [index, { hashes, common, usage, fold }] of requests.entries()) {
           const sample = { runId, outcome, hop: index + 1, messages: hashes.length, commonMessages: common, usage, ...fold };
+          const {summary, nativeStats} = requests[index];
+          if (summary) {
+            const values = {...summary};
+            if (nativeStats) {
+              values.requested = nativeStats.requested === true;
+              values.received = count(nativeStats.received);
+              if (summary.api === 'gemini') values.thoughtTokens = count(nativeStats.thoughtTokens);
+            }
+            sample.summary = Object.freeze(values);
+          }
           if (requests[index].attempts) sample.attempts = requests[index].attempts;
           if (index === 0 && cuts.length) {
             sample.cuts = Object.freeze(cuts.map(({ source, bytes, reason }) => Object.freeze({ source, bytes, reason })));

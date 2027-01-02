@@ -7486,10 +7486,19 @@ index b7e31ef..f76133b 100644
          .catch(error => {
              if (controller.isCurrent()) failExecution(error);
 diff --git a/modules/renderer/chatCoreClient.js b/modules/renderer/chatCoreClient.js
-index 9d1418d..e320644 100644
+index 9d1418d89b7730a69771ee6dcabf0560d243a742..ef10d36945476132b77b213b8fd8c49b762248de 100644
 --- a/modules/renderer/chatCoreClient.js
 +++ b/modules/renderer/chatCoreClient.js
-@@ -13,6 +13,64 @@ const sameScope = (a, b) => (!a && !b) || (a && b && kindOf(a.itemType) === kind
+@@ -2,6 +2,8 @@
+  * 聊天核心在窗口的一端：订阅视图，把内容交给渲染器。
+  * 这里只显示：不发请求、不保存、不判断排队。窗口处理完一帧才取下一帧，画得慢时由核心合并内容。
+  */
++import { syncThoughtPanels } from './toolPresentation.js';
++
+ const SETTLED = new Set(['completed', 'cancelled', 'failed', 'retracted']);
+ const FRAME_MS = 16;
+ const RETRY_MS = [200, 500, 1000, 2000, 5000];
+@@ -13,6 +15,64 @@ const sameScope = (a, b) => (!a && !b) || (a && b && kindOf(a.itemType) === kind
      && a.itemId === b.itemId && a.topicId === b.topicId);
  const keyOf = scope => `${kindOf(scope.itemType)}/${scope.itemId}/${scope.topicId}`;
  
@@ -7554,7 +7563,7 @@ index 9d1418d..e320644 100644
  async function* readFrames(body) {
      let buffer = '';
      for await (const chunk of body.pipeThrough(new TextDecoderStream())) {
-@@ -26,7 +84,7 @@ async function* readFrames(body) {
+@@ -26,7 +86,7 @@ async function* readFrames(body) {
  }
  
  export function createChatCoreClient({
@@ -7563,7 +7572,7 @@ index 9d1418d..e320644 100644
  }) {
      const turns = new Map(); // 回复标识 -> { topic, speaker, context, started, terminal }
      const restored = new Set();
-@@ -45,6 +103,12 @@ export function createChatCoreClient({
+@@ -45,6 +105,12 @@ export function createChatCoreClient({
      const turnListeners = new Set();
  
      const command = (name, body) => api.chatCoreCommand(name, body);
@@ -7576,7 +7585,7 @@ index 9d1418d..e320644 100644
  
      // 回复属于谁：单聊是话题的 Agent；群聊是这一条的发言成员，名字与头像由窗口从成员表取（可以是异步的）。
      async function speakerContext(topic, speaker) {
-@@ -66,9 +130,42 @@ export function createChatCoreClient({
+@@ -66,9 +132,43 @@ export function createChatCoreClient({
          }
      }
  
@@ -7613,13 +7622,14 @@ index 9d1418d..e320644 100644
 +    }
 +
      function forget() {
++        stopThoughtClock();
          for (const [id, state] of turns) {
              if (!state.started) continue;
 +            state.retryBadge?.remove();
              stream.discardStreamingMessage(id);
              orphans.add(id);
              emitTurn({ type: 'discard', messageId: id });
-@@ -76,9 +173,10 @@ export function createChatCoreClient({
+@@ -76,9 +176,10 @@ export function createChatCoreClient({
          turns.clear();
      }
  
@@ -7631,7 +7641,7 @@ index 9d1418d..e320644 100644
              preview?.end(turn);
              if (turns.get(id)?.started) {
                  stream.discardStreamingMessage(id);
-@@ -113,6 +211,7 @@ export function createChatCoreClient({
+@@ -113,6 +214,7 @@ export function createChatCoreClient({
              const message = {
                  id, role: 'assistant', ...author, agentId: context.agentId, topicId: context.topicId,
                  content: '', isThinking: true, timestamp: Date.now(), context, streamOperationId: id,
@@ -7639,7 +7649,7 @@ index 9d1418d..e320644 100644
              };
              if (!context.isGroupMessage) preview?.start(turn, message);
              await stream.startStreamingMessage(message);
-@@ -141,6 +240,7 @@ export function createChatCoreClient({
+@@ -141,6 +243,7 @@ export function createChatCoreClient({
              const preview = turn.draft ? { replace: true, parts: turn.draft } : null;
              stream.appendStreamChunk(id, { vcpFcPreview: preview }, context, id);
          }
@@ -7647,7 +7657,7 @@ index 9d1418d..e320644 100644
          if (!settled) return;
          turns.delete(id);
          preview?.end(turn);
-@@ -155,6 +255,9 @@ export function createChatCoreClient({
+@@ -155,6 +258,9 @@ export function createChatCoreClient({
              stream.discardStreamingMessage(id);
              history.remove(id);
          } else if (message) await history.sync(scope);
@@ -7657,7 +7667,7 @@ index 9d1418d..e320644 100644
          if (state.started) emitTurn({ type: turn.phase === 'failed' ? 'error' : 'end', messageId: id, context, phase: turn.phase, error: turn.error });
          onChange?.();
      }
-@@ -218,16 +321,17 @@ export function createChatCoreClient({
+@@ -218,16 +324,17 @@ export function createChatCoreClient({
              if (fresh.length) returned.restore(fresh.map(entry => entry.message).filter(Boolean), scope);
              // 放回过、核心却还列着的（上次草稿没存成，或签收没送到）：不再放回，只重新签收。
              const unsigned = item.returned.map(entry => entry.id).filter(id => !signing.has(id));
@@ -7678,7 +7688,7 @@ index 9d1418d..e320644 100644
              const result = await command('confirm-returned', { topic, ids });
              if (!result?.success) throw new Error(result?.error || '签收失败');
          } catch (error) {
-@@ -236,10 +340,18 @@ export function createChatCoreClient({
+@@ -236,10 +343,18 @@ export function createChatCoreClient({
          }
      }
  
@@ -7699,25 +7709,136 @@ index 9d1418d..e320644 100644
              context: item.topic.ownerType === 'group'
                  ? { groupId: item.topic.ownerId, topicId: item.topic.topicId, agentId: item.speaker, isGroupMessage: true }
                  : { agentId: item.topic.ownerId, topicId: item.topic.topicId },
-@@ -257,7 +369,7 @@ export function createChatCoreClient({
+@@ -257,7 +372,116 @@ export function createChatCoreClient({
          (change.upsert && history.confirm(target, change.upsert)) || history.shows?.(target, change)
          || (Array.isArray(change.remove) && history.drop?.(target, change.remove)));
  
 -    async function accept(frame, scope, live) {
++    // A desktop subscription has at most one live reply. Tick locally, never poll IPC for time.
++    let thoughtTimer;
++    function stopThoughtClock() {
++        if (!thoughtTimer) return;
++        clearInterval(thoughtTimer.timer);
++        thoughtTimer.panel.classList.remove('is-thinking');
++        thoughtTimer = undefined;
++    }
++    function buildThoughtPanel() {
++        const panel = document.createElement('details');
++        panel.className = 'fold-thought';
++        const summary = document.createElement('summary');
++        summary.title = '接口返回的摘要，仅本次会话可见。计时从收到摘要到正文或工具开始。';
++        const icon = (viewBox, path, flow = false) => {
++            const ns = 'http://www.w3.org/2000/svg';
++            const svg = document.createElementNS(ns, 'svg');
++            svg.setAttribute('viewBox', viewBox);
++            svg.setAttribute('aria-hidden', 'true');
++            const line = document.createElementNS(ns, 'path');
++            line.setAttribute('d', path);
++            svg.append(line);
++            if (flow) {
++                line.setAttribute('pathLength', '92');
++                svg.append(line.cloneNode(), line.cloneNode()); // Moving trail and bright tip.
++            }
++            return svg;
++        };
++        const label = document.createElement('span');
++        const clock = document.createElement('span');
++        clock.className = 'fold-thought-time';
++        summary.append(icon('0 0 26 26', 'M3 15C3 8 10 5 14 10L17 15C21 21 25 14 22 10C19 6 15 11 12 16C9 21 3 20 3 15Z', true),
++            label, clock, icon('0 0 16 16', 'M6 3L11 8L6 13'));
++        // Native summary clicks include keyboard activation. Automatic .open updates never count.
++        summary.addEventListener('click', () => { panel.dataset.manual = 'true'; });
++        const body = document.createElement('div');
++        body.append(document.createTextNode(''));
++        panel.append(summary, body);
++        return panel;
++    }
++    function updateThoughtPanel(panel, thinking, elapsedMs) {
++        if (thoughtTimer?.panel === panel && thinking) return;
++        if (thinking || thoughtTimer?.panel === panel) stopThoughtClock();
++        const summary = panel.firstElementChild;
++        const label = summary.querySelector('span');
++        const clock = summary.querySelector('.fold-thought-time');
++        const caption = thinking ? '正在思考' : '思考摘要';
++        if (label.textContent !== caption) label.textContent = caption;
++        if (!Number.isFinite(elapsedMs)) return;
++        if (!panel.dataset.manual && panel.open !== thinking) panel.open = thinking;
++        const start = performance.now() - elapsedMs;
++        const paint = ms => { clock.textContent = ms < 50 && !thinking ? '< 0.1 秒' : `${(ms / 1000).toFixed(1)} 秒`; };
++        paint(elapsedMs);
++        if (!thinking) return;
++        panel.classList.add('is-thinking');
++        const timer = setInterval(() => {
++            if (!panel.isConnected) { stopThoughtClock(); return; }
++            if (!panel.ownerDocument.hidden) paint(performance.now() - start);
++        }, 100);
++        thoughtTimer = {panel, timer};
++    }
++
++    // Display-only DOM, never append to assistantSegments, model text or reply events.
++    const thoughtRows = new WeakMap();
++    function showThoughts(notes = [], reset = false) {
++        if ((!notes.length && !reset) || typeof document === 'undefined') return;
++        const root = document.getElementById('chatMessages');
++        if (!root) return;
++        const changed = new Map();
++        function drop(row, panels, key) {
++            const panel = panels.get(key);
++            if (thoughtTimer?.panel === panel) stopThoughtClock();
++            panel.remove();
++            panels.delete(key);
++            changed.set(row, panels);
++        }
++        if (reset) {
++            stopThoughtClock();
++            for (const row of root.querySelectorAll(':scope > .message-item.assistant')) {
++                const panels = thoughtRows.get(row);
++                if (!panels) continue;
++                const keep = new Set(notes.filter(n => n.id === row.dataset.messageId && n.text).map(n => n.afterCall));
++                for (const key of panels.keys()) if (!keep.has(key)) drop(row, panels, key);
++            }
++        }
++        for (const {id, afterCall, text, append, thinking = false, elapsedMs} of notes) {
++            if (!/^[a-f0-9-]{36}$/.test(id) || typeof text !== 'string') continue;
++            const row = root.querySelector(':scope > .message-item.assistant[data-message-id="' + id + '"]');
++            if (!row) continue;
++            let panels = thoughtRows.get(row);
++            if (!panels) thoughtRows.set(row, panels = new Map());
++            if (!text) {
++                for (const key of panels.keys()) drop(row, panels, key);
++                continue;
++            }
++            let panel = panels.get(afterCall);
++            if (!panel) panels.set(afterCall, panel = buildThoughtPanel());
++            if (!panel.isConnected || reset) changed.set(row, panels);
++            updateThoughtPanel(panel, thinking, elapsedMs);
++            const node = panel.lastElementChild.firstChild;
++            if (append) node.appendData(text);
++            else if (node.data !== text) node.data = text;
++        }
++        for (const [row, panels] of changed) {
++            const content = row.querySelector('.md-content');
++            if (!content) continue;
++            syncThoughtPanels(content, panels);
++        }
++    }
++
 +    async function accept(frame, scope, live, cursor) {
          // 刚选中的话题历史首批还没上屏：先等，免得回复气泡被随后的清屏和历史渲染重复或排错位置。
          // 核心在窗口取下一帧之前会合并内容，等待期间不丢正文。
          if (scope) await history.ready?.(scope);
-@@ -299,7 +411,7 @@ export function createChatCoreClient({
+@@ -299,8 +523,9 @@ export function createChatCoreClient({
          // 处理期间可能换了话题：旧帧余下的部分作废，不然会在新订阅里留下没人收尾的回复。
          for (const turn of frame.turns || []) {
              if (!live()) return;
 -            await applyTurn(turn, scope, live);
 +            await applyTurn(turn, scope, live, cursor);
          }
++        if (cursor && live()) showThoughts(frame.foldThoughts, frame.reset);
          if (frame.activity && live()) applyActivity(frame.activity);
      }
-@@ -308,7 +420,70 @@ export function createChatCoreClient({
+ 
+@@ -308,7 +533,71 @@ export function createChatCoreClient({
          const live = () => mine === generation && !disposed;
          for (let attempt = 0; mine === generation && !disposed;) {
              try {
@@ -7782,6 +7903,7 @@ index 9d1418d..e320644 100644
 +                        }
 +                    } finally {
 +                        signal.removeEventListener('abort',clean);
++                        if (live()) stopThoughtClock();
 +                        clean();
 +                    }
 +                    return;
@@ -7789,7 +7911,7 @@ index 9d1418d..e320644 100644
                  if (!endpoint?.success) throw new Error(endpoint?.error || '聊天核心未启动');
                  const response = await fetch(endpoint.url, {
                      method: 'POST', signal,
-@@ -332,7 +507,7 @@ export function createChatCoreClient({
+@@ -332,7 +621,7 @@ export function createChatCoreClient({
                  preview?.reset();
                  const had = turns.size || speaking.size;
                  forget();
@@ -7798,7 +7920,7 @@ index 9d1418d..e320644 100644
                  if (had) onChange?.();
              }
              await new Promise(resolve => setTimeout(resolve, RETRY_MS[Math.min(attempt++, RETRY_MS.length - 1)]));
-@@ -357,6 +532,7 @@ export function createChatCoreClient({
+@@ -357,6 +646,7 @@ export function createChatCoreClient({
      return {
          watch,
          command,
@@ -7806,10 +7928,11 @@ index 9d1418d..e320644 100644
          /** 订阅当前话题回复的实时事件，返回退订函数。别的话题的结局走主进程的 chat-core:finished。 */
          onTurn(listener) {
              turnListeners.add(listener);
-@@ -375,6 +551,7 @@ export function createChatCoreClient({
+@@ -375,6 +665,8 @@ export function createChatCoreClient({
          roundOf: scope => (scope ? rounds.get(keyOf(scope)) || null : null),
          dispose() {
              disposed = true;
++            stopThoughtClock();
 +            if(typeof releaseFinished==='function') releaseFinished();
              turnListeners.clear();
              ++generation;
@@ -10616,10 +10739,13 @@ index 66a7605..015bcaf 100644
  function tagAt(source, start) {
      let quote = null;
 diff --git a/modules/renderer/streamManager.js b/modules/renderer/streamManager.js
-index de802fe..0fd3f66 100644
+index de802fe82a683247afa9d6aa1d145108a0687f6c..5af576012a38e00ca48980015818693bf60ad5e8 100644
 --- a/modules/renderer/streamManager.js
 +++ b/modules/renderer/streamManager.js
-@@ -3,8 +3,14 @@ import { frameBudget, createPreviewQueue } from './streamBudget.js';
+@@ -1,10 +1,17 @@
+ import { createLiveCalls } from './liveFcCards.js';
++import { clearStreamBody } from './toolPresentation.js';
+ import { frameBudget, createPreviewQueue } from './streamBudget.js';
  import { createHostedToolCallCard, renderHostedAssistantSegments } from './hostedToolCallRendering.js';
  import { appendAssistantSegmentText } from '../chat/hostedToolHistory.js';
  import { collectToolBatchRanges } from './toolBatchRegions.js';
@@ -10635,7 +10761,16 @@ index de802fe..0fd3f66 100644
  // modules/renderer/streamManager.js
  import { formatMessageTimestamp } from './domBuilder.js';
  import { prepareChatMediaHtml, cleanupChatMedia } from './mediaLifecycle.js';
-@@ -544,7 +550,9 @@ function getOrCreateStreamSegmentState(messageId) {
+@@ -484,7 +491,7 @@ function ensureStreamingRoots(contentDiv) {
+ 
+     if (!stableRoot || !tailRoot) {
+         cleanupChatMedia(contentDiv);
+-        contentDiv.innerHTML = '';
++        clearStreamBody(contentDiv);
+         stableRoot = ownerDocument().createElement('div');
+         stableRoot.className = 'vcp-stream-stable-root';
+         stableBlocksRoot = ownerDocument().createElement('div');
+@@ -544,7 +551,9 @@ function getOrCreateStreamSegmentState(messageId) {
              // toolResultDepth 为当前未闭合工具结果的嵌套深度，0 表示不在区间内；
              // toolResultScannedTo 为已计数标记的末尾偏移，防止回看窗口重复计数同一标记。
              toolResultDepth: 0,
@@ -10646,7 +10781,7 @@ index de802fe..0fd3f66 100644
          };
          streamSegmentStates.set(messageId, state);
      }
-@@ -568,6 +576,7 @@ function resetStableBlockState(segmentState) {
+@@ -568,6 +577,7 @@ function resetStableBlockState(segmentState) {
      segmentState.stableBlocks = [];
      segmentState.mountedBlocksRoot = null;
      segmentState.stableBlockSeq = 0;
@@ -10654,7 +10789,7 @@ index de802fe..0fd3f66 100644
  }
  
  function appendStableBlockFragment(stableBlocksRoot, segmentState, sourceText, html, options = {}) {
-@@ -859,8 +868,9 @@ function setupEmoticonHandlers(img) {
+@@ -859,8 +869,9 @@ function setupEmoticonHandlers(img) {
          }
          this.dataset.emoticonFixAttempted = 'true';
  
@@ -10666,7 +10801,7 @@ index de802fe..0fd3f66 100644
              this.src = fixedSrc; // This will re-trigger either onload or onerror
          } else {
              // If the URL can't be fixed, show the broken image and clean up handlers.
-@@ -1039,6 +1049,67 @@ function publishStreamScopedCss(segmentState, scopeId, messageItem) {
+@@ -1039,6 +1050,67 @@ function publishStreamScopedCss(segmentState, scopeId, messageItem) {
      segmentState.scopedCssDirty = false;
  }
  
@@ -10678,7 +10813,7 @@ index de802fe..0fd3f66 100644
 +    let thinkingIndicator = contentDiv.querySelector('.thinking-indicator');
 +    if (!thinkingIndicator) {
 +        cleanupChatMedia(contentDiv);
-+        contentDiv.replaceChildren();
++        clearStreamBody(contentDiv);
 +        thinkingIndicator = ownerDocument().createElement('span');
 +        thinkingIndicator.className = 'thinking-indicator';
 +        const labelSpan = ownerDocument().createElement('span');
@@ -10734,7 +10869,7 @@ index de802fe..0fd3f66 100644
  /**
   * Renders a single frame of the streaming message using morphdom for efficient DOM updates.
   * This version performs minimal processing to keep it fast and avoid destroying JS state.
-@@ -1080,8 +1151,17 @@ function renderStreamFrame(messageId) {
+@@ -1080,8 +1152,17 @@ function renderStreamFrame(messageId) {
      ensureStreamMessageAtFinalFloor(messageItem);
      const receivedText = accumulatedStreamText.get(messageId) || "";
      const segmentState = getOrCreateStreamSegmentState(messageId);
@@ -10752,7 +10887,16 @@ index de802fe..0fd3f66 100644
      if (segmentState.hostedSegments) {
          const observedAt = Date.now();
          if (segmentState.observedMessageItem !== messageItem || segmentState.hostedObservationDirty
-@@ -1188,6 +1268,8 @@ function renderStreamFrame(messageId) {
+@@ -1095,7 +1176,7 @@ function renderStreamFrame(messageId) {
+         if (segmentState.hostedRoot !== contentDiv) {
+             refs.cleanupStreamContent?.(contentDiv);
+             cleanupChatMedia(contentDiv);
+-            contentDiv.replaceChildren();
++            clearStreamBody(contentDiv);
+             segmentState.hostedRoot = contentDiv;
+             segmentState.hostedNodes = [];
+             segmentState.hostedSealedCount = 0;
+@@ -1188,6 +1269,8 @@ function renderStreamFrame(messageId) {
              segmentState.tailCssChunks = [];
              segmentState.scopedCssDirty = true;
              segmentState.openCode = null;
@@ -10761,7 +10905,7 @@ index de802fe..0fd3f66 100644
          }
      }
      const visibleTextLength = shouldEnableSmoothStreaming()
-@@ -1200,7 +1282,21 @@ function renderStreamFrame(messageId) {
+@@ -1200,7 +1283,21 @@ function renderStreamFrame(messageId) {
          owner: contentDiv,
          now: Date.now(),
      });
@@ -10784,7 +10928,7 @@ index de802fe..0fd3f66 100644
          clearOwnedTimeout(segmentState.islandGateTimer);
          segmentState.islandGateTimer = null;
      } else if (!segmentState.islandGateTimer) {
-@@ -1213,8 +1309,89 @@ function renderStreamFrame(messageId) {
+@@ -1213,8 +1310,89 @@ function renderStreamFrame(messageId) {
              processAndRenderSmoothChunk(messageId);
          }, gate.delay);
      }
@@ -10876,7 +11020,16 @@ index de802fe..0fd3f66 100644
  
      const boundary = segmentState.boundaryScanner.update(textForRendering, {
          appendEpoch: segmentState.sourceEpoch,
-@@ -1239,20 +1416,21 @@ function renderStreamFrame(messageId) {
+@@ -1222,7 +1400,7 @@ function renderStreamFrame(messageId) {
+     if (boundary.revised) {
+         refs.cleanupStreamContent?.(contentDiv);
+         cleanupChatMedia(contentDiv);
+-        contentDiv.replaceChildren();
++        clearStreamBody(contentDiv);
+         resetStableBlockState(segmentState);
+         segmentState.stableCutoff = 0;
+         segmentState.stableCssChunks = [];
+@@ -1239,20 +1417,21 @@ function renderStreamFrame(messageId) {
      // 空 stable/tail 根而清空它。切回会话及高速切换后的 reconcile 都会
      // 经过这里，因此必须在任何 innerHTML 替换之前短路。
      if (textForRendering.trim() === '') {
@@ -10912,7 +11065,7 @@ index de802fe..0fd3f66 100644
          return;
      }
  
-@@ -1321,21 +1499,17 @@ function renderStreamFrame(messageId) {
+@@ -1321,21 +1500,17 @@ function renderStreamFrame(messageId) {
          return;
      }
  
@@ -10944,7 +11097,7 @@ index de802fe..0fd3f66 100644
      let openCode = null;
      let patched = false;
      const previous = segmentState.openCode;
-@@ -1593,6 +1767,19 @@ function parkPlayback(messageId, state) {
+@@ -1593,6 +1768,19 @@ function parkPlayback(messageId, state) {
      }
      onFrameActivityChanged?.();
  }
@@ -10964,7 +11117,7 @@ index de802fe..0fd3f66 100644
  function processAndRenderSmoothChunk(messageId) {
      const queue = streamingChunkQueues.get(messageId);
      const segmentState = getOrCreateStreamSegmentState(messageId);
-@@ -1600,7 +1787,10 @@ function processAndRenderSmoothChunk(messageId) {
+@@ -1600,7 +1788,10 @@ function processAndRenderSmoothChunk(messageId) {
      let shouldRender = false;
  
      if (queue && segmentState.queuedChars > 0) {
@@ -10976,7 +11129,7 @@ index de802fe..0fd3f66 100644
              messageIsFinalized(messageId), shouldDrainWholeBacklog());
  
          // SSE 可以任意合包。正文已在 accumulatedStreamText 中，只推进可见游标。
-@@ -2333,63 +2523,140 @@ async function projectStreamTerminalInternal(messageId, finishReason, context, f
+@@ -2333,63 +2524,140 @@ async function projectStreamTerminalInternal(messageId, finishReason, context, f
  
              const contentDiv = messageItem.querySelector('.md-content');
              if (contentDiv) {
@@ -11249,7 +11402,7 @@ index c43310d..50df718 100644
              if (!island) break;
              consumed = island.end;
 diff --git a/modules/renderer/toolPresentation.js b/modules/renderer/toolPresentation.js
-index 1874221..6a9a40e 100644
+index 18742219f7ee901466374ef230af0b0e98de76b5..802dd3c6c320adeec98c1ddea6cea40216ef9525 100644
 --- a/modules/renderer/toolPresentation.js
 +++ b/modules/renderer/toolPresentation.js
 @@ -6,20 +6,97 @@
@@ -11412,7 +11565,49 @@ index 1874221..6a9a40e 100644
  }
  /** Only the conversation owner (Agent or Group), never a group speaker, overrides tools. */
  export function resolveToolPresentationProfile(globalProfile = {}, config = {}) {
-@@ -202,12 +308,14 @@ export function createToolPresentation({ root, getProfile, getLocalConfig }) {
+@@ -127,6 +233,41 @@ export function resolveToolPresentationProfile(globalProfile = {}, config = {})
+     }
+     return profile;
+ }
++// Streaming and terminal renders can replace the tool DOM. Reattach the same controls
++// after unwrapping, before grouping. Call IDs are data, never CSS selector fragments.
++const thoughtPanels = new WeakMap();
++const toolPresenters = new WeakMap();
++// Preserve the registered control, not arbitrary lookalike markup, across stream resets.
++export function clearStreamBody(content) {
++    const first = thoughtPanels.get(content)?.get(undefined);
++    if (!first || content.firstChild !== first) {
++        content.replaceChildren();
++        if (first) content.prepend(first);
++        return;
++    }
++    while (first.nextSibling) first.nextSibling.remove();
++}
++function mountThoughts(content) {
++    const panels = thoughtPanels.get(content);
++    if (!panels) return;
++    const first = panels.get(undefined);
++    if (first && content.firstChild !== first) content.prepend(first);
++    if (first && panels.size === 1) return;
++    for (const card of content.querySelectorAll(':scope > [data-vcp-tool-call-id]')) {
++        const panel = panels.get(card.dataset.vcpToolCallId);
++        if (panel && card.nextSibling !== panel) card.after(panel);
++    }
++}
++export function syncThoughtPanels(content, panels) {
++    const had = thoughtPanels.has(content);
++    if (panels.size) thoughtPanels.set(content, panels);
++    else thoughtPanels.delete(content);
++    if (!had && !thoughtPanels.has(content)) return;
++    const present = toolPresenters.get(content.closest('#chatMessages'));
++    if (present && content.querySelector('.vcp-tool-process')) present(content);
++    else mountThoughts(content);
++}
++
+ export function createToolPresentation({ root, getProfile, getLocalConfig }) {
+     const doc = root.ownerDocument;
+     const win = doc.defaultView;
+@@ -202,12 +343,14 @@ export function createToolPresentation({ root, getProfile, getLocalConfig }) {
              originalHeaders.set(block, { nodes: [...header.childNodes], header, expanded: block.classList.contains('expanded') });
          }
          const original = originalHeaders.get(block);
@@ -11429,7 +11624,7 @@ index 1874221..6a9a40e 100644
          const fingerprint = models.get(block)?.fingerprint || block._vcpLazyMeta?.fingerprint || (result ? block.dataset.vcpToolResultHash || hash(readText(block)) : hash(readText(block)));
          const baseKey = `${kind}:${fingerprint}`;
          const occurrence = occurrences.get(baseKey) || 0;
-@@ -226,12 +334,14 @@ export function createToolPresentation({ root, getProfile, getLocalConfig }) {
+@@ -226,12 +369,14 @@ export function createToolPresentation({ root, getProfile, getLocalConfig }) {
          const title = doc.createElement('span');
          title.className = 'vcp-tool-row-title';
          const request = !result && !summary ? requestSummary(block, name) : null;
@@ -11447,7 +11642,7 @@ index 1874221..6a9a40e 100644
          header.replaceChildren(btn);
          // Keep the real delete button, outside the disclosure button.
          original.extraActions.forEach(n => header.append(n));
-@@ -246,7 +356,7 @@ export function createToolPresentation({ root, getProfile, getLocalConfig }) {
+@@ -246,7 +391,7 @@ export function createToolPresentation({ root, getProfile, getLocalConfig }) {
              body.id ||= `${prefix}-${++controlSequence}`;
              btn.setAttribute('aria-controls', body.id);
          }
@@ -11456,7 +11651,7 @@ index 1874221..6a9a40e 100644
          model.rich = hasRichContent;
          let expanded = state.items.has(key) ? state.items.get(key) : p.expansion === 'all' || p.expansion === 'attention' && ['failed', 'waiting'].includes(status);
          if ((hasRichContent || block.dataset.fcPhase === 'streaming') && p.expansion !== 'none' && !state.items.has(key)) expanded = true;
-@@ -298,17 +408,18 @@ export function createToolPresentation({ root, getProfile, getLocalConfig }) {
+@@ -298,17 +443,18 @@ export function createToolPresentation({ root, getProfile, getLocalConfig }) {
          if (!btn) return;
          const info = request ? requestSummary(request.block, request.name) : null;
          const kind = info?.kind || kindFromName(result.name);
@@ -11479,7 +11674,7 @@ index 1874221..6a9a40e 100644
          const diff = kind === 'edit' && status === 'success' ? diffStat(preview) : null;
          const chevron = chevronIcon();
          const parts = [];
-@@ -325,12 +436,13 @@ export function createToolPresentation({ root, getProfile, getLocalConfig }) {
+@@ -325,12 +471,13 @@ export function createToolPresentation({ root, getProfile, getLocalConfig }) {
          } else {
              const leading = el('span', 'vcp-tool-row-leading');
              leading.append(icon(kind), chevron);
@@ -11494,7 +11689,7 @@ index 1874221..6a9a40e 100644
          if (owner.block.dataset.fcPhase === 'streaming') parts.push(el('span', 'vcp-tool-row-state', '生成中'));
          btn.replaceChildren(...parts);
          btn.title = [info?.action, info?.action?.includes(target) ? '' : target, error].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join('\n');
-@@ -430,6 +542,9 @@ export function createToolPresentation({ root, getProfile, getLocalConfig }) {
+@@ -430,6 +577,9 @@ export function createToolPresentation({ root, getProfile, getLocalConfig }) {
          const state = bucket(content);
          const items = members.map(node => models.get(node)).filter(Boolean);
          if (!items.length) return;
@@ -11504,7 +11699,7 @@ index 1874221..6a9a40e 100644
          const key = (options?.keyPrefix || '') + items[0].key;
          const counts = new Map();
          for (const m of items) counts.set(m.kind, (counts.get(m.kind) || 0) + 1);
-@@ -465,6 +580,8 @@ export function createToolPresentation({ root, getProfile, getLocalConfig }) {
+@@ -465,6 +615,8 @@ export function createToolPresentation({ root, getProfile, getLocalConfig }) {
                  toggle.dataset.vcpBlockType = 'tool-process';
              }
          }
@@ -11513,7 +11708,15 @@ index 1874221..6a9a40e 100644
          const body = doc.createElement('div');
          body.className = 'vcp-tool-process-body';
          body.id = `${prefix}-${++controlSequence}`;
-@@ -527,7 +644,27 @@ export function createToolPresentation({ root, getProfile, getLocalConfig }) {
+@@ -503,6 +655,7 @@ export function createToolPresentation({ root, getProfile, getLocalConfig }) {
+             batch.replaceWith(...batch.childNodes);
+         });
+         content.querySelectorAll('[data-vcp-tool-wrapper]').forEach(node => delete node.dataset.vcpToolWrapper);
++        mountThoughts(content);
+         const p = profile(incomingProfile);
+         content.dataset.vcpToolPresentation = p.style;
+         // Live FC keeps its root when a generic request becomes a diary.
+@@ -527,7 +680,27 @@ export function createToolPresentation({ root, getProfile, getLocalConfig }) {
          blocks.forEach(block=>decorate(block, content, p, occurrences));
          if (p.style === 'inline' || p.style === 'process') presentCalls(blocks, content, p.style);
          if (p.style === 'inline') { new Set(blocks.map(n=>n.parentElement)).forEach(parent=>groupFamilies(parent, content, p)); finishApply(content); return; }
@@ -11522,7 +11725,7 @@ index 1874221..6a9a40e 100644
 +            // Diary cards are visible prose, never folded inside a tool-process group.
 +            let segment = [];
 +            const flushDiaryBoundary = () => { foldTurn(content, segment, p); segment = []; };
-+            const boundary = '[data-fold-diary], .maid-diary-bubble, .maid-diary-update-bubble';
++            const boundary = 'details.fold-thought, [data-fold-diary], .maid-diary-bubble, .maid-diary-update-bubble';
 +            for (const block of blocks) {
 +                if (block.matches(boundary)) { flushDiaryBoundary(); continue; }
 +                const prev = segment.at(-1);
@@ -11542,7 +11745,7 @@ index 1874221..6a9a40e 100644
          if (p.style !== 'grouped') { finishApply(content); return; }
          for (const parent of new Set(blocks.map(n=>n.parentElement))) {
              let members = [];
-@@ -589,8 +726,8 @@ export function createToolPresentation({ root, getProfile, getLocalConfig }) {
+@@ -589,8 +762,8 @@ export function createToolPresentation({ root, getProfile, getLocalConfig }) {
          const failed = calls.filter(m=>callStatus(m) === 'failed').length;
          makeGroup(first.parentElement, members, content, p, {
              variant: 'turn', keyPrefix: 'turn:', title: `已处理 · ${calls.length} 次工具调用`, stats: failed ? `${failed} 个失败` : '',
@@ -11553,6 +11756,17 @@ index 1874221..6a9a40e 100644
          });
      }
      function changeGroup(group, expanded, touched = true) {
+@@ -628,8 +801,9 @@ export function createToolPresentation({ root, getProfile, getLocalConfig }) {
+         // authoritative event payload so preview/cancel never lags a click.
+         root.querySelectorAll('.md-content').forEach(content=>apply(content,event?.detail?.profile));
+     }
++    toolPresenters.set(root, apply);
+     root.addEventListener('click', onClick, true);
+     win.addEventListener('vcp-appearance-changed', refresh);
+     win.addEventListener('vcp-tool-presentation-changed', refresh);
+-    return { apply, capture, dispose() {disposed=true;root.removeEventListener('click',onClick,true);win.removeEventListener('vcp-appearance-changed',refresh);win.removeEventListener('vcp-tool-presentation-changed',refresh);} };
++    return { apply, capture, dispose() {if(toolPresenters.get(root)===apply)toolPresenters.delete(root);disposed=true;root.removeEventListener('click',onClick,true);win.removeEventListener('vcp-appearance-changed',refresh);win.removeEventListener('vcp-tool-presentation-changed',refresh);} };
+ }
 diff --git a/modules/renderer/visibilityOptimizer.js b/modules/renderer/visibilityOptimizer.js
 index 5ff22d1..97d5639 100644
 --- a/modules/renderer/visibilityOptimizer.js
@@ -19189,7 +19403,7 @@ index 9206ffe..04f8ee9 100644
 diff --git a/styles/messageRenderer.css b/styles/messageRenderer.css
 old mode 100755
 new mode 100644
-index 3b7b93f2e61da683a22db5ac1ddc4f2bcea31a27..3996deaa224e28b7c1ef09df8210ce57ae9f8629
+index 3b7b93f2e61da683a22db5ac1ddc4f2bcea31a27..a6a363cb8dfc773d6447adce671d1419647b0faf
 --- a/styles/messageRenderer.css
 +++ b/styles/messageRenderer.css
 @@ -201,12 +201,70 @@
@@ -19358,7 +19572,93 @@ index 3b7b93f2e61da683a22db5ac1ddc4f2bcea31a27..3996deaa224e28b7c1ef09df8210ce57
  .message-item .md-content.contains-vcp-tool-result {
      width: var(--chat-bubble-max-width, 82%);
      max-width: var(--chat-bubble-max-width, 82%);
-@@ -3585,3 +3664,89 @@ body[data-vcp-theme="light"] .vcp-flowlock-bubble.state-prompt .vcp-flowlock-ico
+@@ -2595,6 +2674,85 @@ body[data-vcp-theme="dark"] .vcp-html-preview-container {
+     border-color: rgba(255, 255, 255, 0.1);
+ }
+ 
++/* All summaries share the bubble; hide only the redundant waiting label. */
++#chatMessages .message-item.assistant .md-content > details.fold-thought.is-thinking + .thinking-indicator:not(.is-canvas-building) {
++    display: none;
++}
++#chatMessages .message-item.assistant details.fold-thought {
++    --fold-muted: var(--vcp-ui-text-secondary, var(--secondary-text, currentColor));
++    --fold-loop: color-mix(in srgb, var(--fold-muted) 42%, #8585e9);
++    --fold-trace: color-mix(in srgb, var(--fold-muted) 16%, #53dcd6);
++    --fold-tip: color-mix(in srgb, var(--primary-text, currentColor) 65%, #86fff8);
++    align-self: flex-start;
++    min-width: 0;
++    max-width: 100%;
++    margin: .24em 0 .55em;
++    font-size: .9em;
++    color: var(--fold-muted);
++}
++#chatMessages details.fold-thought > summary {
++    display: flex;
++    align-items: center;
++    width: fit-content;
++    max-width: 100%;
++    gap: .48em;
++    cursor: pointer;
++    user-select: none;
++    list-style: none;
++    line-height: 1.85;
++}
++#chatMessages details.fold-thought > summary::-webkit-details-marker { display: none; }
++#chatMessages details.fold-thought > summary:hover { color: var(--primary-text, inherit); }
++#chatMessages details.fold-thought > summary:focus-visible { outline: 2px solid var(--fold-loop); outline-offset: 3px; }
++#chatMessages details.fold-thought > summary svg {
++    width: 1em;
++    height: 1em;
++    flex: none;
++    fill: none;
++    stroke: currentColor;
++    stroke-width: 1.65;
++    stroke-linecap: round;
++    stroke-linejoin: round;
++}
++#chatMessages details.fold-thought > summary svg:first-child { width: 2.06em; height: 2.06em; color: var(--fold-loop); overflow: visible; }
++#chatMessages details.fold-thought > summary svg:first-child path + path {
++    opacity: 0;
++    stroke: var(--fold-trace);
++    stroke-width: 2.45;
++    stroke-dasharray: 23 69;
++}
++#chatMessages details.fold-thought > summary svg:first-child path:nth-child(3) {
++    stroke: var(--fold-tip);
++    stroke-dasharray: 10 82;
++    stroke-width: 2.65;
++    filter: drop-shadow(0 0 1.7px var(--fold-trace));
++}
++#chatMessages details.fold-thought[open] > summary svg:last-child { transform: rotate(90deg); }
++#chatMessages details.fold-thought .fold-thought-time { font-size: .92em; font-variant-numeric: tabular-nums; white-space: nowrap; }
++#chatMessages details.fold-thought .fold-thought-time:not(:empty)::before { content: '·'; margin-right: .48em; }
++#chatMessages details.fold-thought > div {
++    box-sizing: border-box;
++    margin: .52em 0 .22em calc(1.03em - 1px);
++    padding: .14em .6em .22em 1.38em;
++    line-height: 1.9;
++    background: linear-gradient(to bottom, var(--fold-loop), color-mix(in srgb, var(--fold-loop) 54%, transparent) 40%, color-mix(in srgb, var(--fold-trace) 22%, transparent) 76%, transparent) left top / 2px 100% no-repeat;
++    white-space: pre-wrap;
++    overflow-wrap: anywhere;
++    max-height: min(34vh, 16em);
++    overflow: auto;
++    scrollbar-width: thin;
++    overscroll-behavior: contain;
++}
++@media (prefers-reduced-motion: no-preference) {
++    #chatMessages details.fold-thought > summary svg:last-child { transition: transform .2s ease-out; }
++    #chatMessages details.fold-thought.is-thinking > summary svg:first-child path + path { opacity: 1; animation: foldSummaryTrace 1.38s linear infinite; }
++    /* 13 of 92 units ahead: the tip overlaps the leading 10 units of the 23-unit trail (25%). */
++    #chatMessages details.fold-thought.is-thinking > summary svg:first-child path:nth-child(3) { animation-delay: -.195s; }
++    #chatMessages details.fold-thought[open] > div { animation: foldSummaryEnter .22s ease-out; }
++}
++@keyframes foldSummaryTrace { to { stroke-dashoffset: -92; } }
++@keyframes foldSummaryEnter { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
++
+ /* --- VCP Thought Chain Bubble --- */
+ .vcp-thought-chain-bubble {
+     display: block !important;
+@@ -3585,3 +3743,89 @@ body[data-vcp-theme="light"] .vcp-flowlock-bubble.state-prompt .vcp-flowlock-ico
  .message-item.regenerate-hidden {
      display: none !important;
  }
@@ -21732,6 +22032,55 @@ index b4f8777..c52c82d 100644
 +    const payload = card.querySelector('template').content.querySelector('pre').textContent;
 +    assert.match(payload, /摘要: 选了方案 B/);
 +});
+diff --git a/tests/live-fc.test.mjs b/tests/live-fc.test.mjs
+index 9aa31dea622e3d66dd23fc8a4c260f78f44b7547..d114410e1c57d5e759015185fc81c9f3947848e9 100644
+--- a/tests/live-fc.test.mjs
++++ b/tests/live-fc.test.mjs
+@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
+ import { JSDOM } from 'jsdom';
+ import { createLiveCalls } from '../modules/renderer/liveFcCards.js';
+ import { createHostedToolCallCard } from '../modules/renderer/hostedToolCallRendering.js';
+-import { createToolPresentation } from '../modules/renderer/toolPresentation.js';
++import { createToolPresentation, syncThoughtPanels } from '../modules/renderer/toolPresentation.js';
+ const call = (id,args) => ({id,function:{name:'vcptools',arguments:args}});
+ for (const style of ['compact','grouped','inline','process','legacy']) test(`stream → commit ${style}`, t => {
+  const dom = new JSDOM('<html data-ui-mode="next"><body><article class="message-item streaming"><div class="md-content"></div></article></body></html>');
+@@ -132,4 +132,34 @@ test('replace cancels only stale fields, not another slot or an unplayed name',
+  assert.equal(q.chars,5);
+  assert.deepEqual(q.take(Infinity).map(p=>p.parts[0]),[{index:0,arguments:'cdef'},{index:0,name:'Y'}]);
+  assert.equal(q.chars,0);
++});
++
++for (const style of ['legacy','compact','grouped','inline','process']) test(`summary bubble with parallel tools: ${style}`, t => {
++    const dom = new JSDOM('<html data-ui-mode="next"><body><main id="chatMessages"><article class="message-item assistant streaming"><div class="md-content"></div></article></main></body></html>');
++    const doc = dom.window.document, root = doc.querySelector('main'), body = root.querySelector('.md-content');
++    const p = createToolPresentation({root, getProfile:()=>({toolPresentation:style, toolExpansion:'none'})});
++    t.after(()=>{p.dispose();dom.window.close()});
++    const notes = new Map();
++    function add(key, label) {
++        const panel = doc.createElement('details'); panel.className='fold-thought';panel.textContent=label;
++        notes.set(key,panel);syncThoughtPanels(body,notes);return panel;
++    }
++    function batch(...ids) {
++        const calls = ids.map(id=>call(id, JSON.stringify({tool_name:'ProjectForge',command:'ReadCode',path:id})));
++        body.append(...createHostedToolCallCard(doc,calls).children);p.apply(body);
++    }
++    const first=add(undefined,'A');first.open=true;
++    assert.equal(body.firstElementChild===first,true,'first summary must be inside bubble');
++    batch('a','b');add('b','B');batch('c','d');add('d','C');
++    function verify(groups) {
++        assert.equal(body.dataset.vcpToolPresentation,style);
++        assert.deepEqual([...body.querySelectorAll('.fold-thought,[data-vcp-tool-call-id]')].map(el=>el.dataset.vcpToolCallId||el.textContent),['A','a','b','B','c','d','C']);
++        assert.equal(body.querySelectorAll(':scope > .fold-thought').length,3);
++        assert.equal(body.querySelectorAll(':scope > .vcp-tool-process').length,groups);
++        assert(first.open && body.firstElementChild===first);
++    }
++    verify(['grouped','inline'].includes(style)?2:0);
++    body.parentElement.classList.remove('streaming');body.replaceChildren();batch('a','b','c','d');body.append('Final');p.apply(body);
++    verify(['grouped','inline','process'].includes(style)?2:0);
++    assert.equal(body.lastChild.textContent,'Final');
+ });
+\ No newline at end of file
 diff --git a/tests/main-close-guard-and-modal-shell.test.mjs b/tests/main-close-guard-and-modal-shell.test.mjs
 index 928afc5..c2d6599 100644
 --- a/tests/main-close-guard-and-modal-shell.test.mjs
