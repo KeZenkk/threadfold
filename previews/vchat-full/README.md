@@ -48,6 +48,21 @@
 4. **零环境变量原生直启、快捷按钮默认激活与流式画布实时编织进度**：裸跑 `electron .` / `npm start` 原生直入极简桌面档案（无需外部注入环境变量）；补齐 `enableAiMessageButtons` 默认开启防止保存设置时误关 `data-send` 交互按钮；根治首包残缺标签 `<d` 提前清空思考提示导致的空白胶囊框，前置样式生成期实时显示 `✦ 正在编织视觉画布 (X.X KB)...` 并在可见元素到达时 0ms 破壳展开。
 5. **桌面模型自由切换、全工作区独立 V工程与可逆归档**：同服务地址下自由切换聊天模型并保留历史与配对；全工作区免审批直连独立 `ProjectForge`（覆盖预检拒绝、`EvalSymbol` `returned`、`EditCode` 校准参数、`RegisterWorkTopic` `topicId` 与 `Bash` 失败收据）；支持档案级可逆原文归档与 `archive_recall`、过渡文字与关键参数摘要展示。
 
+## 可选：分离部署时指定本地表情包副本
+
+后端在另一台机器、桌面端有本地图库副本时，如果表情包裂图，可在启动桌面端前指定副本的**根目录**（不是其下的 `image` 目录，也不是服务器 URL）。例如在 Windows 启动脚本中，放在启动 Electron 的命令之前：
+
+```bat
+set "VCP_EMOJI_ROOT=C:\Example\VCPToolBox"
+```
+
+将示例路径换为本机路径，完全退出已有桌面进程后用该脚本重启。根目录下必须同时有：
+
+- `Plugin/EmojiListGenerator/generated_lists/`：表情包分类的列表文件；
+- `image/`：与列表对应的分类目录和图片原件。
+
+若仍读到旧图库，检查设置中的 `vcpEmojiRoot` 和 `vcpToolboxPath`：解析器按此顺序优先选取满足目录条件的路径，之后才检查 `VCP_EMOJI_ROOT`。此方式只读取本地副本，不会从远端同步文件；新增表情包时请同时更新列表与图片。
+
 ## 可选：复用 VCP 角色与浪潮日记（desktop，文本）
 
 1. 使用包含 `routes/threadfoldContext.js` 的本机 VCPToolBox，启用并配置原 `RAGDiaryPlugin`。模型仍由折页直连，不要把本接口地址填进模型地址。无需分布式工具权限。
