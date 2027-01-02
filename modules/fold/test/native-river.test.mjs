@@ -1450,3 +1450,13 @@ test('diary: legacy catalog is narrowed; bad commands, nested params and reused 
   await assert.rejects(pack.readers[1].read({params:{query:'fixture'}}),/query/);
   await assert.rejects(pack.readers[0].read({command:'more',cursor:'old'}),/已过期/);
 });
+
+test('failed attachment rows explain recoverable failures without echoing unknown reasons', async () => {
+  const {toRows}=await import('../native/project-view.mjs');
+  const message=failure=>toRows([{runId:'demo',user:'test',status:'failed',files:[{}],failure}],
+    ()=>({id:'u',name:'user',timestamp:1}),{ownerId:'test',topicId:'demo'},true).at(-1).content;
+  assert.match(message('HTTP_413'),/413.*分批/);
+  assert.match(message('CONTEXT_LIMIT'),/上下文/);
+  assert.match(message('TIMEOUT'),/超时/);
+  assert.doesNotMatch(message('untrusted detail'),/untrusted/);
+});

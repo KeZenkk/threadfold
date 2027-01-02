@@ -32,7 +32,15 @@ function answer(t, topic, desktop) {
         case 'TIMEOUT': failure = '本轮等待超时，请先核对上方工具结果。'; break;
         default: failure = '本轮未能完成。工具执行状态见上方记录。';
       }
-    } else if (t.files?.length && !t.userRemoved && !t.partial && !t.assistant) failure = '附件消息处理失败，未收到回复。请重试。';
+    } else if (t.files?.length && !t.userRemoved && !t.partial && !t.assistant) {
+      const reason = t.failure;
+      if (reason==='PROMPT_UNAVAILABLE'||reason==='PROMPT_TIMEOUT') failure='角色提示词未加载，尚未请求模型。请检查角色设置后重试。';
+      else if (reason==='CONTEXT_LIMIT'||reason==='PROMPT_LIMIT') failure='超出模型上下文容量，请压缩对话或分批发送附件。';
+      else if (reason==='HTTP_413') failure='模型网关拒绝了过大的请求（HTTP 413），请分批发送。';
+      else if (reason==='FORBIDDEN') failure='本轮授权不可用，请检查模型、话题及附件授权。';
+      else if (/^HTTP_\d{3}$/.test(reason)) failure='模型服务请求失败（'+reason.replace('_',' ')+'）。请检查服务状态和模型是否支持该附件。';
+      else failure=reason==='TIMEOUT'?'本轮等待超时，未收到回复。':'这条含附件的消息未收到回复，未能确定失败原因。请重试。';
+    }
     else if (desktop && !t.background && !t.partial && !t.assistant) failure = '本轮未收到完整回复。';
   }
   const content = [t.assistant ?? t.partial, failure].filter(Boolean).join('\n\n');

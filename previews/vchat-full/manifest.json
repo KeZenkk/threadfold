@@ -1,7 +1,7 @@
 {
   "vcpchat": "41464eb6f93c362f196367b6f45b69873e896d40",
-  "tree": "49b588929efe9e5a3f1fe7bfc78d5c9103e8f65f",
-  "patchSha256": "4d4a1c7de8cc1158fe813041c5165d09141c3ebb8b9b8177eba2b62b6e8f6146",
+  "tree": "fed59291544b39394a1909d1ca1d8e1411ebc6c3",
+  "patchSha256": "113ee1ddfc28567142fe06f2f5b819cb37ff6ee75e399b2cc6d743b46ffe77b8",
   "removed": [
     "Agenttaskmodules/task.css",
     "Agenttaskmodules/task.html",
@@ -3582,7 +3582,7 @@
     {
       "path": "modules/chatManager.js",
       "baseBlob": "54b76c8a8a4f6d6c79cc0aeac4700ea958520cb3",
-      "sha256": "ba384024f15df62d2747334a2f6fa3827789ba0c7ecced8cba72b70b4c18d8c0"
+      "sha256": "7fbe9f703b596437b73e1e5f054d70683c24f28d8fb561fa783e5274ef3dac00"
     },
     {
       "path": "modules/event-listeners.js",
@@ -3876,7 +3876,7 @@
     },
     {
       "path": "modules/fold/native/project-view.mjs",
-      "sha256": "44334866d05117f08d0dbec9a5cb532de09f8a5133e927a10fd4c35d6687f9ee"
+      "sha256": "cbb3eebe3d2ad5cca24525d213146a9c26a492f865a298e8abec8d558d6d8146"
     },
     {
       "path": "modules/fold/native/restore-watch.cjs",
@@ -4288,7 +4288,7 @@
     },
     {
       "path": "modules/fold/test/native-river.test.mjs",
-      "sha256": "33d7dbfb177620aaa5c1b4c4a017ec79d13bf50d9df1b0d3ada6bc2618a368ad"
+      "sha256": "0fb226324067e742f0ebcfa3c5917ce5dd277e4b9f8ce543f9ce833c54d6794b"
     },
     {
       "path": "modules/fold/test/native-router.test.mjs",
@@ -4448,7 +4448,7 @@
     {
       "path": "modules/renderer/chatCoreStatus.js",
       "baseBlob": "672cea9bdba054beebb95cbdfc28d44bc39005b0",
-      "sha256": "6ff8ae74f381d1ec69f6fc0cdfbfdaa2e149b8ae3dd69cb9084c6426d6cfbc7c"
+      "sha256": "e5975031092ab19d239162dabfc7a4768efcfd59e2339b17068ffcd1d4ab7eec"
     },
     {
       "path": "modules/renderer/composerContextPressure.js",
@@ -5017,7 +5017,7 @@
     {
       "path": "styles/messageRenderer.css",
       "baseBlob": "3b7b93f2e61da683a22db5ac1ddc4f2bcea31a27",
-      "sha256": "164b029690ab270ee3562b2fba710887bd2bd826f97683ed9f9561b74a8b7d29"
+      "sha256": "def92152a8c461f2de5359f2b047e004de021e47332bb7f8151bde3fe5cdcefd"
     },
     {
       "path": "styles/themes.css",
@@ -5052,7 +5052,7 @@
     {
       "path": "styles/ui-system/tool-presentation.css",
       "baseBlob": "a551b67c991bdd48e7acab8098cf5178cfe6c852",
-      "sha256": "36c2e9aaac4c2f939be7bdf3c7a28b5e0c3c69d649c759c9b39ca8abb59b3bb9"
+      "sha256": "3c35f90456b0bd04cec8865f4696dd90a0f1e47ff416e02357e790424582d328"
     },
     {
       "path": "tests/agent-unread-badge.test.cjs",
@@ -5201,7 +5201,7 @@
     {
       "path": "tests/topic-unread-unified.test.js",
       "baseBlob": "304f64b76048bdecaebcf8ec43393da477a3ec1a",
-      "sha256": "bec37657f86fc88a9a946fba8846915a756cb63189b3a37b531ca2cb24367a1b"
+      "sha256": "b4b9257c9e0d8ce4d1b55fa521df59651f77d7a210b90597a2a5a976b56fbefb"
     },
     {
       "path": "tests/unified-side-pane-and-scroll-polish.test.mjs",

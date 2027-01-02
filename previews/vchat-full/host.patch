@@ -4371,10 +4371,12 @@ index 90a116e..059c39f 100644
                  message.name = context?.agentName || message.name;
                  message.agentId = context?.agentId || message.agentId;
 diff --git a/modules/chatManager.js b/modules/chatManager.js
-index 54b76c8..abf7e2e 100755
+old mode 100755
+new mode 100644
+index 54b76c8a8a4f6d6c79cc0aeac4700ea958520cb3..c41f2bf86e46203cb43ebedb857ae7d9f65594ec
 --- a/modules/chatManager.js
 +++ b/modules/chatManager.js
-@@ -2,8 +2,7 @@
+@@ -2,9 +2,9 @@
  import { equalHistoryJson } from './chat/historyJsonEquality.js';
  import { createOutgoingUserMessage } from './chat/outgoingUserMessage.js';
  import { publishConversationSelection } from './ui-system/sources/conversation-current.js';
@@ -4382,9 +4384,11 @@ index 54b76c8..abf7e2e 100755
 -import { createContextCompactionService } from './chat/contextCompactionService.js';
 +import { effectiveContextHistory, isContextCheckpoint } from './chat/chatContextPipeline.js';
  import { unconfirmedSubmits } from './renderer/unconfirmedSubmits.js';
++import { describeSendFailure } from './renderer/chatCoreStatus.js';
  import {
      ensureAttachmentClientEditUid,
-@@ -36,8 +35,7 @@ export const chatManager = (() => {
+     getAttachmentIdentityKey,
+@@ -36,8 +36,7 @@ export const chatManager = (() => {
      let chatContext;
      let chatRepository;
      let historyMutationAuthority;
@@ -4394,7 +4398,7 @@ index 54b76c8..abf7e2e 100755
      // 发出去的草稿留一份（原样的文字和附件对象），按停止撤回时放回输入框。
      // 只留最近几条：撤回只针对刚发出的、或还在排队没入场的消息。
      const SENT_DRAFT_LIMIT = 20;
-@@ -138,40 +136,11 @@ export const chatManager = (() => {
+@@ -138,40 +137,11 @@ export const chatManager = (() => {
          return true;
      }
  
@@ -4435,7 +4439,7 @@ index 54b76c8..abf7e2e 100755
      // Durable array order, not creation timestamps, owns floor positions.
      // Reuse mounted nodes so inserting a checkpoint does not rebuild old bubbles.
      function orderRenderedHistory(root, history) {
-@@ -187,56 +156,6 @@ export const chatManager = (() => {
+@@ -187,56 +157,6 @@ export const chatManager = (() => {
          }
      }
  
@@ -4492,7 +4496,7 @@ index 54b76c8..abf7e2e 100755
  
      function requireHistoryRepository() {
          if (!chatRepository) throw new Error('ChatRepository is required for chat history operations');
-@@ -427,18 +346,6 @@ export const chatManager = (() => {
+@@ -427,18 +347,6 @@ export const chatManager = (() => {
                  ? mainRendererFunctions.updateSendButtonState
                  : () => {});
  
@@ -4511,7 +4515,7 @@ index 54b76c8..abf7e2e 100755
  
          // Listen for Canvas events
          if (electronAPI) {
-@@ -2135,7 +2042,8 @@ export const chatManager = (() => {
+@@ -2135,7 +2043,8 @@ export const chatManager = (() => {
          // 兼容渲染 Surface 的文本发送能力。AI 消息快捷按钮等调用方只提交
          // 一段独立文本；将其规范化为请求对象，避免错误回退到主输入框草稿，
          // 同时禁止把输入框中尚未发送的附件混入快捷消息。
@@ -4521,7 +4525,7 @@ index 54b76c8..abf7e2e 100755
              request = {
                  content: request,
                  attachments: [],
-@@ -2144,6 +2052,7 @@ export const chatManager = (() => {
+@@ -2144,6 +2053,7 @@ export const chatManager = (() => {
          }
  
          const { messageInput } = elements;
@@ -4529,7 +4533,7 @@ index 54b76c8..abf7e2e 100755
          const rawInputSnapshot = typeof request?.content === 'string' ? request.content : messageInput.value;
          let content = rawInputSnapshot; // Use let as it might be modified
          const attachedFiles = Array.isArray(request?.attachments) ? request.attachments : attachedFilesRef.get();
-@@ -2174,11 +2083,17 @@ export const chatManager = (() => {
+@@ -2174,11 +2084,17 @@ export const chatManager = (() => {
              return;
          }
          if (!globalSettings.vcpServerUrl) {
@@ -4552,7 +4556,7 @@ index 54b76c8..abf7e2e 100755
          }
          const refusal = sendGate?.();
          if (refusal) {
-@@ -2228,10 +2143,6 @@ export const chatManager = (() => {
+@@ -2228,10 +2144,6 @@ export const chatManager = (() => {
  
          // --- Standard Agent Message Sending ---
          const sendSignature = `${sendContext.agentId}:${sendContext.topicId}`;
@@ -4563,7 +4567,7 @@ index 54b76c8..abf7e2e 100755
          // 上一条还在提交时又发一条：不拒绝，排在它后面提交，先后顺序不变。
          const priorSend = pendingSendChains.get(sendSignature);
          let releaseSend;
-@@ -2279,17 +2190,19 @@ export const chatManager = (() => {
+@@ -2279,17 +2191,19 @@ export const chatManager = (() => {
          const withdrawOptimisticSend = () => {
              preview?.submitted(local, null);
              if (!retractOptimisticSend(userMessage.id) && !local?.receipt) return false;
@@ -4587,7 +4591,7 @@ index 54b76c8..abf7e2e 100755
                  sentOptimistically = true;
                  rememberSentDraft(userMessage.id, { content: rawInputSnapshot, attachedFiles: [...attachedFiles] });
                  attachedFilesRef.set([]);
-@@ -2299,7 +2212,7 @@ export const chatManager = (() => {
+@@ -2299,7 +2213,7 @@ export const chatManager = (() => {
              if (!busy) {
                  optimisticSends.set(userMessage.id, sendScope);
                  currentChatHistoryRef.set([...historyBeforeSend, userMessage]);
@@ -4596,7 +4600,16 @@ index 54b76c8..abf7e2e 100755
                      // 渲染完成前已撤回或已切走话题
                      if (!isSendContextCurrent() || !currentChatHistoryRef.get().some(message => message.id === userMessage.id)) item?.remove?.();
                  }).catch(error => console.error('[ChatManager] Failed to render outgoing message:', error));
-@@ -2851,7 +2764,6 @@ export const chatManager = (() => {
+@@ -2372,7 +2286,7 @@ export const chatManager = (() => {
+             return accepted;
+         } catch (error) {
+             if (withdrawOptimisticSend() || isSendContextCurrent()) {
+-                uiHelper.showToastNotification(`发送失败，草稿已保留：${error.message}`, 'error');
++                uiHelper.showToastNotification(describeSendFailure(error.message, globalSettings.vcpServerUrl), 'error');
+             }
+             if (request?.propagateError) throw error;
+             return;
+@@ -2851,7 +2765,6 @@ export const chatManager = (() => {
          if (disposed) return;
          disposed = true;
          initialized = false;
@@ -4604,7 +4617,7 @@ index 54b76c8..abf7e2e 100755
          itemSelectionGeneration += 1;
          topicSelectionGeneration += 1;
          topicCreationGeneration += 1;
-@@ -2888,15 +2800,10 @@ export const chatManager = (() => {
+@@ -2888,15 +2801,10 @@ export const chatManager = (() => {
          handleTopicDeletion,
          loadChatHistory,
          handleSendMessage,
@@ -7879,11 +7892,21 @@ index 49b7b57..4e359c0 100644
      };
  }
 diff --git a/modules/renderer/chatCoreStatus.js b/modules/renderer/chatCoreStatus.js
-index 672cea9..e119d48 100644
+index 672cea9bdba054beebb95cbdfc28d44bc39005b0..5572322a53f496b47882c6308a4f0016954409d9 100644
 --- a/modules/renderer/chatCoreStatus.js
 +++ b/modules/renderer/chatCoreStatus.js
-@@ -4,10 +4,18 @@
+@@ -2,12 +2,28 @@
+  * 聊天核心进程的现状在窗口的一端：启动时问一次，之后听主进程的通知。
+  * 核心不在运行时，输入框上方要有一行说明，发送先拦下（草稿留在输入框里）；它恢复后说明自行撤掉，窗口不用重新加载。
   */
++export function describeSendFailure(message, address) {
++    if (message === 'ATTACHMENT_DENIED') return '发送失败，草稿已保留：附件未通过检查。请检查文件类型、大小和数量，重新添加原文件后再试。';
++    const reason = message === 'FORBIDDEN' && address === 'https://gateway.example.invalid'
++        ? '请在「设置 → 服务器连接」填写模型服务地址和 API Key，再重新发送。'
++        : message === 'FORBIDDEN' ? '当前请求未获授权，请检查所选模型的服务地址、密钥和话题权限。' : message;
++    return '发送失败，草稿已保留：' + reason;
++}
++
  const DOWN = new Set(['restarting', 'blocked', 'stopped']);
  
 -export const isCoreDown = state => DOWN.has(state?.status);
@@ -19166,10 +19189,10 @@ index 9206ffe..04f8ee9 100644
 diff --git a/styles/messageRenderer.css b/styles/messageRenderer.css
 old mode 100755
 new mode 100644
-index 3b7b93f..3f2f257
+index 3b7b93f2e61da683a22db5ac1ddc4f2bcea31a27..3996deaa224e28b7c1ef09df8210ce57ae9f8629
 --- a/styles/messageRenderer.css
 +++ b/styles/messageRenderer.css
-@@ -201,12 +201,67 @@
+@@ -201,12 +201,70 @@
  .vcp-tool-summary {
      display: flex;
      align-items: center;
@@ -19228,6 +19251,9 @@ index 3b7b93f..3f2f257
 +    }
 +    .vcp-hosted-tool-call[data-forge-hint] .vcp-tool-row-dot { display: none; }
 +}
++.vcp-tool-fold-status[data-fold-status="failed"] {
++    color: var(--vcp-ui-danger, var(--danger-color, var(--vcp-ui-palette-red)));
++}
 +.vcp-tool-fold-status {
 +    margin-left: auto;
 +    flex: none;
@@ -19238,7 +19264,7 @@ index 3b7b93f..3f2f257
  .vcp-tool-details {
      display: none;
      max-height: 500px;
-@@ -990,42 +1045,42 @@ body[data-vcp-theme="light"] .vcp-audio-play {
+@@ -990,42 +1048,42 @@ body[data-vcp-theme="light"] .vcp-audio-play {
  }
  
  /* Context Menu Item Colors */
@@ -19289,7 +19315,7 @@ index 3b7b93f..3f2f257
      background-color: rgba(229, 57, 53, 0.1) !important;
  }
  
-@@ -1038,12 +1093,12 @@ body[data-vcp-theme="light"] #chatContextMenu .context-menu-item:not(.danger-ite
+@@ -1038,12 +1096,12 @@ body[data-vcp-theme="light"] #chatContextMenu .context-menu-item:not(.danger-ite
      background-color: rgba(30, 136, 229, 0.1) !important;
  }
  
@@ -19304,7 +19330,7 @@ index 3b7b93f..3f2f257
      background-color: rgba(67, 160, 71, 0.1) !important;
  }
  
-@@ -1442,6 +1497,27 @@ body[data-vcp-theme="light"] {
+@@ -1442,6 +1500,27 @@ body[data-vcp-theme="light"] {
      overflow-wrap: anywhere;
  }
  
@@ -19332,7 +19358,7 @@ index 3b7b93f..3f2f257
  .message-item .md-content.contains-vcp-tool-result {
      width: var(--chat-bubble-max-width, 82%);
      max-width: var(--chat-bubble-max-width, 82%);
-@@ -3585,3 +3661,89 @@ body[data-vcp-theme="light"] .vcp-flowlock-bubble.state-prompt .vcp-flowlock-ico
+@@ -3585,3 +3664,89 @@ body[data-vcp-theme="light"] .vcp-flowlock-bubble.state-prompt .vcp-flowlock-ico
  .message-item.regenerate-hidden {
      display: none !important;
  }
@@ -21258,7 +21284,7 @@ index 0c982ef..fbdd7c7 100644
          border: 0;
          border-radius: var(--vcp-ui-radius-full, 9999px);
 diff --git a/styles/ui-system/tool-presentation.css b/styles/ui-system/tool-presentation.css
-index a551b67..4377347 100644
+index a551b67c991bdd48e7acab8098cf5178cfe6c852..dd14c55df2dfd7b607dcd7c1fe23dd246de37152 100644
 --- a/styles/ui-system/tool-presentation.css
 +++ b/styles/ui-system/tool-presentation.css
 @@ -66,9 +66,17 @@ html[data-ui-mode="next"] :where(.vcp-ui-scope) .vcp-tool-row-toggle, html[data-
@@ -21290,7 +21316,16 @@ index a551b67..4377347 100644
  html[data-ui-mode="next"] :where(.vcp-ui-scope) [data-vcp-tool-state="success"] .vcp-tool-row-state { color: var(--vcp-ui-success); }
  html[data-ui-mode="next"] :where(.vcp-ui-scope) [data-vcp-tool-state="failed"] .vcp-tool-row-state { color: var(--vcp-ui-danger, var(--vcp-ui-palette-red)); }
  html[data-ui-mode="next"] :where(.vcp-ui-scope) [data-vcp-tool-state="waiting"] .vcp-tool-row-state,
-@@ -332,6 +340,21 @@ html[data-ui-mode="next"] :where(.vcp-ui-scope) :is([data-vcp-tool-presentation=
+@@ -205,6 +213,8 @@ html[data-ui-mode="next"] :where(.vcp-ui-scope) :is([data-vcp-tool-presentation=
+     font-size: inherit;
+ }
+ html[data-ui-mode="next"] :where(.vcp-ui-scope) :is([data-vcp-tool-presentation="inline"], [data-vcp-tool-presentation="process"]) .vcp-tool-row-toggle .vcp-tool-row-state { flex: none; margin-left: 0; color: inherit; }
++/* The merged request owns the result state, which can differ from its own request state. */
++html[data-ui-mode="next"] :where(.vcp-ui-scope) :is([data-vcp-tool-presentation="inline"], [data-vcp-tool-presentation="process"]) :is([data-vcp-tool-call-state="failed"], [data-vcp-tool-state="failed"]) > :is(.vcp-tool-summary, .vcp-tool-result-header) > .vcp-tool-row-toggle > .vcp-tool-row-state { color: var(--vcp-ui-danger, var(--vcp-ui-palette-red)); }
+ html[data-ui-mode="next"] :where(.vcp-ui-scope) :is([data-vcp-tool-presentation="inline"], [data-vcp-tool-presentation="process"]) .vcp-tool-row-icon { display: inline-flex; flex: none; width: 16px; height: 16px; }
+ html[data-ui-mode="next"] :where(.vcp-ui-scope) :is([data-vcp-tool-presentation="inline"], [data-vcp-tool-presentation="process"]) .vcp-tool-row-icon svg { width: 100%; height: 100%; }
+ html[data-ui-mode="next"] :where(.vcp-ui-scope) :is([data-vcp-tool-presentation="inline"], [data-vcp-tool-presentation="process"]) .vcp-tool-row-diff { flex: none; font-family: var(--vcp-ui-font-mono, ui-monospace, Consolas, monospace); font-size: calc(var(--vcp-ui-text-sm, 12px) - 1px); }
+@@ -332,6 +342,21 @@ html[data-ui-mode="next"] :where(.vcp-ui-scope) :is([data-vcp-tool-presentation=
  html[data-ui-mode="next"] :where(.vcp-ui-scope) :is([data-vcp-tool-presentation="grouped"], [data-vcp-tool-presentation="compact"]) .vcp-tool-row-toggle .vcp-tool-row-title { flex: 0 1 auto; max-width: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
  html[data-ui-mode="next"] :where(.vcp-ui-scope) :is([data-vcp-tool-presentation="grouped"], [data-vcp-tool-presentation="compact"]) .vcp-tool-row-toggle .vcp-tool-row-resource { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; color: var(--vcp-ui-text-3, var(--vcp-ui-text-secondary)); }
  html[data-ui-mode="next"] :where(.vcp-ui-scope) :is([data-vcp-tool-presentation="grouped"], [data-vcp-tool-presentation="compact"]) .vcp-tool-row-toggle > .vcp-tool-row-state { order: 2; }
@@ -22282,7 +22317,7 @@ index d6603a6..cf2864e 100644
  test('bubble budget preserves exact limits and Unicode code points', () => {
      assert.equal(boundBubbleText('😀'.repeat(500)), '😀'.repeat(500));
 diff --git a/tests/topic-unread-unified.test.js b/tests/topic-unread-unified.test.js
-index 304f64b..b44ce8a 100644
+index 304f64b76048bdecaebcf8ec43393da477a3ec1a..bc2a581291e28f8dbbb97c58a1d91e83328e762a 100644
 --- a/tests/topic-unread-unified.test.js
 +++ b/tests/topic-unread-unified.test.js
 @@ -8,8 +8,6 @@ const path = require('node:path');
@@ -22414,7 +22449,7 @@ index 304f64b..b44ce8a 100644
  test('TopicListManager short-circuits unread filter IO, updates background dispatched topics live, and hides unread menu on groups', async () => {
      const repoRoot = path.resolve(__dirname, '..');
      const dom = new JSDOM(`<!DOCTYPE html><html><body>
-@@ -320,8 +205,7 @@ test('TopicListManager short-circuits unread filter IO, updates background dispa
+@@ -320,13 +205,13 @@ test('TopicListManager short-circuits unread filter IO, updates background dispa
  test('ChatManager auto-clears non-manual unread topics on open while preserving manual unread bookmarks at -1', async () => {
      const repoRoot = path.resolve(__dirname, '..');
      const compactionDeps = {
@@ -22424,7 +22459,13 @@ index 304f64b..b44ce8a 100644
          ...await import('../modules/chat/chatHistoryMutationAuthority.js'),
          ...await import('../modules/chat/historyJsonEquality.js'),
          ...await import('../modules/chat/outgoingUserMessage.js'),
-@@ -346,7 +230,7 @@ test('ChatManager auto-clears non-manual unread topics on open while preserving
+         ...await import('../modules/renderer/attachmentSortable.js'),
+         ...await import('../modules/renderer/unconfirmedSubmits.js'),
++        describeSendFailure: (await import('../modules/renderer/chatCoreStatus.js')).describeSendFailure,
+     };
+     const dom = new JSDOM(`<!doctype html><html data-ui-mode="next"><body>
+         <main class="main-content"><div class="chat-messages-container"><div id="chatMessages"></div></div>
+@@ -346,7 +231,7 @@ test('ChatManager auto-clears non-manual unread topics on open while preserving
  
      const chatManagerSource = (await fs.readFile(path.join(repoRoot, 'modules/chatManager.js'), 'utf8'))
          .replace(/import\s*\{\s*equalHistoryJson\s*\}\s*from\s*['"][^'"]+['"];\s*/, '')
@@ -22433,7 +22474,7 @@ index 304f64b..b44ce8a 100644
          .replace(/import\s*\{\s*createOutgoingUserMessage\s*\}\s*from\s*['"][^'"]+['"];\s*/, '')
          .replace(/import\s*\{[\s\S]*?\}\s*from\s*['"]\.\/renderer\/attachmentSortable\.js['"];\s*/, '')
          .replace(/import\s*\{\s*publishConversationSelection\s*\}\s*from\s*['"][^'"]+['"];\s*/, '')
-@@ -596,8 +480,7 @@ test('TopicListManager coalesces in-flight count reads when concurrent TopicMess
+@@ -596,13 +481,13 @@ test('TopicListManager coalesces in-flight count reads when concurrent TopicMess
  test('ChatKernelV2 deep races: selectItem stale config sync, superseded navigation preservation, failed IPC rollback, and core submit unread clearing', async () => {
      const repoRoot = path.resolve(__dirname, '..');
      const compactionDeps = {
@@ -22443,7 +22484,13 @@ index 304f64b..b44ce8a 100644
          ...await import('../modules/chat/chatHistoryMutationAuthority.js'),
          ...await import('../modules/chat/historyJsonEquality.js'),
          ...await import('../modules/chat/outgoingUserMessage.js'),
-@@ -622,7 +505,7 @@ test('ChatKernelV2 deep races: selectItem stale config sync, superseded navigati
+         ...await import('../modules/renderer/attachmentSortable.js'),
+         ...await import('../modules/renderer/unconfirmedSubmits.js'),
++        describeSendFailure: (await import('../modules/renderer/chatCoreStatus.js')).describeSendFailure,
+     };
+     const dom = new JSDOM(`<!doctype html><html data-ui-mode="next"><body>
+         <main class="main-content"><div class="chat-messages-container"><div id="chatMessages"></div></div>
+@@ -622,7 +507,7 @@ test('ChatKernelV2 deep races: selectItem stale config sync, superseded navigati
  
      const chatManagerSource = (await fs.readFile(path.join(repoRoot, 'modules/chatManager.js'), 'utf8'))
          .replace(/import\s*\{\s*equalHistoryJson\s*\}\s*from\s*['"][^'"]+['"];\s*/, '')
@@ -22452,3 +22499,15 @@ index 304f64b..b44ce8a 100644
          .replace(/import\s*\{\s*createOutgoingUserMessage\s*\}\s*from\s*['"][^'"]+['"];\s*/, '')
          .replace(/import\s*\{[\s\S]*?\}\s*from\s*['"]\.\/renderer\/attachmentSortable\.js['"];\s*/, '')
          .replace(/import\s*\{\s*publishConversationSelection\s*\}\s*from\s*['"][^'"]+['"];\s*/, '')
+@@ -793,3 +678,11 @@ test('ChatKernelV2 deep races: selectItem stale config sync, superseded navigati
+     assert.equal('unreadSource' in selected.config.topics[3], false);
+     assert.deepEqual(memoryReadMarks.at(-1), ['agent-b', 'agent', 't_manual_send']);
+ });
++
++test('send failures keep the draft notice and distinguish rejected attachments from authorization', async () => {
++    const { describeSendFailure } = await import('../modules/renderer/chatCoreStatus.js');
++    assert.match(describeSendFailure('ATTACHMENT_DENIED'), /草稿已保留.*附件/);
++    assert.match(describeSendFailure('FORBIDDEN', 'https://gateway.example.invalid'), /服务器连接/);
++    assert.match(describeSendFailure('FORBIDDEN', 'https://test.invalid'), /未获授权/);
++    assert.equal(describeSendFailure('timeout'), '发送失败，草稿已保留：timeout');
++});
