@@ -1,5 +1,5 @@
 diff --git a/ProjectForgemodules/projectforge-blueprint.js b/ProjectForgemodules/projectforge-blueprint.js
-index 918da75244a8eab79e1876f496c4e73c6ae531e7..06a4fb543a7799032326c6ecaea3abd788484e0d 100644
+index 918da75..06a4fb5 100644
 --- a/ProjectForgemodules/projectforge-blueprint.js
 +++ b/ProjectForgemodules/projectforge-blueprint.js
 @@ -6,8 +6,9 @@
@@ -177,7 +177,7 @@ index 918da75244a8eab79e1876f496c4e73c6ae531e7..06a4fb543a7799032326c6ecaea3abd7
 +    return !absent;
  }
 diff --git a/ProjectForgemodules/projectforge-git.js b/ProjectForgemodules/projectforge-git.js
-index 82c1b57e7fb98750000117ad5f3b5ac3809b60d0..4d1a36267ec9505d1ae228b17fc8342f70038dc3 100644
+index 82c1b57..4d1a362 100644
 --- a/ProjectForgemodules/projectforge-git.js
 +++ b/ProjectForgemodules/projectforge-git.js
 @@ -154,6 +154,8 @@
@@ -341,7 +341,7 @@ index 82c1b57e7fb98750000117ad5f3b5ac3809b60d0..4d1a36267ec9505d1ae228b17fc8342f
          window.ProjectForgeSideTabs?.register('git', { onEnter: onEnterGitTab, onLeave: onLeaveGitTab });
          api.onGitChanged?.(onGitChanged);
 diff --git a/ProjectForgemodules/projectforge-layout.js b/ProjectForgemodules/projectforge-layout.js
-index 95b35dfa72ab94464fd40472a909f5bd9112bb9e..185822b93783a1f376815661197abe961aadbc5b 100644
+index 95b35df..185822b 100644
 --- a/ProjectForgemodules/projectforge-layout.js
 +++ b/ProjectForgemodules/projectforge-layout.js
 @@ -23,6 +23,8 @@
@@ -354,7 +354,7 @@ index 95b35dfa72ab94464fd40472a909f5bd9112bb9e..185822b93783a1f376815661197abe96
              width = Math.round(Math.max(min, Math.min(max, preferred)));
              const value = `${width}px`;
 diff --git a/ProjectForgemodules/projectforge-plan.js b/ProjectForgemodules/projectforge-plan.js
-index b46d6adf52f970fccf491f2383e22d9fc8b2a2e7..ba512bcf54e124f95f78ec8b471de614cb4852e7 100644
+index b46d6ad..ba512bc 100644
 --- a/ProjectForgemodules/projectforge-plan.js
 +++ b/ProjectForgemodules/projectforge-plan.js
 @@ -2,6 +2,18 @@
@@ -504,7 +504,7 @@ index b46d6adf52f970fccf491f2383e22d9fc8b2a2e7..ba512bcf54e124f95f78ec8b471de614
 +    return { summary, read, render, canLeave };
  })();
 diff --git a/ProjectForgemodules/projectforge-source.js b/ProjectForgemodules/projectforge-source.js
-index 492b54da09a239e0fa5d3c052d06949da855114b..0b9fe59895cc850e629c850edaf8675ade61d3f8 100644
+index 492b54d..0b9fe59 100644
 --- a/ProjectForgemodules/projectforge-source.js
 +++ b/ProjectForgemodules/projectforge-source.js
 @@ -599,6 +599,8 @@
@@ -710,7 +710,7 @@ index 492b54da09a239e0fa5d3c052d06949da855114b..0b9fe59895cc850e629c850edaf8675a
          renderStatus();
          bindEvents();
 diff --git a/ProjectForgemodules/projectforge.css b/ProjectForgemodules/projectforge.css
-index 32365d9365120fe08a1eea4432bc59aab4591bbb..d558e54a25cdde908eb85b5cb702f51cc95a72fe 100644
+index 32365d9..d558e54 100644
 --- a/ProjectForgemodules/projectforge.css
 +++ b/ProjectForgemodules/projectforge.css
 @@ -205,7 +205,16 @@ select optgroup {
@@ -852,7 +852,7 @@ index 32365d9365120fe08a1eea4432bc59aab4591bbb..d558e54a25cdde908eb85b5cb702f51c
 +    .tab-body { overflow: auto; }
 +}
 diff --git a/ProjectForgemodules/projectforge.html b/ProjectForgemodules/projectforge.html
-index 329d94636ace48928e3f91cf4d04aed79de2da94..d5e9946b1186fe631f395109061b685f1ff3514f 100644
+index 329d946..d5e9946 100644
 --- a/ProjectForgemodules/projectforge.html
 +++ b/ProjectForgemodules/projectforge.html
 @@ -3,8 +3,9 @@
@@ -1018,7 +1018,7 @@ index 329d94636ace48928e3f91cf4d04aed79de2da94..d5e9946b1186fe631f395109061b685f
      <script src="../modules/shared/text-zoom-modal.js"></script>
      <script src="../modules/shared/code-context-format.js"></script>
 diff --git a/ProjectForgemodules/projectforge.js b/ProjectForgemodules/projectforge.js
-index 615a22e11aa5f2bed078ad779eef025ebc6e0595..478d3696a8a2f85cbb6c9e8f7982040d0c81f62d 100644
+index 615a22e..478d369 100644
 --- a/ProjectForgemodules/projectforge.js
 +++ b/ProjectForgemodules/projectforge.js
 @@ -1,8 +1,10 @@
@@ -2141,7 +2141,7 @@ index 615a22e11aa5f2bed078ad779eef025ebc6e0595..478d3696a8a2f85cbb6c9e8f7982040d
      await loadProjects();
      await applyFocusRequest();
 diff --git a/Promptmodules/prompt-manager.js b/Promptmodules/prompt-manager.js
-index e407f8c8c0e284b72e71e602343673f5f406fff2..1d47f27c65dcb56e65a1171c4f89666c57c77457 100644
+index e407f8c..1d47f27 100644
 --- a/Promptmodules/prompt-manager.js
 +++ b/Promptmodules/prompt-manager.js
 @@ -94,8 +94,13 @@ class PromptManager {
@@ -2207,7 +2207,7 @@ index e407f8c8c0e284b72e71e602343673f5f406fff2..1d47f27c65dcb56e65a1171c4f89666c
    }
  
 diff --git a/backup.py b/backup.py
-index e12d30b01b680ea812b0983d12beedafd1b79401..d85278b0d8b60454a5d370ce629dfaf98a809776 100644
+index e12d30b..d85278b 100644
 --- a/backup.py
 +++ b/backup.py
 @@ -2,6 +2,103 @@ import os
@@ -2350,7 +2350,7 @@ index e12d30b01b680ea812b0983d12beedafd1b79401..d85278b0d8b60454a5d370ce629dfaf9
      input("\n按回车键退出...")
  
 diff --git a/main.html b/main.html
-index 3a879a9980b1a4a07dc7919a51fe406a29ace474..2dd712f8d5861b46f6969568272f40e70d457026 100644
+index 3a879a9..2dd712f 100644
 --- a/main.html
 +++ b/main.html
 @@ -9,7 +9,7 @@
@@ -2504,7 +2504,7 @@ index 3a879a9980b1a4a07dc7919a51fe406a29ace474..2dd712f8d5861b46f6969568272f40e7
      <!-- User Emoticon Panel -->
      <div id="emoticonPanel" class="emoticon-panel"></div>
 diff --git a/main.js b/main.js
-index 1ace50beaf1cb2bff9c996ac901156f9af815b92..82b8d576c4713ecbd1e63f0732fdbb883122fb43 100644
+index 1ace50b..82b8d57 100644
 --- a/main.js
 +++ b/main.js
 @@ -1,5 +1,11 @@
@@ -4175,7 +4175,7 @@ index 1ace50beaf1cb2bff9c996ac901156f9af815b92..82b8d576c4713ecbd1e63f0732fdbb88
              console.warn('VCPLog WebSocket 未连接或未就绪，无法发送消息:', data);
          }
 diff --git a/modules/appFeatures.js b/modules/appFeatures.js
-index 8847688228fcfa9993f274c4c82ecdf14c4116dc..9b55cff5a7f490bd70ed90d961bae75cc3d054bd 100644
+index 8847688..9b55cff 100644
 --- a/modules/appFeatures.js
 +++ b/modules/appFeatures.js
 @@ -107,15 +107,16 @@ function readFeatureManifests({ projectRoot, modulesDir = path.join(projectRoot,
@@ -4198,8 +4198,51 @@ index 8847688228fcfa9993f274c4c82ecdf14c4116dc..9b55cff5a7f490bd70ed90d961bae75c
          }
      }
  
+diff --git a/modules/chat/chatContextPipeline.js b/modules/chat/chatContextPipeline.js
+index 263873c..06a6d77 100644
+--- a/modules/chat/chatContextPipeline.js
++++ b/modules/chat/chatContextPipeline.js
+@@ -1,8 +1,37 @@
+ import '../tavernRulesEngine.js';
+ import { stripHiddenToolResults } from '../renderer/toolResultRegions.js';
+-import { effectiveContextHistory, isContextCheckpoint } from './contextCompactionState.js';
+ import { expandHostedHistoryMessage } from './hostedToolHistory.js';
+ 
++const LEGACY_COMPACTION_KIND = 'vchat-context-checkpoint';
++
++export function isContextCheckpoint(message) {
++    return message?.role === 'user'
++        && message.contextCompaction?.kind === LEGACY_COMPACTION_KIND
++        && message.contextCompaction?.version === 1
++        && typeof message.contextCompaction.checkpoint === 'string';
++}
++
++function isBrokenCheckpoint(message) {
++    if (!isContextCheckpoint(message)) return false;
++    const value = message.contextCompaction.checkpoint;
++    if (typeof value !== 'string' || !value.trim()) return true;
++    const text = value.trimStart();
++    return /^(?:\[UPSTREAM_ERROR\]|upstream_stalled(?=$|[\s:：]))/i.test(text)
++        || /^\{\s*"error"\s*:/.test(text);
++}
++
++/** UI history remains complete; outbound history starts at the newest usable legacy checkpoint. */
++export function effectiveContextHistory(history = []) {
++    let start = 0;
++    for (let index = history.length - 1; index >= 0; index--) {
++        if (isContextCheckpoint(history[index]) && !isBrokenCheckpoint(history[index])) {
++            start = index;
++            break;
++        }
++    }
++    return history.slice(start).filter(message => message && !message.isThinking && !isBrokenCheckpoint(message));
++}
++
+ function requireDependency(value, name) {
+     if (!value) throw new Error(`SingleChatRequestOrchestrator requires ${name}`);
+     return value;
 diff --git a/modules/chat/chatRequestBody.js b/modules/chat/chatRequestBody.js
-index 6da9fd0b8e9005dbf211e626e55dc9e75bdc66aa..a578134f6ad551b1ad8a52a94c0dd467a3112514 100644
+index 6da9fd0..a578134 100644
 --- a/modules/chat/chatRequestBody.js
 +++ b/modules/chat/chatRequestBody.js
 @@ -212,17 +212,7 @@ async function injectMusicInfo(messages, { settings, getMusicState, appDataRoot
@@ -4222,7 +4265,7 @@ index 6da9fd0b8e9005dbf211e626e55dc9e75bdc66aa..a578134f6ad551b1ad8a52a94c0dd467
          // 3. 组合并注入到消息数组
          if (topParts.length > 0 || bottomParts.length > 0) {
 diff --git a/modules/chat/hostedToolFields.js b/modules/chat/hostedToolFields.js
-index 487fa4ebe39b68be6f860b05cdb470164c07b76a..f734db83937e3e040290af56b1ee54245c9e2178 100644
+index 487fa4e..f734db8 100644
 --- a/modules/chat/hostedToolFields.js
 +++ b/modules/chat/hostedToolFields.js
 @@ -1,16 +1,56 @@
@@ -4292,30 +4335,167 @@ index 487fa4ebe39b68be6f860b05cdb470164c07b76a..f734db83937e3e040290af56b1ee5424
  export function hostedToolName(fields) {
      return fields?.tool_name?.trim().toLowerCase() || '';
  }
+diff --git a/modules/chat/streamTransientHistory.js b/modules/chat/streamTransientHistory.js
+index 90a116e..059c39f 100644
+--- a/modules/chat/streamTransientHistory.js
++++ b/modules/chat/streamTransientHistory.js
+@@ -1,5 +1,3 @@
+-import { estimateHistoryPrefixTokens } from './contextCompactionService.js';
+-
+ const cloneHistory = history => history.map(message => ({ ...message }));
+ const tokenCount = value => (Number.isFinite(value) && value >= 0 ? Math.round(value) : undefined);
+ 
+@@ -115,7 +113,7 @@ export function createStreamTransientHistory({ repository, currentHistory } = {}
+             else delete message.assistantSegments;
+             // 上游报告的用量是压缩触发的计数基准；没有时显式清空，重生成不会沿用旧回复的用量。
+             // 同时记下它覆盖的消息的本地估算，之后编辑或删除前文时据此修正。
+-            if (!terminalMessage) message.contextUsage = normalizeContextUsage(usage, estimateHistoryPrefixTokens(history, index));
++            if (!terminalMessage) message.contextUsage = normalizeContextUsage(usage);
+             if (message.isGroupMessage) {
+                 message.name = context?.agentName || message.name;
+                 message.agentId = context?.agentId || message.agentId;
 diff --git a/modules/chatManager.js b/modules/chatManager.js
-index 54b76c8a8a4f6d6c79cc0aeac4700ea958520cb3..93bef286a28189db3229c3fe73b496548fdbbe75 100755
+index 54b76c8..abf7e2e 100755
 --- a/modules/chatManager.js
 +++ b/modules/chatManager.js
-@@ -1,9 +1,9 @@
-+import { createContextCompactionService } from './chat/contextCompactionService.js';
- // modules/chatManager.js
+@@ -2,8 +2,7 @@
  import { equalHistoryJson } from './chat/historyJsonEquality.js';
  import { createOutgoingUserMessage } from './chat/outgoingUserMessage.js';
  import { publishConversationSelection } from './ui-system/sources/conversation-current.js';
- import { effectiveContextHistory, isContextCheckpoint } from './chat/contextCompactionState.js';
+-import { effectiveContextHistory, isContextCheckpoint } from './chat/contextCompactionState.js';
 -import { createContextCompactionService } from './chat/contextCompactionService.js';
++import { effectiveContextHistory, isContextCheckpoint } from './chat/chatContextPipeline.js';
  import { unconfirmedSubmits } from './renderer/unconfirmedSubmits.js';
  import {
      ensureAttachmentClientEditUid,
-@@ -38,6 +38,7 @@ export const chatManager = (() => {
+@@ -36,8 +35,7 @@ export const chatManager = (() => {
+     let chatContext;
+     let chatRepository;
      let historyMutationAuthority;
-     let contextCompactionService;
-     let compactionFlowlock;
+-    let contextCompactionService;
+-    let compactionFlowlock;
 +
      // 发出去的草稿留一份（原样的文字和附件对象），按停止撤回时放回输入框。
      // 只留最近几条：撤回只针对刚发出的、或还在排队没入场的消息。
      const SENT_DRAFT_LIMIT = 20;
-@@ -2135,7 +2136,8 @@ export const chatManager = (() => {
+@@ -138,40 +136,11 @@ export const chatManager = (() => {
+         return true;
+     }
+ 
+-    // 聊天核心组装请求前判断上下文需要先压缩时调用。话题不在前台也能压缩；在前台时随后按文件刷新画面。
+-    async function compactForCoreReply({ agentId, topicId, history, throughMessageId = null }) {
+-        const scope = { itemId: agentId, itemType: 'agent', topicId };
+-        const selected = currentSelectedItemRef.get();
+-        if (selected?.id === agentId && selected.type === 'agent' && currentTopicIdRef.get() === topicId) {
+-            uiHelper?.showToastNotification?.('上下文接近容量，自动压缩中', 'warning');
+-        }
+-        return contextCompactionService.compact({
+-            scope, history, settings: globalSettingsRef.get(), throughMessageId,
+-            onCommitted: () => syncHistoryFromFile(agentId, 'agent', topicId),
+-        });
+-    }
+-
+-    function currentCompactionScope() {
+-        const item = currentSelectedItemRef?.get?.();
+-        return { itemId: item?.id, itemType: item?.type, topicId: currentTopicIdRef?.get?.() };
+-    }
+-
+-    function isContextCompacting(scope = currentCompactionScope()) {
+-        return contextCompactionService?.isBusy(scope) === true;
+-    }
+-
+     function hasActiveWork() {
+-        if (contextCompactionService?.hasAnyBusy?.() === true) return true;
+         if (pendingSendContexts.size > 0) return true;
+         return false;
+     }
+ 
+-    function cancelContextCompaction(scope = currentCompactionScope()) {
+-        const cancelled = contextCompactionService?.cancel?.(scope) === true;
+-        notifySendStateChanged();
+-        return cancelled;
+-    }
+-
+     // Durable array order, not creation timestamps, owns floor positions.
+     // Reuse mounted nodes so inserting a checkpoint does not rebuild old bubbles.
+     function orderRenderedHistory(root, history) {
+@@ -187,56 +156,6 @@ export const chatManager = (() => {
+         }
+     }
+ 
+-    function getContextCompactionBlockReason(scope = currentCompactionScope(), { allowPendingSend = false } = {}) {
+-        if (scope.itemType !== 'agent' || !scope.topicId) return '请先打开一个单聊话题';
+-        if (!allowPendingSend && pendingSendContexts.has(`${scope.itemId}:${scope.topicId}`)) {
+-            return '该话题正在发送消息，请稍后压缩';
+-        }
+-        if (streamProjection?.snapshotConversation?.(scope)?.length) return '请等待当前回复结束后再压缩';
+-        return '';
+-    }
+-
+-    async function compactContext(options = {}) {
+-        const scope = options.scope || currentCompactionScope();
+-        const blocked = getContextCompactionBlockReason(scope, options);
+-        if (blocked) throw new Error(blocked);
+-        const historyRef = options.historyRef || currentChatHistoryRef;
+-        const selectedRef = options.selectedRef || currentSelectedItemRef;
+-        const topicRef = options.topicRef || currentTopicIdRef;
+-        const target = options.renderTarget || messageRenderer;
+-        const isCurrent = () => selectedRef.get()?.id === scope.itemId
+-            && selectedRef.get()?.type === scope.itemType && topicRef.get() === scope.topicId;
+-        if (!isCurrent()) throw new Error('当前话题已切换，请重新选择压缩楼层');
+-        const result = await contextCompactionService.compact({
+-            scope,
+-            history: historyRef.get(),
+-            settings: globalSettingsRef.get(),
+-            throughMessageId: options.throughMessageId ?? null,
+-            onCommitted: async (history, message) => {
+-                if (!isCurrent()) return;
+-                historyRef.set([...history]);
+-                const node = await target?.renderMessage?.(message, options.throughMessageId != null);
+-                if (isCurrent()) {
+-                    orderRenderedHistory(node?.parentNode || elements.chatMessagesDiv, options.renderedHistoryRef?.get() || history);
+-                    const fidelity = message?.contextCompaction?.fidelity;
+-                    const continuity = message?.contextCompaction?.continuity;
+-                    const missing = Number.isFinite(fidelity?.total) ? fidelity.total - fidelity.preserved : 0;
+-                    const openDropped = Boolean(continuity?.applicable && continuity.windows > 0 && continuity.openIssuesDropped);
+-                    if (missing > 0 || openDropped) {
+-                        const detail = [
+-                            missing > 0 ? `快照缺失 ${missing} 个历史标识符` : null,
+-                            openDropped ? `旧快照 ${continuity.windows} 个未决项未再出现` : null,
+-                        ].filter(Boolean).join('；');
+-                        uiHelper?.showToastNotification?.(`上下文压缩完成，${detail}，展开压缩卡片查看明细`, 'warning');
+-                    } else {
+-                        uiHelper?.showToastNotification?.('上下文压缩完成', 'success');
+-                    }
+-                }
+-            },
+-        });
+-        // 手动压缩只提交快照；发送前压缩由原发送流程继续。
+-        return result;
+-    }
+ 
+     function requireHistoryRepository() {
+         if (!chatRepository) throw new Error('ChatRepository is required for chat history operations');
+@@ -427,18 +346,6 @@ export const chatManager = (() => {
+                 ? mainRendererFunctions.updateSendButtonState
+                 : () => {});
+ 
+-        contextCompactionService?.dispose();
+-        compactionFlowlock = config.flowlockManager || null;
+-        contextCompactionService = createContextCompactionService({
+-            historyMutationAuthority,
+-            flowlock: {
+-                suspendForContextCompaction: (...args) => compactionFlowlock?.suspendForContextCompaction?.(...args),
+-                resumeAfterContextCompaction: lease => compactionFlowlock?.resumeAfterContextCompaction?.(lease),
+-                endContextCompaction: lease => compactionFlowlock?.endContextCompaction?.(lease),
+-            },
+-            interruptRequest: requestId => interruptCapability?.interrupt?.(requestId),
+-            onBusyChanged: () => notifySendStateChanged(),
+-        });
+ 
+         // Listen for Canvas events
+         if (electronAPI) {
+@@ -2135,7 +2042,8 @@ export const chatManager = (() => {
          // 兼容渲染 Surface 的文本发送能力。AI 消息快捷按钮等调用方只提交
          // 一段独立文本；将其规范化为请求对象，避免错误回退到主输入框草稿，
          // 同时禁止把输入框中尚未发送的附件混入快捷消息。
@@ -4325,7 +4505,7 @@ index 54b76c8a8a4f6d6c79cc0aeac4700ea958520cb3..93bef286a28189db3229c3fe73b49654
              request = {
                  content: request,
                  attachments: [],
-@@ -2144,6 +2146,7 @@ export const chatManager = (() => {
+@@ -2144,6 +2052,7 @@ export const chatManager = (() => {
          }
  
          const { messageInput } = elements;
@@ -4333,7 +4513,7 @@ index 54b76c8a8a4f6d6c79cc0aeac4700ea958520cb3..93bef286a28189db3229c3fe73b49654
          const rawInputSnapshot = typeof request?.content === 'string' ? request.content : messageInput.value;
          let content = rawInputSnapshot; // Use let as it might be modified
          const attachedFiles = Array.isArray(request?.attachments) ? request.attachments : attachedFilesRef.get();
-@@ -2174,11 +2177,17 @@ export const chatManager = (() => {
+@@ -2174,11 +2083,17 @@ export const chatManager = (() => {
              return;
          }
          if (!globalSettings.vcpServerUrl) {
@@ -4356,7 +4536,18 @@ index 54b76c8a8a4f6d6c79cc0aeac4700ea958520cb3..93bef286a28189db3229c3fe73b49654
          }
          const refusal = sendGate?.();
          if (refusal) {
-@@ -2279,17 +2288,19 @@ export const chatManager = (() => {
+@@ -2228,10 +2143,6 @@ export const chatManager = (() => {
+ 
+         // --- Standard Agent Message Sending ---
+         const sendSignature = `${sendContext.agentId}:${sendContext.topicId}`;
+-        if (isContextCompacting({ itemId: sendContext.agentId, itemType: sendContext.itemType, topicId: sendContext.topicId })) {
+-            uiHelper.showToastNotification('上下文正在压缩，请等待完成后再发送', 'warning');
+-            return;
+-        }
+         // 上一条还在提交时又发一条：不拒绝，排在它后面提交，先后顺序不变。
+         const priorSend = pendingSendChains.get(sendSignature);
+         let releaseSend;
+@@ -2279,17 +2190,19 @@ export const chatManager = (() => {
          const withdrawOptimisticSend = () => {
              preview?.submitted(local, null);
              if (!retractOptimisticSend(userMessage.id) && !local?.receipt) return false;
@@ -4380,7 +4571,7 @@ index 54b76c8a8a4f6d6c79cc0aeac4700ea958520cb3..93bef286a28189db3229c3fe73b49654
                  sentOptimistically = true;
                  rememberSentDraft(userMessage.id, { content: rawInputSnapshot, attachedFiles: [...attachedFiles] });
                  attachedFilesRef.set([]);
-@@ -2299,7 +2310,7 @@ export const chatManager = (() => {
+@@ -2299,7 +2212,7 @@ export const chatManager = (() => {
              if (!busy) {
                  optimisticSends.set(userMessage.id, sendScope);
                  currentChatHistoryRef.set([...historyBeforeSend, userMessage]);
@@ -4389,8 +4580,84 @@ index 54b76c8a8a4f6d6c79cc0aeac4700ea958520cb3..93bef286a28189db3229c3fe73b49654
                      // 渲染完成前已撤回或已切走话题
                      if (!isSendContextCurrent() || !currentChatHistoryRef.get().some(message => message.id === userMessage.id)) item?.remove?.();
                  }).catch(error => console.error('[ChatManager] Failed to render outgoing message:', error));
+@@ -2851,7 +2764,6 @@ export const chatManager = (() => {
+         if (disposed) return;
+         disposed = true;
+         initialized = false;
+-        contextCompactionService?.dispose();
+         itemSelectionGeneration += 1;
+         topicSelectionGeneration += 1;
+         topicCreationGeneration += 1;
+@@ -2888,15 +2800,10 @@ export const chatManager = (() => {
+         handleTopicDeletion,
+         loadChatHistory,
+         handleSendMessage,
+-        compactContext,
+-        getContextCompactionBlockReason,
+-        isContextCompacting,
+         setPreview(owner) { preview = owner; },
+         get preview() { return preview; },
+         setSendGate(gate) { sendGate = typeof gate === 'function' ? gate : null; },
+         hasActiveWork,
+-        cancelContextCompaction,
+-        compactForCoreReply,
+         getSentDraft,
+         restoreSentDrafts,
+         confirmOptimisticSend,
+diff --git a/modules/event-listeners.js b/modules/event-listeners.js
+index f4987aa..cd70899 100644
+--- a/modules/event-listeners.js
++++ b/modules/event-listeners.js
+@@ -4,7 +4,6 @@
+ 
+ import { handleSaveGlobalSettings } from './global-settings-manager.js';
+ import { syncDependentRows } from './ui-system/settings/dependent-rows.js';
+-import { shouldCompactContext, assertContextWithinLimit } from './chat/contextCompactionService.js';
+ import { installAppFeatures } from './renderer/appFeatures.js';
+ import './shared/oversize-file-modal.js';
+ import './shared/source-link-helper.js';
+@@ -121,11 +120,6 @@ export function setupEventListeners(deps) {
+      * @param {string} additionalPrompt - Additional prompt text from the input box.
+      */
+     async function handleContinueWriting(additionalPrompt = '') {
+-        if (chatManager.isContextCompacting?.()) {
+-            uiHelperFunctions.showToastNotification('上下文正在压缩，请稍候', 'warning');
+-            return;
+-        }
+-
+         const currentSelectedItem = refs.currentSelectedItem.get();
+         const currentTopicId = refs.currentTopicId.get();
+         const globalSettings = refs.globalSettings.get();
+@@ -152,27 +146,6 @@ export function setupEventListeners(deps) {
+         const temporaryPrompt = !hasAiMessage ? additionalPrompt || ''
+             : additionalPrompt || globalSettings.continueWritingPrompt || '[系统提示:] 请继续。若当前已无值得继续推进的任务或话题，请输出 [[Flowlock::Stop]] 关闭心流锁心跳。';
+ 
+-        if (globalSettings.enableContextCompaction === true
+-            && shouldCompactContext(currentChatHistory, currentSelectedItem.config || currentSelectedItem, temporaryPrompt)) {
+-            try {
+-                await chatManager.compactContext();
+-                if (refs.currentSelectedItem.get()?.id !== currentSelectedItem.id
+-                    || refs.currentTopicId.get() !== currentTopicId) return;
+-                currentChatHistory = refs.currentChatHistory.get();
+-            } catch (error) {
+-                uiHelperFunctions.showToastNotification(`自动压缩失败，已取消续写：${error.message}`, 'error');
+-                return;
+-            }
+-        }
+-        if (globalSettings.enableContextCompaction === true) {
+-            try {
+-                assertContextWithinLimit(currentChatHistory, currentSelectedItem.config || currentSelectedItem, temporaryPrompt);
+-            } catch (error) {
+-                uiHelperFunctions.showToastNotification(`续写未发送：${error.message}`, 'error');
+-                return;
+-            }
+-        }
+-
+         // 请求、收流与保存都在聊天核心；话题忙时直接拒绝，不排队
+         const preview = chatManager.preview;
+         const local = preview?.begin();
 diff --git a/modules/fileManager.js b/modules/fileManager.js
-index 98f764d63f28300c1d052fe60801862f84679d02..ab798985ed4789c7470c006ed76568a40dfaf996 100644
+index 98f764d..ab79898 100644
 --- a/modules/fileManager.js
 +++ b/modules/fileManager.js
 @@ -57,6 +57,7 @@ const pdfAttachmentService = require('./services/pdfAttachmentService');
@@ -4420,7 +4687,7 @@ index 98f764d63f28300c1d052fe60801862f84679d02..ab798985ed4789c7470c006ed76568a4
      createLiveFileReference,
      readLiveReferenceText,
 diff --git a/modules/ipc/agentHandlers.js b/modules/ipc/agentHandlers.js
-index de66af788dd438fd2bf275b0b047f5de499e3a8f..af7792856a07423a3320468f0300bbecb253df1d 100644
+index de66af7..af77928 100644
 --- a/modules/ipc/agentHandlers.js
 +++ b/modules/ipc/agentHandlers.js
 @@ -4,10 +4,10 @@ const fs = require('fs-extra');
@@ -4494,7 +4761,7 @@ index de66af788dd438fd2bf275b0b047f5de499e3a8f..af7792856a07423a3320468f0300bbec
              await hostHooks.emitAsync('agent:removed', agentId);
              const portraitFiles = (await fs.readdir(agentDir).catch(() => []))
 diff --git a/modules/ipc/chatHandlers.js b/modules/ipc/chatHandlers.js
-index 695c9d8b1ac546bee164968ff61498863d2cd03b..079cb94855b4c53a5cf95d22a4c67721008d4dbd 100644
+index 695c9d8..079cb94 100644
 --- a/modules/ipc/chatHandlers.js
 +++ b/modules/ipc/chatHandlers.js
 @@ -7,7 +7,7 @@ const {
@@ -4668,7 +4935,7 @@ index 695c9d8b1ac546bee164968ff61498863d2cd03b..079cb94855b4c53a5cf95d22a4c67721
              return { success: false, error: '无效的参数' };
          }
 diff --git a/modules/ipc/emoticonHandlers.js b/modules/ipc/emoticonHandlers.js
-index 0e2e4743a6e11c1fd8bb23f8e10dbc207c796582..77f403bef6e15c5114ff5afb60e22fd02b020287 100644
+index 0e2e474..77f403b 100644
 --- a/modules/ipc/emoticonHandlers.js
 +++ b/modules/ipc/emoticonHandlers.js
 @@ -1,21 +1,95 @@
@@ -5212,7 +5479,7 @@ index 0e2e4743a6e11c1fd8bb23f8e10dbc207c796582..77f403bef6e15c5114ff5afb60e22fd0
 +    getEmoticonLibrary: () => degradedReason ? [] : emoticonLibrary,
  };
 diff --git a/modules/ipc/fileDialogHandlers.js b/modules/ipc/fileDialogHandlers.js
-index c6602add206bdb652b518648a1195298d20dce76..58fe37ea130419f3e73a700e42ae5830854b09c4 100644
+index c6602ad..58fe37e 100644
 --- a/modules/ipc/fileDialogHandlers.js
 +++ b/modules/ipc/fileDialogHandlers.js
 @@ -10,18 +10,7 @@ const { readSavedBounds, writeSavedBounds, restoreBounds } = require('../musicWi
@@ -5610,7 +5877,7 @@ index c6602add206bdb652b518648a1195298d20dce76..58fe37ea130419f3e73a700e42ae5830
      ipcHandlersRegistered = true;
  }
 diff --git a/modules/ipc/projectForgeHandlers.js b/modules/ipc/projectForgeHandlers.js
-index a83a582468e59d2bb16d1afcfd3433eadf5a2fb0..e6fbc158cbdb10144bfa772f73b65def31f4f22c 100644
+index a83a582..6d78aa0 100644
 --- a/modules/ipc/projectForgeHandlers.js
 +++ b/modules/ipc/projectForgeHandlers.js
 @@ -1,21 +1,30 @@
@@ -6039,7 +6306,7 @@ index a83a582468e59d2bb16d1afcfd3433eadf5a2fb0..e6fbc158cbdb10144bfa772f73b65def
 +    dispose,
 +};
 diff --git a/modules/ipc/settingsHandlers.js b/modules/ipc/settingsHandlers.js
-index 984f52579906e1ee14067e6c0e1ad8275bc940f5..c9f5b4ac11d18434c4e1a3a60a6484c9a3c6816f 100644
+index 984f525..c9f5b4a 100644
 --- a/modules/ipc/settingsHandlers.js
 +++ b/modules/ipc/settingsHandlers.js
 @@ -21,7 +21,7 @@ function getLiveMainWindow(resolveMainWindow) {
@@ -6221,7 +6488,7 @@ index 984f52579906e1ee14067e6c0e1ad8275bc940f5..c9f5b4ac11d18434c4e1a3a60a6484c9
          } catch (error) {
              console.error('保存设置失败:', error);
 diff --git a/modules/ipc/sideChatHandlers.js b/modules/ipc/sideChatHandlers.js
-index ac51e205aa08a3c575cb1fd79bc85c083cedd283..d400664b5d02bf87f4743aaa7de268c8314a28f8 100644
+index ac51e20..d400664 100644
 --- a/modules/ipc/sideChatHandlers.js
 +++ b/modules/ipc/sideChatHandlers.js
 @@ -156,6 +156,11 @@ function initialize(paths) {
@@ -6237,7 +6504,7 @@ index ac51e205aa08a3c575cb1fd79bc85c083cedd283..d400664b5d02bf87f4743aaa7de268c8
      });
  
 diff --git a/modules/ipc/terminalHandlers.js b/modules/ipc/terminalHandlers.js
-index 707cf4ad14296265a1e3ca7bec62bdacec5daf37..fb625a2fbb03e1f5304acd86155c969dbfe5eacf 100644
+index 707cf4a..fb625a2 100644
 --- a/modules/ipc/terminalHandlers.js
 +++ b/modules/ipc/terminalHandlers.js
 @@ -41,12 +41,13 @@ const PTY_RUN_STORE_PATH = path.join(__dirname, "..", "..", "VCPDistributedServe
@@ -6267,7 +6534,7 @@ index 707cf4ad14296265a1e3ca7bec62bdacec5daf37..fb625a2fbb03e1f5304acd86155c969d
  
  module.exports = { CHANNELS, initialize, disposeAll, snapshot, buildChangeDirectoryCommand, requestTerminalView };
 diff --git a/modules/ipc/topicLibraryHandlers.js b/modules/ipc/topicLibraryHandlers.js
-index 896f16c8586f90584b2c16ad68e471b1a8dbae7a..529239b8fa621eaed98985e386b09531a3e0f39f 100644
+index 896f16c..529239b 100644
 --- a/modules/ipc/topicLibraryHandlers.js
 +++ b/modules/ipc/topicLibraryHandlers.js
 @@ -88,7 +88,7 @@ function initializeTopicLibrary({ getMainWindow, agentDir, groupDir, userAvatarF
@@ -6280,7 +6547,7 @@ index 896f16c8586f90584b2c16ad68e471b1a8dbae7a..529239b8fa621eaed98985e386b09531
          if (kind === 'classification') return result.config;
          const payload = { itemType, itemId, kind };
 diff --git a/modules/ipc/windowHandlers.js b/modules/ipc/windowHandlers.js
-index 29c4134b65c47a08df20c5c55821162df2818b15..c8fbb2e6687682503f8315d4fb0b8798b12c8424 100644
+index 29c4134..c8fbb2e 100644
 --- a/modules/ipc/windowHandlers.js
 +++ b/modules/ipc/windowHandlers.js
 @@ -64,11 +64,10 @@ function initialize(mainWindow, openChildWindows, options = {}) {
@@ -6498,7 +6765,7 @@ index 29c4134b65c47a08df20c5c55821162df2818b15..c8fbb2e6687682503f8315d4fb0b8798
          const windowService = require('../services/windowService');
          const WINDOW_APP_IDS = require('../services/windowAppIds');
 diff --git a/modules/loom/VCPLoomManager.js b/modules/loom/VCPLoomManager.js
-index 0f25f022de1de9e68999c76b4c10d6eb716bbbf8..f893db5063951fd01bc9417bc1d1d7a8ec43c51d 100644
+index 0f25f02..f893db5 100644
 --- a/modules/loom/VCPLoomManager.js
 +++ b/modules/loom/VCPLoomManager.js
 @@ -2036,17 +2036,12 @@ class VCPLoomManager {
@@ -6524,7 +6791,7 @@ index 0f25f022de1de9e68999c76b4c10d6eb716bbbf8..f893db5063951fd01bc9417bc1d1d7a8
          return {
              success: true,
 diff --git a/modules/messageImage/captureDocument.mjs b/modules/messageImage/captureDocument.mjs
-index 9d53ff1d313e1194f0b2806ffdd325b0a9dd1b6b..33d97ea3eebd68c23e80755ef4a9fa92161b0011 100644
+index 9d53ff1..33d97ea 100644
 --- a/modules/messageImage/captureDocument.mjs
 +++ b/modules/messageImage/captureDocument.mjs
 @@ -80,7 +80,6 @@ export function mountCapture(doc, data) {
@@ -6536,7 +6803,7 @@ index 9d53ff1d313e1194f0b2806ffdd325b0a9dd1b6b..33d97ea3eebd68c23e80755ef4a9fa92
          }
          el.setAttribute('data-message-image-ancestor', '');
 diff --git a/modules/messageImage/renderer/index.js b/modules/messageImage/renderer/index.js
-index e7210efa4e794b6c291ff17f261999b7c80b2427..33597887076d66fde65e71730f73bda6e75e0bb1 100644
+index e7210ef..3359788 100644
 --- a/modules/messageImage/renderer/index.js
 +++ b/modules/messageImage/renderer/index.js
 @@ -1,14 +1,9 @@
@@ -6741,7 +7008,7 @@ index e7210efa4e794b6c291ff17f261999b7c80b2427..33597887076d66fde65e71730f73bda6
 -export const _test = { exportCards, setSliceLimit: (value) => { sliceLimit = value || SLICE; }, startPicking, stopPicking, exportItems, renderPreview, holdItems, contentKinds, pickedItems: () => (picking ? pickedItems() : []), isPicking: () => Boolean(picking) };
 +export const _test = { exportCards, setSliceLimit: (value) => { sliceLimit = value || SLICE; }, exportItems, renderPreview, holdItems, contentKinds };
 diff --git a/modules/messageImage/renderer/layout.js b/modules/messageImage/renderer/layout.js
-index 5bcff253007852c14b8a4ca1d503c48f258cb247..fb4da927c4937b16f9ed6764b896eab338ee69e5 100644
+index 5bcff25..fb4da92 100644
 --- a/modules/messageImage/renderer/layout.js
 +++ b/modules/messageImage/renderer/layout.js
 @@ -49,15 +49,10 @@ export function exportCards(items) {
@@ -6789,12 +7056,15 @@ index 5bcff253007852c14b8a4ca1d503c48f258cb247..fb4da927c4937b16f9ed6764b896eab3
      }
      return ancestors;
 diff --git a/modules/messageRenderer.js b/modules/messageRenderer.js
-index 8ef98e99bce00bb3ddd0cf52559e2978541270fa..1ad610865531b22f4e28e460354e5d3833e1c65d 100644
+index 8ef98e9..f854220 100644
 --- a/modules/messageRenderer.js
 +++ b/modules/messageRenderer.js
-@@ -10,14 +10,16 @@ import { stripToolBatches, collectToolBatchRanges } from './renderer/toolBatchRe
+@@ -8,16 +8,18 @@ import { tokenizeVcpDocument } from './renderer/vcpDocumentScanner.js';
+ import { sanitizeToolDataHtml } from './renderer/toolDataHtml.js';
+ import { stripToolBatches, collectToolBatchRanges } from './renderer/toolBatchRegions.js';
  import { splitToolBatchDomains, transformToolBatchText, composeToolBatchHtml } from './renderer/toolBatchDomains.js';
- import { isContextCheckpoint } from './chat/contextCompactionState.js';
+-import { isContextCheckpoint } from './chat/contextCompactionState.js';
++import { isContextCheckpoint } from './chat/chatContextPipeline.js';
  import { createProjectForgeTopicSurface } from './renderer/projectForgeTopicSurface.js';
 -import { applyMessageFloor, computeFloorMap, projectFloorNumbers } from './renderer/floorProjection.js';
 +import { applyMessageFloor, computeFloorMap, previewAssistantFloor, projectFloorNumbers } from './renderer/floorProjection.js';
@@ -7134,7 +7404,7 @@ index 8ef98e99bce00bb3ddd0cf52559e2978541270fa..1ad610865531b22f4e28e460354e5d38
      getLazyToolStats: () => ({ entries: lazyToolContents.size }),
      getMathRenderStats: () => contentProcessor.getMathRenderStats?.() || null,
 diff --git a/modules/renderer/animation.js b/modules/renderer/animation.js
-index b7e31ef3941fe38b8104020ebd9e6970b097aa36..f76133b974b2af2d9bbdb268d9ca926c4b6ba4bb 100644
+index b7e31ef..f76133b 100644
 --- a/modules/renderer/animation.js
 +++ b/modules/renderer/animation.js
 @@ -1,5 +1,6 @@
@@ -7171,7 +7441,7 @@ index b7e31ef3941fe38b8104020ebd9e6970b097aa36..f76133b974b2af2d9bbdb268d9ca926c
          .catch(error => {
              if (controller.isCurrent()) failExecution(error);
 diff --git a/modules/renderer/chatCoreClient.js b/modules/renderer/chatCoreClient.js
-index 9d1418d89b7730a69771ee6dcabf0560d243a742..fbe95a827641e87c6387aa864c939ad7fd0c785c 100644
+index 9d1418d..fbe95a8 100644
 --- a/modules/renderer/chatCoreClient.js
 +++ b/modules/renderer/chatCoreClient.js
 @@ -13,6 +13,64 @@ const sameScope = (a, b) => (!a && !b) || (a && b && kindOf(a.itemType) === kind
@@ -7459,7 +7729,7 @@ index 9d1418d89b7730a69771ee6dcabf0560d243a742..fbe95a827641e87c6387aa864c939ad7
          onTurn(listener) {
              turnListeners.add(listener);
 diff --git a/modules/renderer/chatCoreFinishEffects.js b/modules/renderer/chatCoreFinishEffects.js
-index 49b7b57699f711d744cb9150dc1ec9e33ba6986d..4e359c00937336963713cad57dd358994907539d 100644
+index 49b7b57..4e359c0 100644
 --- a/modules/renderer/chatCoreFinishEffects.js
 +++ b/modules/renderer/chatCoreFinishEffects.js
 @@ -16,6 +16,12 @@ export function createChatCoreFinishEffects({
@@ -7536,7 +7806,7 @@ index 49b7b57699f711d744cb9150dc1ec9e33ba6986d..4e359c00937336963713cad57dd35899
      };
  }
 diff --git a/modules/renderer/chatCoreStatus.js b/modules/renderer/chatCoreStatus.js
-index 672cea9bdba054beebb95cbdfc28d44bc39005b0..e119d487f0354ea754adf0d02ff621de00bf9359 100644
+index 672cea9..e119d48 100644
 --- a/modules/renderer/chatCoreStatus.js
 +++ b/modules/renderer/chatCoreStatus.js
 @@ -4,10 +4,18 @@
@@ -7560,10 +7830,95 @@ index 672cea9bdba054beebb95cbdfc28d44bc39005b0..e119d487f0354ea754adf0d02ff621de
      return {
          text: state.message || '聊天核心未运行，正在重新启动',
 diff --git a/modules/renderer/composerContextPressure.js b/modules/renderer/composerContextPressure.js
-index e7256889799bc3ed3a7a982e3636bd7069a037ae..ddc7d5ec67b7d2ea0c8bbfb5f57183e7c6e27ef5 100644
+index e725688..9f978b3 100644
 --- a/modules/renderer/composerContextPressure.js
 +++ b/modules/renderer/composerContextPressure.js
-@@ -393,7 +393,35 @@ export function computeContextPressureSnapshot({
+@@ -8,17 +8,36 @@ import { createPressureReports, renderInputSources } from './contextPressureRepo
+  * - 实时叠加当前话题的流式增长文本/工具调用与未发送草稿/附件估算。
+  */
+ 
+-import {
+-    estimateTextTokens,
+-    measureContextTokens,
+-} from '../chat/contextCompactionService.js';
++import { normalizeStreamChunk } from '../chat/contentRuntime.js';
++import { stripHiddenToolResults } from './toolResultRegions.js';
+ import {
+     effectiveContextHistory,
+     isContextCheckpoint,
+-} from '../chat/contextCompactionState.js';
+-import { normalizeStreamChunk } from '../chat/contentRuntime.js';
+-import { stripHiddenToolResults } from './toolResultRegions.js';
+-import { normalizeAgentContextWindowSize, selectAgentContextHistory } from '../chat/chatContextPipeline.js';
++    normalizeAgentContextWindowSize,
++    selectAgentContextHistory,
++} from '../chat/chatContextPipeline.js';
++
++function estimateTextTokens(text) {
++    const source = String(text ?? '');
++    if (!source) return 0;
++    let chineseChars = 0;
++    for (let index = 0; index < source.length; index++) {
++        const code = source.charCodeAt(index);
++        if (code >= 0x4e00 && code <= 0x9fff) chineseChars++;
++    }
++    return Math.ceil((chineseChars + source.length) / 3);
++}
++
++function measureContextTokens(history, systemPrompt = '') {
++    const messages = effectiveContextHistory(history);
++    const fixed = estimateTextTokens(systemPrompt);
++    let total = fixed;
++    for (const msg of messages) {
++        const text = typeof msg?.content === 'string' ? stripHiddenToolResults(msg.content) : JSON.stringify(msg?.content ?? '');
++        total += estimateTextTokens(text);
++    }
++    return { total, fixed, source: 'estimate' };
++}
+ 
+ export const PRESSURE_RING_RADIUS = 8;
+ export const PRESSURE_RING_CIRCUMFERENCE = 2 * Math.PI * PRESSURE_RING_RADIUS;
+@@ -128,6 +147,8 @@ export function resolvePressureLevel({
+     remindTokens = null,
+     autoCompactTokens = null,
+     compactionEnabled = true,
++    pressureRatio = AUTO_COMPACT_RATIO,
++    urgentRatio = 0.90,
+ } = {}) {
+     if (!hasConversation) return 'idle';
+     if (!Number.isFinite(totalTokens) || totalTokens <= 0) {
+@@ -137,23 +158,25 @@ export function resolvePressureLevel({
+         return 'unbounded';
+     }
+     const windowRatio = totalTokens / limit;
++    const pRatio = Number.isFinite(pressureRatio) && pressureRatio > 0 ? pressureRatio : AUTO_COMPACT_RATIO;
++    const uRatio = Number.isFinite(urgentRatio) && urgentRatio >= pRatio ? urgentRatio : Math.max(pRatio, 0.90);
+     const effectiveAuto = Number.isFinite(autoCompactTokens) && autoCompactTokens > 0
+         ? autoCompactTokens
+-        : Math.floor(limit * AUTO_COMPACT_RATIO);
++        : Math.floor(limit * pRatio);
+     const effectiveRemind = Number.isFinite(remindTokens) && remindTokens > 0
+         ? remindTokens
+-        : Math.floor(limit * REMIND_RATIO);
++        : Math.floor(limit * Math.max(0.10, pRatio - 0.20));
+ 
+-    if (windowRatio >= 0.88 || totalTokens >= limit) {
++    if (windowRatio >= uRatio || totalTokens >= limit) {
+         return 'critical';
+     }
+     if (
+-        windowRatio >= 0.72
++        windowRatio >= Math.max(0.15, pRatio - 0.13)
+         || (compactionEnabled && totalTokens >= effectiveAuto)
+     ) {
+         return 'high';
+     }
+-    if (windowRatio >= 0.50 || totalTokens >= effectiveRemind) {
++    if (windowRatio >= Math.max(0.10, pRatio - 0.35) || totalTokens >= effectiveRemind) {
+         return 'warm';
+     }
+     return 'cool';
+@@ -393,7 +416,37 @@ export function computeContextPressureSnapshot({
      };
  }
  
@@ -7574,9 +7929,11 @@ index e7256889799bc3ed3a7a982e3636bd7069a037ae..ddc7d5ec67b7d2ea0c8bbfb5f57183e7
 +    const limit = p?.limit ?? null;
 +    const windowRatio = limit ? totalTokens / limit : null;
 +    const compactionEnabled = Boolean(p?.enabled);
-+    const remindTokens = limit ? Math.floor(limit * REMIND_RATIO) : null;
-+    const autoCompactTokens = limit && compactionEnabled ? Math.floor(limit * AUTO_COMPACT_RATIO) : null;
-+    const level = p ? resolvePressureLevel({hasConversation:true,totalTokens,limit,remindTokens,autoCompactTokens,compactionEnabled}) : 'idle';
++    const pressureRatio = Number.isFinite(p?.pressureRatio) ? p.pressureRatio : AUTO_COMPACT_RATIO;
++    const urgentRatio = Number.isFinite(p?.urgentRatio) ? p.urgentRatio : Math.max(pressureRatio, 0.90);
++    const remindTokens = limit ? Math.floor(limit * Math.max(0.10, pressureRatio - 0.20)) : null;
++    const autoCompactTokens = limit && compactionEnabled ? Math.floor(limit * pressureRatio) : null;
++    const level = p ? resolvePressureLevel({hasConversation:true,totalTokens,limit,remindTokens,autoCompactTokens,compactionEnabled,pressureRatio,urgentRatio}) : 'idle';
 +    const isIdle = Boolean(p && !p.active && p.mode === 'idle');
 +    const reason = !p ? '等待本话题的模型请求；不会改写聊天记录'
 +        : !p.enabled ? (p.active ? '本轮未启用可逆归档，无法折叠工具回执' : '当前话题尚未绑定可压缩的跨轮模型')
@@ -7599,7 +7956,7 @@ index e7256889799bc3ed3a7a982e3636bd7069a037ae..ddc7d5ec67b7d2ea0c8bbfb5f57183e7
      if (!snapshot.hasConversation) {
          return '上下文压力：未选择对话（点击查看详情）';
      }
-@@ -519,6 +547,7 @@ export function mountComposerContextPressure({
+@@ -519,6 +572,7 @@ export function mountComposerContextPressure({
      getAttachments = () => [],
      isCompactionBusy = () => false,
      getCompactionBlockReason = () => '',
@@ -7607,7 +7964,7 @@ index e7256889799bc3ed3a7a982e3636bd7069a037ae..ddc7d5ec67b7d2ea0c8bbfb5f57183e7
      onCompact = null,
      watchConversationCurrent = null,
      followConversationSelection = null,
-@@ -641,6 +670,30 @@ export function mountComposerContextPressure({
+@@ -641,6 +695,31 @@ export function mountComposerContextPressure({
              popover.autoTick.hidden = true;
          }
  
@@ -7626,7 +7983,8 @@ index e7256889799bc3ed3a7a982e3636bd7069a037ae..ddc7d5ec67b7d2ea0c8bbfb5f57183e7
 +            popover.sourceVal.textContent = !p ? '待命' : p.actual == null ? '出站估算' : '上游实报';
 +            popover.fixedVal.textContent = !p ? '—' : showCrossTurn ? p.folded + ' / ' + (p.checkpoints ?? 0) : String(p.folded);
 +            popover.historyVal.textContent = !p ? '—' : showCrossTurn ? (p.c1 ?? 0) + '/' + (p.c2 ?? 0) + ' · ' + p.t1 + '/' + p.t2 : p.t1 + ' / ' + p.t2;
-+            popover.thresholdVal.textContent = !p ? '—' : p.enabled ? formatTokenCount(snapshot.autoCompactTokens) : '未启用';
++            const ratioPct = Math.round((Number.isFinite(p?.pressureRatio) ? p.pressureRatio : AUTO_COMPACT_RATIO) * 100);
++            popover.thresholdVal.textContent = !p ? '—' : p.enabled ? `${formatTokenCount(snapshot.autoCompactTokens)} (${ratioPct}%)` : '未启用';
 +            const defaultHint = isIdle ? '把较早对话压成可回查检查点，不改写原始记录' : '在下一次工具续跳前整理旧批次，保留最新回执';
 +            popover.extraNote.textContent = [status[p?.manual], snapshot.compactDisabledReason || defaultHint].filter(Boolean).join(' · ');
 +            popover.extraNote.hidden = false;
@@ -7638,7 +7996,7 @@ index e7256889799bc3ed3a7a982e3636bd7069a037ae..ddc7d5ec67b7d2ea0c8bbfb5f57183e7
          popover.sourceVal.textContent = snapshot.source === 'checkpoint' ? '存档后估算'
              : snapshot.source === 'provider_usage' ? '上游实报锚定' : '本地算法估算';
          const cpHint = snapshot.checkpointCount > 0 ? ` · ${snapshot.checkpointCount} 压缩点` : '';
-@@ -704,7 +757,30 @@ export function mountComposerContextPressure({
+@@ -704,7 +783,30 @@ export function mountComposerContextPressure({
          for (const stream of liveStreams.values()) {
              if (matchesLiveConversation(stream, selectedItem, topicId)) liveStream = stream;
          }
@@ -7670,7 +8028,7 @@ index e7256889799bc3ed3a7a982e3636bd7069a037ae..ddc7d5ec67b7d2ea0c8bbfb5f57183e7
              selectedItem,
              topicId,
              history: getHistory?.() || [],
-@@ -799,8 +875,12 @@ export function mountComposerContextPressure({
+@@ -799,8 +901,12 @@ export function mountComposerContextPressure({
      };
  
      const onCompactClick = async () => {
@@ -7684,7 +8042,7 @@ index e7256889799bc3ed3a7a982e3636bd7069a037ae..ddc7d5ec67b7d2ea0c8bbfb5f57183e7
          if (!snap?.canCompact) {
              if (snap?.compactDisabledReason) notify?.(snap.compactDisabledReason, 'info');
              return;
-@@ -808,7 +888,10 @@ export function mountComposerContextPressure({
+@@ -808,7 +914,10 @@ export function mountComposerContextPressure({
          manualCompactRunning = true;
          render();
          try {
@@ -7697,7 +8055,7 @@ index e7256889799bc3ed3a7a982e3636bd7069a037ae..ddc7d5ec67b7d2ea0c8bbfb5f57183e7
              const detail = error?.message || '未知错误';
              notify?.(detail.startsWith('上下文压缩失败') ? detail : `上下文压缩失败：${detail}`, 'error');
 diff --git a/modules/renderer/composerModelSelect.js b/modules/renderer/composerModelSelect.js
-index a87fdeb5dbca4a0c8b6126e4f3fcc637aa481183..19c717d0b7a07d3eb95769aee1c0c4a7d02a2c80 100644
+index a87fdeb..19c717d 100644
 --- a/modules/renderer/composerModelSelect.js
 +++ b/modules/renderer/composerModelSelect.js
 @@ -6,12 +6,12 @@
@@ -8069,7 +8427,7 @@ index a87fdeb5dbca4a0c8b6126e4f3fcc637aa481183..19c717d0b7a07d3eb95769aee1c0c4a7
                  offSelectionChange?.();
                  document.removeEventListener('vcp-settings-surface-updated', onSettingsSurfaceUpdated);
 diff --git a/modules/renderer/contentProcessor.js b/modules/renderer/contentProcessor.js
-index 078a537a695d73cb3f936eaac81fe59321dac2f5..4b454365c3e8b1f3097ba24dba7985081ea575a2 100644
+index 078a537..4b45436 100644
 --- a/modules/renderer/contentProcessor.js
 +++ b/modules/renderer/contentProcessor.js
 @@ -733,19 +733,23 @@ function processAllPreBlocksInContentDiv(contentDiv) {
@@ -8162,7 +8520,7 @@ index 078a537a695d73cb3f936eaac81fe59321dac2f5..4b454365c3e8b1f3097ba24dba798508
          ) {
              return;
 diff --git a/modules/renderer/documentContentSurface.js b/modules/renderer/documentContentSurface.js
-index bb8b068e79987003615684ff8225542ef9f5bf99..fa8f519e121620001ada7404ee4ba5a907368d4c 100644
+index bb8b068..fa8f519 100644
 --- a/modules/renderer/documentContentSurface.js
 +++ b/modules/renderer/documentContentSurface.js
 @@ -9,7 +9,7 @@ import { protectDocumentAnimationIslands, mountDocumentAnimationIsland } from '.
@@ -8175,7 +8533,7 @@ index bb8b068e79987003615684ff8225542ef9f5bf99..fa8f519e121620001ada7404ee4ba5a9
  export function createDocumentContentSurface({ root, parser, sanitize, animationIslands = false }) {
      if (typeof sanitize !== 'function') throw new TypeError('Document content requires a sanitizer');
 diff --git a/modules/renderer/domBuilder.js b/modules/renderer/domBuilder.js
-index abda7ef5d4bf4c7ffdbd142ae7f29b7c276f5bc2..3523ae7ad3e1b15ed4cc31edcb395c60a5ab8b6d 100644
+index abda7ef..3523ae7 100644
 --- a/modules/renderer/domBuilder.js
 +++ b/modules/renderer/domBuilder.js
 @@ -138,6 +138,12 @@ export function createMessageSkeleton(message, globalSettings, currentSelectedIt
@@ -8201,7 +8559,7 @@ index abda7ef5d4bf4c7ffdbd142ae7f29b7c276f5bc2..3523ae7ad3e1b15ed4cc31edcb395c60
              timestampDiv.classList.add('message-timestamp');
              timestampDiv.textContent = formatMessageTimestamp(message.timestamp);
 diff --git a/modules/renderer/emoticonUrlFixer.js b/modules/renderer/emoticonUrlFixer.js
-index 6250dbb47afa97bfcbe5fc250606b9bc6755e120..9e9ce728835176539d7c01d8a3615bb76025d459 100644
+index 6250dbb..9e9ce72 100644
 --- a/modules/renderer/emoticonUrlFixer.js
 +++ b/modules/renderer/emoticonUrlFixer.js
 @@ -89,9 +89,10 @@ function extractEmoticonInfo(url) {
@@ -8248,7 +8606,7 @@ index 6250dbb47afa97bfcbe5fc250606b9bc6755e120..9e9ce728835176539d7c01d8a3615bb7
      });
  }
 diff --git a/modules/renderer/floorProjection.js b/modules/renderer/floorProjection.js
-index 375c7a68e35d44de70c06ee99ae471223ad7ed96..7e6f7ab3075f7294dfe39ecd9b153a5cd8510315 100644
+index 375c7a6..7e6f7ab 100644
 --- a/modules/renderer/floorProjection.js
 +++ b/modules/renderer/floorProjection.js
 @@ -14,6 +14,12 @@ const TOOL_PAYLOAD_RE = /^\s*<!--\s*VCP_TOOL_PAYLOAD\s*-->/;
@@ -8473,10 +8831,10 @@ index 375c7a68e35d44de70c06ee99ae471223ad7ed96..7e6f7ab3075f7294dfe39ecd9b153a5c
          const item = items[i];
          if (applyMessageFloor(item, item.dataset?.messageId, floorMap)) changed += 1;
 diff --git a/modules/renderer/hostedToolCallRendering.js b/modules/renderer/hostedToolCallRendering.js
-index 0e9b359ad90b521e0e36e2045ca679f3bb2623ab..6639e297c46db50a7b97ca8c5a1b4f4a41e03e7b 100644
+index 0e9b359..ecfad06 100644
 --- a/modules/renderer/hostedToolCallRendering.js
 +++ b/modules/renderer/hostedToolCallRendering.js
-@@ -8,45 +8,203 @@ import { escapeHtml } from '../ui-system/text-escape.js';
+@@ -8,45 +8,204 @@ import { escapeHtml } from '../ui-system/text-escape.js';
  
  const textField = (...values) => values.find(value => typeof value === 'string' && value.trim()) ?? '';
  
@@ -8648,6 +9006,7 @@ index 0e9b359ad90b521e0e36e2045ca679f3bb2623ab..6639e297c46db50a7b97ca8c5a1b4f4a
 +    web_fetch: '读取网页',
 +    read_note: '读取本地笔记',
 +    memory_search: '检索记忆笔记',
++    ask_user: '询问用户',
 +    calculator: '计算器',
 +    current_time: '当前时间',
 +};
@@ -8708,7 +9067,7 @@ index 0e9b359ad90b521e0e36e2045ca679f3bb2623ab..6639e297c46db50a7b97ca8c5a1b4f4a
  export function createHostedToolCallCard(document, calls) {
      const batch = document.createElement('div');
      batch.className = 'vcp-hosted-tool-call-batch';
-@@ -56,36 +214,80 @@ export function createHostedToolCallCard(document, calls) {
+@@ -56,36 +215,80 @@ export function createHostedToolCallCard(document, calls) {
          details.className = 'vcp-hosted-tool-call vcp-tool-use-bubble';
          details.dataset.vcpBlockType = 'tool-use';
          details.dataset.vcpToolCallId = call.id;
@@ -8761,7 +9120,7 @@ index 0e9b359ad90b521e0e36e2045ca679f3bb2623ab..6639e297c46db50a7b97ca8c5a1b4f4a
          title.className = 'vcp-tool-name-highlight';
          title.textContent = label || '未命名';
          summary.append('函数调用 · ', title);
-+        if ((call.foldPi === true || /^plugin_[a-zA-Z0-9_-]{1,57}$/.test(call.function.name) || /^forge_[a-z_]+$/.test(call.function.name) || ['calculator','current_time','sample_lookup','web_fetch','web_search','read_note','memory_search','archive_recall','fold_sample','vability','projectforge','rag_lookup','demo_write'].includes(call.function.name)) && ['ok','failed','cancelled'].includes(call.foldStatus)) {
++        if ((call.foldPi === true || /^plugin_[a-zA-Z0-9_-]{1,57}$/.test(call.function.name) || /^forge_[a-z_]+$/.test(call.function.name) || ['calculator','current_time','sample_lookup','web_fetch','web_search','read_note','memory_search','ask_user','archive_recall','fold_sample','vability','projectforge','rag_lookup','demo_write'].includes(call.function.name)) && ['ok','failed','cancelled'].includes(call.foldStatus)) {
 +            details.dataset.vcpFoldSelfContained = 'true';
 +            const status = document.createElement('span');
 +            status.className = 'vcp-tool-fold-status';
@@ -8776,7 +9135,7 @@ index 0e9b359ad90b521e0e36e2045ca679f3bb2623ab..6639e297c46db50a7b97ca8c5a1b4f4a
 +            if (call.foldStatus === 'ok' && ['calculator','current_time','sample_lookup'].includes(call.function.name) &&
 +                (Number.isFinite(call.foldValue) || (typeof call.foldValue === 'string' && /^(?:DIVISION_BY_ZERO|OUT_OF_RANGE|[0-9TZ:.\-]{24})$/.test(call.foldValue)))) {
 +                payloadText += `\n结果: ${call.foldValue}`;
-+            } else if (call.foldStatus === 'ok' && ['web_fetch','web_search','read_note','memory_search'].includes(call.function.name) && typeof call.foldValue === 'string' && call.foldValue) {
++            } else if (call.foldStatus === 'ok' && ['web_fetch','web_search','read_note','memory_search','ask_user'].includes(call.function.name) && typeof call.foldValue === 'string' && call.foldValue) {
 +                payloadText += `\n摘要: ${call.foldValue}`;
 +            } else if (call.foldStatus === 'ok' && Number.isInteger(call.foldValue) && call.foldValue >= 0 && call.foldValue <= 99) {
 +                payloadText += `\n查询结果: ${call.foldValue}`;
@@ -8799,7 +9158,7 @@ index 0e9b359ad90b521e0e36e2045ca679f3bb2623ab..6639e297c46db50a7b97ca8c5a1b4f4a
          batch.append(details);
      }
 diff --git a/modules/renderer/liveFcCards.js b/modules/renderer/liveFcCards.js
-index 91ae6dd5bb416e7ff0a60392eee2d3c4e9547707..b12369b49b7cb03b57f1a5481207ee1b41fe0f34 100644
+index 91ae6dd..b12369b 100644
 --- a/modules/renderer/liveFcCards.js
 +++ b/modules/renderer/liveFcCards.js
 @@ -103,8 +103,9 @@ function appendRun(node, value, animate) {
@@ -8845,7 +9204,7 @@ index 91ae6dd5bb416e7ff0a60392eee2d3c4e9547707..b12369b49b7cb03b57f1a5481207ee1b
              const added = chunk.slice(row.painted || 0);
              if (!changed && row.tail.parentNode === row.node && chunk.length <= 512 && !/[\n*`#]/.test(added) && !chunk.startsWith('#')) {
 diff --git a/modules/renderer/mainChatDraftOwner.js b/modules/renderer/mainChatDraftOwner.js
-index 02c48d7fe405845910f3a5aad438840bd70001c7..bbff1d47e3c9337fca793d67a7e4a73bd54ab092 100644
+index 02c48d7..bbff1d4 100644
 --- a/modules/renderer/mainChatDraftOwner.js
 +++ b/modules/renderer/mainChatDraftOwner.js
 @@ -301,12 +301,15 @@ export function createMainChatDraftOwner({
@@ -8876,7 +9235,7 @@ index 02c48d7fe405845910f3a5aad438840bd70001c7..bbff1d47e3c9337fca793d67a7e4a73b
          } catch (error) {
              for (const key of batch) if (!pending.has(key)) pending.set(key, drafts.get(key) || null);
 diff --git a/modules/renderer/mainChatPreview.js b/modules/renderer/mainChatPreview.js
-index a68cd6127d01d634538834663d33f7a9ac27d143..638fead0d3962f3c184ef2f96dc13fabbea44467 100644
+index a68cd61..638fead 100644
 --- a/modules/renderer/mainChatPreview.js
 +++ b/modules/renderer/mainChatPreview.js
 @@ -1,3 +1,5 @@
@@ -8901,10 +9260,64 @@ index a68cd6127d01d634538834663d33f7a9ac27d143..638fead0d3962f3c184ef2f96dc13fab
              node._vcpMessageModel = message;
          }
          if (stopping?.id === target.id) stopping.id = turn.id;
+diff --git a/modules/renderer/mainChatSendOwner.js b/modules/renderer/mainChatSendOwner.js
+index 52d89f6..4fec99b 100644
+--- a/modules/renderer/mainChatSendOwner.js
++++ b/modules/renderer/mainChatSendOwner.js
+@@ -167,22 +167,7 @@ export function createMainChatSendOwner({
+             'has-streaming-reply',
+             Boolean((projection.messageId && isContextCurrent(projection.context)) || activeQueue)
+         );
+-        const compacting = getChatManager()?.isContextCompacting?.() === true;
+-        button.classList.toggle('context-compacting', compacting);
+-        if (compacting) {
+-            button.disabled = false;
+-            button.classList.toggle('interrupt-mode', true);
+-            button.classList.toggle('stopping-mode', false);
+-            button.classList.toggle('queue-send-mode', false);
+-            button.dataset.mode = 'compacting';
+-            button.dataset.queueSend = 'false';
+-            button.dataset.stopping = 'false';
+-            button.setAttribute('aria-busy', 'true');
+-            button.setAttribute('aria-label', '中止上下文压缩');
+-            button.title = '上下文压缩中，点击中止压缩';
+-            button.innerHTML = '<span class="vcp-compaction-spinner" aria-hidden="true"></span>';
+-            return true;
+-        }
++        button.classList.toggle('context-compacting', false);
+         if (button.dataset.mode === 'compacting') button.disabled = false;
+         const hasActiveRun = Boolean(active || activeQueue);
+         const queueSend = Boolean(hasActiveRun && hasDraft() && isEditingDraft());
+@@ -360,15 +345,7 @@ export function createMainChatSendOwner({
+         interrupt,
+         async handleAction() {
+             if (disposed) return false;
+-            const manager = getChatManager();
+-            if (manager?.isContextCompacting?.()) {
+-                const cancelled = await manager.cancelContextCompaction?.();
+-                if (disposed) return false;
+-                update();
+-                if (cancelled) notify?.('已中止上下文压缩，原历史和草稿已保留；心流保持挂起。', 'info');
+-                else notify?.('压缩结果正在保存，无法撤销已开始的写入。', 'info');
+-                return cancelled === true;
+-            }
++
+             const shouldInterrupt = Boolean(
+                 (getInterruptibleMessage() || getActiveGroupQueueScope())
+                 && !(hasDraft() && isEditingDraft())
 diff --git a/modules/renderer/messageContextMenu.js b/modules/renderer/messageContextMenu.js
-index f5f9dcaacfcfe5544691adc1029f4277e65f8d8d..b50a9911df267b5357ff7c77ddd0fc65e1370d93 100644
+index f5f9dca..adf6512 100644
 --- a/modules/renderer/messageContextMenu.js
 +++ b/modules/renderer/messageContextMenu.js
+@@ -1,7 +1,7 @@
+ import { reconcileEditedAssistantSegments } from '../chat/hostedToolHistory.js';
+ import { identifyToolCard, removeToolCard, toolCardRevision } from './toolCardHistoryEdit.js';
+ // modules/renderer/messageContextMenu.js
+-import { effectiveContextHistory, isContextCheckpoint } from '../chat/contextCompactionState.js';
++import { effectiveContextHistory, isContextCheckpoint } from '../chat/chatContextPipeline.js';
+ import { extractCopyableMessageText } from '../shared/messagePlainText.mjs';
+ import { createMessageEditAttachmentSession } from './messageEditAttachmentBar.js';
+ import { ingestPickedFiles, ingestSystemClipboardAsAttachment } from './attachmentIngestPipeline.js';
 @@ -20,6 +20,7 @@ let ownerWindow = null;
   */
  function initializeContextMenu(refs, dependencies) {
@@ -8967,31 +9380,63 @@ index f5f9dcaacfcfe5544691adc1029f4277e65f8d8d..b50a9911df267b5357ff7c77ddd0fc65
  
      const createInterruptGroupQueueOption = () => {
          if (currentSelectedItemVal.type !== 'group') return null;
-@@ -308,11 +313,22 @@ function showContextMenu(event, messageItem, message) {
-             const compactOption = ownerDocument.createElement('div');
-             compactOption.className = 'context-menu-item';
-             compactOption.innerHTML = '<i class="fas fa-compress-alt" aria-hidden="true"></i> 压缩前文';
+@@ -304,41 +309,36 @@ function showContextMenu(event, messageItem, message) {
+             }
+         }
+ 
+-        if (currentSelectedItemVal.type === 'agent' && contextMenuDependencies.compactContext) {
+-            const compactOption = ownerDocument.createElement('div');
+-            compactOption.className = 'context-menu-item';
+-            compactOption.innerHTML = '<i class="fas fa-compress-alt" aria-hidden="true"></i> 压缩前文';
 -            compactOption.title = '压缩截至本楼层（含本条）的前文，在本楼层后插入压缩点，后续消息保持不变';
+-            compactOption.onclick = async () => {
+-                closeContextMenu();
+-                try {
+-                    if (!message.id) throw new Error('该楼层缺少消息标识，无法定位压缩点');
+-                    await contextMenuDependencies.compactContext({
+-                        scope: { itemId: currentSelectedItemVal.id, itemType: currentSelectedItemVal.type, topicId: currentTopicIdVal },
+-                        throughMessageId: message.id,
+-                    });
+-                }
+-                catch (error) {
+-                    uiHelper.showToastNotification(`压缩失败：${error.message}`, 'error');
+-                    if (error.compactionDiagnostic && typeof electronAPI?.openTextInNewWindow === 'function') {
+-                        try {
+-                            await electronAPI.openTextInNewWindow(
+-                                error.compactionDiagnostic,
+-                                '上下文压缩失败：模型返回原文',
+-                                ownerDocument.body.classList.contains('light-theme') ? 'light' : 'dark'
+-                            );
+-                        } catch (diagnosticError) {
+-                            console.error('[ContextCompaction] Failed to open response diagnostic:', diagnosticError);
++        if (currentSelectedItemVal.type === 'agent') {
 +            const scope = {itemId:currentSelectedItemVal.id,itemType:'agent',topicId:currentTopicIdVal};
 +            const fold = ownerWindow.chatCoreClient?.foldPressure?.(scope);
-+            compactOption.title = fold ? (message.role === 'user' ? '压缩此提问之前的完整文字问答' : '压缩截至此回复的完整文字问答') : '压缩截至本楼层（含本条）的前文，在本楼层后插入压缩点，后续消息保持不变';
-             compactOption.onclick = async () => {
-                 closeContextMenu();
-                 try {
-                     if (!message.id) throw new Error('该楼层缺少消息标识，无法定位压缩点');
-+                    if (fold) {
++            if (fold) {
++                const compactOption = ownerDocument.createElement('div');
++                compactOption.className = 'context-menu-item';
++                compactOption.innerHTML = '<i class="fas fa-compress-alt" aria-hidden="true"></i> 压缩前文';
++                compactOption.title = message.role === 'user' ? '压缩此提问之前的完整文字问答' : '压缩截至此回复的完整文字问答';
++                compactOption.onclick = async () => {
++                    closeContextMenu();
++                    try {
++                        if (!message.id) throw new Error('该楼层缺少消息标识，无法定位压缩点');
 +                        const result = await fold.through(message.id);
 +                        if (!result.success) {
 +                            const reason = {NOT_NEEDED:'此前没有可新增压缩的完整文字问答',BUSY:'话题正在处理消息',STALE_VIEW:'话题已变化，请重新选择楼层',NO_GAIN:'摘要不比原文短，保留原文',UNAVAILABLE:'当前模型未启用跨轮压缩'};
 +                            throw Error(reason[result.code] || result.error || result.code);
-+                        }
+                         }
 +                        uiHelper.showToastNotification('已压缩此前的完整文字问答，原文仍保留', 'success');
-+                        return;
-+                    }
-                     await contextMenuDependencies.compactContext({
-                         scope: { itemId: currentSelectedItemVal.id, itemType: currentSelectedItemVal.type, topicId: currentTopicIdVal },
-                         throughMessageId: message.id,
-@@ -338,7 +354,8 @@ function showContextMenu(event, messageItem, message) {
++                    } catch (error) {
++                        uiHelper.showToastNotification(`压缩失败：${error.message}`, 'error');
+                     }
+-                }
+-            };
+-            menu.appendChild(compactOption);
++                };
++                menu.appendChild(compactOption);
++            }
+         }
          const copyOption = ownerDocument.createElement('div');
          copyOption.classList.add('context-menu-item');
          copyOption.innerHTML = `<i class="fas fa-copy"></i> 复制文本`;
@@ -9001,7 +9446,7 @@ index f5f9dcaacfcfe5544691adc1029f4277e65f8d8d..b50a9911df267b5357ff7c77ddd0fc65
              const { uiHelper } = mainRefs;
              const contentDiv = messageItem.querySelector('.md-content');
              const textToCopy = extractCopyableMessageText({
-@@ -348,13 +365,30 @@ function showContextMenu(event, messageItem, message) {
+@@ -348,13 +348,30 @@ function showContextMenu(event, messageItem, message) {
  
              closeContextMenu();
              try {
@@ -9034,7 +9479,7 @@ index f5f9dcaacfcfe5544691adc1029f4277e65f8d8d..b50a9911df267b5357ff7c77ddd0fc65
          menu.appendChild(copyOption);
          const ownerCommands = ownerWindow?.VCPContributions?.commands;
          for (const command of ownerCommands?.list(entry => entry.id.startsWith('message-menu.') && entry.label) || []) {
-@@ -395,174 +429,6 @@ function showContextMenu(event, messageItem, message) {
+@@ -395,174 +412,6 @@ function showContextMenu(event, messageItem, message) {
              menu.appendChild(pasteOption);
          }
  
@@ -9209,7 +9654,7 @@ index f5f9dcaacfcfe5544691adc1029f4277e65f8d8d..b50a9911df267b5357ff7c77ddd0fc65
  
          const deleteOption = ownerDocument.createElement('div');
          deleteOption.classList.add('context-menu-item', 'danger-item');
-@@ -578,7 +444,10 @@ function showContextMenu(event, messageItem, message) {
+@@ -578,7 +427,10 @@ function showContextMenu(event, messageItem, message) {
              }
  
              if (await uiHelper.showConfirmDialog(`确定要删除此消息吗？\n"${textForConfirm.substring(0, 50)}${textForConfirm.length > 50 ? '...' : ''}"`, '删除确认', '删除', '取消', true)) {
@@ -9221,7 +9666,7 @@ index f5f9dcaacfcfe5544691adc1029f4277e65f8d8d..b50a9911df267b5357ff7c77ddd0fc65
              }
              closeContextMenu();
          };
-@@ -636,12 +505,29 @@ function showContextMenu(event, messageItem, message) {
+@@ -636,12 +488,29 @@ function showContextMenu(event, messageItem, message) {
      }
  
      // 超过 8 个选项时使用双列布局，先应用布局再测量，确保边缘避让尺寸正确。
@@ -9255,7 +9700,7 @@ index f5f9dcaacfcfe5544691adc1029f4277e65f8d8d..b50a9911df267b5357ff7c77ddd0fc65
      ownerDocument.body.appendChild(menu);
  
      const menuWidth = menu.offsetWidth;
-@@ -662,9 +548,10 @@ function showContextMenu(event, messageItem, message) {
+@@ -662,9 +531,10 @@ function showContextMenu(event, messageItem, message) {
          if (left < 0) left = 5;
      }
  
@@ -9268,7 +9713,7 @@ index f5f9dcaacfcfe5544691adc1029f4277e65f8d8d..b50a9911df267b5357ff7c77ddd0fc65
  }
  
  function toggleEditMode(messageItem, message) {
-@@ -847,7 +734,7 @@ function toggleEditMode(messageItem, message) {
+@@ -847,7 +717,7 @@ function toggleEditMode(messageItem, message) {
                  content: newContent,
                  ...(attachmentsChanged && Array.isArray(nextAttachments) ? { attachments: nextAttachments } : {}),
                  ...(Array.isArray(liveMessage.assistantSegments) ? {
@@ -9277,7 +9722,7 @@ index f5f9dcaacfcfe5544691adc1029f4277e65f8d8d..b50a9911df267b5357ff7c77ddd0fc65
                  } : {}),
              };
              const isTopicCurrent = () => {
-@@ -949,7 +836,7 @@ function toggleEditMode(messageItem, message) {
+@@ -949,7 +819,7 @@ function toggleEditMode(messageItem, message) {
                                  attachments: nextAttachments,
                              } : {}),
                              ...(Array.isArray(previous.assistantSegments) ? {
@@ -9286,7 +9731,18 @@ index f5f9dcaacfcfe5544691adc1029f4277e65f8d8d..b50a9911df267b5357ff7c77ddd0fc65
                              } : {}),
                              updatedAt
                          };
-@@ -1192,10 +1079,13 @@ async function handleRegenerateResponse(originalAssistantMessage) {
+@@ -1172,10 +1042,6 @@ async function handleRegenerateResponse(originalAssistantMessage) {
+         return;
+     }
+     if (regenerateSubmitting) return;
+-    if (contextMenuDependencies.isContextCompacting?.()) {
+-        uiHelper.showToastNotification('上下文正在压缩，请稍候', 'warning');
+-        return;
+-    }
+     const isCurrent = () => {
+         const active = mainRefs.currentSelectedItemRef.get();
+         return active?.id === selected.id && active.type === 'agent' && mainRefs.currentTopicIdRef.get() === topicId;
+@@ -1192,10 +1058,13 @@ async function handleRegenerateResponse(originalAssistantMessage) {
      let preview = null;
      try {
          const tailState = evaluateRegenerateTailState(history, target.id);
@@ -9303,7 +9759,7 @@ index f5f9dcaacfcfe5544691adc1029f4277e65f8d8d..b50a9911df267b5357ff7c77ddd0fc65
                  '重新回复确认',
                  '继续',
                  '取消',
-@@ -1235,7 +1125,7 @@ async function handleRegenerateResponse(originalAssistantMessage) {
+@@ -1235,7 +1104,7 @@ async function handleRegenerateResponse(originalAssistantMessage) {
          }
          if (!accepted?.success) {
              preview?.restore();
@@ -9312,7 +9768,7 @@ index f5f9dcaacfcfe5544691adc1029f4277e65f8d8d..b50a9911df267b5357ff7c77ddd0fc65
              return;
          }
          preview?.accepted();
-@@ -1250,6 +1140,7 @@ function setContextMenuDependencies(newDependencies) {
+@@ -1250,6 +1119,7 @@ function setContextMenuDependencies(newDependencies) {
  
  function dispose() {
      ownerDocument?.removeEventListener('click', closeContextMenuOnClickOutside, true);
@@ -9321,7 +9777,7 @@ index f5f9dcaacfcfe5544691adc1029f4277e65f8d8d..b50a9911df267b5357ff7c77ddd0fc65
      closeTopicContextMenu();
      mainRefs = {};
 diff --git a/modules/renderer/middleClickHandler.js b/modules/renderer/middleClickHandler.js
-index 1191a165e394f5b548f9f4e0976c7053512304d3..780f79392050ed43abf24aac075d8c24fb4b3761 100644
+index 1191a16..780f793 100644
 --- a/modules/renderer/middleClickHandler.js
 +++ b/modules/renderer/middleClickHandler.js
 @@ -55,13 +55,6 @@ const MIDDLE_CLICK_ACTIONS = Object.freeze([
@@ -9580,7 +10036,7 @@ index 1191a165e394f5b548f9f4e0976c7053512304d3..780f79392050ed43abf24aac075d8c24
                  if (newAction && newAction.trim() !== '') {
                      mainRendererReferences.uiHelper.showToastNotification(`中键快速功能已设置为: ${actionName}`, 'success');
 diff --git a/modules/renderer/offscreenDomWindow.js b/modules/renderer/offscreenDomWindow.js
-index 2bc708edd8496eb061257ae8d00223f09e33bb2f..cc441d7b0f2d0fd09e84a8d21db6a3fa2439393a 100644
+index 2bc708e..cc441d7 100644
 --- a/modules/renderer/offscreenDomWindow.js
 +++ b/modules/renderer/offscreenDomWindow.js
 @@ -1,7 +1,7 @@
@@ -9638,7 +10094,7 @@ index 2bc708edd8496eb061257ae8d00223f09e33bb2f..cc441d7b0f2d0fd09e84a8d21db6a3fa
                          item,
                          entry,
 diff --git a/modules/renderer/renderWorkerRuntime.js b/modules/renderer/renderWorkerRuntime.js
-index 1d7bb26f5d488c5eb6648b0d78b42a398de6433e..96a1c6eab3e94efd7111ba6211c73c1ab0378575 100644
+index 1d7bb26..96a1c6e 100644
 --- a/modules/renderer/renderWorkerRuntime.js
 +++ b/modules/renderer/renderWorkerRuntime.js
 @@ -1,4 +1,3 @@
@@ -9647,7 +10103,7 @@ index 1d7bb26f5d488c5eb6648b0d78b42a398de6433e..96a1c6eab3e94efd7111ba6211c73c1a
  import { applyMarkdownPolicy } from './markdownPolicy.js';
  import { createRenderTemplateCompiler, extractTopicRiverQuote, renderTopicRiverQuote } from './renderTemplateCompiler.js';
 diff --git a/modules/renderer/side-chat/message-actions.js b/modules/renderer/side-chat/message-actions.js
-index 221991c3394d8c21e8f8b622c3d772b0d59cda8b..80cbb6abcfe62d888526f2c084df6c2e21400044 100644
+index 221991c..80cbb6a 100644
 --- a/modules/renderer/side-chat/message-actions.js
 +++ b/modules/renderer/side-chat/message-actions.js
 @@ -287,50 +287,6 @@ export function createSideChatMessageActions({
@@ -9702,7 +10158,7 @@ index 221991c3394d8c21e8f8b622c3d772b0d59cda8b..80cbb6abcfe62d888526f2c084df6c2e
              add('regenerate', 'fa-sync-alt', '重新回复', async () => {
                  const history = getHistory?.() || [];
 diff --git a/modules/renderer/sidePaneLauncherWiring.js b/modules/renderer/sidePaneLauncherWiring.js
-index b3dc71a3c714c2d0a64f7e5e8f071726679e99d6..8bdc2f53f7a8e5831111070dda54484544fef854 100644
+index b3dc71a..8bdc2f5 100644
 --- a/modules/renderer/sidePaneLauncherWiring.js
 +++ b/modules/renderer/sidePaneLauncherWiring.js
 @@ -4,7 +4,7 @@ import { hasPortraitVariants } from '../emotion/portraitVariants.js';
@@ -9819,7 +10275,7 @@ index b3dc71a3c714c2d0a64f7e5e8f071726679e99d6..8bdc2f53f7a8e5831111070dda544845
          dispose() {
              disposed = true;
 diff --git a/modules/renderer/sidePaneWiring.js b/modules/renderer/sidePaneWiring.js
-index 0c495230553df9efc95e8c4fc33192e3075dfd7e..c9ea16aed3ecda31dcef12ad95b7f8b60bc338fd 100644
+index 0c49523..c9ea16a 100644
 --- a/modules/renderer/sidePaneWiring.js
 +++ b/modules/renderer/sidePaneWiring.js
 @@ -5,15 +5,14 @@ import { createSidePaneLauncherWiring } from './sidePaneLauncherWiring.js';
@@ -9887,7 +10343,7 @@ index 0c495230553df9efc95e8c4fc33192e3075dfd7e..c9ea16aed3ecda31dcef12ad95b7f8b6
      return controller;
  }
 diff --git a/modules/renderer/streamIslandGate.js b/modules/renderer/streamIslandGate.js
-index 66a76057ac89b672acb77a4075dbfdce08b666dc..015bcaf18c5e2020ae02c6a32ea94d4814855c2b 100644
+index 66a7605..015bcaf 100644
 --- a/modules/renderer/streamIslandGate.js
 +++ b/modules/renderer/streamIslandGate.js
 @@ -6,6 +6,75 @@ export const STREAM_ISLAND_COMMIT_INTERVAL_MS = 650;
@@ -9967,7 +10423,7 @@ index 66a76057ac89b672acb77a4075dbfdce08b666dc..015bcaf18c5e2020ae02c6a32ea94d48
  function tagAt(source, start) {
      let quote = null;
 diff --git a/modules/renderer/streamManager.js b/modules/renderer/streamManager.js
-index de802fe82a683247afa9d6aa1d145108a0687f6c..0fd3f66b28ce169b918510876875bf735265b7f5 100644
+index de802fe..0fd3f66 100644
 --- a/modules/renderer/streamManager.js
 +++ b/modules/renderer/streamManager.js
 @@ -3,8 +3,14 @@ import { frameBudget, createPreviewQueue } from './streamBudget.js';
@@ -10512,7 +10968,7 @@ index de802fe82a683247afa9d6aa1d145108a0687f6c..0fd3f66b28ce169b918510876875bf73
                  const timestampDiv = ownerDocument().createElement('div');
                  timestampDiv.classList.add('message-timestamp');
 diff --git a/modules/renderer/strictAnimationIsland.js b/modules/renderer/strictAnimationIsland.js
-index c43310da181c9a708e5707db1f71a9463386e96a..50df718d9fc471854c59278a47f7bac4a3456115 100644
+index c43310d..50df718 100644
 --- a/modules/renderer/strictAnimationIsland.js
 +++ b/modules/renderer/strictAnimationIsland.js
 @@ -13,6 +13,16 @@ const VOID = new Set(['br', 'hr', 'img', 'input', 'wbr']);
@@ -10600,10 +11056,10 @@ index c43310da181c9a708e5707db1f71a9463386e96a..50df718d9fc471854c59278a47f7bac4
              if (!island) break;
              consumed = island.end;
 diff --git a/modules/renderer/toolPresentation.js b/modules/renderer/toolPresentation.js
-index 18742219f7ee901466374ef230af0b0e98de76b5..0c18a016d51287ba577c91d67e9919b1f1545f3a 100644
+index 1874221..6a9a40e 100644
 --- a/modules/renderer/toolPresentation.js
 +++ b/modules/renderer/toolPresentation.js
-@@ -6,20 +6,95 @@
+@@ -6,20 +6,97 @@
   */
  const BLOCKS = '[data-vcp-block-type="tool-use"], [data-vcp-block-type="jev-tool-use"], [data-vcp-block-type="tool-result"], [data-vcp-block-type="tool-call-summary"]';
  const LABELS = { success: '成功', failed: '失败', running: '执行中', waiting: '待确认', stopped: '已停止', unknown: '状态未知', request: '请求', summary: '摘要' };
@@ -10650,6 +11106,7 @@ index 18742219f7ee901466374ef230af0b0e98de76b5..0c18a016d51287ba577c91d67e9919b1
 +    web_fetch: '读取网页',
 +    read_note: '读取本地笔记',
 +    memory_search: '检索记忆笔记',
++    ask_user: '询问用户',
 +    calculator: '计算器',
 +    current_time: '当前时间',
 +};
@@ -10683,6 +11140,7 @@ index 18742219f7ee901466374ef230af0b0e98de76b5..0c18a016d51287ba577c91d67e9919b1
 +    web_fetch: 'web',
 +    read_note: 'read',
 +    memory_search: 'search',
++    ask_user: 'other',
 +};
  // 单行合并 / 整轮折叠：命令类别、动作词（进行中 / 已完成）和图标。
  const COMMAND_KINDS = {
@@ -10705,7 +11163,7 @@ index 18742219f7ee901466374ef230af0b0e98de76b5..0c18a016d51287ba577c91d67e9919b1
  const PROBLEM_LABELS = { failed: '执行失败', waiting: '待确认', stopped: '已停止', unknown: '状态未知' };
  const RESULT_TEXT_KEYS = ['返回内容', '内容', 'Result', '返回结果', 'output'];
  const ICONS = {
-@@ -102,19 +177,48 @@ function nextBlock(node) {
+@@ -102,19 +179,48 @@ function nextBlock(node) {
      return next?.nodeType === 1 ? next : null;
  }
  function kindFromName(name) {
@@ -10761,7 +11219,7 @@ index 18742219f7ee901466374ef230af0b0e98de76b5..0c18a016d51287ba577c91d67e9919b1
  }
  /** Only the conversation owner (Agent or Group), never a group speaker, overrides tools. */
  export function resolveToolPresentationProfile(globalProfile = {}, config = {}) {
-@@ -202,12 +306,14 @@ export function createToolPresentation({ root, getProfile, getLocalConfig }) {
+@@ -202,12 +308,14 @@ export function createToolPresentation({ root, getProfile, getLocalConfig }) {
              originalHeaders.set(block, { nodes: [...header.childNodes], header, expanded: block.classList.contains('expanded') });
          }
          const original = originalHeaders.get(block);
@@ -10778,7 +11236,7 @@ index 18742219f7ee901466374ef230af0b0e98de76b5..0c18a016d51287ba577c91d67e9919b1
          const fingerprint = models.get(block)?.fingerprint || block._vcpLazyMeta?.fingerprint || (result ? block.dataset.vcpToolResultHash || hash(readText(block)) : hash(readText(block)));
          const baseKey = `${kind}:${fingerprint}`;
          const occurrence = occurrences.get(baseKey) || 0;
-@@ -226,12 +332,14 @@ export function createToolPresentation({ root, getProfile, getLocalConfig }) {
+@@ -226,12 +334,14 @@ export function createToolPresentation({ root, getProfile, getLocalConfig }) {
          const title = doc.createElement('span');
          title.className = 'vcp-tool-row-title';
          const request = !result && !summary ? requestSummary(block, name) : null;
@@ -10796,7 +11254,7 @@ index 18742219f7ee901466374ef230af0b0e98de76b5..0c18a016d51287ba577c91d67e9919b1
          header.replaceChildren(btn);
          // Keep the real delete button, outside the disclosure button.
          original.extraActions.forEach(n => header.append(n));
-@@ -246,7 +354,7 @@ export function createToolPresentation({ root, getProfile, getLocalConfig }) {
+@@ -246,7 +356,7 @@ export function createToolPresentation({ root, getProfile, getLocalConfig }) {
              body.id ||= `${prefix}-${++controlSequence}`;
              btn.setAttribute('aria-controls', body.id);
          }
@@ -10805,7 +11263,7 @@ index 18742219f7ee901466374ef230af0b0e98de76b5..0c18a016d51287ba577c91d67e9919b1
          model.rich = hasRichContent;
          let expanded = state.items.has(key) ? state.items.get(key) : p.expansion === 'all' || p.expansion === 'attention' && ['failed', 'waiting'].includes(status);
          if ((hasRichContent || block.dataset.fcPhase === 'streaming') && p.expansion !== 'none' && !state.items.has(key)) expanded = true;
-@@ -298,17 +406,18 @@ export function createToolPresentation({ root, getProfile, getLocalConfig }) {
+@@ -298,17 +408,18 @@ export function createToolPresentation({ root, getProfile, getLocalConfig }) {
          if (!btn) return;
          const info = request ? requestSummary(request.block, request.name) : null;
          const kind = info?.kind || kindFromName(result.name);
@@ -10828,7 +11286,7 @@ index 18742219f7ee901466374ef230af0b0e98de76b5..0c18a016d51287ba577c91d67e9919b1
          const diff = kind === 'edit' && status === 'success' ? diffStat(preview) : null;
          const chevron = chevronIcon();
          const parts = [];
-@@ -325,12 +434,13 @@ export function createToolPresentation({ root, getProfile, getLocalConfig }) {
+@@ -325,12 +436,13 @@ export function createToolPresentation({ root, getProfile, getLocalConfig }) {
          } else {
              const leading = el('span', 'vcp-tool-row-leading');
              leading.append(icon(kind), chevron);
@@ -10843,7 +11301,7 @@ index 18742219f7ee901466374ef230af0b0e98de76b5..0c18a016d51287ba577c91d67e9919b1
          if (owner.block.dataset.fcPhase === 'streaming') parts.push(el('span', 'vcp-tool-row-state', '生成中'));
          btn.replaceChildren(...parts);
          btn.title = [info?.action, info?.action?.includes(target) ? '' : target, error].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join('\n');
-@@ -430,6 +540,9 @@ export function createToolPresentation({ root, getProfile, getLocalConfig }) {
+@@ -430,6 +542,9 @@ export function createToolPresentation({ root, getProfile, getLocalConfig }) {
          const state = bucket(content);
          const items = members.map(node => models.get(node)).filter(Boolean);
          if (!items.length) return;
@@ -10853,7 +11311,7 @@ index 18742219f7ee901466374ef230af0b0e98de76b5..0c18a016d51287ba577c91d67e9919b1
          const key = (options?.keyPrefix || '') + items[0].key;
          const counts = new Map();
          for (const m of items) counts.set(m.kind, (counts.get(m.kind) || 0) + 1);
-@@ -465,6 +578,8 @@ export function createToolPresentation({ root, getProfile, getLocalConfig }) {
+@@ -465,6 +580,8 @@ export function createToolPresentation({ root, getProfile, getLocalConfig }) {
                  toggle.dataset.vcpBlockType = 'tool-process';
              }
          }
@@ -10862,7 +11320,7 @@ index 18742219f7ee901466374ef230af0b0e98de76b5..0c18a016d51287ba577c91d67e9919b1
          const body = doc.createElement('div');
          body.className = 'vcp-tool-process-body';
          body.id = `${prefix}-${++controlSequence}`;
-@@ -527,7 +642,27 @@ export function createToolPresentation({ root, getProfile, getLocalConfig }) {
+@@ -527,7 +644,27 @@ export function createToolPresentation({ root, getProfile, getLocalConfig }) {
          blocks.forEach(block=>decorate(block, content, p, occurrences));
          if (p.style === 'inline' || p.style === 'process') presentCalls(blocks, content, p.style);
          if (p.style === 'inline') { new Set(blocks.map(n=>n.parentElement)).forEach(parent=>groupFamilies(parent, content, p)); finishApply(content); return; }
@@ -10891,7 +11349,7 @@ index 18742219f7ee901466374ef230af0b0e98de76b5..0c18a016d51287ba577c91d67e9919b1
          if (p.style !== 'grouped') { finishApply(content); return; }
          for (const parent of new Set(blocks.map(n=>n.parentElement))) {
              let members = [];
-@@ -589,8 +724,8 @@ export function createToolPresentation({ root, getProfile, getLocalConfig }) {
+@@ -589,8 +726,8 @@ export function createToolPresentation({ root, getProfile, getLocalConfig }) {
          const failed = calls.filter(m=>callStatus(m) === 'failed').length;
          makeGroup(first.parentElement, members, content, p, {
              variant: 'turn', keyPrefix: 'turn:', title: `已处理 · ${calls.length} 次工具调用`, stats: failed ? `${failed} 个失败` : '',
@@ -10903,7 +11361,7 @@ index 18742219f7ee901466374ef230af0b0e98de76b5..0c18a016d51287ba577c91d67e9919b1
      }
      function changeGroup(group, expanded, touched = true) {
 diff --git a/modules/renderer/visibilityOptimizer.js b/modules/renderer/visibilityOptimizer.js
-index 5ff22d17590d1f703d621ae0098a01a8973207ec..97d5639ab4e2f3900c7fcdc0afe605bf0a2d2351 100644
+index 5ff22d1..97d5639 100644
 --- a/modules/renderer/visibilityOptimizer.js
 +++ b/modules/renderer/visibilityOptimizer.js
 @@ -58,9 +58,29 @@ const scanTimers = new Map();
@@ -11046,7 +11504,7 @@ index 5ff22d17590d1f703d621ae0098a01a8973207ec..97d5639ab4e2f3900c7fcdc0afe605bf
      releaseElementAnimateInterceptor?.();
      releaseElementAnimateInterceptor = null;
 diff --git a/modules/services/agentTopicTitle.js b/modules/services/agentTopicTitle.js
-index 6be319d6093105f50c8b33d88ba5a58fbb0e1e80..df8eb5442be9b37cb2292cf5432d401990085cb0 100644
+index 6be319d..df8eb54 100644
 --- a/modules/services/agentTopicTitle.js
 +++ b/modules/services/agentTopicTitle.js
 @@ -42,6 +42,9 @@ function createAgentTopicTitleSaver({ agentConfigManager, pathExists = target =>
@@ -11060,7 +11518,7 @@ index 6be319d6093105f50c8b33d88ba5a58fbb0e1e80..df8eb5442be9b37cb2292cf5432d4019
                      updatedConfig.topics[topicIndex] = { ...updatedConfig.topics[topicIndex], name: trimmedTitle };
                      await agentConfigManager.writeAgentConfig(agentId, updatedConfig, { requireExisting: true });
 diff --git a/modules/services/attachmentReferenceIndex.js b/modules/services/attachmentReferenceIndex.js
-index 0bb4ec88ecc2609e116d445c194a14eeee8c05eb..73d1ce660f8d022a33dac1e7b917dfc61b75f81d 100644
+index 0bb4ec8..73d1ce6 100644
 --- a/modules/services/attachmentReferenceIndex.js
 +++ b/modules/services/attachmentReferenceIndex.js
 @@ -137,6 +137,7 @@ function extractAttachmentRowsFromHistory(history, { ownerType, ownerId, topicId
@@ -11144,7 +11602,7 @@ index 0bb4ec88ecc2609e116d445c194a14eeee8c05eb..73d1ce660f8d022a33dac1e7b917dfc6
      normalizePathKey,
      extractHashFromAttachment,
 diff --git a/modules/services/chatCoreEffects.js b/modules/services/chatCoreEffects.js
-index 4f5879965fc982e08519e60a7ab5118645b186df..c912f6e516750c893835d15a131a74cd1dfe86b6 100644
+index 4f58799..c912f6e 100644
 --- a/modules/services/chatCoreEffects.js
 +++ b/modules/services/chatCoreEffects.js
 @@ -21,16 +21,15 @@ function usageOf(turn, message) {
@@ -11167,7 +11625,7 @@ index 4f5879965fc982e08519e60a7ab5118645b186df..c912f6e516750c893835d15a131a74cd
  
  /** 群成员的一次请求只进调用记录（旧行为）：不观察心情，参数只记这三项。 */
 diff --git a/modules/services/chatCoreHost.js b/modules/services/chatCoreHost.js
-index a50ab3227882a6bfcc09498c18d9df1652165216..4fdb120dec96043af17f4ad08c7fc1a8f2d3329b 100644
+index a50ab32..4fdb120 100644
 --- a/modules/services/chatCoreHost.js
 +++ b/modules/services/chatCoreHost.js
 @@ -19,6 +19,7 @@ const SUBMIT_RETRY_MS = [500, 1000, 2000, 5000, 10000, 15000, 30000, 30000];
@@ -11300,7 +11758,7 @@ index a50ab3227882a6bfcc09498c18d9df1652165216..4fdb120dec96043af17f4ad08c7fc1a8
          state: serviceStateNow,
          stop() { stopped = true; controller?.abort(); runtime?.stop(); },
 diff --git a/modules/services/chatCoreMaterials.js b/modules/services/chatCoreMaterials.js
-index 5ffbef31f4a8a4f3164f7ad803b873b842876afe..8f028dda0b026582f5d1e9b779bff543daed314a 100644
+index 5ffbef3..8f028dd 100644
 --- a/modules/services/chatCoreMaterials.js
 +++ b/modules/services/chatCoreMaterials.js
 @@ -15,7 +15,7 @@ function mainSources() {
@@ -11313,7 +11771,7 @@ index 5ffbef31f4a8a4f3164f7ad803b873b842876afe..8f028dda0b026582f5d1e9b779bff543
      };
  }
 diff --git a/modules/services/chatDataService/client.js b/modules/services/chatDataService/client.js
-index 86215480219975ebbf9da5d6bef823fa1cae073c..bb5ba18d78f9801a13d3f100423997df999ec4c2 100644
+index 8621548..bb5ba18 100644
 --- a/modules/services/chatDataService/client.js
 +++ b/modules/services/chatDataService/client.js
 @@ -103,7 +103,7 @@ async function* decodeNdjsonBody(body, { maxLineBytes }) {
@@ -11355,7 +11813,7 @@ index 86215480219975ebbf9da5d6bef823fa1cae073c..bb5ba18d78f9801a13d3f100423997df
  
      flush(options) {
 diff --git a/modules/services/chatDataService/index.js b/modules/services/chatDataService/index.js
-index 42d3ed43a61e8ae986ac99824c0face5bdc11c65..5e32190cb07e23dbbdbceda11525c74a57fd372c 100644
+index 42d3ed4..5e32190 100644
 --- a/modules/services/chatDataService/index.js
 +++ b/modules/services/chatDataService/index.js
 @@ -9,7 +9,8 @@ const {
@@ -11369,7 +11827,7 @@ index 42d3ed43a61e8ae986ac99824c0face5bdc11c65..5e32190cb07e23dbbdbceda11525c74a
          // 消费者迁移开关随 Electron 持有的共享 facade 注入插件，
          // 不把 CDS 临时令牌或端口写入全局环境变量。
 diff --git a/modules/services/chatDataService/lifecycle.js b/modules/services/chatDataService/lifecycle.js
-index 972cccf75dd5f2bfdb67a4cc314f1895577ecbe0..2c0a53bca6b92f6729744b0c277f51e5057b4108 100644
+index 972cccf..2c0a53b 100644
 --- a/modules/services/chatDataService/lifecycle.js
 +++ b/modules/services/chatDataService/lifecycle.js
 @@ -40,7 +40,7 @@ function describeState(status, code) {
@@ -11545,7 +12003,7 @@ index 972cccf75dd5f2bfdb67a4cc314f1895577ecbe0..2c0a53bca6b92f6729744b0c277f51e5
      if (typeof handshake.viewToken !== 'string' || !handshake.viewToken) {
          throw new ChatDataServiceError('VCP-CDS runtime has no chat core (handshake lacks viewToken).', {
 diff --git a/modules/services/chatReplyFinish.js b/modules/services/chatReplyFinish.js
-index ab30ece47daaa33198c70c7ce1e95ce96d9da2ed..a3253868a2af3ed87b16a93ff409c802e02aeea9 100644
+index ab30ece..a325386 100644
 --- a/modules/services/chatReplyFinish.js
 +++ b/modules/services/chatReplyFinish.js
 @@ -84,7 +84,7 @@ function createChatReplyFinish({ core, ledger, flowlock, autoTitle, notify, read
@@ -11639,7 +12097,7 @@ index ab30ece47daaa33198c70c7ce1e95ce96d9da2ed..a3253868a2af3ed87b16a93ff409c802
  }
  
 diff --git a/modules/services/composerDraftStore.js b/modules/services/composerDraftStore.js
-index f5e529f71ea1d5f9f0c6267e36e9b6bbdb4a0472..23e632aa1025f86ed663f4d41e20a4b2feefb4b4 100644
+index f5e529f..23e632a 100644
 --- a/modules/services/composerDraftStore.js
 +++ b/modules/services/composerDraftStore.js
 @@ -139,6 +139,12 @@ function createComposerDraftStore({ appDataRoot, fileName = 'composer-drafts.jso
@@ -11731,7 +12189,7 @@ index f5e529f71ea1d5f9f0c6267e36e9b6bbdb4a0472..23e632aa1025f86ed663f4d41e20a4b2
      };
  }
 diff --git a/modules/services/embeddedAppSessionManager.js b/modules/services/embeddedAppSessionManager.js
-index b1c7654cd30ad8d0402495e57847152dd53758ea..281ebb7570570c0d745f4f2ff02a3cd6a5b49ac5 100644
+index b1c7654..281ebb7 100644
 --- a/modules/services/embeddedAppSessionManager.js
 +++ b/modules/services/embeddedAppSessionManager.js
 @@ -182,7 +182,8 @@ function createEmbeddedAppSessionManager({ mainWindow, launchStandalone, powerMo
@@ -11755,7 +12213,7 @@ index b1c7654cd30ad8d0402495e57847152dd53758ea..281ebb7570570c0d745f4f2ff02a3cd6
              if (/^https?:/i.test(url)) shell.openExternal(url).catch(() => {});
              return { action: 'deny' };
 diff --git a/modules/services/historyMutationQueue.js b/modules/services/historyMutationQueue.js
-index 5956513d522d7b3b563b9efd66db73702587d2c1..ca75f36288981e418cefb345bd8a79ea3b182c14 100644
+index 5956513..ca75f36 100644
 --- a/modules/services/historyMutationQueue.js
 +++ b/modules/services/historyMutationQueue.js
 @@ -57,11 +57,16 @@ function clone(value) {
@@ -11853,10 +12311,10 @@ index 5956513d522d7b3b563b9efd66db73702587d2c1..ca75f36288981e418cefb345bd8a79ea
          if (typeof transform !== 'function') {
              throw new TypeError('History mutation requires a transform');
 diff --git a/modules/services/textViewerSession.js b/modules/services/textViewerSession.js
-index 819d88122e5352e5b1c8d37e9dce51bfec383118..4ebb64eed17a8ba3a8014c3d87d6ecf781105f71 100644
+index 819d881..231477f 100644
 --- a/modules/services/textViewerSession.js
 +++ b/modules/services/textViewerSession.js
-@@ -2,17 +2,8 @@
+@@ -2,31 +2,19 @@
  
  const fs = require('fs-extra');
  const path = require('path');
@@ -11872,10 +12330,27 @@ index 819d88122e5352e5b1c8d37e9dce51bfec383118..4ebb64eed17a8ba3a8014c3d87d6ecf7
 -const FLOOR_SHIFT_NOTICE = '原楼层已变动，已停靠邻近楼层';
 -const SAFE_DATA_IMAGE_MIME_RE = /^data:image\/(?:png|jpe?g|gif|webp|bmp|tiff?|avif|x-icon|vnd\.microsoft\.icon)$/i;
 -
++const { isContextCheckpoint } = require('../shared/topicUnread');
  const floorIndexCache = new WeakMap();
  let esmDepsPromise = null;
  
-@@ -35,212 +26,6 @@ async function loadEsmDeps() {
+ async function loadEsmDeps() {
+     if (!esmDepsPromise) {
+         const floorProjectionUrl = pathToFileURL(path.resolve(__dirname, '../renderer/floorProjection.js')).href;
+-        const compactionUrl = pathToFileURL(path.resolve(__dirname, '../chat/contextCompactionState.js')).href;
+-        esmDepsPromise = Promise.all([
+-            import(floorProjectionUrl),
+-            import(compactionUrl),
+-        ]).then(([floorProjection, compaction]) => ({
++        esmDepsPromise = import(floorProjectionUrl).then(floorProjection => ({
+             extractRawEntryContent: floorProjection.extractRawEntryContent,
+             isFloorCountableEntry: floorProjection.isFloorCountableEntry,
+-            isContextCheckpoint: compaction.isContextCheckpoint,
++            isContextCheckpoint,
+         })).catch(err => {
+             esmDepsPromise = null;
+             throw err;
+@@ -35,212 +23,6 @@ async function loadEsmDeps() {
      return esmDepsPromise;
  }
  
@@ -12088,7 +12563,7 @@ index 819d88122e5352e5b1c8d37e9dce51bfec383118..4ebb64eed17a8ba3a8014c3d87d6ecf7
  function isPathInsideBase(realBase, realTarget) {
      const relative = path.relative(realBase, realTarget);
      return relative !== '' && relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
-@@ -327,6 +112,11 @@ async function readHistorySafely({ queue, scope, userDataDir }) {
+@@ -327,6 +109,11 @@ async function readHistorySafely({ queue, scope, userDataDir }) {
          return { ok: false, code: 'QUEUE_UNAVAILABLE', error: '历史读取队列不可用' };
      }
  
@@ -12100,7 +12575,7 @@ index 819d88122e5352e5b1c8d37e9dce51bfec383118..4ebb64eed17a8ba3a8014c3d87d6ecf7
      const pathCheck = await validateScopePaths(scope, userDataDir);
      if (!pathCheck.ok) return pathCheck;
  
-@@ -398,105 +188,6 @@ async function getFloorIndex(history) {
+@@ -398,105 +185,6 @@ async function getFloorIndex(history) {
      return index;
  }
  
@@ -12206,7 +12681,7 @@ index 819d88122e5352e5b1c8d37e9dce51bfec383118..4ebb64eed17a8ba3a8014c3d87d6ecf7
  function createReaderScope({ itemId, itemType, topicId }) {
      const safeItemId = validateSegment(itemId);
      const safeTopicId = validateSegment(topicId);
-@@ -510,48 +201,4 @@ function createReaderScope({ itemId, itemType, topicId }) {
+@@ -510,48 +198,4 @@ function createReaderScope({ itemId, itemType, topicId }) {
          isSideChat: SIDE_CHAT_CHILD_ID.test(safeTopicId),
      };
  }
@@ -12257,7 +12732,7 @@ index 819d88122e5352e5b1c8d37e9dce51bfec383118..4ebb64eed17a8ba3a8014c3d87d6ecf7
 -};
 +module.exports = { createReaderScope, readHistorySafely, getFloorIndex };
 diff --git a/modules/services/topicArchiveHost.js b/modules/services/topicArchiveHost.js
-index 66d79fa920623ae812deaf9862e15e919b8bf94e..5d4047a3efb056079a2323fa44a791b377f5bd78 100644
+index 66d79fa..5d4047a 100644
 --- a/modules/services/topicArchiveHost.js
 +++ b/modules/services/topicArchiveHost.js
 @@ -47,7 +47,11 @@ function createTopicArchiveHost({ agentDir, groupDir, agentConfigManager, runGro
@@ -12309,7 +12784,7 @@ index 66d79fa920623ae812deaf9862e15e919b8bf94e..5d4047a3efb056079a2323fa44a791b3
 +
 +module.exports = { createTopicArchiveHost, getArchiveFence };
 diff --git a/modules/services/topicLibraryQuery.js b/modules/services/topicLibraryQuery.js
-index f06bd8e3cfd2ac5fef6688d6a0c802a2ae973a49..43464eb2d0940eb0275ec471eeb82aae9c36575b 100644
+index f06bd8e..43464eb 100644
 --- a/modules/services/topicLibraryQuery.js
 +++ b/modules/services/topicLibraryQuery.js
 @@ -77,6 +77,9 @@ function createTopicLibraryQuery({ agentDir, groupDir, historyQueue, inspect = o
@@ -12345,7 +12820,7 @@ index f06bd8e3cfd2ac5fef6688d6a0c802a2ae973a49..43464eb2d0940eb0275ec471eeb82aae
                  const content = await fs.readFile(file, 'utf8').catch(error => {
                      if (error.code === 'ENOENT') return null;
 diff --git a/modules/services/topicSubmission.js b/modules/services/topicSubmission.js
-index 12928f15fc25e91fd5a6e12844e9f43cb0c30970..369df006b3553636fc8da7afa57360b86ec1812e 100644
+index 12928f1..369df00 100644
 --- a/modules/services/topicSubmission.js
 +++ b/modules/services/topicSubmission.js
 @@ -9,7 +9,7 @@ const coreTopic = scope => ({
@@ -12358,7 +12833,7 @@ index 12928f15fc25e91fd5a6e12844e9f43cb0c30970..369df006b3553636fc8da7afa57360b8
              throw new TypeError('Message id and role required');
          }
 diff --git a/modules/services/windowPinService.js b/modules/services/windowPinService.js
-index 8df3e73649c4a50f5110265073e1dbaca64bc9ee..ad173c5395c177711c925214a62aad4a712cb4ad 100644
+index 8df3e73..ad173c5 100644
 --- a/modules/services/windowPinService.js
 +++ b/modules/services/windowPinService.js
 @@ -416,11 +416,7 @@ function isExcludedWindow(win, mainWindow) {
@@ -12375,7 +12850,7 @@ index 8df3e73649c4a50f5110265073e1dbaca64bc9ee..ad173c5395c177711c925214a62aad4a
  		const url = win.webContents?.getURL?.() || "";
  		if (
 diff --git a/modules/settings/render/field-renderer.js b/modules/settings/render/field-renderer.js
-index 0423a7c62949b674f182d2ca1d7daa3a936056b6..97ec13db0a5dbe21fd580a5027871f138dc6a8dc 100644
+index 0423a7c..97ec13d 100644
 --- a/modules/settings/render/field-renderer.js
 +++ b/modules/settings/render/field-renderer.js
 @@ -182,9 +182,9 @@ export function buildFontSizeRowStructure(doc, field) {
@@ -12392,7 +12867,7 @@ index 0423a7c62949b674f182d2ca1d7daa3a936056b6..97ec13db0a5dbe21fd580a5027871f13
      const unit = doc.createElement('span');
      unit.className = 'vcp-uiux-font-size-row-unit';
 diff --git a/modules/settings/schema-surface.js b/modules/settings/schema-surface.js
-index 06bac87d2fe4590272aa2de350af90e012b1dc95..809aa58fbd6d619db0cdb6d92a2a5d183b5eeea7 100644
+index 06bac87..809aa58 100644
 --- a/modules/settings/schema-surface.js
 +++ b/modules/settings/schema-surface.js
 @@ -11,27 +11,19 @@
@@ -12425,7 +12900,7 @@ index 06bac87d2fe4590272aa2de350af90e012b1dc95..809aa58fbd6d619db0cdb6d92a2a5d18
  ]);
  
 diff --git a/modules/settings/schema/advanced-features.js b/modules/settings/schema/advanced-features.js
-index 1ef996a6cf69b7d30bf6cbc0d66c60fd30f29f38..71ea8731f954d831c0a7dadb3b8d00e97a618d69 100644
+index 1ef996a..9609e3e 100644
 --- a/modules/settings/schema/advanced-features.js
 +++ b/modules/settings/schema/advanced-features.js
 @@ -1,8 +1,5 @@
@@ -12527,7 +13002,7 @@ index 1ef996a6cf69b7d30bf6cbc0d66c60fd30f29f38..71ea8731f954d831c0a7dadb3b8d00e9
      number('stopRetractSeconds', {
          label: '发出后撤回时限 (秒):',
          hint: '发出后这段时间内按停止，提问和回复一起撤回，原话放回输入框。设为 0 或清空则不撤回，默认 3 秒。',
-@@ -139,169 +84,17 @@ export const advancedFeaturesSection = section('advanced-features', '高级功
+@@ -139,169 +84,41 @@ export const advancedFeaturesSection = section('advanced-features', '高级功
          step: 0.5,
          min: 0,
          max: 30,
@@ -12561,6 +13036,30 @@ index 1ef996a6cf69b7d30bf6cbc0d66c60fd30f29f38..71ea8731f954d831c0a7dadb3b8d00e9
      }),
 -    // 旧 advancedDivider（<hr>，data-vcp-style=36）不再编译输出：行语义分隔
 -    // 由 canonical 行自带的 hairline 承担，投影 pass 本就挂载即删（M5-b）。
++    number('foldCompactPressurePercent', {
++        label: '上下文自动压缩触发线 (%):',
++        hint: '上下文占比达到该百分比时自动触发 Fold 压缩（默认 85%，范围 20–95%）。流内工具折叠与跨轮摘要共用此阈值。',
++        defaultValue: 85,
++        step: 1,
++        min: 20,
++        max: 95,
++        save: { parse: 'int', nanFallback: 85, min: 20, max: 95 },
++    }),
++    number('foldCompactUrgentPercent', {
++        label: '上下文急迫压缩上限 (%):',
++        hint: '前缀缓存命中较高时最多延迟压缩到该占比，超过后立即强制压缩（默认 90%，范围 25–98%，不得低于触发线）。',
++        defaultValue: 90,
++        step: 1,
++        min: 25,
++        max: 98,
++        save: { parse: 'int', nanFallback: 90, min: 25, max: 98 },
++    }),
++    switchField('foldSemanticBatchCompact', {
++        label: '启用流内语义批次摘要',
++        labelTitle: '工具调用链过长且机械裁剪无法腾出足够空间时，额外调用摘要模型压缩旧工具批次（默认关闭，优先零额外调用的机械折叠）。',
++        checked: false,
++        rowStyle: 35,
++    }),
      custom('topicSummaryModelContainer', buildTopicSummaryModelRow, ['topicSummaryModel'], {
          saveMap: { topicSummaryModel: { trim: true } },
      }),
@@ -12699,7 +13198,7 @@ index 1ef996a6cf69b7d30bf6cbc0d66c60fd30f29f38..71ea8731f954d831c0a7dadb3b8d00e9
 -    return row;
 -}
 diff --git a/modules/settings/schema/appearance-settings.js b/modules/settings/schema/appearance-settings.js
-index eb8377e65e4fa78e3b93be2e9b291ea613c36c2f..79ce2156cad9a007eb0756dc6d6f132493c6afde 100644
+index eb8377e..79ce215 100644
 --- a/modules/settings/schema/appearance-settings.js
 +++ b/modules/settings/schema/appearance-settings.js
 @@ -56,7 +56,10 @@ const APPEARANCE_PROFILE_SELECTS = [
@@ -12715,7 +13214,7 @@ index eb8377e65e4fa78e3b93be2e9b291ea613c36c2f..79ce2156cad9a007eb0756dc6d6f1324
      },
      {
 diff --git a/modules/settings/schema/quick-actions.js b/modules/settings/schema/quick-actions.js
-index 2f905fef342ad1137575b02bdab271209275e679..74b8a936b2a28432ef89f0fdd1f2fd9437b0a95f 100644
+index 2f905fe..74b8a93 100644
 --- a/modules/settings/schema/quick-actions.js
 +++ b/modules/settings/schema/quick-actions.js
 @@ -2,29 +2,9 @@
@@ -12761,7 +13260,7 @@ index 2f905fef342ad1137575b02bdab271209275e679..74b8a936b2a28432ef89f0fdd1f2fd94
              { value: 'delete', label: '删除消息' },
          ],
 diff --git a/modules/settings/schema/render-settings.js b/modules/settings/schema/render-settings.js
-index 4d1252ada404c88c82220f0a74a5fd22a51b536a..e8704eaa9a2e5057e13e851fedd3aae655a6dc8d 100644
+index 4d1252a..e8704ea 100644
 --- a/modules/settings/schema/render-settings.js
 +++ b/modules/settings/schema/render-settings.js
 @@ -38,7 +38,7 @@ export const renderSettingsSection = section('render-settings', '消息渲染',
@@ -12774,7 +13273,7 @@ index 4d1252ada404c88c82220f0a74a5fd22a51b536a..e8704eaa9a2e5057e13e851fedd3aae6
              select('gpuPreference', {
                  rowId: 'gpuPreferenceSettingsRow',
 diff --git a/modules/settings/schema/server-connection.js b/modules/settings/schema/server-connection.js
-index 6b2fbefa910f59906f01959c1ee5e49b69cc00f3..fc2bcab62df03498315ec922cea8783caa5ed877 100644
+index 6b2fbef..fc2bcab 100644
 --- a/modules/settings/schema/server-connection.js
 +++ b/modules/settings/schema/server-connection.js
 @@ -1,7 +1,7 @@
@@ -12881,7 +13380,7 @@ index 6b2fbefa910f59906f01959c1ee5e49b69cc00f3..fc2bcab62df03498315ec922cea8783c
      },
  });
 diff --git a/modules/settings/schema/sidebar-surfaces.js b/modules/settings/schema/sidebar-surfaces.js
-index 77eba70c16e403ef20f2963e914f3e3700bb742d..7be2d0787947c3d2e4bd0b21ceb49b9dbc6601b5 100644
+index 77eba70..7be2d07 100644
 --- a/modules/settings/schema/sidebar-surfaces.js
 +++ b/modules/settings/schema/sidebar-surfaces.js
 @@ -4,6 +4,7 @@
@@ -13060,7 +13559,7 @@ index 77eba70c16e403ef20f2963e914f3e3700bb742d..7be2d0787947c3d2e4bd0b21ceb49b9d
          el(doc, 'div', { id: 'formSaveStateIndicator', class: 'form-save-state-indicator', 'data-state': 'done' },
              el(doc, 'span', { id: 'formStateDotHost', class: 'form-state-dot-host' }),
 diff --git a/modules/settings/schema/user-identity.js b/modules/settings/schema/user-identity.js
-index 156047ab324f1eb7d9ecc3b5a4f8c75e27057965..813680688696db5898e8ef51e62b8ee06cd047ca 100644
+index 156047a..8136806 100644
 --- a/modules/settings/schema/user-identity.js
 +++ b/modules/settings/schema/user-identity.js
 @@ -3,25 +3,12 @@
@@ -13091,7 +13590,7 @@ index 156047ab324f1eb7d9ecc3b5a4f8c75e27057965..813680688696db5898e8ef51e62b8ee0
      // 资料卡内部的用户名与颜色对 + 已退役控件的常量键：
      // userUseThemeColorsInChat 在整个设置表单里没有控件（同名复选框属于
 diff --git a/modules/settingsManager.js b/modules/settingsManager.js
-index ceb5736fd72852d6cc4b85165061e598cd6bf7e8..80242e8746195685eff4fb47414336aa15c104a0 100644
+index ceb5736..80242e8 100644
 --- a/modules/settingsManager.js
 +++ b/modules/settingsManager.js
 @@ -75,6 +75,22 @@ const settingsManager = (() => {
@@ -13335,7 +13834,7 @@ index ceb5736fd72852d6cc4b85165061e598cd6bf7e8..80242e8746195685eff4fb47414336aa
  
          if (agentId) {
 diff --git a/modules/shared/embeddedAppAllowlist.js b/modules/shared/embeddedAppAllowlist.js
-index fb433794ee24a513dcf923a6075e49797bc1e87b..571e68a78b6767fb1a6884be8fd45e72e858450c 100644
+index fb43379..571e68a 100644
 --- a/modules/shared/embeddedAppAllowlist.js
 +++ b/modules/shared/embeddedAppAllowlist.js
 @@ -3,22 +3,9 @@
@@ -13363,7 +13862,7 @@ index fb433794ee24a513dcf923a6075e49797bc1e87b..571e68a78b6767fb1a6884be8fd45e72
      const byAction = new Map(entries.map(entry => [entry.action, entry]));
      return Object.freeze({
 diff --git a/modules/text-viewer.html b/modules/text-viewer.html
-index 504af80fb30fe5b70067fc9373d5bb6afce2a6f7..a94ac2dfedc2801127e25b44988da40a4895f1e4 100644
+index 504af80..a94ac2d 100644
 --- a/modules/text-viewer.html
 +++ b/modules/text-viewer.html
 @@ -3,7 +3,7 @@
@@ -13733,7 +14232,7 @@ index 504af80fb30fe5b70067fc9373d5bb6afce2a6f7..a94ac2dfedc2801127e25b44988da40a
      <div id="customContextMenu" class="custom-context-menu">
          <button id="contextMenuCopy">复制</button>
 diff --git a/modules/text-viewer.js b/modules/text-viewer.js
-index 5439d8773c0ab5b2abb3a961811c2894d552173d..acb1ae6a9b366473259f191413617f09aa8bf394 100644
+index 5439d87..acb1ae6 100644
 --- a/modules/text-viewer.js
 +++ b/modules/text-viewer.js
 @@ -4,8 +4,6 @@ import { createMessageSummaryViewer } from './renderer/messageSummaryViewer.js';
@@ -14789,7 +15288,7 @@ index 5439d8773c0ab5b2abb3a961811c2894d552173d..acb1ae6a9b366473259f191413617f09
                  cancelPendingImageWait();
                  stopMediaPlayback(contentDiv);
 diff --git a/modules/trayManager.js b/modules/trayManager.js
-index 21fae647c17630ea270391f47f33b23154e82758..5e422058ec6a9b9cd5e7496f0cfb5a54fde46d62 100644
+index 21fae64..5e42205 100644
 --- a/modules/trayManager.js
 +++ b/modules/trayManager.js
 @@ -12,74 +12,34 @@
@@ -14940,7 +15439,7 @@ index 21fae647c17630ea270391f47f33b23154e82758..5e422058ec6a9b9cd5e7496f0cfb5a54
                              <input type="checkbox" name="tray-app" value="${app.id}" ${pinnedAppIds.includes(app.id) ? 'checked' : ''} style="width: 16px; height: 16px;">
                              <span style="font-size: 0.9em; display: flex; align-items: center; gap: 5px;">${SVG_ICONS[app.icon] || ''} ${app.name}</span>
 diff --git a/modules/ui-system/agent-portrait-settings.js b/modules/ui-system/agent-portrait-settings.js
-index 064e64955cc147db2fa5dc0f1f11160143effc51..b5f0da4903069e95731b1cfa6557ed6e925aae75 100644
+index 064e649..b5f0da4 100644
 --- a/modules/ui-system/agent-portrait-settings.js
 +++ b/modules/ui-system/agent-portrait-settings.js
 @@ -37,7 +37,7 @@ export function createAgentPortraitSettings({ host, api, win = globalThis.window
@@ -14998,7 +15497,7 @@ index 064e64955cc147db2fa5dc0f1f11160143effc51..b5f0da4903069e95731b1cfa6557ed6e
      themeButtons.forEach(button => on(button, 'click', () => {
          previewTheme = button.getAttribute('data-portrait-preview-theme') === 'light' ? 'light' : 'default';
 diff --git a/modules/ui-system/appearance-engine.js b/modules/ui-system/appearance-engine.js
-index b7ed8ef77ebbe24b34e5a141fe340c72a7eac77a..054ffb5a5ce70a264c011ab77bafbd0488b40d37 100644
+index b7ed8ef..054ffb5 100644
 --- a/modules/ui-system/appearance-engine.js
 +++ b/modules/ui-system/appearance-engine.js
 @@ -7,7 +7,7 @@
@@ -15011,7 +15510,7 @@ index b7ed8ef77ebbe24b34e5a141fe340c72a7eac77a..054ffb5a5ce70a264c011ab77bafbd04
          wallpaperScope: new Set(['theme', 'panel', 'global']),
          surface: new Set(['solid', 'translucent', 'custom']),
 diff --git a/modules/ui-system/appearance-studio.js b/modules/ui-system/appearance-studio.js
-index 0fa279149d3ad211f6037e39a4f18b0e495b67d0..01a6f3036f13700ac1d7b303dd95c8606ea38ae9 100644
+index 0fa2791..01a6f30 100644
 --- a/modules/ui-system/appearance-studio.js
 +++ b/modules/ui-system/appearance-studio.js
 @@ -137,7 +137,7 @@
@@ -15033,7 +15532,7 @@ index 0fa279149d3ad211f6037e39a4f18b0e495b67d0..01a6f3036f13700ac1d7b303dd95c860
          const homeBody = [
              segmented('wallpaperScope', '壁纸范围', [['theme', '跟随主题'], ['panel', '内容区'], ['global', '全局']]),
 diff --git a/modules/ui-system/conversation-scope.js b/modules/ui-system/conversation-scope.js
-index e7755500ada6b4401d5f0ebbc3c246abf1e9e789..3d890753fd45dd8007586a7d56dcd8d2ab286d4a 100644
+index e775550..3d89075 100644
 --- a/modules/ui-system/conversation-scope.js
 +++ b/modules/ui-system/conversation-scope.js
 @@ -44,6 +44,8 @@ export const normalizeCommand = (command) => String(command ?? '').trim();
@@ -15056,7 +15555,7 @@ index e7755500ada6b4401d5f0ebbc3c246abf1e9e789..3d890753fd45dd8007586a7d56dcd8d2
              for (const [key, value] of Object.entries(fields)) {
                  if (/^(?:command|powershell)\d*$/i.test(key) && value) commands.add(normalizeCommand(value));
 diff --git a/modules/ui-system/next-shell/creation-controller.js b/modules/ui-system/next-shell/creation-controller.js
-index 09f136c8dcf403faebe9e7623e14357035095696..692725fff97b89d2786fc6d79cb611b6266b61b0 100644
+index 09f136c..692725f 100644
 --- a/modules/ui-system/next-shell/creation-controller.js
 +++ b/modules/ui-system/next-shell/creation-controller.js
 @@ -122,6 +122,7 @@
@@ -15077,7 +15576,7 @@ index 09f136c8dcf403faebe9e7623e14357035095696..692725fff97b89d2786fc6d79cb611b6
                  await disposeDialog('create-modal-failed');
                  throw modalError;
 diff --git a/modules/ui-system/settings-bridge.js b/modules/ui-system/settings-bridge.js
-index dc76ba88b3dfe7b573b134831e50c35362427413..ea94138a209041099a655f9257a8ebf03ad25a59 100644
+index dc76ba8..ea94138 100644
 --- a/modules/ui-system/settings-bridge.js
 +++ b/modules/ui-system/settings-bridge.js
 @@ -226,13 +226,9 @@ function mountGlobalSettingsPathAction(root) {
@@ -15095,7 +15594,7 @@ index dc76ba88b3dfe7b573b134831e50c35362427413..ea94138a209041099a655f9257a8ebf0
  });
  
 diff --git a/modules/ui-system/settings/field-registry.js b/modules/ui-system/settings/field-registry.js
-index 7cd88600f9fd589ae523c084753acba3de875bad..198b49b26ef19367a9fd825e906ca76feff3fc5f 100644
+index 7cd8860..198b49b 100644
 --- a/modules/ui-system/settings/field-registry.js
 +++ b/modules/ui-system/settings/field-registry.js
 @@ -42,11 +42,8 @@ const FIELDS = Object.freeze({
@@ -15111,7 +15610,7 @@ index 7cd88600f9fd589ae523c084753acba3de875bad..198b49b26ef19367a9fd825e906ca76f
  
  function fieldProjection(id) {
 diff --git a/modules/ui-system/settings/section-ownership.js b/modules/ui-system/settings/section-ownership.js
-index eaa56320811ecbb9a1f32fbe0fc441d7372a8056..745d6eca4346d823c43eb9b90ddfdfe8c1dfb300 100644
+index eaa5632..745d6ec 100644
 --- a/modules/ui-system/settings/section-ownership.js
 +++ b/modules/ui-system/settings/section-ownership.js
 @@ -3,13 +3,9 @@
@@ -15129,7 +15628,7 @@ index eaa56320811ecbb9a1f32fbe0fc441d7372a8056..745d6eca4346d823c43eb9b90ddfdfe8
  });
  
 diff --git a/modules/ui-system/side-pane/modelTrajectorySideProvider.js b/modules/ui-system/side-pane/modelTrajectorySideProvider.js
-index d553e5ea4b42d857777e73059e11d7ae0cbba42e..f847b0a48ff6520ea6d9e2a8138bbb24a11e4533 100644
+index d553e5e..f847b0a 100644
 --- a/modules/ui-system/side-pane/modelTrajectorySideProvider.js
 +++ b/modules/ui-system/side-pane/modelTrajectorySideProvider.js
 @@ -1125,6 +1125,15 @@ export function createModelTrajectorySideProvider({
@@ -15149,7 +15648,7 @@ index d553e5ea4b42d857777e73059e11d7ae0cbba42e..f847b0a48ff6520ea6d9e2a8138bbb24
                  if (omitted) body.appendChild(h('div', 'side-traj-call-note', `记录文件只读到了尾部，这次调用更早的 ${omitted} 条上下文没能还原`));
                  if (item.inputMessages.length) {
 diff --git a/modules/ui-system/side-pane/plan-detail/node-view.js b/modules/ui-system/side-pane/plan-detail/node-view.js
-index 424038e81cc668322bf635307832eba9e87ee3ae..4b13ec0f2ea47a0c853a70049343f00bd36e8ccd 100644
+index 424038e..4b13ec0 100644
 --- a/modules/ui-system/side-pane/plan-detail/node-view.js
 +++ b/modules/ui-system/side-pane/plan-detail/node-view.js
 @@ -13,6 +13,7 @@ import { computeLineDiff } from '../../line-diff.js';
@@ -15362,7 +15861,7 @@ index 424038e81cc668322bf635307832eba9e87ee3ae..4b13ec0f2ea47a0c853a70049343f00b
      };
  }
 diff --git a/modules/ui-system/side-pane/planDetailSideProvider.js b/modules/ui-system/side-pane/planDetailSideProvider.js
-index b55555c007909e48f86973754c6370e8a622677e..bd2c6f456e9ad4f7128e65ffb8503d7e258de153 100644
+index b55555c..bd2c6f4 100644
 --- a/modules/ui-system/side-pane/planDetailSideProvider.js
 +++ b/modules/ui-system/side-pane/planDetailSideProvider.js
 @@ -240,6 +240,7 @@ export function createPlanDetailSideProvider({
@@ -15410,7 +15909,7 @@ index b55555c007909e48f86973754c6370e8a622677e..bd2c6f456e9ad4f7128e65ffb8503d7e
              }, { label: 'plan-detail' }), 'projectforge-changes');
              // 新的施工结果进了聊天记录（可能晚于工程变更事件）：话题范围变了才重读
 diff --git a/modules/ui-system/side-pane/side-pane-entries.js b/modules/ui-system/side-pane/side-pane-entries.js
-index f6fc2366b0ad7404adfc29ab2a666248d9361667..d81cf58a8b71b7a178b9b2bfe369f1aac43d5dfd 100644
+index f6fc236..d81cf58 100644
 --- a/modules/ui-system/side-pane/side-pane-entries.js
 +++ b/modules/ui-system/side-pane/side-pane-entries.js
 @@ -17,18 +17,38 @@ export function createSidePaneEntries({ doc, list, addButton, hideMenus, syncSec
@@ -15499,7 +15998,7 @@ index f6fc2366b0ad7404adfc29ab2a666248d9361667..d81cf58a8b71b7a178b9b2bfe369f1aa
              seq: entrySeq++,
              parentId: entry.parentId || null,
 diff --git a/modules/ui-system/side-pane/side-pane-launcher.js b/modules/ui-system/side-pane/side-pane-launcher.js
-index e67d951b97511b7f3c2908dcb1af958376a1d20c..617f3dc2e4cb7798a67e2aa940af9bee90da67da 100644
+index e67d951..617f3dc 100644
 --- a/modules/ui-system/side-pane/side-pane-launcher.js
 +++ b/modules/ui-system/side-pane/side-pane-launcher.js
 @@ -177,7 +177,7 @@ export function createSidePaneLauncher({
@@ -15512,7 +16011,7 @@ index e67d951b97511b7f3c2908dcb1af958376a1d20c..617f3dc2e4cb7798a67e2aa940af9bee
                  btn.setAttribute('aria-selected', String(selected));
                  btn.tabIndex = selected ? 0 : -1;
 diff --git a/modules/ui-system/side-pane/tab-types/browser.js b/modules/ui-system/side-pane/tab-types/browser.js
-index 0cfcecff7a59f4b2c002ac0e604fb02fef5b966c..b5ebe21f9fcb97bc1d74a1479771033b6979e5bf 100644
+index 0cfcecf..b5ebe21 100644
 --- a/modules/ui-system/side-pane/tab-types/browser.js
 +++ b/modules/ui-system/side-pane/tab-types/browser.js
 @@ -8,6 +8,6 @@ export function defineBrowserTabType({ document: doc, window: win, chatAPI, side
@@ -15524,7 +16023,7 @@ index 0cfcecff7a59f4b2c002ac0e604fb02fef5b966c..b5ebe21f9fcb97bc1d74a1479771033b
      });
  }
 diff --git a/modules/ui-system/side-pane/tab-types/model-trajectory.js b/modules/ui-system/side-pane/tab-types/model-trajectory.js
-index 2f7a9b00f62a2502308de4a6ca072263b2937247..6c1f3677e8385df5cf3e1b6df17984c9b6ea2b0f 100644
+index 2f7a9b0..6c1f367 100644
 --- a/modules/ui-system/side-pane/tab-types/model-trajectory.js
 +++ b/modules/ui-system/side-pane/tab-types/model-trajectory.js
 @@ -12,7 +12,7 @@ export function defineModelTrajectoryTabType({ document: doc, window: win, chatA
@@ -15537,7 +16036,7 @@ index 2f7a9b00f62a2502308de4a6ca072263b2937247..6c1f3677e8385df5cf3e1b6df17984c9
      });
  }
 diff --git a/modules/ui-system/side-pane/tab-types/plan-detail.js b/modules/ui-system/side-pane/tab-types/plan-detail.js
-index 8705668d6666e016d8066eb6ffcd9f51127e3ffb..5cb43103dd211c03c847c7dcd67edf30b92b1fa3 100644
+index 8705668..5cb4310 100644
 --- a/modules/ui-system/side-pane/tab-types/plan-detail.js
 +++ b/modules/ui-system/side-pane/tab-types/plan-detail.js
 @@ -29,6 +29,6 @@ export function definePlanDetailTabType({ document: doc, window: win, chatAPI, s
@@ -15549,7 +16048,7 @@ index 8705668d6666e016d8066eb6ffcd9f51127e3ffb..5cb43103dd211c03c847c7dcd67edf30
      });
  }
 diff --git a/modules/ui-system/side-pane/tab-types/terminal.js b/modules/ui-system/side-pane/tab-types/terminal.js
-index 04a286c633e82601b6f07b8ec2dfd9d6e7aa7a5b..e609d0e4117b8f53c177d93051d7d678d6849650 100644
+index 04a286c..e609d0e 100644
 --- a/modules/ui-system/side-pane/tab-types/terminal.js
 +++ b/modules/ui-system/side-pane/tab-types/terminal.js
 @@ -14,7 +14,7 @@ export function defineTerminalTabType({ document: doc, window: win, chatAPI, sid
@@ -15561,8 +16060,44 @@ index 04a286c633e82601b6f07b8ec2dfd9d6e7aa7a5b..e609d0e4117b8f53c177d93051d7d678
          provider
      });
  }
+diff --git a/modules/ui-system/typed-field-owners.js b/modules/ui-system/typed-field-owners.js
+index 9bd4031..6f37278 100644
+--- a/modules/ui-system/typed-field-owners.js
++++ b/modules/ui-system/typed-field-owners.js
+@@ -737,12 +737,9 @@ const TYPED_FIELD_DEFINITIONS = Object.freeze({
+     inputOptimizationModel: { path: 'inputOptimizationModel', kind: 'string', trimValue: true },
+     musicLyricsTranslateModel: { path: 'musicLyricsTranslateModel', kind: 'string', trimValue: true },
+     desktopWidgetModel: { path: 'desktopWidgetModel', kind: 'string', trimValue: true },
+-    enableContextCompaction: { path: 'enableContextCompaction', kind: 'boolean' },
+-    contextCompactionModel: { path: 'contextCompactionModel', kind: 'string', trimValue: true },
+-    contextCompactionFallbackModel: { path: 'contextCompactionFallbackModel', kind: 'string', trimValue: true },
+-    contextCompactionPrompt: { path: 'contextCompactionPrompt', kind: 'string' },
+-    contextCompactionSendPrompt: { path: 'contextCompactionSendPrompt', kind: 'string' },
+-    contextCompactionMainPrompt: { path: 'contextCompactionMainPrompt', kind: 'string' },
++    foldCompactPressurePercent: { path: 'foldCompactPressurePercent', kind: 'number', fallback: 85 },
++    foldCompactUrgentPercent: { path: 'foldCompactUrgentPercent', kind: 'number', fallback: 90 },
++    foldSemanticBatchCompact: { path: 'foldSemanticBatchCompact', kind: 'boolean' },
+     voiceInputMode: { path: 'voiceInputMode', kind: 'string', fallback: 'windows_voice_typing' },
+     localSttLanguage: { path: 'localSttLanguage', kind: 'string', fallback: 'auto' },
+     voiceInputShortcut: { path: 'voiceInputShortcut', kind: 'string', fallback: 'F7', trimValue: true },
+@@ -833,12 +830,9 @@ function mountTypedFieldOwner(root, form) {
+         set('userNameTextColorText', fieldRestore('userNameTextColorText', settings) ?? '');
+         set('continueWritingPrompt', settings.continueWritingPrompt);
+         check('enableInputOptimization', settings.enableInputOptimization !== false);
+-        check('enableContextCompaction', settings.enableContextCompaction === true);
+-        set('contextCompactionModel', settings.contextCompactionModel ?? '');
+-        set('contextCompactionFallbackModel', settings.contextCompactionFallbackModel ?? '');
+-        set('contextCompactionPrompt', settings.contextCompactionPrompt ?? '');
+-        set('contextCompactionSendPrompt', settings.contextCompactionSendPrompt ?? '');
+-        set('contextCompactionMainPrompt', settings.contextCompactionMainPrompt ?? '');
++        set('foldCompactPressurePercent', settings.foldCompactPressurePercent ?? 85);
++        set('foldCompactUrgentPercent', settings.foldCompactUrgentPercent ?? 90);
++        check('foldSemanticBatchCompact', settings.foldSemanticBatchCompact === true);
+         syncDependentRows(form);
+         // Chat typography owns its fallbacks here now that the generic
+         // snapshot projection no longer writes these nodes.
 diff --git a/modules/uiux/generated/primitives/font-size-row.js b/modules/uiux/generated/primitives/font-size-row.js
-index 283bc1401da5222cf7144e33b0f459c2ad5c72b0..d7e9d49b71ee873a85b6219678c26b069707bd4e 100644
+index 283bc14..d7e9d49 100644
 --- a/modules/uiux/generated/primitives/font-size-row.js
 +++ b/modules/uiux/generated/primitives/font-size-row.js
 @@ -1,6 +1,6 @@
@@ -15613,7 +16148,7 @@ index 283bc1401da5222cf7144e33b0f459c2ad5c72b0..d7e9d49b71ee873a85b6219678c26b06
      const unit = document.createElement('span');
      unit.className = 'vcp-uiux-font-size-row-unit';
 diff --git a/modules/utils/appSettingsManager.js b/modules/utils/appSettingsManager.js
-index 01e57825aae970f2ab87ca142e25fd4092dfd8f8..3c215ab47945eced829dbab692d1ce857fd168a3 100644
+index 01e5782..1a1208f 100644
 --- a/modules/utils/appSettingsManager.js
 +++ b/modules/utils/appSettingsManager.js
 @@ -164,7 +164,7 @@ class SettingsValidator {
@@ -15625,7 +16160,23 @@ index 01e57825aae970f2ab87ca142e25fd4092dfd8f8..3c215ab47945eced829dbab692d1ce85
              contentWidth: new Set(['full', 'centered']),
              wallpaperScope: new Set(['theme', 'panel', 'global']),
              surface: new Set(['solid', 'translucent', 'custom']),
-@@ -316,6 +316,7 @@ class SettingsManager extends EventEmitter {
+@@ -302,12 +302,9 @@ class SettingsManager extends EventEmitter {
+             inputOptimizationModel: '',
+             musicLyricsTranslateModel: '',
+             desktopWidgetModel: '',
+-            enableContextCompaction: false,
+-            contextCompactionModel: '',
+-            contextCompactionFallbackModel: '',
+-            contextCompactionPrompt: '',
+-            contextCompactionSendPrompt: '',
+-            contextCompactionMainPrompt: '',
++            foldCompactPressurePercent: 85,
++            foldCompactUrgentPercent: 90,
++            foldSemanticBatchCompact: false,
+             networkNotesPaths: [],
+             workspaces: [],
+             activeWorkspaceId: null,
+@@ -316,6 +313,7 @@ class SettingsManager extends EventEmitter {
              filterRules: [],
              toolAutoApprovalEnabled: false,
              toolAutoApprovalRules: [],
@@ -15633,7 +16184,7 @@ index 01e57825aae970f2ab87ca142e25fd4092dfd8f8..3c215ab47945eced829dbab692d1ce85
              enableSmoothStreaming: false,
              streamAnimationPreset: 'slide-left',
              streamAnimationDurationMs: 500,
-@@ -395,7 +396,7 @@ class SettingsManager extends EventEmitter {
+@@ -395,7 +393,7 @@ class SettingsManager extends EventEmitter {
                  providerUrl: '',
                  providerKey: ''
              },
@@ -15643,7 +16194,7 @@ index 01e57825aae970f2ab87ca142e25fd4092dfd8f8..3c215ab47945eced829dbab692d1ce85
              ChatDataServiceTantivyEnabled: true,
              MobileSyncUseCentralIndex: true,
 diff --git a/package-lock.json b/package-lock.json
-index 74422b1748561967c967b8bec6c172b430f06bc4..5f56922bdc8f63e3801b6b9c32102bc2b61cb8a8 100644
+index 74422b1..5f56922 100644
 --- a/package-lock.json
 +++ b/package-lock.json
 @@ -9,70 +9,1142 @@
@@ -16862,7 +17413,7 @@ index 74422b1748561967c967b8bec6c172b430f06bc4..5f56922bdc8f63e3801b6b9c32102bc2
        "version": "5.0.0",
        "resolved": "https://registry.npmjs.org/w3c-xmlserializer/-/w3c-xmlserializer-5.0.0.tgz",
 diff --git a/package.json b/package.json
-index 8a9387c36fd3096043b09f2a19a73c49b95a7268..e877813aa07cbef0078a11be737350feda0b9a76 100644
+index 8a9387c..e877813 100644
 --- a/package.json
 +++ b/package.json
 @@ -3,107 +3,17 @@
@@ -17099,7 +17650,7 @@ index 8a9387c36fd3096043b09f2a19a73c49b95a7268..e877813aa07cbef0078a11be737350fe
    }
  }
 diff --git a/preloads/api/chat.js b/preloads/api/chat.js
-index fd2c83bfeaf8befd1ac17f327c9a19c30cc20df3..deba008ecad01d1087e5214ce22807b1be0ae4ed 100644
+index fd2c83b..deba008 100644
 --- a/preloads/api/chat.js
 +++ b/preloads/api/chat.js
 @@ -5,12 +5,11 @@
@@ -17135,7 +17686,7 @@ index fd2c83bfeaf8befd1ac17f327c9a19c30cc20df3..deba008ecad01d1087e5214ce22807b1
  };
 \ No newline at end of file
 diff --git a/preloads/api/desktop.js b/preloads/api/desktop.js
-index d71bcea3ce987af4f8b7977ee3fd6747e06a8a2e..14429d6fac8948a26040d4f8561bbcb7c77274bd 100644
+index d71bcea..b14f18f 100644
 --- a/preloads/api/desktop.js
 +++ b/preloads/api/desktop.js
 @@ -45,6 +45,8 @@ module.exports = {
@@ -17148,7 +17699,7 @@ index d71bcea3ce987af4f8b7977ee3fd6747e06a8a2e..14429d6fac8948a26040d4f8561bbcb7
          desktopOpenSystemTool: invoke('desktop-open-system-tool', 'cmd').roles('chat', 'desktop'),
  
 diff --git a/preloads/api/embeddedApps.js b/preloads/api/embeddedApps.js
-index 514e743666d36ed8482c313e8b77b3d5423fbea9..4e3255243d095d2199e2a8ef4839a1dce4825fb1 100644
+index 514e743..4e32552 100644
 --- a/preloads/api/embeddedApps.js
 +++ b/preloads/api/embeddedApps.js
 @@ -12,6 +12,7 @@ module.exports = {
@@ -17160,7 +17711,7 @@ index 514e743666d36ed8482c313e8b77b3d5423fbea9..4e3255243d095d2199e2a8ef4839a1dc
          desktopCloseEmbeddedVchatApp: invoke('embedded-vchat-app:close', withRequest),
          desktopDetachEmbeddedVchatApp: invoke('embedded-vchat-app:detach', (appAction, point, requestId = '') => (
 diff --git a/preloads/api/files.js b/preloads/api/files.js
-index 73e85cac04635211399ba586fb54e5ee653771e4..926ca2bdd67f9eef0e8417ac2de88c71b1ab1563 100644
+index 73e85ca..926ca2b 100644
 --- a/preloads/api/files.js
 +++ b/preloads/api/files.js
 @@ -26,9 +26,6 @@ module.exports = {
@@ -17174,7 +17725,7 @@ index 73e85cac04635211399ba586fb54e5ee653771e4..926ca2bdd67f9eef0e8417ac2de88c71
          readDocumentAnimationLibrary: custom('query', null, () => {
              const cache = new Map();
 diff --git a/preloads/api/projectForge.js b/preloads/api/projectForge.js
-index 016d6f3e333f5212b212745a367426cad8e021db..44fc3e4c96639635bc34270af2d096c40c975523 100644
+index 016d6f3..44fc3e4 100644
 --- a/preloads/api/projectForge.js
 +++ b/preloads/api/projectForge.js
 @@ -13,7 +13,8 @@ module.exports = {
@@ -17201,7 +17752,7 @@ index 016d6f3e333f5212b212745a367426cad8e021db..44fc3e4c96639635bc34270af2d096c4
          onProjectForgeChanged: on('project-forge:changed'),
  
 diff --git a/preloads/api/settings.js b/preloads/api/settings.js
-index 3c91f6c4a9ba70d1d53b0049e2d7341dce7321a0..db88473966108e8cb9df2f1eec711771f29fa03c 100644
+index 3c91f6c..db88473 100644
 --- a/preloads/api/settings.js
 +++ b/preloads/api/settings.js
 @@ -1,11 +1,9 @@
@@ -17230,7 +17781,7 @@ index 3c91f6c4a9ba70d1d53b0049e2d7341dce7321a0..db88473966108e8cb9df2f1eec711771
 \ No newline at end of file
 +};
 diff --git a/preloads/chat.js b/preloads/chat.js
-index 2d02422724f00474402706a3439311a778c2447e..13048ad4af9d57458904f7bdd28c0c25a6cc66f6 100644
+index 2d02422..13048ad 100644
 --- a/preloads/chat.js
 +++ b/preloads/chat.js
 @@ -7,4 +7,38 @@ const { exposeRole } = require('./core/expose');
@@ -17273,7 +17824,7 @@ index 2d02422724f00474402706a3439311a778c2447e..13048ad4af9d57458904f7bdd28c0c25
 +
  console.log('[Preload][chat] loaded');
 diff --git a/renderer.js b/renderer.js
-index 44baf10c121b2343fd6580373ef182ff36c47ca3..155a7d5229518649753ecb066533f3c5fb24b146 100755
+index 44baf10..be6eeaa 100755
 --- a/renderer.js
 +++ b/renderer.js
 @@ -9,7 +9,6 @@ import { createOwnedPreloadSubscription } from './modules/renderer/ownedPreloadS
@@ -17307,15 +17858,30 @@ index 44baf10c121b2343fd6580373ef182ff36c47ca3..155a7d5229518649753ecb066533f3c5
  const currentTopicIdRef = mainChatStateAuthority.topicIdRef;
  const mainHistoryRef = mainChatStateAuthority.historyRef;
  const topicSelectionReadiness = createTopicSelectionReadiness();
-@@ -1470,6 +1476,7 @@ mainChatSettingsPresentationOwner.configureStartup({
+@@ -1468,9 +1474,7 @@ mainChatSettingsPresentationOwner.configureStartup({
+         getHistory: mainHistoryRef.get,
+         getSettings: getGlobalSettings,
          getAttachments: mainChatAttachmentOwner.get,
-         isCompactionBusy: () => chatManager?.isContextCompacting?.() === true,
-         getCompactionBlockReason: () => chatManager?.getContextCompactionBlockReason?.(),
+-        isCompactionBusy: () => chatManager?.isContextCompacting?.() === true,
+-        getCompactionBlockReason: () => chatManager?.getContextCompactionBlockReason?.(),
+-        onCompact: () => chatManager?.compactContext?.(),
 +        getFoldPressure: () => chatCoreClient?.foldPressure?.(currentChatScope()),
-         onCompact: () => chatManager?.compactContext?.(),
          watchConversationCurrent,
          followConversationSelection: callback => followConversationSelection(chatManager, callback),
-@@ -1913,7 +1920,7 @@ mainChatSettingsPresentationOwner.configureStartup({
+         onExternalSettingsUpdated: chatAPI.onSettingsExternalUpdated,
+@@ -1770,10 +1774,7 @@ mainChatSettingsPresentationOwner.configureStartup({
+                 composerContextPressureController?.refresh?.();
+             }
+         });
+-        messageRenderer.setContextMenuDependencies({
+-            compactContext: options => chatManager.compactContext(options),
+-            isContextCompacting: () => chatManager.isContextCompacting(),
+-        });
++
+         ownedRendererSubscriptions.add(chatManager);
+         ownedRendererSubscriptions.add({ dispose: chatManager.onSelectionIntent(scope => mainChatDraftOwner.syncScope(scope)) });
+         ownedRendererSubscriptions.add({ dispose: chatManager.onSelectionChange(scope => mainChatDraftOwner.syncScope(scope)) });
+@@ -1913,7 +1914,7 @@ mainChatSettingsPresentationOwner.configureStartup({
              onChange: state => {
                  const notice = describeCoreNotice(state);
                  admissionQueueView.setNotice(notice && { ...notice, onAction: () => chatCoreStatus.retry() });
@@ -17324,7 +17890,7 @@ index 44baf10c121b2343fd6580373ef182ff36c47ca3..155a7d5229518649753ecb066533f3c5
              },
          });
          chatManager.setSendGate(chatCoreStatus.sendRefusal);
-@@ -1971,6 +1978,7 @@ mainChatSettingsPresentationOwner.configureStartup({
+@@ -1971,6 +1972,7 @@ mainChatSettingsPresentationOwner.configureStartup({
                  if (!isSideChatChildTopicId(event.context?.topicId)) window.itemListManager?.consumeStreamActivityEvent?.(event);
              },
              onChange: () => mainChatSendOwner.update(),
@@ -17332,7 +17898,7 @@ index 44baf10c121b2343fd6580373ef182ff36c47ca3..155a7d5229518649753ecb066533f3c5
              onRound: (scope, round) => window.GroupRenderer?.showRound?.(scope, round),
          });
          // 回复结束后窗口只刷新显示：表情、话题条数与上下文读数。命名、通知、心流锁在主进程。
-@@ -2270,31 +2278,7 @@ mainChatSettingsPresentationOwner.configureStartup({
+@@ -2270,31 +2272,7 @@ mainChatSettingsPresentationOwner.configureStartup({
      // 到这里侧栏页签、话题列表等都已接好才公开：外部（验收脚本、插件）把它当作“窗口启动完成”的标志。
      window.chatCoreClient = chatCoreClient;
  
@@ -17365,7 +17931,7 @@ index 44baf10c121b2343fd6580373ef182ff36c47ca3..155a7d5229518649753ecb066533f3c5
  });
  
 diff --git a/rust_chat_data_service/src/config.rs b/rust_chat_data_service/src/config.rs
-index 9b8482348bdb5c8c715b93460a66f1002ec470be..c816a33e979055ee720e905b91947fb6925976e6 100644
+index 9b84823..c816a33 100644
 --- a/rust_chat_data_service/src/config.rs
 +++ b/rust_chat_data_service/src/config.rs
 @@ -17,6 +17,10 @@ pub struct Cli {
@@ -17380,7 +17946,7 @@ index 9b8482348bdb5c8c715b93460a66f1002ec470be..c816a33e979055ee720e905b91947fb6
      #[arg(long, default_value = "127.0.0.1")]
      pub host: String,
 diff --git a/rust_chat_data_service/src/core/history.rs b/rust_chat_data_service/src/core/history.rs
-index 4da1c9dd4260741cd62f235b5ba6362bdd26b896..d2bc1f04e95cf77c0afb1794ab5a03b4f5cbecc7 100644
+index 4da1c9d..d2bc1f0 100644
 --- a/rust_chat_data_service/src/core/history.rs
 +++ b/rust_chat_data_service/src/core/history.rs
 @@ -150,6 +150,9 @@ impl History {
@@ -17404,7 +17970,7 @@ index 4da1c9dd4260741cd62f235b5ba6362bdd26b896..d2bc1f04e95cf77c0afb1794ab5a03b4
          let change = Arc::new(change);
          let began = Instant::now();
 diff --git a/rust_chat_data_service/src/core/tests/review.rs b/rust_chat_data_service/src/core/tests/review.rs
-index a1ebaf57e4763dfc51fa5dc88412854c8289eb65..da09bc7cf0413b295b73c323ffe15c30f6f464a2 100644
+index a1ebaf5..da09bc7 100644
 --- a/rust_chat_data_service/src/core/tests/review.rs
 +++ b/rust_chat_data_service/src/core/tests/review.rs
 @@ -262,8 +262,10 @@ fn the_ready_handshake_lists_what_the_core_can_do() {
@@ -17419,7 +17985,7 @@ index a1ebaf57e4763dfc51fa5dc88412854c8289eb65..da09bc7cf0413b295b73c323ffe15c30
      assert_eq!(handshake["capabilities"], json!(["view", "view.origin", "withdraw.returned", "group.pin", "attachments", "attachments.text", "stop.reply", "stop.round", "materials.ask", "submit.receipt", "history.expect"]));
  }
 diff --git a/rust_chat_data_service/src/ingest.rs b/rust_chat_data_service/src/ingest.rs
-index 1c49a152e38b07cdda223261e6e10bf538df942c..173b7c2ba208c8b3706e6dc561e2c2ee8c5d0936 100644
+index 1c49a15..173b7c2 100644
 --- a/rust_chat_data_service/src/ingest.rs
 +++ b/rust_chat_data_service/src/ingest.rs
 @@ -117,6 +117,11 @@ impl Reconciler {
@@ -17554,7 +18120,7 @@ index 1c49a152e38b07cdda223261e6e10bf538df942c..173b7c2ba208c8b3706e6dc561e2c2ee
                  port: 0,
                  notify_enabled: false,
 diff --git a/rust_chat_data_service/src/main.rs b/rust_chat_data_service/src/main.rs
-index a3f0dc600c29bdbdb308260fd5563d34a2dba6c0..07feca10b58c1f260e2b44d6fc1d00faab302df4 100644
+index a3f0dc6..07feca1 100644
 --- a/rust_chat_data_service/src/main.rs
 +++ b/rust_chat_data_service/src/main.rs
 @@ -4,6 +4,7 @@ mod domain;
@@ -17690,7 +18256,7 @@ index a3f0dc600c29bdbdb308260fd5563d34a2dba6c0..07feca10b58c1f260e2b44d6fc1d00fa
 +    }
 +}
 diff --git a/rust_chat_data_service/src/protocol.rs b/rust_chat_data_service/src/protocol.rs
-index 48149266f9a3aa454a89615cb0f0fa61334471f5..d51b6ff6d8d859bad76567e7c3388aa7d008b191 100644
+index 4814926..d51b6ff 100644
 --- a/rust_chat_data_service/src/protocol.rs
 +++ b/rust_chat_data_service/src/protocol.rs
 @@ -49,7 +49,7 @@ use crate::{
@@ -17773,7 +18339,7 @@ index 48149266f9a3aa454a89615cb0f0fa61334471f5..d51b6ff6d8d859bad76567e7c3388aa7
              .search
              .as_ref()
 diff --git a/rust_chat_data_service/src/sync.rs b/rust_chat_data_service/src/sync.rs
-index 3d8430c87a473788b801a0265e79e29392163741..1b8faee9697c66326ad329b590ca8fd6bbe0d205 100644
+index 3d8430c..1b8faee 100644
 --- a/rust_chat_data_service/src/sync.rs
 +++ b/rust_chat_data_service/src/sync.rs
 @@ -2704,6 +2704,7 @@ mod tests {
@@ -17785,7 +18351,7 @@ index 3d8430c87a473788b801a0265e79e29392163741..1b8faee9697c66326ad329b590ca8fd6
                  port: 0,
                  notify_enabled: false,
 diff --git a/styles/appearance.css b/styles/appearance.css
-index de1b36e41fd64f364adfb834334063b392d9cf4a..fc2de9544874f321201fe880da6d52a50ecc46eb 100644
+index de1b36e..fc2de95 100644
 --- a/styles/appearance.css
 +++ b/styles/appearance.css
 @@ -29,8 +29,11 @@
@@ -17811,7 +18377,7 @@ index de1b36e41fd64f364adfb834334063b392d9cf4a..fc2de9544874f321201fe880da6d52a5
 + --vcp-tool-card-text-size:var(--vcp-ui-text-base,14px); --vcp-tool-card-meta-size:var(--vcp-ui-text-caption,13px);
 +}
 diff --git a/styles/chat.css b/styles/chat.css
-index b612605f9a1f9bda4e192354919c1fc26f4232c2..c5111a3d5544155c88cb9a94871a29bdd6ddecd3 100644
+index b612605..c5111a3 100644
 --- a/styles/chat.css
 +++ b/styles/chat.css
 @@ -165,10 +165,12 @@ body.light-theme #moon-icon {
@@ -17953,7 +18519,7 @@ index b612605f9a1f9bda4e192354919c1fc26f4232c2..c5111a3d5544155c88cb9a94871a29bd
 +    --side-pane-segment-count: 2 !important;
 +}
 diff --git a/styles/components.css b/styles/components.css
-index 9206ffea66ea676e66fc6c99f78dd4ed32b80774..04f8ee973a86b2a1309f3e0575aa8dfaba0311cc 100644
+index 9206ffe..04f8ee9 100644
 --- a/styles/components.css
 +++ b/styles/components.css
 @@ -879,14 +879,14 @@ body.light-theme .context-menu {
@@ -18071,7 +18637,7 @@ index 9206ffea66ea676e66fc6c99f78dd4ed32b80774..04f8ee973a86b2a1309f3e0575aa8dfa
 diff --git a/styles/messageRenderer.css b/styles/messageRenderer.css
 old mode 100755
 new mode 100644
-index 3b7b93f2e61da683a22db5ac1ddc4f2bcea31a27..f02cdf004ec3b552816308d7cea2201b9ff5369a
+index 3b7b93f..f02cdf0
 --- a/styles/messageRenderer.css
 +++ b/styles/messageRenderer.css
 @@ -201,12 +201,67 @@
@@ -18328,7 +18894,7 @@ index 3b7b93f2e61da683a22db5ac1ddc4f2bcea31a27..f02cdf004ec3b552816308d7cea2201b
 +    }
 +}
 diff --git a/styles/themes.css b/styles/themes.css
-index c49004e55b0e228e9e0d94ae4e119f82ccfebc48..3b4fc059d395395f3125844201d9a8c0fbccd1bf 100644
+index c49004e..3b4fc05 100644
 --- a/styles/themes.css
 +++ b/styles/themes.css
 @@ -1,341 +1,112 @@
@@ -18775,7 +19341,7 @@ index c49004e55b0e228e9e0d94ae4e119f82ccfebc48..3b4fc059d395395f3125844201d9a8c0
 +    background-image: none;
  }
 diff --git a/styles/ui-system/settings-sidebar.css b/styles/ui-system/settings-sidebar.css
-index fafef2173252e1969e7475a4e0fb7798ce8de6e6..f1e90e35a3f0244222c81af6b6f0a7ea44cebd67 100644
+index fafef21..f1e90e3 100644
 --- a/styles/ui-system/settings-sidebar.css
 +++ b/styles/ui-system/settings-sidebar.css
 @@ -3345,10 +3345,7 @@ html .vcp-ui-scope .vcp-settings-schema-surface .agent-portrait-header-label {
@@ -19441,7 +20007,7 @@ index fafef2173252e1969e7475a4e0fb7798ce8de6e6..f1e90e35a3f0244222c81af6b6f0a7ea
 +
 +#agentSettingsForm.ar-form #agentPortraitSettings .agent-portrait-preview-tabs {display:none}
 diff --git a/styles/ui-system/side-pane-launcher.css b/styles/ui-system/side-pane-launcher.css
-index c31137effbf8253f359e03bd661d2214d0fc4574..a48b53c35d822a26398ea6887c61310d4975b742 100644
+index c31137e..a48b53c 100644
 --- a/styles/ui-system/side-pane-launcher.css
 +++ b/styles/ui-system/side-pane-launcher.css
 @@ -24,7 +24,7 @@ html .side-pane-open-tab-content:where(.vcp-ui-scope, .vcp-ui-scope *) {
@@ -19674,7 +20240,7 @@ index c31137effbf8253f359e03bd661d2214d0fc4574..a48b53c35d822a26398ea6887c61310d
 +html #sidePaneViewLauncher .side-pane-open-tab-list > .side-pane-open-tab-button > .vcp-ui-icon {height:34px;width:34px;border-radius:10px;--vcp-ui-icon-size:21px}
 +html #sidePaneViewLauncher .side-pane-open-tab-list > .side-pane-open-tab-button > .vcp-ui-icon svg {width:21px;height:21px}
 diff --git a/styles/ui-system/sidebar.css b/styles/ui-system/sidebar.css
-index 0c982ef102db6173bd385b7fc5f67d8cc9b76b86..fbdd7c7798f2f07108fa7d83aa345c4024a8b1c3 100644
+index 0c982ef..fbdd7c7 100644
 --- a/styles/ui-system/sidebar.css
 +++ b/styles/ui-system/sidebar.css
 @@ -684,9 +684,9 @@
@@ -19691,7 +20257,7 @@ index 0c982ef102db6173bd385b7fc5f67d8cc9b76b86..fbdd7c7798f2f07108fa7d83aa345c40
          border: 0;
          border-radius: var(--vcp-ui-radius-full, 9999px);
 diff --git a/styles/ui-system/tool-presentation.css b/styles/ui-system/tool-presentation.css
-index a551b67c991bdd48e7acab8098cf5178cfe6c852..43773479ed48485d4fc34cda5e251fa99e884f6e 100644
+index a551b67..4377347 100644
 --- a/styles/ui-system/tool-presentation.css
 +++ b/styles/ui-system/tool-presentation.css
 @@ -66,9 +66,17 @@ html[data-ui-mode="next"] :where(.vcp-ui-scope) .vcp-tool-row-toggle, html[data-
@@ -19746,7 +20312,7 @@ index a551b67c991bdd48e7acab8098cf5178cfe6c852..43773479ed48485d4fc34cda5e251fa9
  html[data-ui-mode="next"] :where(.vcp-ui-scope) :is([data-vcp-tool-presentation="grouped"], [data-vcp-tool-presentation="compact"]) .vcp-tool-presented.expanded > :is(.vcp-tool-details, .vcp-tool-result-collapsible-content, .vcp-tool-call-summary-content) {
      margin: 0 16px 12px;
 diff --git a/tests/agent-unread-badge.test.cjs b/tests/agent-unread-badge.test.cjs
-index 080f7beaffd5489e824c5a943c258e52a7d0055d..e90e539008b282984cdc6d69c6cb14789ea15d3f 100644
+index 080f7be..e90e539 100644
 --- a/tests/agent-unread-badge.test.cjs
 +++ b/tests/agent-unread-badge.test.cjs
 @@ -10,7 +10,7 @@ const AgentConfigManager = require('../modules/utils/agentConfigManager');
@@ -19759,7 +20325,7 @@ index 080f7beaffd5489e824c5a943c258e52a7d0055d..e90e539008b282984cdc6d69c6cb1478
      const handlers = new Map();
      const ipcMain = { handle: (name, fn) => handlers.set(name, fn), on() {} };
 diff --git a/tests/chat-core-context-host.test.mjs b/tests/chat-core-context-host.test.mjs
-index 68ec3a6b82541d1f4dde654fbe46b9c86e006582..e98c488200e98009ada6d8b0de793436fbbc8c19 100644
+index 68ec3a6..e98c488 100644
 --- a/tests/chat-core-context-host.test.mjs
 +++ b/tests/chat-core-context-host.test.mjs
 @@ -30,7 +30,6 @@ require.cache[electronFile] = { id: electronFile, filename: electronFile, loaded
@@ -19827,7 +20393,7 @@ index 68ec3a6b82541d1f4dde654fbe46b9c86e006582..e98c488200e98009ada6d8b0de793436
      let checked = 0;
      for (const name of ['sanitizer-on', 'sanitizer-default-depth', 'checkpoint-sanitized']) {
 diff --git a/tests/chat-core-host-aux.test.js b/tests/chat-core-host-aux.test.js
-index 62be2967703cc52ae0dd6224ceb3dc2805a7c6dc..78c88c79ae4b8cf1480528c0c510e9f2dc24d165 100644
+index 62be296..78c88c7 100644
 --- a/tests/chat-core-host-aux.test.js
 +++ b/tests/chat-core-host-aux.test.js
 @@ -20,7 +20,7 @@ function fakeWindow() {
@@ -19876,7 +20442,7 @@ index 62be2967703cc52ae0dd6224ceb3dc2805a7c6dc..78c88c79ae4b8cf1480528c0c510e9f2
 +    assert.deepEqual(h.commands,[]);
 +});
 diff --git a/tests/chat-manager-selection-race.test.js b/tests/chat-manager-selection-race.test.js
-index ccf6cdbbf59bcac8ab27cc5063200eafed199b09..91c1093a668234f40c6726c729ab7e82b0ebbe11 100644
+index ccf6cdb..91c1093 100644
 --- a/tests/chat-manager-selection-race.test.js
 +++ b/tests/chat-manager-selection-race.test.js
 @@ -1838,3 +1838,34 @@ test('switching topics reads history while the selection is still being saved',
@@ -19915,7 +20481,7 @@ index ccf6cdbbf59bcac8ab27cc5063200eafed199b09..91c1093a668234f40c6726c729ab7e82
 +    assert.deepEqual(f.state().attachedFiles, [file]);
 +});
 diff --git a/tests/chat-reply-finish.test.cjs b/tests/chat-reply-finish.test.cjs
-index d9adb2773bd0d4d387c6dbb00b790f1d0b61c1b6..cf967f378be1255ab905d6803dbb14068fb163d5 100644
+index d9adb27..cf967f3 100644
 --- a/tests/chat-reply-finish.test.cjs
 +++ b/tests/chat-reply-finish.test.cjs
 @@ -10,9 +10,6 @@ const test = require('node:test');
@@ -20046,7 +20612,7 @@ index d9adb2773bd0d4d387c6dbb00b790f1d0b61c1b6..cf967f378be1255ab905d6803dbb1406
 +    assert.equal(handlers.has('chat-core:viewing'), false);
  });
 diff --git a/tests/copy-result-feedback.test.mjs b/tests/copy-result-feedback.test.mjs
-index d6719fd51df531f39ca9adeb34a5cc9714cd1625..20ffebf9867b3632afab5eee44718a5761566b9c 100644
+index d6719fd..20ffebf 100644
 --- a/tests/copy-result-feedback.test.mjs
 +++ b/tests/copy-result-feedback.test.mjs
 @@ -19,7 +19,11 @@ for (const [name, write, type] of [
@@ -20083,7 +20649,7 @@ index d6719fd51df531f39ca9adeb34a5cc9714cd1625..20ffebf9867b3632afab5eee44718a57
          assert.deepEqual(notices, [type]);
          assert.equal(doc.getElementById('chatContextMenu'), null);
 diff --git a/tests/history-mutation-queue.test.cjs b/tests/history-mutation-queue.test.cjs
-index 1ff79488539964f0ded1c28e0dab5582209769de..05d9e086e6f2c0de1205b5621245c987e3a7caf6 100644
+index 1ff7948..05d9e08 100644
 --- a/tests/history-mutation-queue.test.cjs
 +++ b/tests/history-mutation-queue.test.cjs
 @@ -10,7 +10,11 @@ async function fixture(t) {
@@ -20099,11 +20665,92 @@ index 1ff79488539964f0ded1c28e0dab5582209769de..05d9e086e6f2c0de1205b5621245c987
      });
      return queue;
  }
+diff --git a/tests/hosted-fc-rendering.test.mjs b/tests/hosted-fc-rendering.test.mjs
+index b4f8777..c52c82d 100644
+--- a/tests/hosted-fc-rendering.test.mjs
++++ b/tests/hosted-fc-rendering.test.mjs
+@@ -232,4 +232,24 @@ test('FC preview renders split escapes as inert text; history retains the unfini
+     assert.equal(window.document.querySelector('img'), null);
+     assert.equal(window.document.querySelector('details pre').textContent, raw);
+     window.close();
+-});
+\ No newline at end of file
++});
++test('native ask_user card reuses 询问用户 label, completion badge and receipt summary', t => {
++    const dom = new JSDOM();
++    t.after(() => dom.window.close());
++    const { document } = dom.window;
++    const root = document.createElement('div');
++    const call = {
++        id: 'ask1', type: 'function',
++        function: { name: 'ask_user', arguments: JSON.stringify({ title: '选择方案', prompt: '选哪个', optionCount: 2, timeout: 1200 }) },
++        foldStatus: 'ok',
++        foldValue: '选了方案 B',
++    };
++    root.innerHTML = renderHostedAssistantSegments([{ tool_calls: [call] }], s => s, document);
++    const card = root.querySelector('[data-vcp-tool-call-id="ask1"]');
++    assert.ok(card, 'card rendered');
++    assert.equal(card.dataset.vcpFoldSelfContained, 'true');
++    assert.equal(card.querySelector('.vcp-tool-name-highlight').textContent, '询问用户');
++    assert.equal(card.querySelector('.vcp-tool-fold-status').textContent, ' · 已完成');
++    const payload = card.querySelector('template').content.querySelector('pre').textContent;
++    assert.match(payload, /摘要: 选了方案 B/);
++});
 diff --git a/tests/main-close-guard-and-modal-shell.test.mjs b/tests/main-close-guard-and-modal-shell.test.mjs
-index 928afc5988f13592e5ff61d839ede3f86b73f371..dd441e8a0229b29b5a5447ae4b9c2ba8a78b0b73 100644
+index 928afc5..c2d6599 100644
 --- a/tests/main-close-guard-and-modal-shell.test.mjs
 +++ b/tests/main-close-guard-and-modal-shell.test.mjs
-@@ -250,11 +250,11 @@ test('right-corner close atomically hides, asks, or quits in main; errors never
+@@ -11,7 +11,6 @@ const ROOT = path.resolve(import.meta.dirname, '..');
+ 
+ const modalShell = require('../modules/shared/modal-shell.js');
+ const closeConfirmModal = require('../modules/shared/close-confirm-modal.js');
+-const { createContextCompactionService } = await import('../modules/chat/contextCompactionService.js');
+ 
+ test('VCPModalShell：acquireOverlay 正常申请/释放、提前关闭迟到 resolve 不泄漏、reject 不阻断与无 topTabManager 兼容', async () => {
+     const dom = new JSDOM('<!doctype html><html><body><button id="origin">Origin</button></body></html>', { url: 'https://vcpchat.local/' });
+@@ -186,41 +185,6 @@ test('VCPCloseConfirmModal：支持最小化到托盘、仍要退出、取消返
+     assert.equal(await pCancel, null);
+ });
+ 
+-test('contextCompactionService.hasAnyBusy()：跨话题感知后台压缩活跃态', async () => {
+-    let resolveRequest;
+-    const service = createContextCompactionService({
+-        historyMutationAuthority: {
+-            mutate: async (_scope, transform) => ({ history: transform([]) }),
+-        },
+-        request: () => new Promise((resolve) => { resolveRequest = resolve; }),
+-    });
+-    assert.equal(service.hasAnyBusy(), false);
+-
+-    const scopeA = { itemType: 'agent', itemId: 'agent_a', topicId: 'topic_a' };
+-    const scopeB = { itemType: 'agent', itemId: 'agent_b', topicId: 'topic_b' };
+-    const compactPromise = service.compact({
+-        scope: scopeA,
+-        history: [
+-            { id: 'u1', role: 'user', content: 'hello' },
+-            { id: 'a1', role: 'assistant', content: 'world' },
+-        ],
+-        settings: {
+-            enableContextCompaction: true,
+-            contextCompactionModel: 'test-model',
+-            vcpServerUrl: 'http://127.0.0.1:1/v1',
+-        },
+-    });
+-    await new Promise(r => setTimeout(r, 10));
+-    assert.equal(service.isBusy(scopeB), false, '切到其他话题时 isBusy(scopeB) 为 false');
+-    assert.equal(service.hasAnyBusy(), true, '但 hasAnyBusy() 能跨话题捕获后台压缩');
+-
+-    service.cancel(scopeA);
+-    await assert.rejects(() => compactPromise, /取消/);
+-    resolveRequest?.('unused');
+-    assert.equal(service.hasAnyBusy(), false, '取消压缩后立即归零');
+-    service.dispose();
+-});
+-
+ test('right-corner close atomically hides, asks, or quits in main; errors never quit', () => {
+     const { describeApis } = require('../preloads/core/registry.js');
+     const apiDecl = describeApis().find(api => api.name === 'requestMainWindowClose');
+@@ -250,11 +214,11 @@ test('right-corner close atomically hides, asks, or quits in main; errors never
                  ipcMain: ipc, app, BrowserWindow: { getAllWindows: () => [currentWindow] }, clipboard: {}, screen: {},
              };
              if (request === '../services/windowPinService') return { setupGlobalWindowPinObserver() {} };
@@ -20116,7 +20763,7 @@ index 928afc5988f13592e5ff61d839ede3f86b73f371..dd441e8a0229b29b5a5447ae4b9c2ba8
              hasActiveMainChatWork: () => {
                  if (throwOnProbe) throw new Error('probe-failed');
                  return activeWork;
-@@ -284,6 +284,24 @@ test('right-corner close atomically hides, asks, or quits in main; errors never
+@@ -284,6 +248,24 @@ test('right-corner close atomically hides, asks, or quits in main; errors never
          throwOnProbe = false;
          assert.equal(handle(eventFor(currentWindow), 'idle'), 'quitting');
          assert.equal(quitCount, 2);
@@ -20141,7 +20788,7 @@ index 928afc5988f13592e5ff61d839ede3f86b73f371..dd441e8a0229b29b5a5447ae4b9c2ba8
      } finally {
          Module._load = originalLoad;
          delete require.cache[modulePath];
-@@ -437,169 +455,6 @@ test('VCPModalShell 深水维稳：双层叠加 LIFO Escape、框内拖拽选字
+@@ -437,277 +419,3 @@ test('VCPModalShell 深水维稳：双层叠加 LIFO Escape、框内拖拽选字
      assert.equal(doc.activeElement?.id, 'baseBtn');
  });
  
@@ -20308,11 +20955,119 @@ index 928afc5988f13592e5ff61d839ede3f86b73f371..dd441e8a0229b29b5a5447ae4b9c2ba8
 -    }
 -});
 -
- test('chatManager 上下文压缩全真链路：开启压缩并在话题 A 压缩时切往话题 B，hasActiveWork() 跨话题保持 true 直至落盘', async () => {
-     const dom = new JSDOM('<!doctype html><html><body><div id="chatMessages"></div><textarea id="messageInput"></textarea></body></html>', {
-         url: 'https://vcpchat.local/',
+-test('chatManager 上下文压缩全真链路：开启压缩并在话题 A 压缩时切往话题 B，hasActiveWork() 跨话题保持 true 直至落盘', async () => {
+-    const dom = new JSDOM('<!doctype html><html><body><div id="chatMessages"></div><textarea id="messageInput"></textarea></body></html>', {
+-        url: 'https://vcpchat.local/',
+-    });
+-    const prevWin = globalThis.window;
+-    const prevDoc = globalThis.document;
+-    const prevFetch = globalThis.fetch;
+-    globalThis.window = dom.window;
+-    globalThis.document = dom.window.document;
+-
+-    let compactionStarted;
+-    const startedPromise = new Promise(r => { compactionStarted = r; });
+-    let releaseCompaction;
+-    const compactionGate = new Promise(r => { releaseCompaction = r; });
+-
+-    globalThis.fetch = async () => {
+-        compactionStarted();
+-        await compactionGate;
+-        const sseBody = 'data: {"choices":[{"delta":{"content":"<context_checkpoint>压缩摘要完成</context_checkpoint>"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n';
+-        return new Response(sseBody, {
+-            status: 200,
+-            headers: { 'Content-Type': 'text/event-stream' },
+-        });
+-    };
+-
+-    try {
+-        const { chatManager } = await import(`../modules/chatManager.js?close-guard-compact=${Date.now()}`);
+-        const { createChatHistoryMutationAuthority } = await import('../modules/chat/chatHistoryMutationAuthority.js');
+-
+-        const histories = new Map([
+-            ['agent_1:topic_a', [
+-                { id: 'm1', role: 'user', content: '第一轮问题' },
+-                { id: 'm2', role: 'assistant', content: '第一轮回答' },
+-            ]],
+-            ['agent_1:topic_b', []],
+-        ]);
+-        let selectedItem = { id: 'agent_1', type: 'agent', name: 'TestAgent', config: { model: 'test-m' } };
+-        let currentTopicId = 'topic_a';
+-        let currentHistory = [...histories.get('agent_1:topic_a')];
+-        let settings = {
+-            vcpServerUrl: 'http://127.0.0.1:6005/v1/chat/completions',
+-            vcpApiKey: 'test-key',
+-            enableContextCompaction: false,
+-            contextCompactionModel: 'compact-model',
+-        };
+-
+-        const repo = {
+-            getHistory: async (id, _type, tId) => structuredClone(histories.get(`${id}:${tId}`) || []),
+-            saveHistory: async (id, _type, tId, msgs) => {
+-                histories.set(`${id}:${tId}`, structuredClone(msgs));
+-                return { success: true };
+-            },
+-        };
+-
+-        chatManager.init({
+-            electronAPI: {
+-                getChatHistory: (id, tId) => repo.getHistory(id, 'agent', tId),
+-                saveChatHistory: (id, tId, msgs) => repo.saveHistory(id, 'agent', tId, msgs),
+-                interruptVcpRequest: async () => ({ success: true }),
+-            },
+-            chatRepository: repo,
+-            historyMutationAuthority: createChatHistoryMutationAuthority({ repository: repo }),
+-            uiHelper: { showToastNotification() {}, autoResizeTextarea() {} },
+-            modules: {
+-                messageRenderer: { renderMessage: async () => null },
+-            },
+-            refs: {
+-                globalSettingsRef: { get: () => settings },
+-                currentSelectedItemRef: { get: () => selectedItem, set: v => { selectedItem = v; } },
+-                currentTopicIdRef: { get: () => currentTopicId, set: v => { currentTopicId = v; } },
+-                currentChatHistoryRef: { get: () => currentHistory, set: v => { currentHistory = v; } },
+-                attachedFilesRef: { get: () => [], set() {} },
+-            },
+-            elements: {
+-                chatMessagesDiv: dom.window.document.getElementById('chatMessages'),
+-                messageInput: dom.window.document.getElementById('messageInput'),
+-            },
+-            mainRendererFunctions: {},
+-            notifySendStateChanged() {},
+-        });
+-
+-        // 未开启压缩时为空闲
+-        assert.equal(chatManager.hasActiveWork(), false);
+-
+-        // 开启上下文压缩并在 topic_a 触发手动压缩
+-        settings = { ...settings, enableContextCompaction: true };
+-        const compactPromise = chatManager.compactContext();
+-        await startedPromise;
+-        assert.equal(chatManager.isContextCompacting(), true);
+-        assert.equal(chatManager.hasActiveWork(), true);
+-
+-        // 用户在压缩期间切到另一个话题 topic_b：当前 scope 的 isContextCompacting() 为 false，但全局 hasActiveWork() 依然精准为 true！
+-        currentTopicId = 'topic_b';
+-        assert.equal(chatManager.isContextCompacting(), false, '切走话题后局部输入框不再显示转圈');
+-        assert.equal(chatManager.hasActiveWork(), true, '切走话题后全局关闭守卫探针依然精准捕获后台压缩');
+-
+-        // 放行压缩流完成并持久化检查点
+-        releaseCompaction();
+-        const res = await compactPromise;
+-        assert.ok(res.message?.contextCompaction);
+-        assert.equal(chatManager.hasActiveWork(), false, '后台压缩落盘完毕立即归零');
+-
+-        await chatManager.dispose();
+-    } finally {
+-        globalThis.fetch = prevFetch;
+-        if (prevWin === undefined) delete globalThis.window; else globalThis.window = prevWin;
+-        if (prevDoc === undefined) delete globalThis.document; else globalThis.document = prevDoc;
+-        dom.window.close();
+-    }
+-});
+-
 diff --git a/tests/message-renderer-animation-island.test.mjs b/tests/message-renderer-animation-island.test.mjs
-index f7e1ce62529cf697d9f2c20c4b7aa0cc1f881e2e..f8721bcced5d102e6d68ec538ade4466b0c9b50e 100644
+index f7e1ce6..f8721bc 100644
 --- a/tests/message-renderer-animation-island.test.mjs
 +++ b/tests/message-renderer-animation-island.test.mjs
 @@ -1476,6 +1476,29 @@ test('closed stable JS island starts early and retains node, timer and initializ
@@ -20346,7 +21101,7 @@ index f7e1ce62529cf697d9f2c20c4b7aa0cc1f881e2e..f8721bcced5d102e6d68ec538ade4466
      const fixture = await createRendererFixture('', null, true);
      try {
 diff --git a/tests/model-trajectory-recorder.test.js b/tests/model-trajectory-recorder.test.js
-index 9bbd9544759675c50f13672738b80d30d221978a..2dc4912836a34c3c78e7f263be43e1cef3280daf 100644
+index 9bbd954..2dc4912 100644
 --- a/tests/model-trajectory-recorder.test.js
 +++ b/tests/model-trajectory-recorder.test.js
 @@ -171,7 +171,7 @@ test('session key and source come from the request context (group beats agent)',
@@ -20359,7 +21114,7 @@ index 9bbd9544759675c50f13672738b80d30d221978a..2dc4912836a34c3c78e7f263be43e1ce
      const recorder = configureSharedRecorder({ rootDir });
      const realFetch = globalThis.fetch;
 diff --git a/tests/topic-archive-host.test.cjs b/tests/topic-archive-host.test.cjs
-index fb2bf1777acf7e364a6091e32eb49761a66e4458..002bc678d2e6577037bbf5975baf5c0c424a295c 100644
+index fb2bf17..002bc67 100644
 --- a/tests/topic-archive-host.test.cjs
 +++ b/tests/topic-archive-host.test.cjs
 @@ -12,7 +12,7 @@ const scope = { itemType: 'group', itemId: 'group-1', topicId: 'topic-1' };
@@ -20372,7 +21127,7 @@ index fb2bf1777acf7e364a6091e32eb49761a66e4458..002bc678d2e6577037bbf5975baf5c0c
      const groupDir = path.join(root, 'AgentGroups');
      const userDataDir = path.join(root, 'UserData');
 diff --git a/tests/topic-archive-transaction.test.cjs b/tests/topic-archive-transaction.test.cjs
-index b4b0e1d6a394ceda5523578e0c16f27e52c12d92..74137866d6e10dcd7de6b42850d9d54a28adc9bb 100644
+index b4b0e1d..7413786 100644
 --- a/tests/topic-archive-transaction.test.cjs
 +++ b/tests/topic-archive-transaction.test.cjs
 @@ -10,7 +10,7 @@ const { topicPaths } = require('../modules/services/topicArchiveLocation');
@@ -20399,7 +21154,7 @@ index b4b0e1d6a394ceda5523578e0c16f27e52c12d92..74137866d6e10dcd7de6b42850d9d54a
      });
  }
 diff --git a/tests/topic-auto-summary-background.test.mjs b/tests/topic-auto-summary-background.test.mjs
-index 4c1eca7242df31670264491615ca5c01f3776314..59059c871fdb8fd7f8e57ee2a4d53cfb89234786 100644
+index 4c1eca7..59059c8 100644
 --- a/tests/topic-auto-summary-background.test.mjs
 +++ b/tests/topic-auto-summary-background.test.mjs
 @@ -389,6 +389,6 @@ test('Windows uppercase _Agent_* directory emits canonical casing and refreshes
@@ -20411,7 +21166,7 @@ index 4c1eca7242df31670264491615ca5c01f3776314..59059c871fdb8fd7f8e57ee2a4d53cfb
      }
  });
 diff --git a/tests/topic-submission.test.cjs b/tests/topic-submission.test.cjs
-index 31e82e9dfdd8ab45bc02935926dfa9559edffef8..54765c6aebc7f979d81d34fcb40bb9ad0fbbaa8d 100644
+index 31e82e9..54765c6 100644
 --- a/tests/topic-submission.test.cjs
 +++ b/tests/topic-submission.test.cjs
 @@ -104,51 +104,6 @@ test('派工带上回执凭据，核心认出重发时如实带回', async () =>
@@ -20467,7 +21222,7 @@ index 31e82e9dfdd8ab45bc02935926dfa9559edffef8..54765c6aebc7f979d81d34fcb40bb9ad
      let push;
      const frames = { async *[Symbol.asyncIterator]() {
 diff --git a/tests/topic-title-input.test.cjs b/tests/topic-title-input.test.cjs
-index d6603a67bd1c4864d2fe50587de68b88ad9bd714..cf2864eb445e2c8af08ae8a9bac1d7d9572c7039 100644
+index d6603a6..cf2864e 100644
 --- a/tests/topic-title-input.test.cjs
 +++ b/tests/topic-title-input.test.cjs
 @@ -3,7 +3,7 @@
@@ -20480,7 +21235,7 @@ index d6603a67bd1c4864d2fe50587de68b88ad9bd714..cf2864eb445e2c8af08ae8a9bac1d7d9
  test('bubble budget preserves exact limits and Unicode code points', () => {
      assert.equal(boundBubbleText('😀'.repeat(500)), '😀'.repeat(500));
 diff --git a/tests/topic-unread-unified.test.js b/tests/topic-unread-unified.test.js
-index 304f64b76048bdecaebcf8ec43393da477a3ec1a..92a98c0250e55d299d7c95a3b322d01f3ac86a11 100644
+index 304f64b..b44ce8a 100644
 --- a/tests/topic-unread-unified.test.js
 +++ b/tests/topic-unread-unified.test.js
 @@ -8,8 +8,6 @@ const path = require('node:path');
@@ -20612,3 +21367,41 @@ index 304f64b76048bdecaebcf8ec43393da477a3ec1a..92a98c0250e55d299d7c95a3b322d01f
  test('TopicListManager short-circuits unread filter IO, updates background dispatched topics live, and hides unread menu on groups', async () => {
      const repoRoot = path.resolve(__dirname, '..');
      const dom = new JSDOM(`<!DOCTYPE html><html><body>
+@@ -320,8 +205,7 @@ test('TopicListManager short-circuits unread filter IO, updates background dispa
+ test('ChatManager auto-clears non-manual unread topics on open while preserving manual unread bookmarks at -1', async () => {
+     const repoRoot = path.resolve(__dirname, '..');
+     const compactionDeps = {
+-        ...await import('../modules/chat/contextCompactionService.js'),
+-        ...await import('../modules/chat/contextCompactionState.js'),
++        ...await import('../modules/chat/chatContextPipeline.js'),
+         ...await import('../modules/chat/chatHistoryMutationAuthority.js'),
+         ...await import('../modules/chat/historyJsonEquality.js'),
+         ...await import('../modules/chat/outgoingUserMessage.js'),
+@@ -346,7 +230,7 @@ test('ChatManager auto-clears non-manual unread topics on open while preserving
+ 
+     const chatManagerSource = (await fs.readFile(path.join(repoRoot, 'modules/chatManager.js'), 'utf8'))
+         .replace(/import\s*\{\s*equalHistoryJson\s*\}\s*from\s*['"][^'"]+['"];\s*/, '')
+-        .replace(/import\s*\{[^}]*\}\s*from\s*['"]\.\/chat\/contextCompaction(?:Service|State)\.js['"];\s*/g, '')
++        .replace(/import\s*\{[^}]*\}\s*from\s*['"]\.\/chat\/chatContextPipeline\.js['"];\s*/g, '')
+         .replace(/import\s*\{\s*createOutgoingUserMessage\s*\}\s*from\s*['"][^'"]+['"];\s*/, '')
+         .replace(/import\s*\{[\s\S]*?\}\s*from\s*['"]\.\/renderer\/attachmentSortable\.js['"];\s*/, '')
+         .replace(/import\s*\{\s*publishConversationSelection\s*\}\s*from\s*['"][^'"]+['"];\s*/, '')
+@@ -596,8 +480,7 @@ test('TopicListManager coalesces in-flight count reads when concurrent TopicMess
+ test('ChatKernelV2 deep races: selectItem stale config sync, superseded navigation preservation, failed IPC rollback, and core submit unread clearing', async () => {
+     const repoRoot = path.resolve(__dirname, '..');
+     const compactionDeps = {
+-        ...await import('../modules/chat/contextCompactionService.js'),
+-        ...await import('../modules/chat/contextCompactionState.js'),
++        ...await import('../modules/chat/chatContextPipeline.js'),
+         ...await import('../modules/chat/chatHistoryMutationAuthority.js'),
+         ...await import('../modules/chat/historyJsonEquality.js'),
+         ...await import('../modules/chat/outgoingUserMessage.js'),
+@@ -622,7 +505,7 @@ test('ChatKernelV2 deep races: selectItem stale config sync, superseded navigati
+ 
+     const chatManagerSource = (await fs.readFile(path.join(repoRoot, 'modules/chatManager.js'), 'utf8'))
+         .replace(/import\s*\{\s*equalHistoryJson\s*\}\s*from\s*['"][^'"]+['"];\s*/, '')
+-        .replace(/import\s*\{[^}]*\}\s*from\s*['"]\.\/chat\/contextCompaction(?:Service|State)\.js['"];\s*/g, '')
++        .replace(/import\s*\{[^}]*\}\s*from\s*['"]\.\/chat\/chatContextPipeline\.js['"];\s*/g, '')
+         .replace(/import\s*\{\s*createOutgoingUserMessage\s*\}\s*from\s*['"][^'"]+['"];\s*/, '')
+         .replace(/import\s*\{[\s\S]*?\}\s*from\s*['"]\.\/renderer\/attachmentSortable\.js['"];\s*/, '')
+         .replace(/import\s*\{\s*publishConversationSelection\s*\}\s*from\s*['"][^'"]+['"];\s*/, '')

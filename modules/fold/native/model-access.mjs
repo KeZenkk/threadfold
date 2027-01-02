@@ -2,6 +2,7 @@ import {createHash} from 'node:crypto';
 import {join} from 'node:path';
 import {lstat,readFile} from 'node:fs/promises';
 import {createModelProfile,normalizeBaseUrl,isModelId} from '../runtime/model-profile.mjs';
+import {normalizeCompactionThresholds} from '../runtime/compact.mjs';
 import {attachments} from './attachments.mjs';
 import {agentTemplate} from './river.mjs';
 
@@ -27,6 +28,11 @@ function number(value,min,max,integer=false) {
   if (typeof value==='string' && /^(?:\d+\.?\d*|\.\d+)$/.test(value)) value=Number(value);
   if (!Number.isFinite(value) || value<min || value>max || (integer&&!Number.isSafeInteger(value))) deny();
   return value;
+}
+function ratioPercent(value) {
+  if (value==null || value==='') return undefined;
+  const n = typeof value==='string' ? Number(value.trim()) : value;
+  return Number.isFinite(n) && n > 0 ? n / 100 : undefined;
 }
 
 // Only the main-process issuer can grant a destination. Saved settings select
@@ -94,10 +100,14 @@ export function modelAccess(root,issue) {
       // grants are covered by the issuer's policy, mode by the selected preset.
       const preset=digest([binding,...(editable?['card',system]:[]),config,params,...(effort ? ['effort',effort] : []),...(nativeApi ? ['native',nativeApi] : chatOverride?['chat-completions']:[]),...(stream?[]:['json']),...(grant.archive?['archive',grant.archive]:[]),...(grant.forge?.mode==='profile'?['connection',grant.forge.stamp]:[])]);
       const semanticBatchCompact=scope.desktop && (s.foldSemanticBatchCompact===true || grant.semanticBatchCompact===true);
-      return {name,binding,legacyBinding,preset,config,params,effort,system,key,river:grant.river,forge:grant.forge,archive:grant.archive,semanticBatchCompact,transport:Object.freeze({...protocol,stream}),nativeApi,responses:scope.desktop===true && !nativeApi && !chatOverride};
+      const compactThresholds=scope.desktop ? Object.freeze(normalizeCompactionThresholds({
+        pressureRatio:ratioPercent(s.foldCompactPressurePercent),
+        urgentRatio:ratioPercent(s.foldCompactUrgentPercent),
+      })) : undefined;
+      return {name,binding,legacyBinding,preset,config,params,effort,system,key,river:grant.river,forge:grant.forge,archive:grant.archive,semanticBatchCompact,compactThresholds,transport:Object.freeze({...protocol,stream}),nativeApi,responses:scope.desktop===true && !nativeApi && !chatOverride};
     }
     async function resolve() {
-      const {name,preset,binding,legacyBinding,config,params,effort,system,key,transport,river,forge,archive,semanticBatchCompact,responses,nativeApi}=await read();
+      const {name,preset,binding,legacyBinding,config,params,effort,system,key,transport,river,forge,archive,semanticBatchCompact,compactThresholds,responses,nativeApi}=await read();
       const base=createModelProfile(config,key,{interrupt:transport.interrupt,responses,nativeApi,nativeStream:transport.stream});
       const fingerprint=digest([key,transport]);
       async function checkSelection() {
@@ -108,7 +118,7 @@ export function modelAccess(root,issue) {
       const tools=scope.capabilities?.(config,system,river,forge,archive);
       const profile=Object.freeze({...base,transport,nativeParams:Object.freeze(params),checkSelection,
         ...(dedicated ? {claimRequest:scope.claimRequest,fixedTools:true,helium:scope.helium===true} : {}),
-        ...(scope.desktop ? {desktop:true,desktopEffort:effort,...(semanticBatchCompact?{semanticBatchCompact:true}:{})} : {}),
+        ...(scope.desktop ? {desktop:true,desktopEffort:effort,...(semanticBatchCompact?{semanticBatchCompact:true}:{}),...(compactThresholds?{compactThresholds}:{})} : {}),
         ...(tools ? {checkAbility:checkSelection,evidence:tools.evidence} : {})});
       return {displayName:(scope.helium || scope.desktop) ? name : undefined,profile,preset,binding,legacyBinding,...(tools ? tools.bind(profile,prompt,await tools.prepare?.()) : {prompt})};
     }

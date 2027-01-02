@@ -6,6 +6,7 @@ import { basename, extname, isAbsolute, join, resolve } from 'node:path';
 import ipaddr from 'ipaddr.js';
 import { parse } from 'parse5';
 import { experienceReaders } from '../runtime/experience-tools.mjs';
+import { createAskUserReader, summarizeAskUserReceipt } from './ask-user.mjs';
 
 const DESKTOP_TOOL_NAMES = new Set([
   'calculator',
@@ -14,6 +15,7 @@ const DESKTOP_TOOL_NAMES = new Set([
   'web_search',
   'read_note',
   'memory_search',
+  'ask_user',
 ]);
 
 export const isDesktopTool = name => DESKTOP_TOOL_NAMES.has(name) ||
@@ -398,17 +400,19 @@ export function createNoteReaders({ getNotePaths, defaultNotesDir }) {
 }
 
 // Build the complete native Pi tool readers for standalone desktop mode.
-export function buildDesktopToolReaders({ braveKey, getNotePaths, defaultNotesDir, urlFetchOptions, webSearchOptions } = {}) {
+export function buildDesktopToolReaders({ braveKey, getNotePaths, defaultNotesDir, dataRoot, appRoot, urlFetchOptions, webSearchOptions, askUserOptions } = {}) {
   const baseTools = experienceReaders().filter(r => r.name === 'calculator' || r.name === 'current_time');
   const fetchReader = createUrlFetchReader(urlFetchOptions);
   const searchReader = createWebSearchReader({ key: braveKey, ...webSearchOptions });
   const { readNoteReader, memorySearchReader, recallOptional } = createNoteReaders({ getNotePaths, defaultNotesDir });
+  const askUserReader = createAskUserReader({ dataRoot, appRoot, ...askUserOptions });
   const readers = [
     ...baseTools,
     fetchReader,
     ...(searchReader ? [searchReader] : []),
     readNoteReader,
     memorySearchReader,
+    askUserReader,
   ];
   return { readers, recallOptional };
 }
@@ -441,6 +445,9 @@ export function summarizeDesktopToolReceipt(name, rawReceipt) {
       const parsed = JSON.parse(rawReceipt);
       if (Array.isArray(parsed?.results)) return `找到 ${parsed.results.length} 条网页结果`;
     } catch { /* fallback below */ }
+  }
+  if (name === 'ask_user') {
+    return summarizeAskUserReceipt(rawReceipt);
   }
   const firstLine = String(rawReceipt ?? '').split(/\r?\n/)[0]?.trim() || '已完成';
   return firstLine.slice(0, 120);

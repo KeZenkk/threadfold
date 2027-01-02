@@ -1,5 +1,15 @@
 // One foreground Run. Never parse tool output or rendered checkpoints as evidence.
 import {estimate as cost} from './context.mjs';
+export const DEFAULT_PRESSURE_RATIO = 0.85;
+export const DEFAULT_URGENT_RATIO = 0.90;
+export function normalizeCompactionThresholds(thresholds = {}) {
+  const pRaw = thresholds?.pressureRatio;
+  const pressureRatio = Number.isFinite(pRaw) ? Math.min(0.95, Math.max(0.20, pRaw)) : DEFAULT_PRESSURE_RATIO;
+  const uRaw = thresholds?.urgentRatio;
+  const urgentBase = Number.isFinite(uRaw) ? Math.min(0.98, Math.max(0.25, uRaw)) : DEFAULT_URGENT_RATIO;
+  const urgentRatio = Math.max(pressureRatio, urgentBase);
+  return { pressureRatio, urgentRatio };
+}
 function combine(parts){
   const todos=new Map(),counts=new Map(),anchors=new Set(),errors=new Set(),exits=[];
   for(const p of parts){
@@ -24,7 +34,8 @@ function render(tier,id,f,note){
     note?`要点：${note}`:''].filter(Boolean).join('\n');
 }
 // Never retain a journal/receipt in the UI snapshot. One request per dispatched hop.
-export function pressureMeter(limit,compact,publish,cache){
+export function pressureMeter(limit,compact,publish,cache,thresholds){
+  const {pressureRatio,urgentRatio}=normalizeCompactionThresholds(thresholds);
   let state;
   const emit=()=>publish({...state},request);
   function request(hop){
@@ -36,6 +47,7 @@ export function pressureMeter(limit,compact,publish,cache){
     const stats=compact?.stats();
     const cacheStats=cache?.stats();
     state={limit,estimate,actual:null,hop:(state?.hop??0)+1,enabled:!!compact,
+      pressureRatio,urgentRatio,
       canRequest:!!stats?.eligible&&remaining>0,folded:stats?.folded??0,t1:stats?.t1??0,t2:stats?.t2??0,
       manual:state?.manual==='queued'?(stats.folded>state.folded||stats.t2>state.t2?'applied':'skipped'):state?.manual??null,
       ...(cacheStats?{cacheStats}:{})};
@@ -53,7 +65,8 @@ export function pressureMeter(limit,compact,publish,cache){
     if(state){state={...state,cacheStats};emit();}
   }};
 }
-export function compactor(journal,window,summarizer=null){
+export function compactor(journal,window,summarizer=null,thresholds){
+  const {pressureRatio,urgentRatio}=normalizeCompactionThresholds(thresholds);
   let requested=false,t1=0,t2=0;
   const eligible=()=>!locked&&!requested&&surface.some(u=>!u.keep&&u.depth===0);
   const surface=[],replacements=new Map(),anchors=new Map();
@@ -128,7 +141,7 @@ export function compactor(journal,window,summarizer=null){
     const data=combine(sources.map((b,i)=>facts(b,proofs[i])));
     surface.push({members:[group],sources,keep,seam,tokens,data,notes:[],task,depth:0});
     if(locked||surface.length<2)return null;
-    const ratio=(input+tokens)/window,pressure=manual||ratio>=.85,urgent=manual||ratio>=.90;
+    const ratio=(input+tokens)/window,pressure=manual||ratio>=pressureRatio,urgent=manual||ratio>=urgentRatio;
     const done=previous!==null&&proofs.some(p=>p?.done?.includes(previous));
     if(!urgent&&hit>=.60)return null;
     return {previous,tokens,pressure,urgent,done};
@@ -142,7 +155,7 @@ export function compactor(journal,window,summarizer=null){
     for(const [i,n] of spans){
       if(done&&!pressure&&surface[i].task!==previous)continue;
       let count=0,total=0,refs=0;
-      const target=Math.min(12000,Math.max(window*.12,input+tokens-window*.70));
+      const target=Math.min(12000,Math.max(window*.12,input+tokens-window*Math.max(0.10,pressureRatio-0.15)));
       for(const u of surface.slice(i,i+n)){
         if(refs+u.sources.length>16)break;
         refs+=u.sources.length;total+=u.tokens;count++;

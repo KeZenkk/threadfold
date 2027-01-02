@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {openJournal} from '../runtime/archive.mjs';
-import {compactor} from '../runtime/compact.mjs';
+import {compactor,pressureMeter,normalizeCompactionThresholds} from '../runtime/compact.mjs';
 import {requiresReasoningReplay} from '../runtime/run-tools.mjs';
 
 test('Responses public summaries can fold; opaque or unknown replay stays protected',()=>{
@@ -159,4 +159,64 @@ test('planTurnCompaction & createSemanticSummarizer enforce hot tail, C1->C2 hie
   assert.equal(r2.checkpoint.tier, 'C2');
   assert.equal(r2.checkpoint.summary, 'C2递归快照：合并前4轮核心事实与坐标');
   assert.equal(normalizeSummaryText('[UPSTREAM_ERROR] boom'), null);
+});
+
+test('custom pressureRatio/urgentRatio apply to compactor, pressureMeter and planTurnCompaction', () => {
+  assert.deepEqual(normalizeCompactionThresholds({}), { pressureRatio: 0.85, urgentRatio: 0.90 });
+  assert.deepEqual(normalizeCompactionThresholds({ pressureRatio: 0.70, urgentRatio: 0.60 }), { pressureRatio: 0.70, urgentRatio: 0.70 });
+  assert.deepEqual(normalizeCompactionThresholds({ pressureRatio: 0.05, urgentRatio: 1.5 }), { pressureRatio: 0.20, urgentRatio: 0.98 });
+
+  const journal = openJournal(null, randomUUID(), [{ status: 'pending', runId: randomUUID(), user: '问' }]);
+  const c = compactor(journal, 10000, null, { pressureRatio: 0.50, urgentRatio: 0.60 });
+  const snaps = [];
+  const meter = pressureMeter(10000, c, s => snaps.push(s), null, { pressureRatio: 0.50, urgentRatio: 0.60 });
+  meter.sent(5200, 3);
+  assert.equal(snaps.at(-1).pressureRatio, 0.50);
+  assert.equal(snaps.at(-1).urgentRatio, 0.60);
+
+  const mkGroup = (id, chars) => ({ results: [{ toolCallId: id, toolName: 'q', content: [{ text: '原'.repeat(chars) }] }] });
+  c.observe(5200, { input: 5200, cacheRead: 4000 }); // 52% >= 50%, hit 77% >= 60% -> deferred
+  c.close(mkGroup('a1', 8000));
+  c.close(mkGroup('a2', 400));
+  assert.equal(c.folded, 0);
+  c.observe(6200, { input: 6200, cacheRead: 5000 }); // 62% >= 60% urgent -> breaks cache deferral
+  c.close(mkGroup('a3', 400));
+  assert.ok(c.folded > 0);
+
+  const turns = Array.from({ length: 4 }, (_, i) => ({
+    runId: randomUUID(), status: 'completed', user: 'u'.repeat(1200) + i, assistant: 'a'.repeat(1200) + i,
+  }));
+  assert.equal(planTurnCompaction(turns, [], 4000, { manual: false, pressureRatio: 0.85 }), null);
+  const lowPlan = planTurnCompaction(turns, [], 4000, { manual: false, pressureRatio: 0.50 });
+  assert.ok(lowPlan);
+});
+
+test('image turns are counted in effectiveHistoryTokens and trigger auto turn compaction', () => {
+  const textTurns = Array.from({ length: 4 }, (_, i) => ({
+    runId: randomUUID(), status: 'completed', user: '问'.repeat(500) + i, assistant: '答'.repeat(500) + i,
+  }));
+  const imgTurn = {
+    runId: randomUUID(), status: 'completed', user: '看图', assistant: '看到了',
+    images: [{ mimeType: 'image/png', data: 'a' }, { mimeType: 'image/png', data: 'b' }],
+  };
+  const withImg = [textTurns[0], textTurns[1], textTurns[2], imgTurn, textTurns[3]];
+  const withoutImgTokens = effectiveHistoryTokens(textTurns, []);
+  const withImgTokens = effectiveHistoryTokens(withImg, []);
+  assert.ok(withImgTokens >= withoutImgTokens + 3200);
+  const windowSize = Math.floor((withImgTokens - 100) / 0.85);
+  assert.equal(planTurnCompaction(textTurns, [], windowSize, { manual: false }), null);
+  const plan = planTurnCompaction(withImg, [], windowSize, { manual: false });
+  assert.ok(plan);
+  assert.ok(plan.coveredRuns.every(id => id !== imgTurn.runId));
+});
+
+test('planTurnCompaction caps coveredRuns at 1024 without splitting checkpoints', () => {
+  const turns = Array.from({ length: 1200 }, (_, i) => ({
+    runId: randomUUID(), status: 'completed', user: 'q' + i, assistant: 'a' + i,
+  }));
+  const plan = planTurnCompaction(turns, [], 32768, { manual: true });
+  assert.ok(plan);
+  assert.equal(plan.coveredRuns.length, 1024);
+  assert.equal(plan.coveredRuns[0], turns[0].runId);
+  assert.equal(plan.coveredRuns.at(-1), turns[1023].runId);
 });

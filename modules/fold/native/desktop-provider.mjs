@@ -113,8 +113,10 @@ export async function desktopProvider(root, options = {}) {
                 braveKey: activeBraveKey,
                 getNotePaths,
                 defaultNotesDir,
+                dataRoot: root,
                 urlFetchOptions: options.urlFetchOptions,
                 webSearchOptions: options.webSearchOptions,
+                askUserOptions: options.askUserOptions,
               });
               const rawReaders = [...readers, ...pi, ...localReaders(root, pluginRole, [...readers, ...pi])];
               const diaryReserved = new Set(['fc','vability','project_forge','archive_recall',diaryEntry,...Object.keys(diaryNames),...retiredDiary]);
@@ -154,7 +156,7 @@ export async function desktopProvider(root, options = {}) {
                 packs: [{
                   id: 'desktop-native',
                   version: '2',
-                  manual: `折页原生日常工具：calculator（四则运算 op/a/b）、current_time（宿主当前 UTC 时间）、web_fetch（读取公网 HTTPS 网页 url）${readers.some(r=>r.name==='web_search')?'、web_search（公网搜索 query）':''}、read_note（列出或读取授权本地笔记 name?）、memory_search（关键词检索授权本地笔记 query）。使用 fc({tool:"current_time"}) 等原生调用，不输出文本工具标记。${extraManual}`,
+                  manual: `折页原生日常工具：calculator（四则运算 op/a/b）、current_time（宿主当前 UTC 时间）、web_fetch（读取公网 HTTPS 网页 url）${readers.some(r=>r.name==='web_search')?'、web_search（公网搜索 query）':''}、read_note（列出或读取授权本地笔记 name?）、memory_search（关键词检索授权本地笔记 query）、ask_user（拿不准或需用户拍板时弹出桌面单卡片等待选项/文本回复：prompt 必填，可选 title、options 或 option01..option09、placeholder、timeout 默认 1200 秒）。使用 fc({tool:"current_time"}) 或 fc({tool:"ask_user",prompt:"...",options:["方案A","方案B"]}) 等原生调用，不输出文本工具标记。${extraManual}`,
                   readers: allReaders,
                 }],
               };

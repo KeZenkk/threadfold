@@ -1,5 +1,6 @@
 import {isExperienceTool,validExperienceCard} from './experience-tools.mjs';
 import {isDesktopTool,validDesktopToolCard,summarizeDesktopToolReceipt} from '../native/desktop-tools.mjs';
+import {summarizeAskUserKey} from '../native/ask-user.mjs';
 // Shared bounded identifiers for service grants and durable display metadata.
 export const serviceFile=s=>typeof s==='string' && /^[a-zA-Z0-9_-]{1,40}\.txt$/.test(s);
 export const serviceTerm=s=>typeof s==='string' && /^[a-z]{1,24}$/.test(s);
@@ -292,6 +293,7 @@ export function beginCard(run, call) {
     ? Object.fromEntries(Object.entries(a).filter(([k]) => k !== 'ink'))
     : a;
   const key=isDiary(name) ? 'diary' : Object.hasOwn(profileTools,name) ? 'project' : name==='archive_recall' ? cleanArgs.action :
+    name==='ask_user' ? summarizeAskUserKey(cleanArgs) :
     (isExperienceTool(name) || isDesktopTool(name)) ? JSON.stringify(cleanArgs) : name==='vability' ? (cleanArgs.ref ? cleanArgs.action+':'+cleanArgs.ref : cleanArgs.action) :
     name==='demo_write' ? cleanArgs.path+':'+cleanArgs.value : name==='projectforge' ? cleanArgs.path : name==='rag_lookup' ? cleanArgs.query : cleanArgs.key;
   const card = { id:call.id, name, key, state:'cancelled' };

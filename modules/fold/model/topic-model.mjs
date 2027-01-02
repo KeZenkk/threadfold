@@ -264,6 +264,7 @@ export function createTopicModel(publish, optionalPacks = []) {
     const checkpoints = (history?.checkpoints ?? []).filter(cp => cp?.coveredRuns?.length && cp.coveredRuns.every(id => completedIds.has(id)));
     const plan = planTurnCompaction(allowedTurns, checkpoints, grant.profile.config.contextWindow, {
       manual, throughRunId, systemTokens: systemTokens ?? grant.systemTokens ?? 0,
+      pressureRatio: grant.profile.compactThresholds?.pressureRatio,
     });
     if (!plan) return { ok: false, reason: 'NOT_NEEDED' };
     const merged = AbortSignal.any([signal, grant.controller.signal, profileRevocation(grant.profile)].filter(Boolean));
@@ -289,6 +290,7 @@ export function createTopicModel(publish, optionalPacks = []) {
   return { activate, select, revokeProvider, revoke, bindRun, suggestTitle, sources, setSource, forget, compactTurns,
     get cacheStats() { return active?.online ? active.cacheTracker?.stats() : undefined; },
     get contextWindow() { return active?.online ? active.profile.config.contextWindow : null; },
+    get compactThresholds() { return active?.online ? active.profile.compactThresholds : undefined; },
     get systemTokens() { return active?.online ? (active.systemTokens ?? 0) : 0; },
     get canCompactTurns() { return !!active?.online && active.profile.desktop === true; },
     get online() { return !!active?.online; },

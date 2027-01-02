@@ -93,8 +93,8 @@ export function createResponder(profile, prompt, onReport, abilities = [], fold,
       const allowed=journal||extension||diary ? bindAbilities(packs,profile) : discovered ? bindAbilities(discovered.packs,profile) : catalog;
       const policy=discovered?.fold ?? (fold?.begin ? fold.begin(input.runId) : fold?.resolve ? fold : undefined);
       const summarizer=profile.semanticBatchCompact===true ? createSemanticSummarizer(profile) : null;
-      const compact=journal?.hasGrant ? compactor(journal,profile.config.contextWindow,summarizer) : null;
-      pressure=profile.desktop && input.observePressure && pressureMeter(profile.config.contextWindow,compact,input.observePressure,resolveCacheStats(input.meterScope));
+      const compact=journal?.hasGrant ? compactor(journal,profile.config.contextWindow,summarizer,profile.compactThresholds) : null;
+      pressure=profile.desktop && input.observePressure && pressureMeter(profile.config.contextWindow,compact,input.observePressure,resolveCacheStats(input.meterScope),profile.compactThresholds);
       toolRun = allowed.size ? createToolRun(allowed,profile,input.runId,policy,extension || profile.desktop ? false : fixedTools,prompt?.services?.limits,extension,compact) : null;
       // Replay prose only to the model. River history stays caption-only.
       const desktop=profile.desktop===true;

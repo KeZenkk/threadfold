@@ -1,10 +1,11 @@
 // Controlled semantic compaction engine shared by cross-turn checkpoints and in-run T1/T2 enrichment.
 // Never ingests optional recall leaves, raw provider signatures, or executes tools.
 import { randomUUID } from 'node:crypto';
-import { estimate } from './context.mjs';
+import { estimate, IMAGE_TOKEN_ESTIMATE } from './context.mjs';
 import { chatProvider } from './chat-provider.mjs';
-import { coveredHash, isReplyText } from './history.mjs';
+import { coveredHash, isReplyText, MAX_CHECKPOINT_RUNS } from './history.mjs';
 import { profileRevocation } from './model-profile.mjs';
+import { normalizeCompactionThresholds } from './compact.mjs';
 
 const ERROR_ENVELOPE = /^(?:\[UPSTREAM_ERROR\]|upstream_stalled(?=$|[\s:：])|\{\s*"error"\s*:)/i;
 const DEFAULT_TURN_TIMEOUT_MS = 45_000;
@@ -45,7 +46,8 @@ export function normalizeSummaryText(raw) {
 }
 
 export function turnTokens(turn) {
-  return 16 + estimate(turn.user ?? '') + estimate(turn.assistant ?? '');
+  const images = Array.isArray(turn?.images) ? turn.images.length * IMAGE_TOKEN_ESTIMATE : 0;
+  return 16 + estimate(turn.user ?? '') + estimate(turn.assistant ?? '') + images;
 }
 
 export function effectiveHistoryTokens(turns, checkpoints = []) {
@@ -69,7 +71,7 @@ export function effectiveHistoryTokens(turns, checkpoints = []) {
   return total;
 }
 
-export function planTurnCompaction(turns, checkpoints = [], contextWindow = 32768, { manual = false, systemTokens = 0, hotTail, throughRunId } = {}) {
+export function planTurnCompaction(turns, checkpoints = [], contextWindow = 32768, { manual = false, systemTokens = 0, hotTail, throughRunId, pressureRatio } = {}) {
   const eligible = turns.filter(t => !t.background && !t.userRemoved && t.status === 'completed' && !t.images);
   if (throughRunId !== undefined) {
     const end = eligible.findIndex(t => t.runId === throughRunId);
@@ -103,6 +105,19 @@ export function planTurnCompaction(turns, checkpoints = [], contextWindow = 3276
   }
   const targetSlice = turns.slice(first, turns.indexOf(eligible[cutoffIdx]) + 1)
     .filter(t => !t.background && t.status === 'completed' && !t.userRemoved && !t.images);
+  if (targetSlice.length > MAX_CHECKPOINT_RUNS) {
+    let limitLen = MAX_CHECKPOINT_RUNS;
+    const cutSet = new Set(targetSlice.slice(0, limitLen).map(t => t.runId));
+    for (const cp of checkpoints) {
+      const hasIn = cp.coveredRuns.some(id => cutSet.has(id));
+      if (hasIn && !cp.coveredRuns.every(id => cutSet.has(id))) {
+        const firstIdx = targetSlice.findIndex(t => cp.coveredRuns.includes(t.runId));
+        if (firstIdx >= 0 && firstIdx < limitLen) limitLen = firstIdx;
+      }
+    }
+    targetSlice.length = limitLen;
+    if (!targetSlice.length) return null;
+  }
   const targetIdSet = new Set(targetSlice.map(t => t.runId));
   const parentCheckpoints = checkpoints.filter(cp => cp.coveredRuns.every(id => targetIdSet.has(id)));
   // Never split an existing checkpoint across the boundary.
@@ -117,10 +132,11 @@ export function planTurnCompaction(turns, checkpoints = [], contextWindow = 3276
   const freshTokens = freshTurns.reduce((sum, t) => sum + turnTokens(t), 0);
   const parentTokens = parentCheckpoints.reduce((sum, cp) => sum + cp.summaryTokens, 0);
   const sourceTokens = freshTokens + parentTokens;
-  const currentTotal = systemTokens + effectiveHistoryTokens(eligible, checkpoints);
+  const currentTotal = systemTokens + effectiveHistoryTokens(turns, checkpoints);
 
   if (!manual) {
-    const threshold = Math.floor(contextWindow * 0.85);
+    const { pressureRatio: pRatio } = normalizeCompactionThresholds({ pressureRatio });
+    const threshold = Math.floor(contextWindow * pRatio);
     const minFresh = Math.min(4000, Math.floor(contextWindow * 0.15));
     if (currentTotal < threshold || freshTokens < minFresh) return null;
   } else if (sourceTokens < 48) {

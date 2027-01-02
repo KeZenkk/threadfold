@@ -85,10 +85,11 @@ function eligibleInk(doc, allowed) {
 function survivingInkIds(turns, replacement) {
   return new Set(turns.filter(t => (canReplay(t) || (stoppedReply(t) && replayableText(t))) && t.runId !== replacement?.target).map(t => t.runId));
 }
+export const MAX_CHECKPOINT_RUNS = 1024;
 function validCheckpointShape(cp) {
   if (!cp || typeof cp !== 'object' || Array.isArray(cp)) return false;
   if (!isId(cp.id) || !['C1', 'C2'].includes(cp.tier)) return false;
-  if (!Array.isArray(cp.coveredRuns) || !cp.coveredRuns.length || cp.coveredRuns.length > 1024) return false;
+  if (!Array.isArray(cp.coveredRuns) || !cp.coveredRuns.length || cp.coveredRuns.length > MAX_CHECKPOINT_RUNS) return false;
   if (!cp.coveredRuns.every(isId) || new Set(cp.coveredRuns).size !== cp.coveredRuns.length) return false;
   if (typeof cp.coveredHash !== 'string' || !/^[a-f0-9]{64}$/.test(cp.coveredHash)) return false;
   if (cp.parentIds !== undefined && (!Array.isArray(cp.parentIds) || cp.parentIds.length > 64 || !cp.parentIds.every(isId))) return false;
@@ -486,9 +487,10 @@ export async function openHistory(dir, io = fs, {compact=false, assistantName, d
       const {requestId,user}=entries.at(-1);
       const turns=[...doc.turns.slice(0,-1),...rows,{requestId,user,runId,status:'pending',...stamp()}];
       const grant=retain(turns,box);
-      if(grant && bound && !grant.revoked)grant.runs.push(...rows.filter(replayableText).map(t=>t.runId));
+      const replayIds=grant && bound && !grant.revoked ? rows.filter(replayableText).map(t=>t.runId) : [];
+      if(replayIds.length)grant.runs.push(...replayIds);
       await commit(turns,undefined,box,revision+1,{grant});
-      return entries;
+      return {entries,replayIds};
     },
     async updateMailbox(action, value) {
       const box = mailbox();

@@ -1,5 +1,6 @@
 import { profileEntry } from '../native/forge-contract.mjs';
 import { diaryEntry, directDiary } from '../native/diary.mjs';
+import { resolveAskUserTimeoutMs } from '../native/ask-user.mjs';
 import { isDeepStrictEqual } from 'node:util';
 import { validateToolArguments } from '@earendil-works/pi-ai';
 import { compile } from '@earendil-works/pi-schema';
@@ -77,7 +78,8 @@ function bindReaders(readers, profile, notes) {
     if (!forge && name===profileEntry) invalid();
     const resident=reader.effect==='diary' && profile.desktop && Object.hasOwn(directDiary,name);
     const diary=resident || (reader.effect==='diary' && profile.desktop && name===diaryEntry);
-    if (!forge && !diary && reader.effect!==undefined && reader.effect!=='review') invalid();
+    const interactive=reader.effect==='interactive' && profile.desktop && name==='ask_user';
+    if (!forge && !diary && !interactive && reader.effect!==undefined && reader.effect!=='review') invalid();
     const review=reader.effect==='review';
     if (review !== (name==='demo_write')) invalid();
     names.add(name);
@@ -88,7 +90,8 @@ function bindReaders(readers, profile, notes) {
     return { name, review, [nestedFields]: profile.desktop && ['tool','ink'].some(k=>Object.hasOwn(parameters.properties ?? {},k)), [pinned]: resident, [piSource]: reader.pi === true && !!reader.pluginDigest, label: name, description: useManual ? '' : description, parameters: schema, check: profile.desktop ? undefined : compile(parameters, { formats }).check,
       async execute(_id, args, parent) {
         if (extraInk && Object.hasOwn(args, 'ink')) { args = {...args}; delete args.ink; }
-        const signal = AbortSignal.any([parent, profileRevocation(profile), AbortSignal.timeout(forge||diary?215000:30000)]);
+        const timeoutMs = interactive ? resolveAskUserTimeoutMs(args) : (forge || diary ? 215000 : 30000);
+        const signal = AbortSignal.any([parent, profileRevocation(profile), AbortSignal.timeout(timeoutMs)]);
         signal.throwIfAborted();
         const cancelled = Promise.withResolvers();
         const abort = () => cancelled.reject(new Error('ABORTED'));

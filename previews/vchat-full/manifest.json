@@ -1,7 +1,7 @@
 {
   "vcpchat": "41464eb6f93c362f196367b6f45b69873e896d40",
-  "patchSha256": "2501ee0e41ba1bbd39aff7f3d92eadf09422d8505d4039baf958373bfca77653",
-  "tree": "9f861d90857dd465d475b24d8aaa8dbab0295c57",
+  "tree": "ebe4e94ae10c6b98c48ea1e4bfed7f26474457b8",
+  "patchSha256": "6dda51815ec1e8a0d034cb1b004596f1b7259ad483266d9324e4945d74e89b65",
   "removed": [
     "Agenttaskmodules/task.css",
     "Agenttaskmodules/task.html",
@@ -1336,6 +1336,12 @@
     "modules/bootstrap/runtime-closure.js",
     "modules/bootstrap/update-downloader.js",
     "modules/bootstrap/update-manager.js",
+    "modules/chat/contextCompactionContinuity.js",
+    "modules/chat/contextCompactionFidelity.js",
+    "modules/chat/contextCompactionPrompts.js",
+    "modules/chat/contextCompactionService.js",
+    "modules/chat/contextCompactionState.js",
+    "modules/chat/contextCompactionStream.js",
     "modules/deskpet/codexPet.js",
     "modules/deskpet/cubismCore.js",
     "modules/deskpet/edgeSnap.js",
@@ -3405,75 +3411,6 @@
   ],
   "changes": [
     {
-      "path": "ProjectForgemodules/projectforge-blueprint.js",
-      "baseBlob": "918da75244a8eab79e1876f496c4e73c6ae531e7",
-      "sha256": "d26ebd5dbb40270504ca9ae81c30af02ac014adafd4e6466c832370827c36a28"
-    },
-    {
-      "path": "ProjectForgemodules/projectforge-editor.js",
-      "sha256": "aff9cc5d1145974e9e9173f45e2e590e8eb9445ef7d1b2b87519806e615e3e77"
-    },
-    {
-      "path": "ProjectForgemodules/projectforge-git.js",
-      "baseBlob": "82c1b57e7fb98750000117ad5f3b5ac3809b60d0",
-      "sha256": "6395df26f1aa9fc54beb73ce7815113e5d97a5eb008c5dcf928e69381907650c"
-    },
-    {
-      "path": "ProjectForgemodules/projectforge-layout.js",
-      "baseBlob": "95b35dfa72ab94464fd40472a909f5bd9112bb9e",
-      "sha256": "fbf161dac6cf1200843cdf9dffd4271ce7c3dc47c5c4ec48c8505beaa100e869"
-    },
-    {
-      "path": "ProjectForgemodules/projectforge-plan.js",
-      "baseBlob": "b46d6adf52f970fccf491f2383e22d9fc8b2a2e7",
-      "sha256": "c6010b976f693704124b7db36e22388d600e8a54c16131c3defb1f500f44c47f"
-    },
-    {
-      "path": "ProjectForgemodules/projectforge-render.js",
-      "sha256": "b3c4bfd244f58c046adab48f4069743b1522213cd4aa4b2ca13fe97d93a4762f"
-    },
-    {
-      "path": "ProjectForgemodules/projectforge-review.css",
-      "sha256": "6804bd515ec5646c15c632ba9fe8557245d758d44435d8c7154e89355adc9f42"
-    },
-    {
-      "path": "ProjectForgemodules/projectforge-review.mjs",
-      "sha256": "076bbc1883b06f9d85a865cb38d39e3aae948c5df7bcd577fc16cff3953cad72"
-    },
-    {
-      "path": "ProjectForgemodules/projectforge-scroll.css",
-      "sha256": "68eed24cd0c7e8950f71e100a3a87d06b7e5a0daaeac017c9e2c1706b8422fc5"
-    },
-    {
-      "path": "ProjectForgemodules/projectforge-scroll.js",
-      "sha256": "3aeba769c564366bf2270befe01de45d4c5878fa9587c933986d6a811ac589aa"
-    },
-    {
-      "path": "ProjectForgemodules/projectforge-source.js",
-      "baseBlob": "492b54da09a239e0fa5d3c052d06949da855114b",
-      "sha256": "802e78571766cd455aeed52939fa363debb686b3600ad76a1afd5232657f013b"
-    },
-    {
-      "path": "ProjectForgemodules/projectforge.css",
-      "baseBlob": "32365d9365120fe08a1eea4432bc59aab4591bbb",
-      "sha256": "d0836f36d0f4b799383017d8933da616ee777ccd30477e9755f7382b93ef1717"
-    },
-    {
-      "path": "ProjectForgemodules/projectforge.html",
-      "baseBlob": "329d94636ace48928e3f91cf4d04aed79de2da94",
-      "sha256": "685a8254086918ad4da0dcc8ac7820bf4470da1c192860df321cccee9f514ced"
-    },
-    {
-      "path": "ProjectForgemodules/projectforge.js",
-      "baseBlob": "615a22e11aa5f2bed078ad779eef025ebc6e0595",
-      "sha256": "40cb3be135e32400311c8a99fbd0cd078952f251db0c50c94191140ce47057cf"
-    },
-    {
-      "path": "Promptmodules/prompt-manager.js",
-      "baseBlob": "e407f8c8c0e284b72e71e602343673f5f406fff2",
-      "sha256": "8891952b7ad50d3884da8bcd21b7dd68db81883250f5ecb8dc56ea6390f9497c"
-    },
-    {
       "path": "backup.py",
       "baseBlob": "e12d30b01b680ea812b0983d12beedafd1b79401",
       "sha256": "63dcb458de2faef80e2de089119f40041ab1b37bfc0bb844b27516ce4107ad1d"
@@ -3554,6 +3491,11 @@
       "sha256": "4befdb8c551e7f76a82bb71628e5323e19046051c0017a3d2989474f7941bb31"
     },
     {
+      "path": "modules/chat/chatContextPipeline.js",
+      "baseBlob": "263873c61e3f2ebc0dae6d1a646260e88d248d4e",
+      "sha256": "67d404bda7451eb05fdbefa2b2fc34b1b296db907cf0547ccbed90b7ea470a5e"
+    },
+    {
       "path": "modules/chat/chatRequestBody.js",
       "baseBlob": "6da9fd0b8e9005dbf211e626e55dc9e75bdc66aa",
       "sha256": "69efb0853d5719df3c9bf55b2636a2e89d631caccd64038f773ce8852ae158c3"
@@ -3564,22 +3506,24 @@
       "sha256": "c9b08a4943295fd4b8ad41ac7708840444f90b00a3b28fbfa8fd05f637e2bc7d"
     },
     {
+      "path": "modules/chat/streamTransientHistory.js",
+      "baseBlob": "90a116e1f1086fb51fef21f9d1b8b84655701325",
+      "sha256": "7b484ee7b4a1c3e172fe72fbdde1a96ed51c89d91e3d2ec82d86b2f5e16bc31f"
+    },
+    {
       "path": "modules/chatManager.js",
       "baseBlob": "54b76c8a8a4f6d6c79cc0aeac4700ea958520cb3",
-      "sha256": "3906b714cc7ac61f042a8ca1028f2eeda49122dd3a6f27884c530452f823d019"
+      "sha256": "ba384024f15df62d2747334a2f6fa3827789ba0c7ecced8cba72b70b4c18d8c0"
+    },
+    {
+      "path": "modules/event-listeners.js",
+      "baseBlob": "f4987aa83782cedb6770b9494df4021744d97a68",
+      "sha256": "b3c979a3a177b04bbd107e57f202987172ba6b33d0c59856efe63ad4f44434de"
     },
     {
       "path": "modules/fileManager.js",
       "baseBlob": "98f764d63f28300c1d052fe60801862f84679d02",
       "sha256": "0907293a74f6a46a47fc94da8b9ff025d0ba23a63e7d2e1d063f1ab21f1e56cd"
-    },
-    {
-      "path": "modules/fold/LICENSE",
-      "sha256": "cbd67290c9dac77700617e81a18b4bf9e28104db801d9de181f71d8c2057a61e"
-    },
-    {
-      "path": "modules/fold/README.md",
-      "sha256": "cdb78c96c6c9382a7365538e92f11fb8b07c349f0af9f5084116a27e51e17ad6"
     },
     {
       "path": "modules/fold/archive-grant.mjs",
@@ -3606,6 +3550,10 @@
       "sha256": "085ac0df4578fc9f3e40d4d2618ff4762a17aa510ae8ed1e885eb75d82e0d08f"
     },
     {
+      "path": "modules/fold/LICENSE",
+      "sha256": "cbd67290c9dac77700617e81a18b4bf9e28104db801d9de181f71d8c2057a61e"
+    },
+    {
       "path": "modules/fold/model/lightmemo.mjs",
       "sha256": "96f94280e102002f43f4c04518741e75e4922eb150197b95a76525da8e0a5f74"
     },
@@ -3615,7 +3563,15 @@
     },
     {
       "path": "modules/fold/model/topic-model.mjs",
-      "sha256": "72fa5f4b149b87766bca7b95cb846b17bba476bc41a003a720137e62d01c486c"
+      "sha256": "3c6fefae37e0bc12b6233b702d309a1a5c2cac059eae3ae89a92c6313739741a"
+    },
+    {
+      "path": "modules/fold/native/ask-user-dialog.ps1",
+      "sha256": "e260d6c18a2246e5ef6fa936696e5b2565aaa1c4e587af93abdc510a1980ceae"
+    },
+    {
+      "path": "modules/fold/native/ask-user.mjs",
+      "sha256": "9810305d9eae059d77505c52675b6d8c052323adb485210dfbe39f039e15bdef"
     },
     {
       "path": "modules/fold/native/assembly.mjs",
@@ -3655,11 +3611,11 @@
     },
     {
       "path": "modules/fold/native/desktop-provider.mjs",
-      "sha256": "cd8604c1e6d891752bb71ba6a8778eac4da9303b05b5ccc1a3bcb8ab0688583e"
+      "sha256": "f7cb983c980a9cba06912430bdff8ef4b77676baab41d18275810d20159257ee"
     },
     {
       "path": "modules/fold/native/desktop-tools.mjs",
-      "sha256": "bebe147e18312cd21415b803ed0550fcd4bc9b7dd84a33d8f831ed5990ec9ff5"
+      "sha256": "828c11f4baf9cba7a43d13b06ca6a0d398e8441a19fb16209b0220c8d297c0d3"
     },
     {
       "path": "modules/fold/native/diary.mjs",
@@ -3783,7 +3739,7 @@
     },
     {
       "path": "modules/fold/native/model-access.mjs",
-      "sha256": "7ff296690c55c636dc4922669ccae5565825595154b28f096e6c3c892315b93e"
+      "sha256": "1c0343d5267aa9db536b794e679f3947f05205a42088db9f2c4fb97a66ca24eb"
     },
     {
       "path": "modules/fold/native/model-keys.mjs",
@@ -3866,12 +3822,16 @@
       "sha256": "ab22998e7c9a6a0d3773e4fb4b379b2d0fd94aa642604a9a58b29fa81659b419"
     },
     {
+      "path": "modules/fold/README.md",
+      "sha256": "cdb78c96c6c9382a7365538e92f11fb8b07c349f0af9f5084116a27e51e17ad6"
+    },
+    {
       "path": "modules/fold/river-grant.cjs",
       "sha256": "7fa3e78157fd037f6f38253ef8f254d61550e584fa921530027620e795ba2320"
     },
     {
       "path": "modules/fold/runtime/agent.mjs",
-      "sha256": "3eb74c622906692d02f91019bf4bd17f7f3e4a01b325c1a2a975421f5a35cf54"
+      "sha256": "a0ced88ba2904dec3a0d4bcdf12876ee7712d5c7862fd21361932d201ed14638"
     },
     {
       "path": "modules/fold/runtime/archive.mjs",
@@ -3883,15 +3843,15 @@
     },
     {
       "path": "modules/fold/runtime/compact-summary.mjs",
-      "sha256": "a5d859c9b5630dc59d93876b0c5c8245c90e4f448e825f52e44492e3d201e896"
+      "sha256": "79c3279ec1da5ff3c8954a12028ac8762ac5e5ef25a985c0a06d76494620117f"
     },
     {
       "path": "modules/fold/runtime/compact.mjs",
-      "sha256": "18d4b19e7165563b3901ccf91f7f85605bb5d1e120880abf09f34d8bbbfa84f5"
+      "sha256": "0ea09b9237706be02b3e6e10deb95eeca1a04ac3d02e63f61e90300716fbe434"
     },
     {
       "path": "modules/fold/runtime/context.mjs",
-      "sha256": "933938fadd373007aa4ddc01b6d2912bd649dc894ad8bceb2d9df9296024f396"
+      "sha256": "618dabb9106f874f6c06b339a6c9aa25ec9659d8fce6a02c3a5e5c8f47983bad"
     },
     {
       "path": "modules/fold/runtime/experience-tools.mjs",
@@ -3907,7 +3867,7 @@
     },
     {
       "path": "modules/fold/runtime/history.mjs",
-      "sha256": "b50c859a0d9fad5fe6b0515f508c8a01ddf14c36a96c1d482d50b3d841f57c53"
+      "sha256": "a77ae05f9d45be6722c3fb089ed44c47e055f5cd5587b6355703a9da2bb3fe7a"
     },
     {
       "path": "modules/fold/runtime/ink.mjs",
@@ -3943,15 +3903,15 @@
     },
     {
       "path": "modules/fold/runtime/run-tools.mjs",
-      "sha256": "49b79aac9be846320cf8cffd83023b89dff7d0bb87008a7825f8c80bffcb0619"
+      "sha256": "7498b641e941260194c4a14ba59091c89ec9d42841b19dbf561f315972e6c2b7"
     },
     {
       "path": "modules/fold/runtime/session.mjs",
-      "sha256": "477508367bfd1ab2ed4f81bb773486668ce1bbfaa8a68dec216c24ffaff1c249"
+      "sha256": "23368ebbdc038f468bfe05a96d73db8c9b315a0a256ddf600d15eea31a8450a4"
     },
     {
       "path": "modules/fold/runtime/tool-cards.mjs",
-      "sha256": "a7c6ece85b53c11b8808cf9430cc8dc8214320f22d4764de4d139bbc7cf78cf0"
+      "sha256": "697ee075b2c44a38a0f4498a768ec32c87a842f7db96b3da35045e0fa60a34e6"
     },
     {
       "path": "modules/fold/runtime/topic-sessions.mjs",
@@ -3974,12 +3934,16 @@
       "sha256": "f80965b0b6811cb61540e4413fdc4ad422c86cee9ef7ab8001dd9bb8ebe0a4c8"
     },
     {
+      "path": "modules/fold/test/ask-user.test.mjs",
+      "sha256": "d207991bdf4e560c30c5ea08a0dac4eb94779509da1354b2a5835b556a1adebe"
+    },
+    {
       "path": "modules/fold/test/cache-stats.test.mjs",
       "sha256": "c620c3c91380642b90decc587704594b2567b45fe537385cb4bb4678cb1a39ec"
     },
     {
       "path": "modules/fold/test/compact.test.mjs",
-      "sha256": "6ab2b4db2eb3f526bad0a93221d4169f974a1b3d6f998cad683a5c084f2c5a90"
+      "sha256": "0ac3e140570c1162cb67f9aa241a785a623235ee112915234a3c97d49d845b75"
     },
     {
       "path": "modules/fold/test/cross-turn-compact.test.mjs",
@@ -4155,7 +4119,7 @@
     },
     {
       "path": "modules/fold/test/native-river.test.mjs",
-      "sha256": "e3df3ec5dfcf6719acc6187dec95deacd441a5764674e9d4a2d217f34cade6c2"
+      "sha256": "fefae65191d131a4b75154b8d21c2435ac8dcfe837fde061dfd5d8099685cc94"
     },
     {
       "path": "modules/fold/test/native-router.test.mjs",
@@ -4278,7 +4242,7 @@
     {
       "path": "modules/messageRenderer.js",
       "baseBlob": "8ef98e99bce00bb3ddd0cf52559e2978541270fa",
-      "sha256": "54676fdf0f32ae7ede49e621f5a48de07782eda7a52da6fde0914b36af621fc5"
+      "sha256": "f2b815d72585aa48f8981b6e4b47f43ab0e9416650b7b0b572514461bc978b04"
     },
     {
       "path": "modules/renderer/animation.js",
@@ -4307,7 +4271,7 @@
     {
       "path": "modules/renderer/composerContextPressure.js",
       "baseBlob": "e7256889799bc3ed3a7a982e3636bd7069a037ae",
-      "sha256": "b72652d3477030a754b1f11df7c5fdb5bd55d93f495449c2c5734fd91b80fe7e"
+      "sha256": "51bc5dd34493ae866300096c8068e1486a4a3a163d933daf077f6b6947356be7"
     },
     {
       "path": "modules/renderer/composerModelSelect.js",
@@ -4350,7 +4314,7 @@
     {
       "path": "modules/renderer/hostedToolCallRendering.js",
       "baseBlob": "0e9b359ad90b521e0e36e2045ca679f3bb2623ab",
-      "sha256": "de84048601bef6264cf223d349097b99e3fe7732f30578033d18a13bb454946d"
+      "sha256": "f72e630e348652c248168d9a1af7671aed1acc2375af1eb3a8e909c64bb9e266"
     },
     {
       "path": "modules/renderer/liveFcCards.js",
@@ -4368,9 +4332,14 @@
       "sha256": "9aa9cfe803e18b15dc4a49e2328833071400494daafcaa2d1c6ce0e880f5f9e0"
     },
     {
+      "path": "modules/renderer/mainChatSendOwner.js",
+      "baseBlob": "52d89f69d91546bac8b7ba0b24960eaad7449dae",
+      "sha256": "2cca9974cc47387a86859568a04c467e4c751f5a8d8bee2d9c5f3a25fff9eeae"
+    },
+    {
       "path": "modules/renderer/messageContextMenu.js",
       "baseBlob": "f5f9dcaacfcfe5544691adc1029f4277e65f8d8d",
-      "sha256": "bf2fdf99cbd498ec10013dcf1d88f58c902cf5334e45cf74d4f655421b97e293"
+      "sha256": "842ab703088bff06471fb86e868d3475e5d4d1b2e19d5e0871d0fd7582900ffa"
     },
     {
       "path": "modules/renderer/middleClickHandler.js",
@@ -4420,7 +4389,7 @@
     {
       "path": "modules/renderer/toolPresentation.js",
       "baseBlob": "18742219f7ee901466374ef230af0b0e98de76b5",
-      "sha256": "0d2683bb2d0599fe0d41bd18671b4e39ab50df59b55ce8ca7aca4d13896c2b6a"
+      "sha256": "37d43dcf353611c6773e8bbb298e4d24653284caa34af42b0a7227ea33518e28"
     },
     {
       "path": "modules/renderer/vcpRootIncrementalStream.js",
@@ -4510,7 +4479,7 @@
     {
       "path": "modules/services/textViewerSession.js",
       "baseBlob": "819d88122e5352e5b1c8d37e9dce51bfec383118",
-      "sha256": "9528aafeb1a4b4d5672689dc2bd0808d368bbf32e8fab4bbd400b7a9b1ca8c2e"
+      "sha256": "2efd03aec955057e7e119a85bab53e72692a38ffe25edddd97337fdc06423113"
     },
     {
       "path": "modules/services/topicArchiveHost.js",
@@ -4532,6 +4501,11 @@
       "sha256": "b548af53d960450f21178011575feee7c9ed7a2782f24c373f8915947fa1d8fe"
     },
     {
+      "path": "modules/services/windowPinService.js",
+      "baseBlob": "8df3e73649c4a50f5110265073e1dbaca64bc9ee",
+      "sha256": "da793be456cb6a9890c021c56a7b3242f65f6469f646a1f6217dca020974b0d4"
+    },
+    {
       "path": "modules/services/winHistory/binding.gyp",
       "sha256": "10154ca1b3f8f201905293ae4cdad7b255267f8086b4b17df646a560d4534f38"
     },
@@ -4542,11 +4516,6 @@
     {
       "path": "modules/services/winHistory/shared_history.cc",
       "sha256": "eae59f79505fff70bb060fe93695160a98e89c454047f417646657abda6a9dda"
-    },
-    {
-      "path": "modules/services/windowPinService.js",
-      "baseBlob": "8df3e73649c4a50f5110265073e1dbaca64bc9ee",
-      "sha256": "da793be456cb6a9890c021c56a7b3242f65f6469f646a1f6217dca020974b0d4"
     },
     {
       "path": "modules/settings/render/field-renderer.js",
@@ -4561,7 +4530,7 @@
     {
       "path": "modules/settings/schema/advanced-features.js",
       "baseBlob": "1ef996a6cf69b7d30bf6cbc0d66c60fd30f29f38",
-      "sha256": "ce851139d434b9831e36b00d55d5ad44e7d5ff53e1fd009ea3ee9b728aee746b"
+      "sha256": "9f4851ab8af349c062fb257089934e7abcd00ea559c31b948704eec7193f3a50"
     },
     {
       "path": "modules/settings/schema/appearance-settings.js",
@@ -4720,6 +4689,11 @@
       "sha256": "1aa31420d6ff19052009e8eda983d51016fdcbb12f5da7a8dcf3a2fb9f94df9f"
     },
     {
+      "path": "modules/ui-system/typed-field-owners.js",
+      "baseBlob": "9bd4031ec95b2aba7ab01d02652aa460e9478ea8",
+      "sha256": "e9b438726cc26a66378f0f141c55463fe497bf7f4ff63d43be9924661fbdc498"
+    },
+    {
       "path": "modules/uiux/generated/primitives/font-size-row.js",
       "baseBlob": "283bc1401da5222cf7144e33b0f459c2ad5c72b0",
       "sha256": "f3ad6010a938a48b06a9e3c0f517a2ecf88a44f9427e5880f0d56fd6ddb8695a"
@@ -4727,7 +4701,7 @@
     {
       "path": "modules/utils/appSettingsManager.js",
       "baseBlob": "01e57825aae970f2ab87ca142e25fd4092dfd8f8",
-      "sha256": "ad52ce1878f6d1bf9c9ef786f6b7a3c6db73753265cee4703705775e625c7188"
+      "sha256": "e4a034f048e2ecb93b5e7f27153a8f353c4241e451290750a027a839510285b7"
     },
     {
       "path": "package-lock.json",
@@ -4775,9 +4749,78 @@
       "sha256": "66f6eb0769230aa8ad300e0f1e54ffac33fa4e24a2e514a808982fadb0ccf367"
     },
     {
+      "path": "ProjectForgemodules/projectforge-blueprint.js",
+      "baseBlob": "918da75244a8eab79e1876f496c4e73c6ae531e7",
+      "sha256": "d26ebd5dbb40270504ca9ae81c30af02ac014adafd4e6466c832370827c36a28"
+    },
+    {
+      "path": "ProjectForgemodules/projectforge-editor.js",
+      "sha256": "aff9cc5d1145974e9e9173f45e2e590e8eb9445ef7d1b2b87519806e615e3e77"
+    },
+    {
+      "path": "ProjectForgemodules/projectforge-git.js",
+      "baseBlob": "82c1b57e7fb98750000117ad5f3b5ac3809b60d0",
+      "sha256": "6395df26f1aa9fc54beb73ce7815113e5d97a5eb008c5dcf928e69381907650c"
+    },
+    {
+      "path": "ProjectForgemodules/projectforge-layout.js",
+      "baseBlob": "95b35dfa72ab94464fd40472a909f5bd9112bb9e",
+      "sha256": "fbf161dac6cf1200843cdf9dffd4271ce7c3dc47c5c4ec48c8505beaa100e869"
+    },
+    {
+      "path": "ProjectForgemodules/projectforge-plan.js",
+      "baseBlob": "b46d6adf52f970fccf491f2383e22d9fc8b2a2e7",
+      "sha256": "c6010b976f693704124b7db36e22388d600e8a54c16131c3defb1f500f44c47f"
+    },
+    {
+      "path": "ProjectForgemodules/projectforge-render.js",
+      "sha256": "b3c4bfd244f58c046adab48f4069743b1522213cd4aa4b2ca13fe97d93a4762f"
+    },
+    {
+      "path": "ProjectForgemodules/projectforge-review.css",
+      "sha256": "6804bd515ec5646c15c632ba9fe8557245d758d44435d8c7154e89355adc9f42"
+    },
+    {
+      "path": "ProjectForgemodules/projectforge-review.mjs",
+      "sha256": "076bbc1883b06f9d85a865cb38d39e3aae948c5df7bcd577fc16cff3953cad72"
+    },
+    {
+      "path": "ProjectForgemodules/projectforge-scroll.css",
+      "sha256": "68eed24cd0c7e8950f71e100a3a87d06b7e5a0daaeac017c9e2c1706b8422fc5"
+    },
+    {
+      "path": "ProjectForgemodules/projectforge-scroll.js",
+      "sha256": "3aeba769c564366bf2270befe01de45d4c5878fa9587c933986d6a811ac589aa"
+    },
+    {
+      "path": "ProjectForgemodules/projectforge-source.js",
+      "baseBlob": "492b54da09a239e0fa5d3c052d06949da855114b",
+      "sha256": "802e78571766cd455aeed52939fa363debb686b3600ad76a1afd5232657f013b"
+    },
+    {
+      "path": "ProjectForgemodules/projectforge.css",
+      "baseBlob": "32365d9365120fe08a1eea4432bc59aab4591bbb",
+      "sha256": "d0836f36d0f4b799383017d8933da616ee777ccd30477e9755f7382b93ef1717"
+    },
+    {
+      "path": "ProjectForgemodules/projectforge.html",
+      "baseBlob": "329d94636ace48928e3f91cf4d04aed79de2da94",
+      "sha256": "685a8254086918ad4da0dcc8ac7820bf4470da1c192860df321cccee9f514ced"
+    },
+    {
+      "path": "ProjectForgemodules/projectforge.js",
+      "baseBlob": "615a22e11aa5f2bed078ad779eef025ebc6e0595",
+      "sha256": "40cb3be135e32400311c8a99fbd0cd078952f251db0c50c94191140ce47057cf"
+    },
+    {
+      "path": "Promptmodules/prompt-manager.js",
+      "baseBlob": "e407f8c8c0e284b72e71e602343673f5f406fff2",
+      "sha256": "8891952b7ad50d3884da8bcd21b7dd68db81883250f5ecb8dc56ea6390f9497c"
+    },
+    {
       "path": "renderer.js",
       "baseBlob": "44baf10c121b2343fd6580373ef182ff36c47ca3",
-      "sha256": "59ab4f31655ad92cb2446288751f6e70e684db14696e0907b6109e494fd0de96"
+      "sha256": "26826d5595c500eff553b3f5c66fe5e420bc79c2c09fdfc782e007e2f3c836e6"
     },
     {
       "path": "rust_chat_data_service/src/config.rs",
@@ -4947,13 +4990,18 @@
       "sha256": "f8b0232cd73612eca386ec472ba2dd9e11700d6e5ce6f0b60fc1944a839f232a"
     },
     {
+      "path": "tests/hosted-fc-rendering.test.mjs",
+      "baseBlob": "b4f87775da5f802da8bce712e47ae4172720dbd6",
+      "sha256": "9760a026f0b87f8fd0f7664f642b51c47c61dcfa3c6f534c4a8134bb4f8bc8a7"
+    },
+    {
       "path": "tests/lutra-polish-suite.test.mjs",
       "sha256": "27b959e63d41ecaa7ffc7a2d2f1fdd8a98f1157f80773bb003f21519991d9292"
     },
     {
       "path": "tests/main-close-guard-and-modal-shell.test.mjs",
       "baseBlob": "928afc5988f13592e5ff61d839ede3f86b73f371",
-      "sha256": "6e89932fac52d09a3f90d59c94c5b62f80ad37711ae482ef08f570a6cdd94582"
+      "sha256": "33259b68b37bafa0bd180842a2d3d2984bfaf5babae2162e837c59848ca3ccba"
     },
     {
       "path": "tests/message-renderer-animation-island.test.mjs",
@@ -5001,7 +5049,7 @@
     {
       "path": "tests/topic-unread-unified.test.js",
       "baseBlob": "304f64b76048bdecaebcf8ec43393da477a3ec1a",
-      "sha256": "1854d9691cd1be7c689e7cec8aee1e7c5d66b9b2288eaf6eeaa5ec4ac3d876a3"
+      "sha256": "bec37657f86fc88a9a946fba8846915a756cb63189b3a37b531ca2cb24367a1b"
     },
     {
       "path": "tests/unified-side-pane-and-scroll-polish.test.mjs",

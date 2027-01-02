@@ -4,6 +4,7 @@ import {validFiles,sameFiles} from './file-refs.mjs';
 import { canRegenerate, hasImages, isId, isReplyText, isText, sameImages } from './history.mjs';
 import { respond } from './agent.mjs';
 import { createInk } from './ink.mjs';
+import { normalizeCompactionThresholds } from './compact.mjs';
 import { effectiveHistoryTokens, planTurnCompaction } from './compact-summary.mjs';
 
 // Never forward raw exceptions, response bodies or provider diagnostics.
@@ -90,11 +91,11 @@ export function createSession(history, notify = () => {}, executor = respond, de
     const limit = executor.contextWindow ?? prev?.limit;
     if (!executor.canCompactTurns && !prev && !cps.length) return undefined;
     const doc = history.peek ? history.peek() : history.read();
-    const eligible = doc.turns.filter(t => !t.background && !t.userRemoved && t.status === 'completed' && !t.images);
+    const { pressureRatio, urgentRatio } = normalizeCompactionThresholds(executor.compactThresholds);
     const sysTokens = executor.systemTokens ?? 0;
-    const estimateTotal = sysTokens + effectiveHistoryTokens(eligible, cps);
+    const estimateTotal = sysTokens + effectiveHistoryTokens(doc.turns, cps);
     const plan = executor.canCompactTurns && limit
-      ? planTurnCompaction(eligible, cps, limit, { manual: true, systemTokens: sysTokens })
+      ? planTurnCompaction(doc.turns, cps, limit, { manual: true, systemTokens: sysTokens, pressureRatio })
       : null;
     return {
       limit: limit ?? 32768,
@@ -106,6 +107,8 @@ export function createSession(history, notify = () => {}, executor = respond, de
       active: false,
       mode: 'idle',
       enabled: !!executor.canCompactTurns,
+      pressureRatio,
+      urgentRatio,
       canRequest: !idleCompact && !!plan,
       folded: prev?.folded ?? 0,
       t1: prev?.t1 ?? 0,
@@ -132,7 +135,8 @@ export function createSession(history, notify = () => {}, executor = respond, de
     const cps = history.checkpoints?.() ?? [];
     const limit = executor.contextWindow ?? lastPressure?.limit ?? 32768;
     const sysTokens = executor.systemTokens ?? 0;
-    const plan = planTurnCompaction(doc.turns, cps, limit, { manual, throughRunId, systemTokens: sysTokens });
+    const { pressureRatio } = normalizeCompactionThresholds(executor.compactThresholds);
+    const plan = planTurnCompaction(doc.turns, cps, limit, { manual, throughRunId, systemTokens: sysTokens, pressureRatio });
     if (!plan) {
       if (manual) {
         lastPressure = buildIdlePressure(lastPressure, { manual: 'skipped' });
@@ -415,9 +419,11 @@ export function createSession(history, notify = () => {}, executor = respond, de
         async take(){
           if(!running(run.runId) || run.openCard || (run.replacing && !run.arrived))return;
           run.promotion=history.promoteInputs(run.runId,run.revision,run.text,run.cards,signal);
-          const entries=await run.promotion;
+          const promoted=await run.promotion;
           run.promotion=undefined;
-          if(!entries)return;
+          if(!promoted)return;
+          const {entries,replayIds}=promoted;
+          for(const id of replayIds)run.commitReplay?.(id);
           const tail=entries.at(-1);
           Object.assign(run,{revision:run.revision+1,requestId:tail.requestId,user:tail.user,files:undefined,text:'',prefix:'',cards:undefined,reasoning:undefined,steered:true});
           publish(run,'revised');

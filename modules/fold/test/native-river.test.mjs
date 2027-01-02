@@ -625,10 +625,63 @@ for(const chat of [false,true]) for(const plain of [false,true]) test('same-run 
   else assert.ok(m.some(x=>x.role==='tool' && x.content.includes('21')));
   assert.match(JSON.stringify(m),/追加问题.*临时补充/);
   assert.equal(rows.filter(r=>r.content==='追加问题').length,1);
-  await fx.reopen();await fx.send('下一问');
-  const cold=JSON.stringify(fx.requests.at(-1).body.messages);
-  if(plain)assert.match(cold,/原问题.*首段原文.*前一条.*追加问题.*终稿21/);
-  assert.match(cold,/原问题.*追加问题.*终稿21/);assert.doesNotMatch(cold,/临时补充/);
+  const expected=['原问题',...(plain?['首段原文']:[]),...lines,'终稿21'];
+  for(const question of ['直接追问','重开追问']){
+    if(question==='重开追问')await fx.reopen();
+    const before=fx.requests.length;
+    await fx.send(question);
+    assert.equal(fx.requests.length,before+1);
+    const {raw}=fx.requests.at(-1);
+    const replay=JSON.stringify(chat?raw.messages:raw.input);
+    assert.match(replay,new RegExp(question));
+    assert.doesNotMatch(replay,/临时补充/);
+    assert.deepEqual(replay.match(/原问题|首段原文|前一条|追加问题|终稿21/g),expected,question);
+    expected.push('终稿21');
+  }
+});
+for(const stop of [false,true]) test('same-run interruption: delete after '+(stop?'stop':'failure'),async t=>{
+  const first=Promise.withResolvers(),gate=Promise.withResolvers(),second=Promise.withResolvers();
+  let hop=0;
+  const fx=await setup(t,0,{
+    answer:n=>({role:'assistant',content:n===1?'拆层前段':'已收到'}),
+    async handle(req,res){
+      if(req.url!=='/v1/responses')return false;
+      if(++hop===1){first.resolve();await gate.promise;return false;}
+      if(hop!==2)return false;
+      if(stop){res.writeHead(200);res.flushHeaders();second.resolve(res);}
+      else res.writeHead(400).end('private-failure');
+      return true;
+    }
+  });
+  const {host,event}=fx.window(),topic={ownerType:'agent',ownerId:agent,topicId},scope={itemId:agent,topicId};
+  const done=fx.send('拆层原题'),early=done.then(()=>assert.fail('missing model hop'));
+  try{
+    await Promise.race([first.promise,early]);
+    const ack=await host.route(event,'submit',{topic,trigger:'reply',message:{id:'msg_'+randomUUID(),role:'user',name:'用户',timestamp:Date.now(),attachments:[],content:'保留插话'}},()=>assert.fail('legacy'));
+    assert.ok(ack.success);
+  }finally{gate.resolve();}
+  if(stop){
+    const res=await Promise.race([second.promise,early]);
+    try{assert.ok((await host.route(event,'stop',{topic,reply:host.activity()[0].id,retractWithinMs:0},()=>assert.fail('legacy'))).success);}
+    finally{res.end();}
+  }
+  assert.equal((await done).at(-1).finishReason,stop?'cancelled':'failed');
+  assert.equal(hop,2);
+  for(const question of ['马上继续','删后继续','重开继续']){
+    if(question==='删后继续'){
+      const rows=await host.readRows(scope);
+      assert.equal(rows[0].content,'拆层原题');
+      await host.replaceRows(rows,rows.slice(1),scope);
+    }
+    if(question==='重开继续')await fx.reopen();
+    const before=fx.requests.length;
+    await fx.send(question);
+    assert.equal(fx.requests.length,before+1);
+    const wire=JSON.stringify(fx.requests.at(-1).raw.input);
+    assert.deepEqual(wire.match(/拆层原题|拆层前段|保留插话/g),[...(question==='马上继续'?['拆层原题']:[]),'拆层前段','保留插话']);
+    assert.match(wire,stop?/已中止/:/回复未完成/);
+    assert.doesNotMatch(wire,/private-failure/);
+  }
 });
 test('Pi keeps declarations fixed across guide reads; stable native pairs then one transient Todo delta, never replayed',async t=>{
   const {linkFile,hash,sign}=await import('../native/forge-contract.mjs');
