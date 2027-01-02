@@ -42,11 +42,11 @@ export function pressureMeter(limit,compact,publish,cache,thresholds){
     if(!state?.canRequest||state.hop!==hop||!compact.request())return false;
     state={...state,manual:'queued',canRequest:false};emit();return true;
   }
-  return {sent(estimate,remaining){
+  return {sent(estimate,remaining,breakdown){
     cache?.begin();
     const stats=compact?.stats();
     const cacheStats=cache?.stats();
-    state={limit,estimate,actual:null,hop:(state?.hop??0)+1,enabled:!!compact,
+    state={limit,estimate,...(breakdown?{breakdown}:{}),actual:null,hop:(state?.hop??0)+1,enabled:!!compact,
       pressureRatio,urgentRatio,
       canRequest:!!stats?.eligible&&remaining>0,folded:stats?.folded??0,t1:stats?.t1??0,t2:stats?.t2??0,
       manual:state?.manual==='queued'?(stats.folded>state.folded||stats.t2>state.t2?'applied':'skipped'):state?.manual??null,

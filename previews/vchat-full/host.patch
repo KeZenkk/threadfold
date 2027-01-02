@@ -1018,7 +1018,7 @@ index 329d946..d5e9946 100644
      <script src="../modules/shared/text-zoom-modal.js"></script>
      <script src="../modules/shared/code-context-format.js"></script>
 diff --git a/ProjectForgemodules/projectforge.js b/ProjectForgemodules/projectforge.js
-index 615a22e11aa5f2bed078ad779eef025ebc6e0595..08d9ce25119e82bf7220b59af1c8d5cd301eed7a 100644
+index 615a22e..08d9ce2 100644
 --- a/ProjectForgemodules/projectforge.js
 +++ b/ProjectForgemodules/projectforge.js
 @@ -1,8 +1,10 @@
@@ -6769,7 +6769,7 @@ index 29c4134..c8fbb2e 100644
          const windowService = require('../services/windowService');
          const WINDOW_APP_IDS = require('../services/windowAppIds');
 diff --git a/modules/itemListManager.js b/modules/itemListManager.js
-index e4566cd11ee6c4b51fd50d727ac14e82382ec07b..4b974062e9bd50e4b7208e4506323ae1190236d7 100644
+index e4566cd..4b97406 100644
 --- a/modules/itemListManager.js
 +++ b/modules/itemListManager.js
 @@ -1025,7 +1025,7 @@ window.itemListManager = (() => {
@@ -7458,7 +7458,7 @@ index b7e31ef..f76133b 100644
          .catch(error => {
              if (controller.isCurrent()) failExecution(error);
 diff --git a/modules/renderer/chatCoreClient.js b/modules/renderer/chatCoreClient.js
-index 9d1418d89b7730a69771ee6dcabf0560d243a742..e32064407b04e08739869f35e57c3645c2c10ede 100644
+index 9d1418d..e320644 100644
 --- a/modules/renderer/chatCoreClient.js
 +++ b/modules/renderer/chatCoreClient.js
 @@ -13,6 +13,64 @@ const sameScope = (a, b) => (!a && !b) || (a && b && kindOf(a.itemType) === kind
@@ -7888,9 +7888,15 @@ index 672cea9..e119d48 100644
      return {
          text: state.message || '聊天核心未运行，正在重新启动',
 diff --git a/modules/renderer/composerContextPressure.js b/modules/renderer/composerContextPressure.js
-index e7256889799bc3ed3a7a982e3636bd7069a037ae..e9ad9db19e79e099442e43957aea9dddc7f272fa 100644
+index e725688..e666076 100644
 --- a/modules/renderer/composerContextPressure.js
 +++ b/modules/renderer/composerContextPressure.js
+@@ -1,4 +1,4 @@
+-import { createPressureReports, renderInputSources } from './contextPressureReport.js';
++import { createPressureReports, foldInputReport, renderInputSources } from './contextPressureReport.js';
+ /**
+  * 聊天输入栏「动态上下文压力」图标与详情浮卡控制器。
+  *
 @@ -8,17 +8,36 @@ import { createPressureReports, renderInputSources } from './contextPressureRepo
   * - 实时叠加当前话题的流式增长文本/工具调用与未发送草稿/附件估算。
   */
@@ -8006,7 +8012,7 @@ index e7256889799bc3ed3a7a982e3636bd7069a037ae..e9ad9db19e79e099442e43957aea9ddd
 +        source: !p ? 'fold_idle' : p.actual == null ? 'fold_estimate' : 'provider_usage',
 +        compactionEnabled, remindTokens, autoCompactTokens, isCompacting:p?.manual==='queued',
 +        isStreaming:Boolean(p?.active), canCompact:!reason, compactDisabledReason:reason,
-+        checkpointCount:p ? p.t1+p.t2+(p.checkpoints ?? 0) : 0, pressure:p, report:null};
++        checkpointCount:p ? p.t1+p.t2+(p.checkpoints ?? 0) : 0, pressure:p, report:foldInputReport(p?.breakdown)};
 +}
 +
  function buildButtonSummary(snapshot) {
@@ -8052,10 +8058,10 @@ index e7256889799bc3ed3a7a982e3636bd7069a037ae..e9ad9db19e79e099442e43957aea9ddd
 +            const isIdle = Boolean(p && !p.active && p.mode === 'idle');
 +            const status = {applied:'上次申请已生效', skipped:'未找到可安全缩短的内容', expired:'未再续跳，申请已结束', failed:'压缩失败，已保留原上下文'};
 +            popover.budget.textContent = !p ? '发出第一条消息后显示用量'
-+                : isIdle ? '空闲估算 · 跨轮检查点可回查'
++                : isIdle ? (p.actual != null ? '最近输入 · 上游实报' : '空闲估算 · 跨轮检查点可回查')
 +                : (p.active ? '当前' : '最近') + '输入 · 第 ' + p.hop + ' 跳（不含草稿）';
 +            if (!p) { popover.root.dataset.empty = 'true'; popover.tokensEl.textContent = '—'; popover.percentEl.textContent = ''; }
-+            popover.sourceVal.textContent = !p ? '待命' : p.actual == null ? '出站估算' : '上游实报';
++            popover.sourceVal.textContent = !p ? '待命' : p.actual != null ? '上游实报' : isIdle ? '空闲估算' : '出站估算';
 +            popover.fixedVal.textContent = !p ? '—' : showCrossTurn ? p.folded + ' / ' + (p.checkpoints ?? 0) : String(p.folded);
 +            popover.historyVal.textContent = !p ? '—' : showCrossTurn ? (p.c1 ?? 0) + '/' + (p.c2 ?? 0) + ' · ' + p.t1 + '/' + p.t2 : p.t1 + ' / ' + p.t2;
 +            const ratioPct = Math.round((Number.isFinite(p?.pressureRatio) ? p.pressureRatio : AUTO_COMPACT_RATIO) * 100);
@@ -8605,6 +8611,59 @@ index 078a537..4b45436 100644
              button.closest('.vcp-tool-result-header, .code-copy-toolbar, .mermaid-viewer-toolbar')
          ) {
              return;
+diff --git a/modules/renderer/contextPressureReport.js b/modules/renderer/contextPressureReport.js
+index 7dddc8e..fcee6ac 100644
+--- a/modules/renderer/contextPressureReport.js
++++ b/modules/renderer/contextPressureReport.js
+@@ -83,6 +83,26 @@ export function createPressureReports(win) {
+     return { get, accept };
+ }
+ 
++const foldLabels = {
++    message: '历史对话与本轮正文', memory: '浪潮 / 本轮参考', tool: '工具调用与回执',
++    system: '系统提示与角色卡', ability: '工具定义与能力手册', image: '内联图片', other: '协议及其他',
++};
++
++// Only fixed numeric buckets cross into this projection. Do not fit these
++// estimates to provider usage: native transports may translate the request.
++export function foldInputReport(sample) {
++    if (!valid(sample?.total) || !sample.total) return null;
++    const items = [];
++    let sum = 0;
++    for (const kind of Object.keys(foldLabels)) {
++        const tokensEstimate = sample.parts?.[kind];
++        if (!valid(tokensEstimate)) return null;
++        if (tokensEstimate) items.push({ kind, tokensEstimate });
++        sum += tokensEstimate;
++    }
++    return sum === sample.total ? { fold: true, total: sum, audit: { items } } : null;
++}
++
+ export function renderInputSources(root, bar, report, format) {
+     if (root.report === report) return;
+     root.report = report;
+@@ -111,16 +131,17 @@ export function renderInputSources(root, bar, report, format) {
+     const sum = [...groups.values()].reduce((n, g) => n + (g.tokens || 0), 0);
+     const total = report.input ?? report.total;
+     const scale = Math.max(sum, total, 1);
+-    root.append(node('div', `${parts ? '存档生效后' : '最近输入'} · 估算占比${report.audit?.truncated ? ' · 仅列部分' : ''}`));
++    root.append(node('div', report.fold ? `最近一次输入 · Fold 估算 ≈${format(total)} tokens`
++        : `${parts ? '存档生效后' : '最近输入'} · 估算占比${report.audit?.truncated ? ' · 仅列部分' : ''}`));
+     if (total > sum) groups.set('unknown', { tokens: total - sum, rows: [] });
+-    const names = { ...labels, retained: '保留原文', tail: '后续消息', unknown: '未归类' };
++    const names = report.fold ? foldLabels : { ...labels, retained: '保留原文', tail: '后续消息', unknown: '未归类' };
+     for (const [kind, group] of groups) {
+-        const expandable = kind === 'tool' || kind === 'image';
++        const expandable = !report.fold && (kind === 'tool' || kind === 'image');
+         const row = node(expandable ? 'details' : 'div');
+         const line = node(expandable ? 'summary' : 'div');
+         line.dataset.kind = kind;
+         const ratio = group.tokens / scale;
+-        const count = !parts && group.count ? ` ×${group.count}` : '';
++        const count = !report.fold && !parts && group.count ? ` ×${group.count}` : '';
+         line.append(node('span', names[kind] + count), node('span', group.tokens == null ? '未计量' : `≈${format(Math.round(ratio * total))} · ${(ratio * 100).toFixed(1)}%`));
+         row.append(line);
+         if (expandable) for (const item of group.rows) {
 diff --git a/modules/renderer/documentContentSurface.js b/modules/renderer/documentContentSurface.js
 index bb8b068..fa8f519 100644
 --- a/modules/renderer/documentContentSurface.js
@@ -10244,7 +10303,7 @@ index 221991c..80cbb6a 100644
              add('regenerate', 'fa-sync-alt', '重新回复', async () => {
                  const history = getHistory?.() || [];
 diff --git a/modules/renderer/sidePaneLauncherWiring.js b/modules/renderer/sidePaneLauncherWiring.js
-index b3dc71a3c714c2d0a64f7e5e8f071726679e99d6..b331fdc89e8b8be9842b8d7757c2ef590a31914a 100644
+index b3dc71a..b331fdc 100644
 --- a/modules/renderer/sidePaneLauncherWiring.js
 +++ b/modules/renderer/sidePaneLauncherWiring.js
 @@ -4,7 +4,7 @@ import { hasPortraitVariants } from '../emotion/portraitVariants.js';
@@ -13369,7 +13428,7 @@ index 4d1252a..e8704ea 100644
              select('gpuPreference', {
                  rowId: 'gpuPreferenceSettingsRow',
 diff --git a/modules/settings/schema/server-connection.js b/modules/settings/schema/server-connection.js
-index 6b2fbefa910f59906f01959c1ee5e49b69cc00f3..ba1bd56fc7b92d3df967aa5660588e49fd70fdcc 100644
+index 6b2fbef..ba1bd56 100644
 --- a/modules/settings/schema/server-connection.js
 +++ b/modules/settings/schema/server-connection.js
 @@ -1,7 +1,7 @@
@@ -13737,7 +13796,7 @@ index 156047a..8136806 100644
      // 资料卡内部的用户名与颜色对 + 已退役控件的常量键：
      // userUseThemeColorsInChat 在整个设置表单里没有控件（同名复选框属于
 diff --git a/modules/settings/value-semantics.js b/modules/settings/value-semantics.js
-index 49efbb6b0272438e93286a4412f02ef9e9e09f51..45fbd7c8fb53be4d7b6f6870dc8be94384d8a756 100644
+index 49efbb6..45fbd7c 100644
 --- a/modules/settings/value-semantics.js
 +++ b/modules/settings/value-semantics.js
 @@ -225,6 +225,11 @@ export function applySettings(sections, form, settings) {
@@ -15451,7 +15510,7 @@ index 5439d87..acb1ae6 100644
                  cancelPendingImageWait();
                  stopMediaPlayback(contentDiv);
 diff --git a/modules/topicListManager.js b/modules/topicListManager.js
-index 87d9e846bd2949fdbc63c2454aeeac22cd37511f..1954c4e747bc88fb9d3275d8fc51aafe9b648216 100644
+index 87d9e84..1954c4e 100644
 --- a/modules/topicListManager.js
 +++ b/modules/topicListManager.js
 @@ -2143,6 +2143,19 @@ window.topicListManager = (() => {
@@ -15658,7 +15717,7 @@ index 21fae64..5e42205 100644
                              <input type="checkbox" name="tray-app" value="${app.id}" ${pinnedAppIds.includes(app.id) ? 'checked' : ''} style="width: 16px; height: 16px;">
                              <span style="font-size: 0.9em; display: flex; align-items: center; gap: 5px;">${SVG_ICONS[app.icon] || ''} ${app.name}</span>
 diff --git a/modules/ui-helpers.js b/modules/ui-helpers.js
-index c7589969b23dd9f73d67db0370954e10c21449cf..9bde937554b216dab4d6132257cdbc1a41904dd9 100644
+index c758996..9bde937 100644
 --- a/modules/ui-helpers.js
 +++ b/modules/ui-helpers.js
 @@ -1192,6 +1192,20 @@
@@ -16201,7 +16260,7 @@ index b55555c..bd2c6f4 100644
              }, { label: 'plan-detail' }), 'projectforge-changes');
              // 新的施工结果进了聊天记录（可能晚于工程变更事件）：话题范围变了才重读
 diff --git a/modules/ui-system/side-pane/side-pane-controller.js b/modules/ui-system/side-pane/side-pane-controller.js
-index cd495c43c795629533a377d7ac76f6f12ac44532..40a40f9eefe90d003296cb0705abb9d8bca5d4d1 100644
+index cd495c4..40a40f9 100644
 --- a/modules/ui-system/side-pane/side-pane-controller.js
 +++ b/modules/ui-system/side-pane/side-pane-controller.js
 @@ -232,6 +232,7 @@ export function createSidePaneController({
@@ -16310,7 +16369,7 @@ index f6fc236..d81cf58 100644
              seq: entrySeq++,
              parentId: entry.parentId || null,
 diff --git a/modules/ui-system/side-pane/side-pane-launcher.js b/modules/ui-system/side-pane/side-pane-launcher.js
-index e67d951b97511b7f3c2908dcb1af958376a1d20c..e887ece351d338bf9a077a757aa1c68877c8300a 100644
+index e67d951..e887ece 100644
 --- a/modules/ui-system/side-pane/side-pane-launcher.js
 +++ b/modules/ui-system/side-pane/side-pane-launcher.js
 @@ -20,7 +20,7 @@ export function createSidePaneLauncher({
@@ -16362,7 +16421,7 @@ index e67d951b97511b7f3c2908dcb1af958376a1d20c..e887ece351d338bf9a077a757aa1c688
          renderEntries,
          renderProfile,
 diff --git a/modules/ui-system/side-pane/tab-types/browser.js b/modules/ui-system/side-pane/tab-types/browser.js
-index 0cfcecff7a59f4b2c002ac0e604fb02fef5b966c..bdc4d609765ee38c5fa32885d81a3761f931dfd3 100644
+index 0cfcecf..bdc4d60 100644
 --- a/modules/ui-system/side-pane/tab-types/browser.js
 +++ b/modules/ui-system/side-pane/tab-types/browser.js
 @@ -8,6 +8,6 @@ export function defineBrowserTabType({ document: doc, window: win, chatAPI, side
@@ -16374,7 +16433,7 @@ index 0cfcecff7a59f4b2c002ac0e604fb02fef5b966c..bdc4d609765ee38c5fa32885d81a3761
      });
  }
 diff --git a/modules/ui-system/side-pane/tab-types/model-trajectory.js b/modules/ui-system/side-pane/tab-types/model-trajectory.js
-index 2f7a9b00f62a2502308de4a6ca072263b2937247..1fc4b012e561205ff189db9e8b765a15064ddc35 100644
+index 2f7a9b0..1fc4b01 100644
 --- a/modules/ui-system/side-pane/tab-types/model-trajectory.js
 +++ b/modules/ui-system/side-pane/tab-types/model-trajectory.js
 @@ -12,7 +12,7 @@ export function defineModelTrajectoryTabType({ document: doc, window: win, chatA
@@ -16387,7 +16446,7 @@ index 2f7a9b00f62a2502308de4a6ca072263b2937247..1fc4b012e561205ff189db9e8b765a15
      });
  }
 diff --git a/modules/ui-system/side-pane/tab-types/plan-detail.js b/modules/ui-system/side-pane/tab-types/plan-detail.js
-index 8705668d6666e016d8066eb6ffcd9f51127e3ffb..2f2019d1e9706d537f40cc60bc11c710f6989361 100644
+index 8705668..2f2019d 100644
 --- a/modules/ui-system/side-pane/tab-types/plan-detail.js
 +++ b/modules/ui-system/side-pane/tab-types/plan-detail.js
 @@ -29,6 +29,6 @@ export function definePlanDetailTabType({ document: doc, window: win, chatAPI, s
@@ -16399,7 +16458,7 @@ index 8705668d6666e016d8066eb6ffcd9f51127e3ffb..2f2019d1e9706d537f40cc60bc11c710
      });
  }
 diff --git a/modules/ui-system/side-pane/tab-types/terminal.js b/modules/ui-system/side-pane/tab-types/terminal.js
-index 04a286c633e82601b6f07b8ec2dfd9d6e7aa7a5b..4ad6cc9b921fec9c796deaf17ec28260e2c53ae7 100644
+index 04a286c..4ad6cc9 100644
 --- a/modules/ui-system/side-pane/tab-types/terminal.js
 +++ b/modules/ui-system/side-pane/tab-types/terminal.js
 @@ -14,7 +14,7 @@ export function defineTerminalTabType({ document: doc, window: win, chatAPI, sid
@@ -18728,7 +18787,7 @@ index de1b36e..fc2de95 100644
 + --vcp-tool-card-text-size:var(--vcp-ui-text-base,14px); --vcp-tool-card-meta-size:var(--vcp-ui-text-caption,13px);
 +}
 diff --git a/styles/chat.css b/styles/chat.css
-index b612605f9a1f9bda4e192354919c1fc26f4232c2..31e8de77b0f047517f34ede5ad9885253593cc62 100644
+index b612605..31e8de7 100644
 --- a/styles/chat.css
 +++ b/styles/chat.css
 @@ -165,10 +165,12 @@ body.light-theme #moon-icon {
@@ -19089,7 +19148,7 @@ index 9206ffe..04f8ee9 100644
 diff --git a/styles/messageRenderer.css b/styles/messageRenderer.css
 old mode 100755
 new mode 100644
-index 3b7b93f2e61da683a22db5ac1ddc4f2bcea31a27..3f2f257ead7e88dd10ec92c9505f8992d47ac2b9
+index 3b7b93f..3f2f257
 --- a/styles/messageRenderer.css
 +++ b/styles/messageRenderer.css
 @@ -201,12 +201,67 @@
@@ -19793,7 +19852,7 @@ index c49004e..3b4fc05 100644
 +    background-image: none;
  }
 diff --git a/styles/ui-system/chat-input.css b/styles/ui-system/chat-input.css
-index 05fcf27ec4e2416b4ffd53c0f707e523cc271b93..85d8b6f00dddfe62e1bb0a9392c6583ee57216ff 100644
+index 05fcf27..766d221 100644
 --- a/styles/ui-system/chat-input.css
 +++ b/styles/ui-system/chat-input.css
 @@ -325,7 +325,12 @@
@@ -19867,7 +19926,16 @@ index 05fcf27ec4e2416b4ffd53c0f707e523cc271b93..85d8b6f00dddfe62e1bb0a9392c6583e
  html .vcp-ui-scope .vcp-pressure-segments {
      display: flex;
      height: 6px;
-@@ -632,15 +688,15 @@ html .vcp-ui-scope .vcp-pressure-headline {
+@@ -541,6 +597,8 @@ html .vcp-ui-scope .vcp-context-pressure-popover [data-kind="system"] { --source
+ html .vcp-ui-scope .vcp-context-pressure-popover :is([data-kind="archive"], [data-kind="image"]) { --source-color: var(--vcp-ui-palette-green); }
+ html .vcp-ui-scope .vcp-context-pressure-popover :is([data-kind="tool"], [data-kind="tail"]) { --source-color: var(--vcp-ui-palette-amber); }
+ html .vcp-ui-scope .vcp-context-pressure-popover :is([data-kind="message"], [data-kind="retained"]) { --source-color: var(--vcp-ui-palette-cyan); }
++html .vcp-ui-scope .vcp-context-pressure-popover [data-kind="memory"] { --source-color: var(--vcp-ui-palette-blue, #609ee0); }
++html .vcp-ui-scope .vcp-context-pressure-popover [data-kind="ability"] { --source-color: #b198ef; }
+ html .vcp-ui-scope .vcp-pressure-segments > span { background: var(--source-color); }
+ 
+ html .vcp-ui-scope .vcp-pressure-sources [data-kind] {
+@@ -632,15 +690,15 @@ html .vcp-ui-scope .vcp-pressure-headline {
  }
  
  html .vcp-ui-scope .vcp-pressure-tokens {
@@ -19888,7 +19956,7 @@ index 05fcf27ec4e2416b4ffd53c0f707e523cc271b93..85d8b6f00dddfe62e1bb0a9392c6583e
      color: var(--vcp-pressure-color);
  }
  
-@@ -735,7 +791,8 @@ html .vcp-ui-scope .vcp-pressure-action-btn {
+@@ -735,7 +793,8 @@ html .vcp-ui-scope .vcp-pressure-action-btn {
  }
  
  html .vcp-ui-scope .vcp-pressure-action-btn.is-primary {
@@ -19898,7 +19966,7 @@ index 05fcf27ec4e2416b4ffd53c0f707e523cc271b93..85d8b6f00dddfe62e1bb0a9392c6583e
      border-color: color-mix(in srgb, var(--vcp-pressure-color) 42%, transparent);
      background: color-mix(in srgb, var(--vcp-pressure-color) 14%, transparent);
      color: var(--vcp-ui-text-0, var(--vcp-ui-composer-foreground));
-@@ -759,3 +816,269 @@ html .vcp-ui-scope .vcp-pressure-action-btn.is-primary:hover:not(:disabled) {
+@@ -759,3 +818,269 @@ html .vcp-ui-scope .vcp-pressure-action-btn.is-primary:hover:not(:disabled) {
          transition: none;
      }
  }
@@ -20169,7 +20237,7 @@ index 05fcf27ec4e2416b4ffd53c0f707e523cc271b93..85d8b6f00dddfe62e1bb0a9392c6583e
 +    font-size: 12px;
 +}
 diff --git a/styles/ui-system/settings-primitives.css b/styles/ui-system/settings-primitives.css
-index 09fd129fd95c545ce987f1e723ae0508ceac6d47..753527db05b2278cca60f3fac60513a3c9830e5b 100644
+index 09fd129..753527d 100644
 --- a/styles/ui-system/settings-primitives.css
 +++ b/styles/ui-system/settings-primitives.css
 @@ -299,3 +299,25 @@
@@ -20199,7 +20267,7 @@ index 09fd129fd95c545ce987f1e723ae0508ceac6d47..753527db05b2278cca60f3fac60513a3
 +#globalSettingsModal .vcp-uiux-general-row:has(+ .fold-key-state) .vcp-uiux-input-wrap {width:100%}
 +#globalSettingsModal .vcp-uiux-general-row:has(+ .fold-key-state) input[type=password]:not(.input) {border:1px solid var(--border-color,#8898a744);border-radius:7px;padding:7px 10px;height:34px}
 diff --git a/styles/ui-system/settings-sidebar.css b/styles/ui-system/settings-sidebar.css
-index fafef2173252e1969e7475a4e0fb7798ce8de6e6..2f38f165c5c2f2c9382524828d79181e7c59f590 100644
+index fafef21..2f38f16 100644
 --- a/styles/ui-system/settings-sidebar.css
 +++ b/styles/ui-system/settings-sidebar.css
 @@ -3345,10 +3345,7 @@ html .vcp-ui-scope .vcp-settings-schema-surface .agent-portrait-header-label {
@@ -20885,7 +20953,7 @@ index fafef2173252e1969e7475a4e0fb7798ce8de6e6..2f38f165c5c2f2c9382524828d79181e
 +
 +#agentSettingsForm.ar-form #agentPortraitSettings .agent-portrait-preview-tabs {display:none}
 diff --git a/styles/ui-system/side-pane-launcher.css b/styles/ui-system/side-pane-launcher.css
-index c31137effbf8253f359e03bd661d2214d0fc4574..b9c6f48b2dabda7a563114ad3165362a1f661b6d 100644
+index c31137e..b9c6f48 100644
 --- a/styles/ui-system/side-pane-launcher.css
 +++ b/styles/ui-system/side-pane-launcher.css
 @@ -24,7 +24,7 @@ html .side-pane-open-tab-content:where(.vcp-ui-scope, .vcp-ui-scope *) {

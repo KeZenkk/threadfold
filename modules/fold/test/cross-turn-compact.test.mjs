@@ -294,6 +294,10 @@ test('cross-turn compaction end-to-end: idle pressure UI -> C1 -> archive_recall
     assert.match(doc.body.textContent, /已折批次 \/ 跨轮点/);
     assert.match(doc.body.textContent, /C1 \/ C2 · T1 \/ T2/);
 
+    const sources = doc.querySelector('.vcp-pressure-sources');
+    assert.equal(sources.hidden, false);
+    assert.match(sources.textContent, /最近一次输入 · Fold 估算/);
+    assert.ok(panel.getSnapshot().pressure.breakdown.parts.message > 0);
     // Click manual idle compact button -> C1 checkpoint created via LLM
     action.click();
     await t.waitFor(() => {
@@ -309,6 +313,7 @@ test('cross-turn compaction end-to-end: idle pressure UI -> C1 -> archive_recall
     assert.equal(commands[0].body.runId, null);
     assert.ok(Number.isSafeInteger(commands[0].body.hop) && commands[0].body.hop >= 1);
     assert.equal(fx.compactRequests.length, 1);
+    assert.equal(sources.hidden, true, 'stale breakdown removed after compaction');
     const compactInputText = JSON.stringify(fx.compactRequests[0].messages);
     assert.ok(compactInputText.includes('虎鲸深海测试🐳_TURN1'));
     assert.ok(compactInputText.includes('第二轮需求_TURN2'));
