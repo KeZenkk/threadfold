@@ -38,7 +38,24 @@ export function mountWaiting(row,info,submit){
     const steps=node(box,'div','','display:flex;gap:4px;align-items:center');
     for(let i=1;i<=5;i++)node(steps,'span','',`height:5px;width:20px;border-radius:3px;background:${i<info.attempt?'#db9245':i===info.attempt?'#f6c379':'#8796ab44'}`);
     node(steps,'span',`第 ${info.attempt} / 5 次`+(info.manual?'':' · 按上游要求等待'),'font-size:.88em;margin-left:6px;opacity:.85');
-    const update=()=>{label.textContent=`↻ HTTP ${info.status} · ${labels[info.status]||'上游异常'} · ${Math.max(0,Math.ceil((info.until-Date.now())/1000))} 秒后重试`;};
+    const countdown=()=>{label.textContent=`↻ HTTP ${info.status} · ${labels[info.status]||'上游异常'} · ${Math.max(0,Math.ceil((info.until-Date.now())/1000))} 秒后重试`;};
+    let phase, motion;
+    const update=(next=info)=>{
+        if(!next.phase){ countdown(); return; }
+        if(phase===next.phase)return;
+        phase=next.phase;box.dataset.retryPhase=phase;
+        now.disabled=true;now.hidden=true;
+        label.textContent='↻ HTTP '+info.status+' · '+(phase==='ready'?'准备重试':'正在重试 · 等待上游响应');
+        label.style.color='light-dark(#275994,#9bc9fa)';
+        steps.lastElementChild.textContent='本次请求 · 第 '+info.attempt+' / 5 次';
+        for(const dot of Array.from(steps.children).slice(0,info.attempt))dot.style.background='#78addb';
+        if(!motion){
+            bar.getAnimations?.().forEach(animation=>animation.cancel());
+            bar.style.cssText='height:100%;width:44%;background:linear-gradient(90deg,transparent,#7dbbf0,transparent)';
+            if(bar.animate&&!row.ownerDocument.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+                motion=bar.animate([{transform:'translateX(-100%)'},{transform:'translateX(230%)'}],{duration:1450,iterations:Infinity});
+        }
+    };
     update();box.updateRetry=update;return box;
 }
 export function mountRetryHistory(row,message){
@@ -51,7 +68,7 @@ export function mountRetryHistory(row,message){
     const count=log.filter(x=>x.result!==0||x.ms!==0).length;
     const sum=log.reduce((n,x)=>n+x.waited,0);
     const state=ok?'已恢复':cancel?'已停止':'未完成';
-    const title=node(details,'summary',`↻ ${state} · HTTP ${log[0].status} · 重试 ${count} 次 · 等待 ${time(sum)}`,'cursor:pointer;font-weight:500;');
+    const title=node(details,'summary',`↻ ${state} · HTTP ${log[0].status} · 本轮累计重试 ${count} 次 · 等待 ${time(sum)}`,'cursor:pointer;font-weight:500;');
     title.style.color=ok?'light-dark(#087863,#81d6b7)':cancel?'inherit':'light-dark(#a62b22,#f99c8e)';
     details.open=!ok&&!cancel;
     for(const x of log){

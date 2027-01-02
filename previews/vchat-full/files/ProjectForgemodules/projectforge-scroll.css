@@ -380,6 +380,12 @@ body.sea-large {
 #project-list .name {
     font: 600 14px/1.45 var(--sea-font);
     color: var(--sea-ink);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    white-space: normal;
+    overflow-wrap: anywhere;
 }
 
 #project-list .sub {
@@ -1087,7 +1093,7 @@ body.sea-large {
 
 .sea-title {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 12px;
     min-width: 0;
     flex: 1;
@@ -1113,14 +1119,14 @@ body.sea-large {
     min-width: 0;
 }
 
-.sea-title small {
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-    margin-top: 3px;
-    font-size: 12.5px;
+#sea-board .sea-title small {
+    display: block;
+    max-width: 78ch;
+    margin-top: 4px;
+    font-size: 13px;
+    line-height: 1.75;
     color: var(--sea-sub);
+    white-space: pre-line;
 }
 
 .sea-edit-hint {
@@ -1359,6 +1365,145 @@ body.sea-large {
     color: var(--sea-orange);
     font-size: 13px;
     margin-top: 0.8em;
+}
+
+/* ---------- 待验收提示、状态色条与页签标记（只标例外，不删数据） ---------- */
+
+.sea-inbox {
+    margin-top: 22px;
+    padding: 14px 16px 10px;
+    border-radius: 12px;
+    border: 1px solid color-mix(in srgb, var(--sea-orange) 38%, var(--sea-line));
+    background: color-mix(in srgb, var(--sea-orange) 8%, var(--sea-surface));
+}
+
+.sea-inbox h2 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 6px;
+    font: 600 14px/1.5 var(--sea-font);
+    color: var(--sea-ink);
+}
+
+.sea-inbox h2 b {
+    min-width: 20px;
+    padding: 0 7px;
+    border-radius: 999px;
+    background: var(--sea-orange);
+    color: var(--sea-inv);
+    font: 600 12px/20px var(--sea-num);
+    text-align: center;
+}
+
+.sea-inbox [data-sea].sea-inbox-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 2px 16px;
+    width: 100%;
+    padding: 9px 10px;
+    margin-inline: -10px;
+    box-sizing: content-box;
+    border-radius: 8px;
+    color: var(--sea-ink);
+}
+
+.sea-inbox [data-sea].sea-inbox-row:hover {
+    background: color-mix(in srgb, var(--sea-orange) 12%, transparent);
+    color: var(--sea-ink);
+}
+
+.sea-inbox [data-sea].sea-inbox-row + .sea-inbox-row {
+    border-top: 1px solid color-mix(in srgb, var(--sea-orange) 18%, transparent);
+}
+
+.sea-inbox-name {
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+
+.sea-inbox-row small {
+    grid-column: 1;
+    font-size: 12.5px;
+    color: var(--sea-sub);
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+
+.sea-inbox-go {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--sea-orange);
+    white-space: nowrap;
+}
+
+#desk-recent .pf-resume.sea-gallery-card.sea-st-review {
+    border-left: 3px solid var(--sea-orange);
+}
+
+#desk-recent .pf-resume.sea-gallery-card.sea-st-accepted .sea-card-title {
+    color: var(--sea-sub);
+}
+
+#project-list .project-item.st-review:not(.active) {
+    box-shadow: inset 3px 0 0 color-mix(in srgb, var(--sea-orange) 80%, transparent);
+}
+
+.sea-due {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px 16px;
+    margin-bottom: 1.2em;
+    padding: 12px 16px;
+    border-radius: 10px;
+    border: 1px solid color-mix(in srgb, var(--sea-orange) 40%, var(--sea-line));
+    background: color-mix(in srgb, var(--sea-orange) 10%, var(--sea-surface));
+    color: var(--sea-ink);
+    font-size: 14px;
+}
+
+.sea-due > span {
+    flex: 1;
+    min-width: 200px;
+}
+
+.sea-due b {
+    font-weight: 600;
+    color: var(--sea-orange);
+}
+
+#sea-board .sea-due [data-sea].sea-due-go {
+    padding: 6px 14px;
+    border-radius: 8px;
+    background: var(--sea-orange);
+    color: var(--sea-inv);
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+#sea-board .sea-due [data-sea].sea-due-go:hover {
+    background: color-mix(in srgb, var(--sea-orange) 86%, var(--sea-ink));
+    color: var(--sea-inv);
+}
+
+#project-view .tabs .tab .tab-due {
+    display: inline-block;
+    margin-left: 6px;
+    padding: 0 7px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--sea-orange) 18%, transparent);
+    color: var(--sea-orange);
+    font-size: 11.5px;
+    font-weight: 600;
+    line-height: 18px;
+    vertical-align: 1px;
 }
 
 /* ---------- 专注模式与响应式 ---------- */

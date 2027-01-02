@@ -181,6 +181,7 @@ export function openRequest({profile,signal,sdkSignal,wire,reason,activity,prefl
       if(r.status===200 && r.body && type.test(r.headers.get('content-type')??'') && r.headers.get('x-vcp-tool-loop-handoff')!=='1') {
         bound.throwIfAborted();
         if (!profile.desktop) delivered();
+        if(ticket) activity?.('等待模型回复',{type:'accepted',ticket});
         reader=(profile.nativeApi ? nativeResponse(r.body, profile.nativeApi, stream, policy.maxBytes, onFailure) : r.body).getReader();
         return;
       }

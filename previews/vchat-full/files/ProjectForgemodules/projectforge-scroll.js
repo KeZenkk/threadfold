@@ -26,7 +26,10 @@ window.createForgeScroll = ({escapeHtml, $, state, api, statusBadge, KIND_LABEL,
     }
     function home(projects){
         $('sea-heading').textContent='工作总览';
-        $('desk-summary').textContent=projects.length ? '按最近活动排序，点击任意工程进入工作台。' : '暂无工程。可以在对话中请助手创建，或从源码分页浏览工作区。';
+        const due=projects.filter(p=>p.status==='review'), open=projects.filter(p=>(p.status||'active')==='active');
+        $('desk-summary').textContent=projects.length ? [projects.length+' 个工程',due.length?due.length+' 个等你验收':'',open.length?open.length+' 个开放中':''].filter(Boolean).join(' · ')+'。按最近活动排序，点工程进入工作台。' : '暂无工程。可以在对话中请助手创建，或从源码分页浏览工作区。';
+        const inbox=$('sea-inbox');
+        if(inbox)inbox.innerHTML=due.length?`<section class="sea-inbox" aria-label="等你验收"><h2>等你验收<b>${due.length}</b></h2>${due.map(p=>`<button type="button" class="sea-inbox-row" data-sea="review" data-value="${e(p.id)}"><span class="sea-inbox-name">${e(p.name)}</span><small>${e(p.id)} · ${e(p.workspace_alias||'-')} · ${p.progress?.total?'任务 '+e(p.progress.text):'暂无任务'} · ${p.stats?.nodeCount||0} 次变动 · ${e(fmtTime(p.stats?.lastAt||p.updated_at))}</small><span class="sea-inbox-go">打开验收报告 →</span></button>`).join('')}</section>`:'';
         const metrics=$('sea-home-metrics');
         if(metrics){
             if(!projects.length){metrics.replaceChildren();}
@@ -37,7 +40,7 @@ window.createForgeScroll = ({escapeHtml, $, state, api, statusBadge, KIND_LABEL,
                 const reviewCount=projects.filter(p=>p.status==='review').length;
                 metrics.innerHTML=`<span class="sea-stat-chip"><b>${projects.length}</b><span>工程</span></span>`
                     +`<span class="sea-stat-chip is-accent"><b>${totalTodos?`${doneTodos}/${totalTodos}`:'0'}</b><span>任务进度</span></span>`
-                    +`<span class="sea-stat-chip"><b>${totalNodes}</b><span>文件改动</span></span>`
+                    +`<span class="sea-stat-chip"><b>${totalNodes}</b><span>次变动</span></span>`
                     +(reviewCount?`<span class="sea-stat-chip is-warn"><b>${reviewCount}</b><span>待验收</span></span>`:'');
             }
         }
@@ -70,6 +73,10 @@ window.createForgeScroll = ({escapeHtml, $, state, api, statusBadge, KIND_LABEL,
             <div class="sea-progress"><span>${counts}</span>${tasks.length?`${finished} / ${tasks.length} <b>${Math.round(100*ratio)}%</b>`:'暂无任务'}</div>`;
 
         }
+        const reportTab=document.querySelector('.tab[data-tab="report"]'), due=p.status==='review'&&!p.deleted_at;
+        let dueMark=reportTab?.querySelector('.tab-due');
+        if(reportTab&&due&&!dueMark){dueMark=document.createElement('span');dueMark.className='tab-due';dueMark.textContent='待处理';reportTab.append(dueMark);}
+        else if(!due)dueMark?.remove();
         if (includeBoard) drawBoard();
     }
     function drawBoard(){
@@ -80,7 +87,8 @@ window.createForgeScroll = ({escapeHtml, $, state, api, statusBadge, KIND_LABEL,
         const current=fields['当前工作']||active[0]?.title||(tasks.length&&ratio===1?'任务已完成':tasks.find(t=>t.status==='pending')?.title||'尚未安排当前工作');
         const line=fields['当前工作']?'当前工作':active.length?'进行中的任务':tasks.some(t=>t.status==='pending')?'下一项待办':'当前进度';
         const last=timeline.slice(0,3);
-        const key=JSON.stringify([line,writable(d),last,files.length,p.status,!!fields['待用户回应']]);
+        const allDone=tasks.length>0&&tasks.every(t=>t.status==='done');
+        const key=JSON.stringify([line,writable(d),last,files.length,p.status,p.deleted_at,allDone,tasks.length,!!fields['待用户回应']]);
         if(boardKey === key){
             const title=$('sea-board').querySelector('.sea-now h3');
             if(title.textContent!==current){
@@ -93,6 +101,7 @@ window.createForgeScroll = ({escapeHtml, $, state, api, statusBadge, KIND_LABEL,
         filterKey=null;
         const priorTasks=$('sea-tasks');
         $('sea-board').innerHTML=`<div class="sea-center">
+            ${p.status==='review'&&!p.deleted_at?`<div class="sea-due" role="status"><span><b>${allDone?tasks.length+' 项任务全部完成':'已提交验收'}</b>，这个工程等你验收。</span>${button('tab','打开验收报告 →','report','sea-due-go')}</div>`:''}
             <div class="sea-now"><small>${line}</small><h3>${e(current)}</h3>${button('plan','查看工作计划 →')}</div>
             <div class="sea-row"><h2>任务清单</h2>${writable(d)?button('add','＋ 添加任务','','sea-outline'):'<small>只读 · 请检查工程权限与服务版本</small>'}</div>
             <div id="sea-filters"></div><div id="sea-tasks"></div>
