@@ -15,7 +15,7 @@ import { planEdit } from './edits.mjs';
 
 const reject = code => ({ success: false, code, error: code });
 // Internal test host only: the renderer cannot pick a profile, root or destination.
-export async function openPilotPort(root, loopbackPort, { historyFactory = openHistory, continuity, sampleTools = false, binding, changed, settings, prefixPin, compact=false, daily=false, desktop=false } = {}) {
+export async function openPilotPort(root, loopbackPort, { historyFactory = openHistory, continuity, sampleTools = false, binding, changed, settings, prefixPin, flowForTopic, compact=false, daily=false, desktop=false } = {}) {
   const topic = binding ? Object.freeze({...binding}) : legacyTopic;
   const classify = binding ? value => sameTopic(value,topic) ? 'pilot' : 'denied' : legacyClassify;
   if (settings && !continuity) throw Error('INVALID_GRANT');
@@ -157,9 +157,13 @@ export async function openPilotPort(root, loopbackPort, { historyFactory = openH
           await appendOnly(item,user,true);
           schedule();return;
         }
-        const ack = await session.send({requestId,user,files,revision:session.snapshot().revision,
-          ...(item.delivery?{modelText:modelText(item,user)}:{})});
-        if (ack.error) throw Error(ack.error);
+        const flow=!item.delivery && flowForTopic?.(topic);
+        let joined, ack;
+        try {
+          ack = await session.send({requestId,user,files,revision:session.snapshot().revision,
+            ...(item.delivery?{modelText:modelText(item,user)}:{})}, {onRun(id){if(flow?.joinQueued?.(id))joined=id}});
+          if (ack.error) throw Error(ack.error);
+        } finally { if(joined&&(!ack||ack.error))flow.settle(joined,'failed'); }
       }).catch(() => { stalled = true; view.dirty({type:'queue'}); });
     }
     async function appendOnly(item,user,queued=false) {
@@ -168,9 +172,15 @@ export async function openPilotPort(root, loopbackPort, { historyFactory = openH
       turns.push({requestId:item.requestId,runId:randomUUID(),user,status:'unanswered',background:true});
       await session.revise(revision,turns,item.requestId,queued);
     }
-    async function admit(body) {
+    async function admit(body,flowSignal,onRun) {
       const snapshot = session.snapshot(), waiting = session.mailbox();
       const { item, replayed, queued, error } = await owner.reserveIntent(body, snapshot, waiting,history.admission);
+      if (flowSignal?.aborted) {
+        if (item && !replayed && !queued && !error) {
+          await owner.reconcile(history.admission, session.snapshot().turns, session.mailbox());
+        }
+        return reject('CANCELLED');
+      }
       if (error) return reject(error);
       if (closing || revoked) return reject(revoked ? 'FORBIDDEN' : 'CLOSED');
       if (body.delivery && replayed) return {success:true,id:item.requestId,messageId:item.id,replayed:true,queued:!!queued};
@@ -186,8 +196,19 @@ export async function openPilotPort(root, loopbackPort, { historyFactory = openH
         await appendOnly(item,body.message.content);
         return {success:true,id:item.requestId,messageId:item.id,replayed:false,queued:false};
       }
-      const ack = await session.send({ requestId: item.requestId, user: body.message.content, files:body.files, revision: item.revision,
-        ...(item.delivery?{modelText:modelText(item,body.message.content)}:{}) });
+      const flow = flowForTopic?.(topic);
+      let boundRun;
+      const admission = {signal:flowSignal, onRun(runId) {
+        if(flowSignal) {onRun?.(runId);return;}
+        if(flow?.beforeSend({message:body.message,item,replayed,delivery:body.delivery,runId})) boundRun=runId;
+      }};
+      let ack;
+      try {
+        ack = await session.send({ requestId: item.requestId, user: body.message.content, files:body.files, revision: item.revision,
+        ...(item.delivery?{modelText:modelText(item,body.message.content)}:{}) }, admission);
+      } finally {
+        if (boundRun && (!ack || ack.error)) flow.settle(boundRun,'failed');
+      }
       if (ack.error) return reject(ack.error);
       return { success: true, id: item.requestId, messageId: item.id, replayed, queued: false };
     }
@@ -203,7 +224,7 @@ export async function openPilotPort(root, loopbackPort, { historyFactory = openH
       if (turns) await session.revise(snapshot.revision, turns);
       return { success:true, revision:session.snapshot().revision };
     }
-    async function handle(name, body, background) {
+    async function handle(name, body, background, flowSignal,onRun) {
       if (closing || classify(body?.topic) !== 'pilot') return reject('FORBIDDEN');
       if(background) {
         if(revoked || !selection || session.mailbox().queue.some(e=>!history.permitsQueue(e.requestId))) return reject('FORBIDDEN');
@@ -211,7 +232,10 @@ export async function openPilotPort(root, loopbackPort, { historyFactory = openH
         if(!parsed) return reject('UNSUPPORTED');
         if(importedIds.has(parsed.message.id) || session.snapshot().turns.some(t=>t.runId===parsed.message.id)) return reject('CONFLICT');
         if(!await prepare(owner.hasIntent(parsed.message.id)||session.mailbox().queue.length>0) || closing || revoked) return reject('FORBIDDEN');
-        return admit(parsed);
+        // A scheduled continuation must never become a durable mailbox entry.
+        if(flowSignal?.aborted) return reject('CANCELLED');
+        if(flowSignal && (session.activeRunId || session.snapshot().live || session.mailbox().queue.length)) return reject('BUSY');
+        return admit(parsed,flowSignal,onRun);
       }
       if(name==='fold-compact'){
         if(revoked||!view.isCurrent(body.cursor))return reject('STALE_VIEW');
@@ -299,8 +323,8 @@ export async function openPilotPort(root, loopbackPort, { historyFactory = openH
       if (!await prepare(!!body.receipt || owner.hasIntent(body.message.id),files) || revoked || closing) return reject('FORBIDDEN');
       return admit({...body,files});
     }
-    function command(name,body,background=false) {
-      return serialize(()=>handle(name,body,background)).catch(error => {
+    function command(name,body,background=false,flowSignal,onRun) {
+      return serialize(()=>flowSignal?.aborted ? reject('CANCELLED') : handle(name,body,background,flowSignal,onRun)).catch(error => {
         if (error.message==='ATTACHMENT_DENIED') return reject('ATTACHMENT_DENIED');
         if (error.code === 'ENOSPC') return reject('FULL');
         if (error.message === 'STALE_ENTRY') return reject('STALE_ENTRY');
@@ -367,7 +391,7 @@ export async function openPilotPort(root, loopbackPort, { historyFactory = openH
       });
       return finish;
     }
-    return { command, deliver:body=>command('submit',body,true), registerFile:record=>serialize(()=>registerFile(record)), drain, classify, revokeContinuity, attachFinish, activityChanged:()=>view.dirty(), replaceRows: (...args) => serialize(()=>replaceRows(...args)), subscribe: view.subscribe,
+    return { command, deliver:(body,signal,onRun)=>command('submit',body,true,signal,onRun), registerFile:record=>serialize(()=>registerFile(record)), drain, classify, revokeContinuity, attachFinish, activityChanged:()=>view.dirty(), replaceRows: (...args) => serialize(()=>replaceRows(...args)), subscribe: view.subscribe,
       async pull(key,ack) {
         const frame=await view.pull(key,ack);
         if (frame?.changes.some(c => c.upsert?.finishReason === 'completed')) {

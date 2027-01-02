@@ -22,7 +22,7 @@ export async function installPilotFinish(options) {
   return installOne(options);
 }
 async function installOne({host,router,dataRoot,dir,agentConfigManager,recorder,viewing,
-  titleEnabled=false,send,logger=console,observe=event=>diagnostics.publish(event)}) {
+  titleEnabled=false,send,flowForTopic,logger=console,observe=event=>diagnostics.publish(event)}) {
   const topic=host.topic ?? legacyTopic;
   const {ownerId:agentId,topicId}=topic;
   const key=trajectory.sessionKeyFromContext({agentId,topicId});
@@ -76,6 +76,7 @@ async function installOne({host,router,dataRoot,dir,agentConfigManager,recorder,
         else if (!saved.skipped) throw Error('TITLE_SAVE');
       } finally { titleBusy=false; }
     }
+    const flowErrors=new Map();
     const finish=finishService.createChatReplyFinish({
       core:subscription,ledger,notify: payload => recovering ? undefined : notify(payload),logger,
       autoTitle:{attempt},flowlock:{settle:async()=>{}},
@@ -83,6 +84,7 @@ async function installOne({host,router,dataRoot,dir,agentConfigManager,recorder,
       async send(name,outcome) {
         if (!same(outcome.topic)) return;
         if (!recovering) {
+          try { if (!life.signal.aborted && !isClosing() && !router?.draining) flowForTopic?.(topic)?.settle(outcome.id,outcome.phase,flowErrors.get(outcome.id));flowErrors.delete(outcome.id); } catch(error) { report('flow settlement',error); }
           try { await markUnread(outcome); } catch(error) { report('unread',error); }
         }
         observe({type:'finished',id:outcome.id,phase:outcome.phase});
@@ -109,6 +111,7 @@ async function installOne({host,router,dataRoot,dir,agentConfigManager,recorder,
       }
       if (event.type!=='settled' || ledger.isDone(id)) return;
       const phase=event.retracted?'retracted':event.status;
+      if(!recovering && phase==='failed' && event.failure && flowForTopic)flowErrors.set(id,event.failure);
       const meter=stats(id), total=meter?.total, last=meter?.last;
       const {call,hops,retries}=trace.get(id) ?? {};
       if(event.retryLog) retries?.push(...event.retryLog);trace.delete(id);

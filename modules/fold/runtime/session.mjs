@@ -466,7 +466,7 @@ export function createSession(history, notify = () => {}, executor = respond, de
     }
     return commit(run);
   }
-  function dispatch(input, target) {
+  function dispatch(input, target, admission) {
     if (closing) return { error: 'CLOSED' };
     if (revising || (target && active)) return { error: 'BUSY' };
     const { requestId, user, images, files, revision } = input;
@@ -489,6 +489,8 @@ export function createSession(history, notify = () => {}, executor = respond, de
     }
     const run = { requestId, user, files, ...(images ? { images } : {}), runId: randomUUID(), controller: new AbortController(),
       revision: revision + 1, phase: 'starting', seq: 0, text: '', admittedAt:performance.now() };
+    // Host-only, not serialized or supplied by a renderer. Bind once to this run, never to the intent ID.
+    admission?.onRun?.(run.runId);
     run.modelText=input.modelText;
     run.replacing = !!target;
     run.desktop = binding.desktop === true && run.modelText === undefined;
@@ -503,7 +505,7 @@ export function createSession(history, notify = () => {}, executor = respond, de
       // Preview stops wait for a run ID. File contention must not consume the
       // retract window while the question isn't yet durably admitted.
       if (published?.delayedAdmission) run.admittedAt = performance.now();
-      if (binding.revoked?.aborted || run.controller.signal.aborted) {
+      if (admission?.signal?.aborted || binding.revoked?.aborted || run.controller.signal.aborted) {
         run.status = 'cancelled';
         run.done = commit(run);
       } else {
@@ -575,7 +577,7 @@ export function createSession(history, notify = () => {}, executor = respond, de
     if (!canRegenerate(turn)) return { error: 'INVALID' };
     return dispatch({ requestId: turn.requestId, user: turn.user, files:turn.files, revision }, target);
   }
-  return { snapshot, peekSnapshot, send: input => dispatch(input), revise, regenerate, steer, requestContinuation, stop, stopNative, retryNow, retry, close, resume,
+  return { snapshot, peekSnapshot, send: (input, admission) => dispatch(input, undefined, admission), revise, regenerate, steer, requestContinuation, stop, stopNative, retryNow, retry, close, resume,
     mailbox: history.mailbox, updateMailbox: history.updateMailbox,
     questionAge(id) { return active?.runId === id && !active.replacing ? Math.max(0, Math.floor(performance.now()-active.admittedAt)) : 30001; },
     get pressure(){return active?.pressure??lastPressure;},

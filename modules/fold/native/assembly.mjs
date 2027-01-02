@@ -21,7 +21,7 @@ async function topics(root,folder,ownerType) {
 // Both entry points check native ownership before opening a session. No launch
 // flags, service list or model credentials are interpreted in this layer.
 export async function assembleHost({app,root,getWindow,composerDraftStore,continuity,settings,
-  multi=true,product=false,handoff,sampleTools=false,port}) {
+  multi=true,product=false,handoff,sampleTools=false,port,flowForTopic}) {
   if (product && (!multi || !settings || !continuity || handoff || sampleTools || port!==undefined)) throw Error('INVALID_PRODUCT_MODE');
   const roots=await readdir(root);
   if (roots.includes(multi?'fold-s12':'fold-routes')) throw Error('FOLD_MODE_MISMATCH');
@@ -43,6 +43,6 @@ export async function assembleHost({app,root,getWindow,composerDraftStore,contin
   }
   const open=multi ? openRouter : openNativeHost;
   return open({root:join(root,multi?'fold-routes':'fold-s12'),initial,getWindow,composerDraftStore,
-    continuity,settings,verifyCreation,groups,handoff,sampleTools,product,port,
+    continuity,settings,verifyCreation,groups,handoff,sampleTools,product,port,flowForTopic,
     url:pathToFileURL(join(app.getAppPath(),'main.html')).href});
 }

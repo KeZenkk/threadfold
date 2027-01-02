@@ -83,6 +83,7 @@ async function open(context,env,dedicated) {
   const provider=dedicated ?? (desktop
     ? await (await import('./desktop-provider.mjs')).desktopProvider(root,{
         safeStorage:context.safeStorage,
+        flowForTopic:context.flowForTopic,
         urlFetchOptions:context.urlFetchOptions,
         webSearchOptions:context.webSearchOptions,
         retryTransient:context.retryTransient,
@@ -93,7 +94,7 @@ async function open(context,env,dedicated) {
   if (config.profileId!==provider.pin.profileId) throw Error('FOLD_PROFILE_MISMATCH');
   const {openProduct}=await import('./product.mjs');
   const {app,getWindow,composerDraftStore}=context;
-  return openProduct({root,app,getWindow,composerDraftStore},provider,async()=>{
+  return openProduct({root,app,getWindow,composerDraftStore,flowForTopic:desktop ? context.flowForTopic : undefined},provider,async()=>{
     try {
       const current=await configuration(root);
       return current?.enabled===true && current.profileId===config.profileId && current.provider===config.provider;

@@ -111,7 +111,7 @@ async function notifyStop(profile,requestId) {
 
 // Return the SDK response immediately. One stream owns the complete upstream
 // lifetime, including the body, any retry backoff, and downstream cancellation.
-export function openRequest({profile,signal,sdkSignal,wire,reason,activity,preflight,beforeSend,delivered,onFailure}) {
+export function openRequest({profile,signal,flowWire,sdkSignal,wire,reason,activity,preflight,beforeSend,delivered,onFailure}) {
   const policy=profile.transport ?? defaults;
   const {stream,body,requestId}=wire;
   const local=new AbortController(),revoked=profileRevocation(profile);
@@ -189,9 +189,13 @@ export function openRequest({profile,signal,sdkSignal,wire,reason,activity,prefl
       if(profile.desktop && policy.retryTransient && r.status>=400 && r.status<=599){
         const kind=await rejectionKind(r,bound);
         bound.throwIfAborted();
-        const {wait,report}=decision(r,kind,attempt-1,until-performance.now());
+        let {wait,report}=decision(r,kind,attempt-1,until-performance.now());
+        if(!report && [502,503,504].includes(r.status) && flowWire?.retry?.()>=5){
+          report={status:r.status,kind,retries:attempt-1,end:'limit'};flowWire.failure('FUSED');
+        }
         if(report){
           const code='HTTP_'+r.status;
+          flowWire?.failure?.(report.end==='terminal'||report.end==='stop' ? ([401,403,429].includes(r.status)?code:'TERMINAL') : r.status===429?code:'RETRY_LIMIT');
           onFailure(code,report);throw Error(code);
         }
         const due=performance.now()+wait;
@@ -212,6 +216,7 @@ export function openRequest({profile,signal,sdkSignal,wire,reason,activity,prefl
       const retryable = reason === 'initial' || (profile.desktop === true && reason === 'tools');
       const wait = retryable && attempt === 1 && r.status === 503 ? retryDelay(r.headers) : null;
       await r.body?.cancel();
+      if(wait!==null && flowWire?.retry?.()>=5){flowWire.failure('FUSED');fail('HTTP_503')}
       if(wait===null) fail(r.status!==200?'HTTP_'+r.status:stream?'INVALID_STREAM':'INVALID_RESPONSE');
       activity?.('服务暂不可用，准备重试');
       await delay(wait,undefined,{signal:bound});
@@ -239,6 +244,7 @@ export function openRequest({profile,signal,sdkSignal,wire,reason,activity,prefl
         }
       } catch {
         if(closed) return;
+        if(active&&!bound.aborted)flowWire?.failure?.('NETWORK');
         finish();local.abort();
         onFailure('INCOMPLETE');
         controller.error(Error('MODEL_EXCHANGE_FAILED'));
