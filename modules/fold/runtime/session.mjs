@@ -323,12 +323,20 @@ export function createSession(history, notify = () => {}, executor = respond, de
           (run.retryLog??=[]).push({attempt,status,elapsed,waited:0,result:0,ms:0});
         }else if(ticket===run.retryTicket && type!=='wait'){
           const row=run.retryLog.at(-1);
-          if(type==='ready'){row.waited=event.waited;delete run.retryWait;delete run.wakeRetry;}
-          if(type==='dispatch')run.retryDispatched=performance.now();
+          if(type==='ready'){
+            row.waited=event.waited;
+            run.retryWait={...run.retryWait,phase:'ready',manual:false};
+            delete run.wakeRetry;
+          }
+          if(type==='dispatch'){
+            run.retryDispatched=performance.now();
+            run.retryWait={...run.retryWait,phase:'flight',manual:false};
+          }
+          if(type==='accepted') delete run.retryWait;
           if(type==='result'){row.result=status;row.ms=elapsed;delete run.retryDispatched;}
         }
       } else if(!label && run.retryWait){
-        run.retryLog.at(-1).waited=Math.max(0,run.retryWait.wait+Date.now()-run.retryWait.until);
+        if(!run.retryWait.phase) run.retryLog.at(-1).waited=Math.max(0,run.retryWait.wait+Date.now()-run.retryWait.until);
         delete run.retryWait;delete run.wakeRetry;
       }
       if((run.activity ?? '')===label && !event)return;

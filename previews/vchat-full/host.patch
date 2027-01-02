@@ -1018,7 +1018,7 @@ index 329d946..d5e9946 100644
      <script src="../modules/shared/text-zoom-modal.js"></script>
      <script src="../modules/shared/code-context-format.js"></script>
 diff --git a/ProjectForgemodules/projectforge.js b/ProjectForgemodules/projectforge.js
-index 615a22e..478d369 100644
+index 615a22e11aa5f2bed078ad779eef025ebc6e0595..08d9ce25119e82bf7220b59af1c8d5cd301eed7a 100644
 --- a/ProjectForgemodules/projectforge.js
 +++ b/ProjectForgemodules/projectforge.js
 @@ -1,8 +1,10 @@
@@ -1112,7 +1112,7 @@ index 615a22e..478d369 100644
 +    recent.replaceChildren(...projects.slice(0, 8).map(p => {
 +        const row = document.createElement('button');
 +        row.type = 'button';
-+        row.className = 'pf-resume sea-gallery-card';
++        row.className = 'pf-resume sea-gallery-card sea-st-' + (p.status || 'active');
 +        const goalText = p.home?.goal?.trim() || p.home?.current?.trim() || '';
 +        const nodeCount = p.stats?.nodeCount || 0;
 +        const pct = p.progress?.total ? Math.round((p.progress.done / p.progress.total) * 100) : null;
@@ -1127,7 +1127,7 @@ index 615a22e..478d369 100644
 +            </div>
 +            ${goalText ? `<p class="sea-card-goal">${escapeHtml(goalText)}</p>` : ''}
 +            <div class="sea-card-bottom">
-+                ${progressBar(p.progress)}
++                ${p.progress?.total ? progressBar(p.progress) : ''}
 +                <div class="sea-card-foot"><span>${taskMeta} · ${nodeCount} 次改动</span><time>${escapeHtml(fmtTime(p.stats?.lastAt || p.updated_at))}</time></div>
 +            </div>`;
 +        row.addEventListener('click', async () => {
@@ -1140,7 +1140,7 @@ index 615a22e..478d369 100644
  function renderProjectList() {
      const term = $('project-search').value.trim().toLowerCase();
      const list = state.projects.filter(p => !term
-@@ -201,12 +257,13 @@ function renderProjectList() {
+@@ -201,13 +257,14 @@ function renderProjectList() {
          || (p.maids || []).some(m => m && m.toLowerCase().includes(term)));
      const ul = $('project-list');
      if (!list.length) {
@@ -1152,17 +1152,21 @@ index 615a22e..478d369 100644
 +    // Stable project rows: reconcile by id before touching DOM.
      const scrollTop = ul.scrollTop;
 -    ul.innerHTML = list.map(p => `
+-        <li class="project-item${p.id === state.currentId ? ' active' : ''}${p.deleted_at ? ' deleted' : ''}" data-id="${escapeHtml(p.id)}">
 +    const stamp = p => [p.name,p.status,p.deleted_at,p.workspace_alias,p.progress,p.stats?.nodeCount,p.home,p.created_by,p.maids,p.id===state.currentId];
 +    syncForgeRows(ul, list, p => p.id, p => [stamp(p),p.stats?.lastAt || p.updated_at], p => `
-         <li class="project-item${p.id === state.currentId ? ' active' : ''}${p.deleted_at ? ' deleted' : ''}" data-id="${escapeHtml(p.id)}">
++        <li class="project-item st-${escapeHtml(p.status || 'active')}${p.id === state.currentId ? ' active' : ''}${p.deleted_at ? ' deleted' : ''}" data-id="${escapeHtml(p.id)}">
              <div class="row"><span class="name" title="${escapeHtml(p.name)}">${escapeHtml(p.name)}</span>${statusBadge(p, true)}</div>
              ${window.forgePlan?.summary(p) || ''}
-@@ -225,8 +282,14 @@ function renderProjectList() {
+             <div class="sub"><code>${escapeHtml(p.id)}</code> · ${escapeHtml(p.workspace_alias || '-')} · Todo ${escapeHtml(p.progress?.text || '无')}</div>
+@@ -224,9 +281,15 @@ function renderProjectList() {
+                     <button class="project-delete-confirm" type="button" data-id="${escapeHtml(p.id)}">是否删除工程？</button>
                  </div>` : ''}
              </div>
-             ${progressBar(p.progress)}
+-            ${progressBar(p.progress)}
 -        </li>`).join('');
 -    ul.scrollTop = scrollTop; // 同步回写，避免下一帧才恢复导致闪回顶部
++            ${p.progress?.total ? progressBar(p.progress) : ''}
 +        </li>`,(node,p,old)=>{
 +            if (JSON.stringify(stamp(p))!==JSON.stringify(JSON.parse(old)[0])) return false;
 +            const span=node.querySelector('.meta-line > span');
@@ -6764,6 +6768,19 @@ index 29c4134..c8fbb2e 100644
      ipcMain.on('open-task-window', async (_event) => {
          const windowService = require('../services/windowService');
          const WINDOW_APP_IDS = require('../services/windowAppIds');
+diff --git a/modules/itemListManager.js b/modules/itemListManager.js
+index e4566cd11ee6c4b51fd50d727ac14e82382ec07b..4b974062e9bd50e4b7208e4506323ae1190236d7 100644
+--- a/modules/itemListManager.js
++++ b/modules/itemListManager.js
+@@ -1025,7 +1025,7 @@ window.itemListManager = (() => {
+             return true;
+         }
+         if (event.type === 'end' || event.type === 'error' || event.type === 'full_response') {
+-            rememberStopped(retiredStreamIds, owner.operationId);
++            if (!event.viewDetached) rememberStopped(retiredStreamIds, owner.operationId);
+             setStreamOwnerActive(owner, false);
+             return true;
+         }
 diff --git a/modules/loom/VCPLoomManager.js b/modules/loom/VCPLoomManager.js
 index 0f25f02..f893db5 100644
 --- a/modules/loom/VCPLoomManager.js
@@ -7441,7 +7458,7 @@ index b7e31ef..f76133b 100644
          .catch(error => {
              if (controller.isCurrent()) failExecution(error);
 diff --git a/modules/renderer/chatCoreClient.js b/modules/renderer/chatCoreClient.js
-index 9d1418d..fbe95a8 100644
+index 9d1418d89b7730a69771ee6dcabf0560d243a742..e32064407b04e08739869f35e57c3645c2c10ede 100644
 --- a/modules/renderer/chatCoreClient.js
 +++ b/modules/renderer/chatCoreClient.js
 @@ -13,6 +13,64 @@ const sameScope = (a, b) => (!a && !b) || (a && b && kindOf(a.itemType) === kind
@@ -7538,7 +7555,7 @@ index 9d1418d..fbe95a8 100644
 +    function syncRetry(state, turn, cursor, live) {
 +        if(turn.retryWait && cursor && typeof document!=='undefined' && /^[0-9a-f-]{36}$/.test(turn.id)){
 +            const info=turn.retryWait;
-+            if(state.retryBadge?.isConnected && state.retryBadge.dataset.foldWait===info.ticket){state.retryBadge.updateRetry();return;}
++            if(state.retryBadge?.isConnected && state.retryBadge.dataset.foldWait===info.ticket){state.retryBadge.updateRetry(info);return;}
 +            state.retryBadge?.remove();
 +            const row=document.querySelector('.message-item[data-message-id="'+turn.id+'"]');
 +            if(!row)return;
@@ -7633,7 +7650,28 @@ index 9d1418d..fbe95a8 100644
              const result = await command('confirm-returned', { topic, ids });
              if (!result?.success) throw new Error(result?.error || '签收失败');
          } catch (error) {
-@@ -257,7 +361,7 @@ export function createChatCoreClient({
+@@ -236,10 +340,18 @@ export function createChatCoreClient({
+         }
+     }
+ 
+-    function applyActivity(list) {
++    // A renderer losing its subscription is not a terminal event for a model run.
++    const releaseFinished = api.onChatCoreFinished?.(({id,topic,fold}={})=>{
++        if(disposed || !fold || !id || !topic) return;
++        const active=speaking.get(id);
++        if(!active || !sameScope(toScope(active.topic),toScope(topic))) return;
++        applyActivity([...speaking.values()].filter(item=>item.id!==id));
++        onChange?.();
++    });
++    function applyActivity(list, detached=false) {
+         const next = new Map(list.map(item => [item.id, item]));
+         const event = (type, item) => onActivity?.({
+-            type, messageId: item.id, streamOperationId: item.id,
++            type, messageId: item.id, streamOperationId: item.id, ...(detached ? {viewDetached:true} : {}),
+             context: item.topic.ownerType === 'group'
+                 ? { groupId: item.topic.ownerId, topicId: item.topic.topicId, agentId: item.speaker, isGroupMessage: true }
+                 : { agentId: item.topic.ownerId, topicId: item.topic.topicId },
+@@ -257,7 +369,7 @@ export function createChatCoreClient({
          (change.upsert && history.confirm(target, change.upsert)) || history.shows?.(target, change)
          || (Array.isArray(change.remove) && history.drop?.(target, change.remove)));
  
@@ -7642,7 +7680,7 @@ index 9d1418d..fbe95a8 100644
          // 刚选中的话题历史首批还没上屏：先等，免得回复气泡被随后的清屏和历史渲染重复或排错位置。
          // 核心在窗口取下一帧之前会合并内容，等待期间不丢正文。
          if (scope) await history.ready?.(scope);
-@@ -299,7 +403,7 @@ export function createChatCoreClient({
+@@ -299,7 +411,7 @@ export function createChatCoreClient({
          // 处理期间可能换了话题：旧帧余下的部分作废，不然会在新订阅里留下没人收尾的回复。
          for (const turn of frame.turns || []) {
              if (!live()) return;
@@ -7651,7 +7689,7 @@ index 9d1418d..fbe95a8 100644
          }
          if (frame.activity && live()) applyActivity(frame.activity);
      }
-@@ -308,7 +412,67 @@ export function createChatCoreClient({
+@@ -308,7 +420,70 @@ export function createChatCoreClient({
          const live = () => mine === generation && !disposed;
          for (let attempt = 0; mine === generation && !disposed;) {
              try {
@@ -7659,6 +7697,9 @@ index 9d1418d..fbe95a8 100644
 +                const target = scope ? toTopic(scope) : null;
 +                const endpoint = await api.chatCoreView(target);
 +                if (!live() || signal.aborted || endpoint?.closed) return;
++                // Empty topic while switching assistants: Fold has no view to attach to.
++                // Keep the last activity snapshot until finish IPC or the next real frame.
++                if (!target && endpoint?.error === 'DENIED') return;
 +                if (endpoint?.success && endpoint.pilot) {
 +                    let ack = 0, nonce, unmount, saveRun, unmountSave;
 +                    let last, settledCache = null;
@@ -7720,7 +7761,16 @@ index 9d1418d..fbe95a8 100644
                  if (!endpoint?.success) throw new Error(endpoint?.error || '聊天核心未启动');
                  const response = await fetch(endpoint.url, {
                      method: 'POST', signal,
-@@ -357,6 +521,7 @@ export function createChatCoreClient({
+@@ -332,7 +507,7 @@ export function createChatCoreClient({
+                 preview?.reset();
+                 const had = turns.size || speaking.size;
+                 forget();
+-                applyActivity([]);
++                applyActivity([],true);
+                 if (had) onChange?.();
+             }
+             await new Promise(resolve => setTimeout(resolve, RETRY_MS[Math.min(attempt++, RETRY_MS.length - 1)]));
+@@ -357,6 +532,7 @@ export function createChatCoreClient({
      return {
          watch,
          command,
@@ -7728,6 +7778,14 @@ index 9d1418d..fbe95a8 100644
          /** 订阅当前话题回复的实时事件，返回退订函数。别的话题的结局走主进程的 chat-core:finished。 */
          onTurn(listener) {
              turnListeners.add(listener);
+@@ -375,6 +551,7 @@ export function createChatCoreClient({
+         roundOf: scope => (scope ? rounds.get(keyOf(scope)) || null : null),
+         dispose() {
+             disposed = true;
++            if(typeof releaseFinished==='function') releaseFinished();
+             turnListeners.clear();
+             ++generation;
+             controller?.abort();
 diff --git a/modules/renderer/chatCoreFinishEffects.js b/modules/renderer/chatCoreFinishEffects.js
 index 49b7b57..4e359c0 100644
 --- a/modules/renderer/chatCoreFinishEffects.js
@@ -7830,7 +7888,7 @@ index 672cea9..e119d48 100644
      return {
          text: state.message || '聊天核心未运行，正在重新启动',
 diff --git a/modules/renderer/composerContextPressure.js b/modules/renderer/composerContextPressure.js
-index e725688..9f978b3 100644
+index e7256889799bc3ed3a7a982e3636bd7069a037ae..e9ad9db19e79e099442e43957aea9dddc7f272fa 100644
 --- a/modules/renderer/composerContextPressure.js
 +++ b/modules/renderer/composerContextPressure.js
 @@ -8,17 +8,36 @@ import { createPressureReports, renderInputSources } from './contextPressureRepo
@@ -7964,7 +8022,24 @@ index e725688..9f978b3 100644
      onCompact = null,
      watchConversationCurrent = null,
      followConversationSelection = null,
-@@ -641,6 +695,31 @@ export function mountComposerContextPressure({
+@@ -577,6 +631,7 @@ export function mountComposerContextPressure({
+         if (!popover) return;
+         popover.root.dataset.pressureLevel = snapshot.level;
+         popover.root.dataset.compacting = String(snapshot.isCompacting);
++        popover.root.dataset.empty = 'false';
+         popover.pill.textContent = snapshot.levelLabel;
+         renderInputSources(popover.sources, popover.segments, snapshot.report, formatTokenCount);
+         const cp = snapshot.report?.checkpoint;
+@@ -590,6 +645,8 @@ export function mountComposerContextPressure({
+         ].filter(Boolean).join(' · ');
+ 
+         if (!snapshot.hasConversation) {
++            popover.root.dataset.empty = 'true';
++            popover.budget.textContent = '未选择话题，选择后显示上下文用量';
+             popover.tokensEl.textContent = '未选择会话';
+             popover.percentEl.textContent = '--';
+             popover.barFill.style.width = '0%';
+@@ -641,6 +698,31 @@ export function mountComposerContextPressure({
              popover.autoTick.hidden = true;
          }
  
@@ -7976,10 +8051,10 @@ index e725688..9f978b3 100644
 +            const p = fp;
 +            const isIdle = Boolean(p && !p.active && p.mode === 'idle');
 +            const status = {applied:'上次申请已生效', skipped:'未找到可安全缩短的内容', expired:'未再续跳，申请已结束', failed:'压缩失败，已保留原上下文'};
-+            popover.budget.textContent = !p ? '尚无请求读数'
++            popover.budget.textContent = !p ? '发出第一条消息后显示用量'
 +                : isIdle ? '空闲估算 · 跨轮检查点可回查'
 +                : (p.active ? '当前' : '最近') + '输入 · 第 ' + p.hop + ' 跳（不含草稿）';
-+            if (!p) { popover.tokensEl.textContent = '—'; popover.percentEl.textContent = ''; }
++            if (!p) { popover.root.dataset.empty = 'true'; popover.tokensEl.textContent = '—'; popover.percentEl.textContent = ''; }
 +            popover.sourceVal.textContent = !p ? '待命' : p.actual == null ? '出站估算' : '上游实报';
 +            popover.fixedVal.textContent = !p ? '—' : showCrossTurn ? p.folded + ' / ' + (p.checkpoints ?? 0) : String(p.folded);
 +            popover.historyVal.textContent = !p ? '—' : showCrossTurn ? (p.c1 ?? 0) + '/' + (p.c2 ?? 0) + ' · ' + p.t1 + '/' + p.t2 : p.t1 + ' / ' + p.t2;
@@ -7996,7 +8071,7 @@ index e725688..9f978b3 100644
          popover.sourceVal.textContent = snapshot.source === 'checkpoint' ? '存档后估算'
              : snapshot.source === 'provider_usage' ? '上游实报锚定' : '本地算法估算';
          const cpHint = snapshot.checkpointCount > 0 ? ` · ${snapshot.checkpointCount} 压缩点` : '';
-@@ -704,7 +783,30 @@ export function mountComposerContextPressure({
+@@ -704,7 +786,31 @@ export function mountComposerContextPressure({
          for (const stream of liveStreams.values()) {
              if (matchesLiveConversation(stream, selectedItem, topicId)) liveStream = stream;
          }
@@ -8015,11 +8090,12 @@ index e725688..9f978b3 100644
 +                if (!el && fold) {
 +                    el = doc.createElement('span');
 +                    el.className = cls;
-+                    el.style.cssText = 'border-radius:6px;padding:3px 6px;font-size:12px;background:color-mix(in srgb,currentColor 8%,transparent);font-variant-numeric:tabular-nums;';
++                    // 外观见 chat-input.css 的 .fold-cache-pill / .fold-cache-detail；浮卡内用 order 排在操作按钮上方。
 +                    root.appendChild(el);
 +                }
 +                if (!el) continue;
-+                el.hidden = !fold;
++                // 输入栏上的 ⚡ 胶囊没有缓存读数时不显示，免得只剩一个“—”；浮卡里的明细照常保留。
++                el.hidden = !fold || (root === button && !Number.isFinite(stats?.percent));
 +                el.title = detail;
 +                el.textContent = text;
 +            }
@@ -8028,7 +8104,17 @@ index e725688..9f978b3 100644
              selectedItem,
              topicId,
              history: getHistory?.() || [],
-@@ -799,8 +901,12 @@ export function mountComposerContextPressure({
+@@ -732,7 +838,8 @@ export function mountComposerContextPressure({
+             ringProgressEl.style.strokeDashoffset = dashOffsetText;
+         }
+         if (badgeEl) {
+-            badgeEl.textContent = snapshot.badgeText;
++            // 没有读数时只留圆环，不显示“--”；具体状态仍在按钮的 title / aria-label 里。
++            badgeEl.textContent = snapshot.badgeText === '--' ? '' : snapshot.badgeText;
+         }
+ 
+         const summary = buildButtonSummary(snapshot);
+@@ -799,8 +906,12 @@ export function mountComposerContextPressure({
      };
  
      const onCompactClick = async () => {
@@ -8042,7 +8128,7 @@ index e725688..9f978b3 100644
          if (!snap?.canCompact) {
              if (snap?.compactDisabledReason) notify?.(snap.compactDisabledReason, 'info');
              return;
-@@ -808,7 +914,10 @@ export function mountComposerContextPressure({
+@@ -808,7 +919,10 @@ export function mountComposerContextPressure({
          manualCompactRunning = true;
          render();
          try {
@@ -10158,7 +10244,7 @@ index 221991c..80cbb6a 100644
              add('regenerate', 'fa-sync-alt', '重新回复', async () => {
                  const history = getHistory?.() || [];
 diff --git a/modules/renderer/sidePaneLauncherWiring.js b/modules/renderer/sidePaneLauncherWiring.js
-index b3dc71a..8bdc2f5 100644
+index b3dc71a3c714c2d0a64f7e5e8f071726679e99d6..b331fdc89e8b8be9842b8d7757c2ef590a31914a 100644
 --- a/modules/renderer/sidePaneLauncherWiring.js
 +++ b/modules/renderer/sidePaneLauncherWiring.js
 @@ -4,7 +4,7 @@ import { hasPortraitVariants } from '../emotion/portraitVariants.js';
@@ -10212,7 +10298,17 @@ index b3dc71a..8bdc2f5 100644
      const createLauncherIconSet = () => {
          let icons = null;
          return {
-@@ -208,16 +173,13 @@ export function createSidePaneLauncherWiring({ doc, win, chatAPI, chatManager, u
+@@ -196,7 +161,8 @@ export function createSidePaneLauncherWiring({ doc, win, chatAPI, chatManager, u
+                 }
+             },
+             mount: (key, fallbackSvg) => (button, host) => {
+-                if (fallbackSvg) host.innerHTML = fallbackSvg;
++                // The side pane uses the same thin line icons as the tool rows; the living canvas art is only a fallback for apps without an SVG.
++                if (fallbackSvg) { host.innerHTML = fallbackSvg; return; }
+                 icons?.attach?.(button, host, key);
+             },
+             dispose() {
+@@ -208,16 +174,13 @@ export function createSidePaneLauncherWiring({ doc, win, chatAPI, chatManager, u
      const toLauncherApp = (app, iconSet) => {
          const shell = win.VCPNextShellController;
          const tray = win.trayManager;
@@ -10232,7 +10328,7 @@ index b3dc71a..8bdc2f5 100644
          };
      };
      const appIcons = createLauncherIconSet();
-@@ -225,7 +187,7 @@ export function createSidePaneLauncherWiring({ doc, win, chatAPI, chatManager, u
+@@ -225,7 +188,7 @@ export function createSidePaneLauncherWiring({ doc, win, chatAPI, chatManager, u
          const shell = win.VCPNextShellController;
          appIcons.reset();
          const external = (win.trayManager?.getApps?.() || [])
@@ -10241,7 +10337,7 @@ index b3dc71a..8bdc2f5 100644
              .map(app => toLauncherApp(app, appIcons));
          const internal = (win.nextUiApps?.list?.() || []).filter(app => app.discoverable !== false).map(app => ({
              id: `internal:${app.id}`,
-@@ -237,30 +199,8 @@ export function createSidePaneLauncherWiring({ doc, win, chatAPI, chatManager, u
+@@ -237,30 +200,8 @@ export function createSidePaneLauncherWiring({ doc, win, chatAPI, chatManager, u
          }));
          return [...external, ...internal];
      };
@@ -13273,7 +13369,7 @@ index 4d1252a..e8704ea 100644
              select('gpuPreference', {
                  rowId: 'gpuPreferenceSettingsRow',
 diff --git a/modules/settings/schema/server-connection.js b/modules/settings/schema/server-connection.js
-index 6b2fbef..fc2bcab 100644
+index 6b2fbefa910f59906f01959c1ee5e49b69cc00f3..ba1bd56fc7b92d3df967aa5660588e49fd70fdcc 100644
 --- a/modules/settings/schema/server-connection.js
 +++ b/modules/settings/schema/server-connection.js
 @@ -1,7 +1,7 @@
@@ -13285,7 +13381,75 @@ index 6b2fbef..fc2bcab 100644
  
  // 网络笔记路径容器：子行由 typed-field-owners 动态追加，渲染器只出壳。
  function buildNetworkNotesContainer(doc) {
-@@ -17,13 +17,13 @@ function buildNetworkNotesContainer(doc) {
+@@ -14,16 +14,81 @@ function buildNetworkNotesContainer(doc) {
+     return row;
+ }
+ 
++// The renderer only sees a saved-key sentinel. A pending removal is a form draft.
++function keyState(id,label) {
++    return custom(id+'Status',doc=>{
++        const row=doc.createElement('div'), status=doc.createElement('span'), btn=doc.createElement('button');
++        row.id=id+'Status';row.className='fold-key-state';row.hidden=true;
++        status.setAttribute('role','status');btn.type='button';btn.dataset.removeKey=id;
++        const save=doc.createElement('button');save.type='button';save.textContent='保存移除';save.hidden=true;
++        row.append(status,btn,save);
++        row.bindKeyState=(field,url,saved)=>{
++            if(!field||!url)return;
++            if(!row.refreshKey){
++                const placeholder=field.placeholder;
++                let baseline='',known=false,submitting=false;
++                const form=field.form;
++                function draw(){
++                    const pending=btn.dataset.removeAt!==undefined;
++                    const available=known && url.value.trim()===baseline && (pending || !field.value || field.value==='__FOLD_SAVED_KEY__');
++                    save.hidden=!pending || form?.dataset.vcpAutosaveMounted!=='true';
++                    save.disabled=btn.disabled=submitting;
++                    row.hidden=!available;
++                    row.classList.toggle('is-pending',pending);
++                    status.textContent=pending?'待移除':'已在本机加密保存';
++                    btn.textContent=pending?'撤销':'移除';
++                    btn.setAttribute('aria-label',btn.textContent+label+'密钥');
++                    field.classList.toggle('fold-key-pending',pending);
++                    field.placeholder=pending?'保存设置后移除'+label+'密钥':placeholder;
++                }
++                function clear(){delete btn.dataset.removeAt;draw()}
++                field.addEventListener('input',clear);
++                url.addEventListener('input',()=>{
++                    if(btn.dataset.removeAt!==undefined)field.value='';
++                    clear();
++                });
++                btn.addEventListener('click',()=>{
++                    if(!known||url.value.trim()!==baseline||submitting)return;
++                    const pending=btn.dataset.removeAt!==undefined;
++                    field.value=pending?'__FOLD_SAVED_KEY__':'';
++                    if(pending)delete btn.dataset.removeAt;
++                    else btn.dataset.removeAt=baseline;
++                    field.dispatchEvent(new doc.defaultView.Event('vcp-uiux-sync'));
++                    draw();
++                });
++                // Never let an unrelated debounced save consume a destructive draft.
++                save.addEventListener('click',()=>{
++                    if(submitting||!form||form.dataset.globalSettingsSaving==='true'||!btn.dataset.removeAt||url.value.trim()!==baseline||field.value)return;
++                    if(!form.reportValidity())return;
++                    submitting=true;draw();field.readOnly=true;
++                    const finish=e=>{
++                        if(e.detail?.inflight)return;
++                        form.removeEventListener('vcp-settings-save-result',finish);
++                        submitting=false;field.readOnly=false;
++                        if(e.detail?.success){known=false;clear()}else draw();
++                    };
++                    form.addEventListener('vcp-settings-save-result',finish);
++                    btn.dataset.explicitRemoval='true';
++                    try{form.requestSubmit()}finally{delete btn.dataset.explicitRemoval;}
++                });
++                row.refreshKey=present=>{if(submitting)return;known=present;baseline=url.value.trim();clear()};
++            }
++            row.refreshKey(saved);
++        };
++        return row;
++    });
++}
++
  export const serverConnectionSection = section('server-connection', '服务器连接', [
      card('vcpConnection', {
          cardKey: 'vcp-connection',
@@ -13303,7 +13467,7 @@ index 6b2fbef..fc2bcab 100644
                  required: true,
                  stacked: true,
                  hintStyle: null,
-@@ -32,25 +32,50 @@ export const serverConnectionSection = section('server-connection', '服务器
+@@ -32,25 +97,32 @@ export const serverConnectionSection = section('server-connection', '服务器
                      transform: (value, scope) => scope.settingsManager.completeVcpUrl(value),
                  },
              }),
@@ -13323,26 +13487,7 @@ index 6b2fbef..fc2bcab 100644
 +                placeholder: '留空保留原密钥，输入新密钥可替换',
 +                stacked: true,
 +            }),
-+            custom('foldKeyActions', doc => {
-+                const row = doc.createElement('div'); row.id='foldKeyActions';
-+                row.style.cssText='display:flex;gap:14px;flex-wrap:wrap;font-size:.9em';
-+                for (const [id,label] of [['vcpApiKey','模型'],['vcpToolKey','搜索']]) {
-+                    const btn=doc.createElement('button'); btn.type='button'; btn.className='sidebar-button small-button';
-+                    btn.textContent='移除'+label+'密钥';
-+                    btn.dataset.removeKey=id;
-+                    const reset=()=>{delete btn.dataset.removeAt;btn.textContent='移除'+label+'密钥';};
-+                    btn.addEventListener('click',()=>{
-+                        const field=doc.getElementById(id), url=doc.getElementById('vcpServerUrl'); if(!field||!url)return;
-+                        if(btn.dataset.removeAt!==undefined){reset();return;}
-+                        if(!doc.defaultView.confirm('保存设置时移除已记住的'+label+'密钥？'))return;
-+                        field.value='';field.dispatchEvent(new doc.defaultView.Event('input',{bubbles:true}));
-+                        btn.dataset.removeAt=url.value.trim();btn.textContent='撤销移除'+label+'密钥';
-+                        field.addEventListener('input',reset,{once:true});url.addEventListener('input',reset,{once:true});
-+                    });
-+                    row.append(btn);
-+                }
-+                return row;
-+            }),
++            keyState('vcpApiKey','模型'),
 +            text('vcpToolKey', {
                  inputType: 'password',
 -                label: 'VCP文件/图床密码',
@@ -13355,6 +13500,7 @@ index 6b2fbef..fc2bcab 100644
 +                save: { trim: true },
              }),
 -            text('vcpLogKey', { inputType: 'password', label: 'VCP WebSocket鉴权 Key', stacked: true, save: { trim: true } }),
++            keyState('vcpToolKey','搜索'),
          ],
      }),
      card('networkNotes', {
@@ -13366,14 +13512,15 @@ index 6b2fbef..fc2bcab 100644
          fields: [
              custom('networkNotesPathsContainer', buildNetworkNotesContainer),
              button('addNetworkPathBtn', {
-@@ -69,6 +94,11 @@ export const serverConnectionSection = section('server-connection', '服务器
+@@ -69,6 +141,12 @@ export const serverConnectionSection = section('server-connection', '服务器
                  .map(input => input.value.trim())
                  .filter(path => path)
              : [];
 -        return { networkNotesPaths: paths };
 +        const result={ networkNotesPaths: paths };
-+        for(const btn of scope.doc?.querySelectorAll('#foldKeyActions [data-remove-at]')??[]){
++        for(const btn of scope.doc?.querySelectorAll('.fold-key-state [data-remove-at]')??[]){
 +            const field=scope.doc.getElementById(btn.dataset.removeKey);
++            if(field?.form?.dataset.vcpAutosaveMounted==='true' && btn.dataset.explicitRemoval!=='true')continue;
 +            if(field && !field.value) result[btn.dataset.removeKey]='__FOLD_FORGET_KEY__:'+btn.dataset.removeAt;
 +        }
 +        return result;
@@ -13589,6 +13736,22 @@ index 156047a..8136806 100644
  ], {
      // 资料卡内部的用户名与颜色对 + 已退役控件的常量键：
      // userUseThemeColorsInChat 在整个设置表单里没有控件（同名复选框属于
+diff --git a/modules/settings/value-semantics.js b/modules/settings/value-semantics.js
+index 49efbb6b0272438e93286a4412f02ef9e9e09f51..45fbd7c8fb53be4d7b6f6870dc8be94384d8a756 100644
+--- a/modules/settings/value-semantics.js
++++ b/modules/settings/value-semantics.js
+@@ -225,6 +225,11 @@ export function applySettings(sections, form, settings) {
+             if (control) write(control, field.key, field.save);
+         });
+     }
++    // Hydration may not dispatch input when re-opening the same settings.
++    for (const id of ['vcpApiKey','vcpToolKey']) {
++        const row=form.querySelector('#'+id+'Status');
++        row?.bindKeyState?.(form.querySelector('#'+id),form.querySelector('#vcpServerUrl'),settings[id]==='__FOLD_SAVED_KEY__');
++    }
+     return writes;
+ }
+ 
 diff --git a/modules/settingsManager.js b/modules/settingsManager.js
 index ceb5736..80242e8 100644
 --- a/modules/settingsManager.js
@@ -15287,6 +15450,62 @@ index 5439d87..acb1ae6 100644
                  closeCustomContextMenu();
                  cancelPendingImageWait();
                  stopMediaPlayback(contentDiv);
+diff --git a/modules/topicListManager.js b/modules/topicListManager.js
+index 87d9e846bd2949fdbc63c2454aeeac22cd37511f..1954c4e747bc88fb9d3275d8fc51aafe9b648216 100644
+--- a/modules/topicListManager.js
++++ b/modules/topicListManager.js
+@@ -2143,6 +2143,19 @@ window.topicListManager = (() => {
+     }
+ 
+     let markerOpenRequest = 0;
++    const TOPIC_MENU_LINE_ICONS = Object.freeze({
++        'fa-edit': '<path d="M4 20h4L18.5 9.5a2.1 2.1 0 0 0-3-3L5 17v3z"/><path d="m13.5 8.5 3 3"/>',
++        'fa-magic': '<path d="m4 20 11-11M13 7l2-2 4 4-2 2"/><path d="M8 3v3M6.5 4.5h3M19 14v3M17.5 15.5h3"/>',
++        'fa-palette': '<path d="M12 3a9 9 0 1 0 0 18c1.2 0 1.8-.8 1.8-1.6 0-1-.9-1.4-.9-2.4 0-.9.8-1.5 1.8-1.5h2A4.3 4.3 0 0 0 21 11.3C21 6.7 17 3 12 3z"/><circle cx="7.5" cy="11" r=".8"/><circle cx="10.5" cy="7" r=".8"/><circle cx="15" cy="7.5" r=".8"/>',
++        'fa-copy': '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
++        'fa-thumbtack': '<path d="M9 4h6l-1 6 3 3H7l3-3-1-6zM12 13v7"/>',
++        'fa-bookmark': '<path d="M7 4h10v16l-5-3.5L7 20z"/>',
++        'fa-check': '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
++        'fa-envelope': '<rect x="3.5" y="5.5" width="17" height="13" rx="2"/><path d="m4 7 8 6 8-6"/>',
++        'fa-trash-alt': '<path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10 11v5M14 11v5"/>',
++        'fa-file-export': '<path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4M12 10v7M9 14l3 3 3-3"/>',
++        'fa-file-code': '<path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4M10 12l-2 2 2 2M14 12l2 2-2 2"/>'
++    });
+     function showTopicContextMenu(event, topicItemElement, itemFullConfig, topic, itemType) {
+         // closeContextMenu(); // This function is not available in this module
+         closeTopicContextMenu();
+@@ -2408,7 +2421,7 @@ window.topicListManager = (() => {
+         const pendingOption = document.createElement('div');
+         pendingOption.className = 'context-menu-item';
+         const isPending = pendingTopics.has(targetTopicId);
+-        pendingOption.innerHTML = isPending ? '<i class="fas fa-underline"></i> 取消待续' : '<i class="fas fa-underline"></i> 标记为待续';
++        pendingOption.innerHTML = isPending ? '<i class="fas fa-bookmark"></i> 取消待续' : '<i class="fas fa-bookmark"></i> 标记为待续';
+         pendingOption.onclick = () => {
+             closeTopicContextMenu();
+             if (managedItemKey !== `${targetItemType}:${targetItemId}` || !availableTopics.some(t => t.id === targetTopicId)) return;
+@@ -2582,6 +2595,22 @@ window.topicListManager = (() => {
+         };
+         menu.appendChild(exportFullTopicOption);
+ 
++        // 分组：编辑 / 整理 / 导出 / 删除。删除项移到末尾，用分隔线与其他操作隔开；分隔线不是菜单项，键盘导航会跳过。
++        menu.append(deleteTopicPermanentlyOption);
++        // 菜单图标统一换成同一套细线 SVG（线宽由 CSS 定），不再混用实心 Font Awesome；没有对应线条图标的保持原样。
++        for (const icon of menu.querySelectorAll(':scope > .context-menu-item > i.fas:first-child')) {
++            const key = [...icon.classList].find(name => Object.hasOwn(TOPIC_MENU_LINE_ICONS, name));
++            if (!key) continue;
++            icon.insertAdjacentHTML('afterend', `<svg class="topic-menu-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">${TOPIC_MENU_LINE_ICONS[key]}</svg>`);
++            icon.remove();
++        }
++        for (const groupStart of [positionOption, exportTopicOption, deleteTopicPermanentlyOption]) {
++            const separator = document.createElement('div');
++            separator.className = 'context-menu-separator';
++            separator.setAttribute('role', 'separator');
++            groupStart.before(separator);
++        }
++
+         // 智能定位逻辑：先隐藏菜单以测量尺寸
+         menu.style.visibility = 'hidden';
+         menu.style.position = 'absolute';
 diff --git a/modules/trayManager.js b/modules/trayManager.js
 index 21fae64..5e42205 100644
 --- a/modules/trayManager.js
@@ -15438,6 +15657,79 @@ index 21fae64..5e42205 100644
                          <label class="tray-settings-item" style="display: flex; align-items: center; gap: 8px; background: rgba(255,255,255,0.05); padding: 8px; border-radius: 8px; cursor: pointer;">
                              <input type="checkbox" name="tray-app" value="${app.id}" ${pinnedAppIds.includes(app.id) ? 'checked' : ''} style="width: 16px; height: 16px;">
                              <span style="font-size: 0.9em; display: flex; align-items: center; gap: 5px;">${SVG_ICONS[app.icon] || ''} ${app.name}</span>
+diff --git a/modules/ui-helpers.js b/modules/ui-helpers.js
+index c7589969b23dd9f73d67db0370954e10c21449cf..9bde937554b216dab4d6132257cdbc1a41904dd9 100644
+--- a/modules/ui-helpers.js
++++ b/modules/ui-helpers.js
+@@ -1192,6 +1192,20 @@
+      * @param {function(number): boolean} [removeAttachmentAt] Owner command for immutable attachment state.
+      * @param {object} [options] Optional preview handlers (e.g. onOpenAttachment).
+      */
++    function formatAttachmentPreviewSize(bytes) {
++        if (!Number.isFinite(bytes) || bytes < 0) return '';
++        if (bytes < 1024) return `${bytes} B`;
++        if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0)} KB`;
++        return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
++    }
++
++    function attachmentPreviewKind(fileName, fileType) {
++        const ext = /\.([a-z0-9]{1,8})$/i.exec(String(fileName || ''))?.[1];
++        if (ext) return ext.toUpperCase();
++        const sub = String(fileType || '').split('/')[1];
++        return sub ? sub.toUpperCase() : '文件';
++    }
++
+     uiHelperFunctions.updateAttachmentPreview = function(attachedFiles, attachmentPreviewArea, removeAttachmentAt = null, options = null) {
+         if (!attachmentPreviewArea) {
+             console.error('[UI Helper] updateAttachmentPreview: attachmentPreviewArea is null or undefined!');
+@@ -1294,10 +1308,17 @@
+                 }
+             });
+     
++            const sizeText = formatAttachmentPreviewSize(af.file?.size);
++            const kindText = attachmentPreviewKind(fileName, fileType);
++            let metaSpan = null;
+             if (fileType.startsWith('image/')) {
+                 const thumbnailImg = ownerDoc.createElement('img');
+                 thumbnailImg.className = 'attachment-thumbnail-image';
+                 thumbnailImg.draggable = false;
++                thumbnailImg.onload = () => {
++                    if (!metaSpan || !thumbnailImg.naturalWidth) return;
++                    metaSpan.textContent = [`${thumbnailImg.naturalWidth}×${thumbnailImg.naturalHeight}`, sizeText].filter(Boolean).join(' · ');
++                };
+                 thumbnailImg.src = af.localPath; // Assumes localPath is a usable URL (e.g., file://)
+                 thumbnailImg.alt = af.originalName || af.file.name;
+                 thumbnailImg.onerror = () => { // Fallback to icon if image fails to load
+@@ -1330,7 +1351,13 @@
+                 displayName = displayName.length > 20 ? displayName.substring(0, 17) + '...' : displayName;
+             }
+             nameSpan.textContent = displayName;
+-            prevDiv.appendChild(nameSpan);
++            const textWrap = ownerDoc.createElement('span');
++            textWrap.className = 'file-preview-text';
++            metaSpan = ownerDoc.createElement('span');
++            metaSpan.className = 'file-preview-meta';
++            metaSpan.textContent = [kindText, sizeText].filter(Boolean).join(' · ');
++            textWrap.append(nameSpan, metaSpan);
++            prevDiv.appendChild(textWrap);
+     
+             const removeBtn = ownerDoc.createElement('button');
+             removeBtn.type = 'button';
+@@ -1364,7 +1391,13 @@
+             const nameSpan = ownerDoc.createElement('span');
+             nameSpan.className = 'file-preview-name';
+             nameSpan.textContent = name.length > 20 ? name.substring(0, 17) + '...' : name;
+-            pendingDiv.append(iconSpan, nameSpan);
++            const textWrap = ownerDoc.createElement('span');
++            textWrap.className = 'file-preview-text';
++            const metaSpan = ownerDoc.createElement('span');
++            metaSpan.className = 'file-preview-meta';
++            metaSpan.textContent = '正在处理…';
++            textWrap.append(nameSpan, metaSpan);
++            pendingDiv.append(iconSpan, textWrap);
+             attachmentPreviewArea.appendChild(pendingDiv);
+         });
+ 
 diff --git a/modules/ui-system/agent-portrait-settings.js b/modules/ui-system/agent-portrait-settings.js
 index 064e649..b5f0da4 100644
 --- a/modules/ui-system/agent-portrait-settings.js
@@ -15908,6 +16200,26 @@ index b55555c..bd2c6f4 100644
                  if (!payload?.projectId || matchesProject(payload.projectId) || hitList) loadWhenShown();
              }, { label: 'plan-detail' }), 'projectforge-changes');
              // 新的施工结果进了聊天记录（可能晚于工程变更事件）：话题范围变了才重读
+diff --git a/modules/ui-system/side-pane/side-pane-controller.js b/modules/ui-system/side-pane/side-pane-controller.js
+index cd495c43c795629533a377d7ac76f6f12ac44532..40a40f9eefe90d003296cb0705abb9d8bca5d4d1 100644
+--- a/modules/ui-system/side-pane/side-pane-controller.js
++++ b/modules/ui-system/side-pane/side-pane-controller.js
+@@ -232,6 +232,7 @@ export function createSidePaneController({
+             overview?.hide();
+             tabMenu?.hide();
+         },
++        getOpenKinds: () => SidePaneState.getVisibleTabs(state,state.parent).map(tab=>tab.kind),
+         onEntriesChanged: () => strip?.scheduleLayout()
+     });
+     cleanupListeners.push(() => launcher.dispose());
+@@ -323,6 +324,7 @@ export function createSidePaneController({
+     function renderTabList() {
+         persistSoon();
+         strip?.render();
++        launcher.syncOpenTools();
+         launcher.syncStatus(readLauncherStatus());
+     }
+ 
 diff --git a/modules/ui-system/side-pane/side-pane-entries.js b/modules/ui-system/side-pane/side-pane-entries.js
 index f6fc236..d81cf58 100644
 --- a/modules/ui-system/side-pane/side-pane-entries.js
@@ -15998,10 +16310,41 @@ index f6fc236..d81cf58 100644
              seq: entrySeq++,
              parentId: entry.parentId || null,
 diff --git a/modules/ui-system/side-pane/side-pane-launcher.js b/modules/ui-system/side-pane/side-pane-launcher.js
-index e67d951..617f3dc 100644
+index e67d951b97511b7f3c2908dcb1af958376a1d20c..e887ece351d338bf9a077a757aa1c68877c8300a 100644
 --- a/modules/ui-system/side-pane/side-pane-launcher.js
 +++ b/modules/ui-system/side-pane/side-pane-launcher.js
-@@ -177,7 +177,7 @@ export function createSidePaneLauncher({
+@@ -20,7 +20,7 @@ export function createSidePaneLauncher({
+     showNotifications,
+     showLauncher,
+     hideMenus = () => {},
+-    onEntriesChanged = () => {}
++    getOpenKinds = () => [], onEntriesChanged = () => {}
+ }) {
+     const view = contentContainer?.querySelector?.('#sidePaneViewLauncher') || null;
+     const doc = (view || contentContainer || addButton)?.ownerDocument || globalThis.document;
+@@ -65,7 +65,20 @@ export function createSidePaneLauncher({
+     // 新标签页最后停在通知分类上：切到别的标签再点小房子回来时还停在通知
+     let homeOnNotifications = false;
+ 
+-    const entriesOwner = createSidePaneEntries({ doc, list, addButton, hideMenus, syncSections, onEntriesChanged });
++    function syncOpenTools() {
++        if(!list)return;
++        const open=new Set(getOpenKinds());
++        for(const button of list.querySelectorAll('[data-open-tab-entry]')){
++            const show=open.has(button.dataset.openTabEntry);
++            let badge=button.querySelector('.launcher-open-status');
++            if(!show){badge?.remove();continue;}
++            if(!badge){
++                badge=doc.createElement('span');badge.className='launcher-open-status';
++                badge.textContent='已打开';button.append(badge);
++            }
++        }
++    }
++    const entriesOwner = createSidePaneEntries({ doc, list, addButton, hideMenus, syncSections, onEntriesChanged:()=>{syncOpenTools();onEntriesChanged();} });
+     const { availableEntries, registerEntry, renderEntries, runEntry } = entriesOwner;
+ 
+     // ---- 当前助手的头像和名字；每次打开新标签页时现取，改了头像或名字也能跟上 ----
+@@ -177,7 +190,7 @@ export function createSidePaneLauncher({
              segmentTabs.hidden = !appsProvider && !notificationsSection;
              segmentTabs.querySelectorAll('[data-launcher-tab]').forEach(btn => {
                  const key = btn.getAttribute('data-launcher-tab');
@@ -16010,8 +16353,16 @@ index e67d951..617f3dc 100644
                  const selected = key === shown;
                  btn.setAttribute('aria-selected', String(selected));
                  btn.tabIndex = selected ? 0 : -1;
+@@ -403,6 +416,7 @@ export function createSidePaneLauncher({
+         // 通知放进新标签页的“通知”分类时，通知页仍是首页/兜底，只是不再占标签条上的位置
+         hostsNotifications: Boolean(notificationsSection),
+         availableEntries,
++        syncOpenTools,
+         registerEntry,
+         renderEntries,
+         renderProfile,
 diff --git a/modules/ui-system/side-pane/tab-types/browser.js b/modules/ui-system/side-pane/tab-types/browser.js
-index 0cfcecf..b5ebe21 100644
+index 0cfcecff7a59f4b2c002ac0e604fb02fef5b966c..bdc4d609765ee38c5fa32885d81a3761f931dfd3 100644
 --- a/modules/ui-system/side-pane/tab-types/browser.js
 +++ b/modules/ui-system/side-pane/tab-types/browser.js
 @@ -8,6 +8,6 @@ export function defineBrowserTabType({ document: doc, window: win, chatAPI, side
@@ -16019,11 +16370,11 @@ index 0cfcecf..b5ebe21 100644
          kind: 'browser', label: '浏览器', icon: 'public', searchHint: '浏览器', provider,
          dormancy: 'limit-only',
 -        entry: { id: 'browser', order: 40, open: () => provider.openBrowserTab() }
-+        entry: { id: 'browser', order: 40, subtitle: '打开网页，和助手一起浏览', open: () => provider.openBrowserTab() }
++        entry: { id: 'browser', order: 40, subtitle: '打开网页，和助手一起浏览', iconSvg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.8 3.1 2.8 14.9 0 18M12 3c-2.8 3.1-2.8 14.9 0 18"/></svg>', open: () => provider.openBrowserTab() }
      });
  }
 diff --git a/modules/ui-system/side-pane/tab-types/model-trajectory.js b/modules/ui-system/side-pane/tab-types/model-trajectory.js
-index 2f7a9b0..6c1f367 100644
+index 2f7a9b00f62a2502308de4a6ca072263b2937247..1fc4b012e561205ff189db9e8b765a15064ddc35 100644
 --- a/modules/ui-system/side-pane/tab-types/model-trajectory.js
 +++ b/modules/ui-system/side-pane/tab-types/model-trajectory.js
 @@ -12,7 +12,7 @@ export function defineModelTrajectoryTabType({ document: doc, window: win, chatA
@@ -16031,12 +16382,12 @@ index 2f7a9b0..6c1f367 100644
      return Object.freeze({
          kind: 'model-trajectory', label: '调用轨迹', icon: 'monitoring', searchHint: '模型调用 请求 响应 token 轨迹',
 -        entry: { id: 'model-trajectory', order: 65, open: () => provider.openModelTrajectoryTab() },
-+        entry: { id: 'model-trajectory', order: 65, subtitle: '查看耗时与用量', open: () => provider.openModelTrajectoryTab() },
++        entry: { id: 'model-trajectory', order: 65, subtitle: '查看耗时与用量', iconSvg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4v16h16"/><path d="m7.5 14.5 3.5-3.5 3 3 5-6"/></svg>', open: () => provider.openModelTrajectoryTab() },
          provider
      });
  }
 diff --git a/modules/ui-system/side-pane/tab-types/plan-detail.js b/modules/ui-system/side-pane/tab-types/plan-detail.js
-index 8705668..5cb4310 100644
+index 8705668d6666e016d8066eb6ffcd9f51127e3ffb..2f2019d1e9706d537f40cc60bc11c710f6989361 100644
 --- a/modules/ui-system/side-pane/tab-types/plan-detail.js
 +++ b/modules/ui-system/side-pane/tab-types/plan-detail.js
 @@ -29,6 +29,6 @@ export function definePlanDetailTabType({ document: doc, window: win, chatAPI, s
@@ -16044,11 +16395,11 @@ index 8705668..5cb4310 100644
      return Object.freeze({
          kind: 'plan-detail', label: 'V工程计划', icon: 'checklist', searchHint: '计划', provider,
 -        entry: { id: 'plan-detail', order: 70, open: () => provider.openPlanDetailTab() }
-+        entry: { id: 'plan-detail', order: 70, subtitle: '跟进当前话题的任务', open: () => provider.openPlanDetailTab() }
++        entry: { id: 'plan-detail', order: 70, subtitle: '跟进当前话题的任务', iconSvg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="m4 7 2 2 3-3.5M4 15.5l2 2 3-3.5M12.5 8H20M12.5 16.5H20"/></svg>', open: () => provider.openPlanDetailTab() }
      });
  }
 diff --git a/modules/ui-system/side-pane/tab-types/terminal.js b/modules/ui-system/side-pane/tab-types/terminal.js
-index 04a286c..e609d0e 100644
+index 04a286c633e82601b6f07b8ec2dfd9d6e7aa7a5b..4ad6cc9b921fec9c796deaf17ec28260e2c53ae7 100644
 --- a/modules/ui-system/side-pane/tab-types/terminal.js
 +++ b/modules/ui-system/side-pane/tab-types/terminal.js
 @@ -14,7 +14,7 @@ export function defineTerminalTabType({ document: doc, window: win, chatAPI, sid
@@ -16056,7 +16407,7 @@ index 04a286c..e609d0e 100644
          // 隐藏久了只把终端画面摘下来，shell 会话保留，再显示时接回去
          dormancy: 'detach',
 -        entry: { id: 'terminal', order: 50, open: () => provider.openTerminalTab() },
-+        entry: { id: 'terminal', order: 50, subtitle: '运行本机 PowerShell 命令', open: () => provider.openTerminalTab() },
++        entry: { id: 'terminal', order: 50, subtitle: '运行本机 PowerShell 命令', iconSvg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="m7.5 9.5 3 2.5-3 2.5M13 15h4"/></svg>', open: () => provider.openTerminalTab() },
          provider
      });
  }
@@ -18377,7 +18728,7 @@ index de1b36e..fc2de95 100644
 + --vcp-tool-card-text-size:var(--vcp-ui-text-base,14px); --vcp-tool-card-meta-size:var(--vcp-ui-text-caption,13px);
 +}
 diff --git a/styles/chat.css b/styles/chat.css
-index b612605..c5111a3 100644
+index b612605f9a1f9bda4e192354919c1fc26f4232c2..31e8de77b0f047517f34ede5ad9885253593cc62 100644
 --- a/styles/chat.css
 +++ b/styles/chat.css
 @@ -165,10 +165,12 @@ body.light-theme #moon-icon {
@@ -18455,7 +18806,108 @@ index b612605..c5111a3 100644
  }
  :is(#messageInput, .chat-message-input):focus {
      outline: none;
-@@ -2475,6 +2498,7 @@ body.chat-presentation-immersive .message-item.user .md-content:empty {
+@@ -1175,7 +1198,7 @@ body.light-theme .message-edit-controls button {
+     color: var(--primary-text);
+     border: 1px solid color-mix(in srgb, var(--border-color) 34%, transparent);
+     border-radius: 12px;
+-    padding: 5px 28px 5px 9px;
++    padding: 5px 30px 5px 5px;
+     display: flex;
+     align-items: center;
+     font-size: 0.86em;
+@@ -1204,30 +1227,64 @@ body.light-theme .message-edit-controls button {
+ }
+ 
+ .attachment-thumbnail-image {
+-    width: 28px;
+-    height: 28px;
++    width: 36px;
++    height: 36px;
++    flex: 0 0 36px;
+     object-fit: cover;
+-    border-radius: 7px;
+-    margin-right: 7px;
++    border-radius: 8px;
++    margin-right: 9px;
+     border: 1px solid color-mix(in srgb, var(--border-color) 24%, transparent);
++    background: color-mix(in srgb, var(--secondary-text) 10%, transparent);
+ }
+ 
+ .file-preview-icon {
+-    margin-right: 7px;
++    margin-right: 9px;
+     font-size: 1.1em;
+-    width: 28px;
+-    height: 28px;
++    width: 36px;
++    height: 36px;
++    flex: 0 0 36px;
++    border-radius: 8px;
++    background: color-mix(in srgb, var(--secondary-text) 10%, transparent);
+     display: flex;
+     align-items: center;
+     justify-content: center;
+ }
+ 
+ .file-preview-icon svg {
+-    width: 16px;
+-    height: 16px;
++    width: 17px;
++    height: 17px;
+     color: var(--secondary-text);
+ }
+ 
++.file-preview-text {
++    display: flex;
++    flex: 1 1 auto;
++    flex-direction: column;
++    gap: 2px;
++    min-width: 0;
++}
++
++.file-preview-text .file-preview-name {
++    margin-right: 0;
++    font-size: 13px;
++    font-weight: 500;
++    line-height: 1.3;
++}
++
++.file-preview-meta {
++    overflow: hidden;
++    color: var(--secondary-text);
++    font-size: 12px;
++    line-height: 1.3;
++    font-variant-numeric: tabular-nums;
++    white-space: nowrap;
++    text-overflow: ellipsis;
++}
++
++.file-preview-meta:empty {
++    display: none;
++}
++
+ .file-preview-name {
+     display: inline;
+     flex-grow: 1;
+@@ -1257,12 +1314,12 @@ body.light-theme .message-edit-controls button {
+     justify-content: center;
+     transition: opacity 0.18s ease, transform 0.18s ease, background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+     align-self: center;
+-    width: 16px;
+-    height: 16px;
++    width: 18px;
++    height: 18px;
+     border-radius: 999px;
+-    opacity: 0;
+-    transform: scale(0.92);
+-    pointer-events: none;
++    opacity: 0.5;
++    transform: scale(1);
++    pointer-events: auto;
+     box-shadow: 0 1px 2px rgba(0,0,0,0.08);
+ }
+ 
+@@ -2475,6 +2532,7 @@ body.chat-presentation-immersive .message-item.user .md-content:empty {
   * attribute with zero inheritance into HTML islands and zero empty boxes.
   * Only classic right-aligned user bubbles swap ::before -> ::after so
   * panel/immersive/user-bubble-ui-disabled can never render double badges. */
@@ -18463,7 +18915,7 @@ index b612605..c5111a3 100644
  #chatMessages .message-item > .details-and-bubble-wrapper > .name-time-block > .sender-name[data-vcp-message-floor]::before,
  body:not(.chat-presentation-panel):not(.chat-presentation-immersive) #chatMessages .message-item.user:not(.user-bubble-ui-disabled) > .details-and-bubble-wrapper > .name-time-block > .sender-name[data-vcp-message-floor]::after {
      content: "#" attr(data-vcp-message-floor);
-@@ -2501,6 +2525,11 @@ body:not(.chat-presentation-panel):not(.chat-presentation-immersive) #chatMessag
+@@ -2501,6 +2559,11 @@ body:not(.chat-presentation-panel):not(.chat-presentation-immersive) #chatMessag
      user-select: none;
  }
  
@@ -18475,7 +18927,7 @@ index b612605..c5111a3 100644
  #chatMessages .message-item > .details-and-bubble-wrapper > .name-time-block > .sender-name[data-vcp-message-floor]::before {
      margin-inline-end: 5px;
  }
-@@ -2513,3 +2542,42 @@ body:not(.chat-presentation-panel):not(.chat-presentation-immersive) #chatMessag
+@@ -2513,3 +2576,42 @@ body:not(.chat-presentation-panel):not(.chat-presentation-immersive) #chatMessag
  body:not(.chat-presentation-panel):not(.chat-presentation-immersive) #chatMessages .message-item.user:not(.user-bubble-ui-disabled) > .details-and-bubble-wrapper > .name-time-block > .sender-name[data-vcp-message-floor]::after {
      margin-inline-start: 5px;
  }
@@ -18637,7 +19089,7 @@ index 9206ffe..04f8ee9 100644
 diff --git a/styles/messageRenderer.css b/styles/messageRenderer.css
 old mode 100755
 new mode 100644
-index 3b7b93f..f02cdf0
+index 3b7b93f2e61da683a22db5ac1ddc4f2bcea31a27..3f2f257ead7e88dd10ec92c9505f8992d47ac2b9
 --- a/styles/messageRenderer.css
 +++ b/styles/messageRenderer.css
 @@ -201,12 +201,67 @@
@@ -18750,13 +19202,13 @@ index 3b7b93f..f02cdf0
  }
  
 -.context-menu-item.danger-item {
-+.context-menu-item.danger-item:not(#chatContextMenu:not([data-side-chat-menu]) > *) {
++.context-menu-item.danger-item:not(:is(#chatContextMenu:not([data-side-chat-menu]), #topicContextMenu) > *) {
      color: hsl(1, 83.80%, 61.20%) !important;
      /* Red */
  }
  
 -.context-menu-item.danger-item:hover {
-+.context-menu-item.danger-item:not(#chatContextMenu:not([data-side-chat-menu]) > *):hover {
++.context-menu-item.danger-item:not(:is(#chatContextMenu:not([data-side-chat-menu]), #topicContextMenu) > *):hover {
      background-color: rgba(229, 57, 53, 0.1) !important;
  }
  
@@ -19340,8 +19792,414 @@ index c49004e..3b4fc05 100644
 +    background-color: #edf1f5;
 +    background-image: none;
  }
+diff --git a/styles/ui-system/chat-input.css b/styles/ui-system/chat-input.css
+index 05fcf27ec4e2416b4ffd53c0f707e523cc271b93..85d8b6f00dddfe62e1bb0a9392c6583ee57216ff 100644
+--- a/styles/ui-system/chat-input.css
++++ b/styles/ui-system/chat-input.css
+@@ -325,7 +325,12 @@
+         transition: color 220ms ease;
+     }
+ 
++    html .vcp-ui-scope .chat-context-pressure-button .vcp-pressure-badge:empty {
++        display: none;
++    }
++
+     html .vcp-ui-scope .chat-context-pressure-button[data-pressure-level="idle"] {
++        padding: 0 5px;
+         opacity: 0.56;
+     }
+ 
+@@ -527,6 +532,57 @@ html .vcp-ui-scope .vcp-context-pressure-popover {
+ }
+ html .vcp-ui-scope .vcp-context-pressure-popover > * { flex-shrink: 0; }
+ 
++/* 浮卡分区：读数 → 指标面板 → 说明 → 缓存脚注 → 操作。没有读数时只留一句说明和刷新。 */
++html .vcp-ui-scope .vcp-context-pressure-popover .vcp-pressure-budget {
++    color: var(--vcp-ui-text-2);
++    font-size: var(--vcp-ui-text-caption);
++    font-variant-numeric: tabular-nums;
++}
++html .vcp-ui-scope .vcp-context-pressure-popover .vcp-pressure-metrics-grid {
++    gap: 8px 12px;
++    padding: 9px 11px;
++    border-radius: 10px;
++    background: color-mix(in srgb, var(--vcp-ui-text-2) 8%, transparent);
++}
++html .vcp-ui-scope .vcp-context-pressure-popover .vcp-pressure-extra-note {
++    padding: 0 2px;
++    background: transparent;
++    font-size: var(--vcp-ui-text-caption);
++}
++html .vcp-ui-scope .vcp-context-pressure-popover .fold-cache-detail {
++    order: 1;
++    display: block;
++    padding: 8px 2px 0;
++    border-top: 1px solid var(--vcp-ui-composer-border);
++    color: var(--vcp-ui-text-2);
++    font-size: var(--vcp-ui-text-caption);
++    line-height: 1.45;
++    font-variant-numeric: tabular-nums;
++    overflow-wrap: anywhere;
++}
++html .vcp-ui-scope .vcp-context-pressure-popover .vcp-pressure-popover-actions {
++    order: 2;
++    justify-content: flex-end;
++}
++html .vcp-ui-scope .vcp-context-pressure-popover .vcp-pressure-action-btn { height: 30px; }
++html .vcp-ui-scope .vcp-context-pressure-popover .vcp-pressure-action-btn.is-primary { font-weight: 600; }
++html .vcp-ui-scope .vcp-context-pressure-popover[data-empty="true"] :is(.vcp-pressure-headline, .vcp-pressure-bar-track, .vcp-pressure-metrics-grid, .vcp-pressure-action-btn.is-primary, .fold-cache-detail) { display: none; }
++html .vcp-ui-scope .vcp-context-pressure-popover[data-empty="true"] { gap: 8px; }
++html .vcp-ui-scope .vcp-context-pressure-popover[data-empty="true"] .vcp-pressure-budget {
++    color: var(--vcp-ui-text-2);
++    font-size: 13px;
++    font-weight: 400;
++    line-height: 1.5;
++}
++html .vcp-ui-scope .vcp-context-pressure-popover .fold-cache-detail[hidden] { display: none; }
++.chat-context-pressure-button .fold-cache-pill {
++    padding: 3px 6px;
++    border-radius: 6px;
++    background: color-mix(in srgb, currentColor 8%, transparent);
++    font-size: 12px;
++    font-variant-numeric: tabular-nums;
++}
++
+ html .vcp-ui-scope .vcp-pressure-segments {
+     display: flex;
+     height: 6px;
+@@ -632,15 +688,15 @@ html .vcp-ui-scope .vcp-pressure-headline {
+ }
+ 
+ html .vcp-ui-scope .vcp-pressure-tokens {
+-    font-size: var(--vcp-ui-text-base);
+-    font-weight: 600;
++    font-size: calc(var(--vcp-ui-text-base) + 3px);
++    font-weight: 650;
++    letter-spacing: -0.2px;
+     color: var(--vcp-ui-text-0, var(--vcp-ui-composer-foreground));
+ }
+ 
+ html .vcp-ui-scope .vcp-pressure-percent {
+-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+-    font-size: var(--vcp-ui-text-caption);
+-    font-weight: 700;
++    font-size: var(--vcp-ui-text-sm);
++    font-weight: 600;
+     color: var(--vcp-pressure-color);
+ }
+ 
+@@ -735,7 +791,8 @@ html .vcp-ui-scope .vcp-pressure-action-btn {
+ }
+ 
+ html .vcp-ui-scope .vcp-pressure-action-btn.is-primary {
+-    flex: 1 1 auto;
++    flex: 0 0 auto;
++    padding: 0 14px;
+     border-color: color-mix(in srgb, var(--vcp-pressure-color) 42%, transparent);
+     background: color-mix(in srgb, var(--vcp-pressure-color) 14%, transparent);
+     color: var(--vcp-ui-text-0, var(--vcp-ui-composer-foreground));
+@@ -759,3 +816,269 @@ html .vcp-ui-scope .vcp-pressure-action-btn.is-primary:hover:not(:disabled) {
+         transition: none;
+     }
+ }
++
++/* 共享工作区弹窗：挂在 body 上（在 .vcp-ui-scope 外），令牌在 :root 与 light body 上都有，
++   所以直接用 --vcp-ui-*。不分层，保证压过浏览器默认的 dialog/button/input 外观。
++   字号只用 14 / 13 / 12.5 三档，和侧栏、话题菜单一致。 */
++html body dialog.fold-ws-dialog {
++    width: min(440px, calc(100vw - 32px));
++    max-height: min(72vh, 620px);
++    margin: auto;
++    padding: 0;
++    display: flex;
++    flex-direction: column;
++    border: 1px solid var(--vcp-ui-border);
++    border-radius: 14px;
++    background: var(--vcp-ui-color-popover, var(--vcp-ui-bg-1));
++    box-shadow: var(--vcp-ui-shadow-lg);
++    color: var(--vcp-ui-text-0);
++    font-size: 13px;
++    line-height: 1.5;
++    overflow: hidden;
++}
++
++html body dialog.fold-ws-dialog:not([open]) {
++    display: none;
++}
++
++html body dialog.fold-ws-dialog::backdrop {
++    background: var(--vcp-ui-backdrop);
++    backdrop-filter: blur(3px);
++}
++
++html body dialog.fold-ws-dialog :is(button, input) {
++    font: inherit;
++    color: inherit;
++}
++
++html body dialog.fold-ws-dialog svg {
++    flex: 0 0 auto;
++}
++
++html body dialog.fold-ws-dialog .fold-ws-head {
++    display: flex;
++    align-items: flex-start;
++    gap: 12px;
++    padding: 16px 16px 12px 18px;
++}
++
++html body dialog.fold-ws-dialog .fold-ws-titles {
++    flex: 1;
++    min-width: 0;
++}
++
++html body dialog.fold-ws-dialog .fold-ws-title {
++    margin: 0;
++    display: flex;
++    align-items: baseline;
++    gap: 8px;
++    font-size: 14px;
++    font-weight: 600;
++}
++
++html body dialog.fold-ws-dialog .fold-ws-count {
++    color: var(--vcp-ui-text-2);
++    font-size: 12.5px;
++    font-weight: 400;
++}
++
++html body dialog.fold-ws-dialog .fold-ws-sub {
++    margin: 2px 0 0;
++    color: var(--vcp-ui-text-2);
++    font-size: 12.5px;
++}
++
++html body dialog.fold-ws-dialog .fold-ws-close {
++    width: 28px;
++    height: 28px;
++    margin: -4px -6px 0 0;
++    display: inline-flex;
++    align-items: center;
++    justify-content: center;
++    border: 0;
++    border-radius: 8px;
++    background: transparent;
++    color: var(--vcp-ui-text-2);
++    cursor: pointer;
++}
++
++html body dialog.fold-ws-dialog .fold-ws-close:hover {
++    background: var(--vcp-ui-fill-1);
++    color: var(--vcp-ui-text-0);
++}
++
++html body dialog.fold-ws-dialog .fold-ws-list {
++    flex: 1 1 auto;
++    min-height: 0;
++    margin: 0;
++    padding: 0 8px;
++    list-style: none;
++    overflow-y: auto;
++    scrollbar-width: thin;
++}
++
++html body dialog.fold-ws-dialog .fold-ws-item {
++    display: flex;
++    align-items: flex-start;
++    gap: 10px;
++    padding: 8px 10px;
++    border-radius: 8px;
++    color: var(--vcp-ui-text-2);
++}
++
++html body dialog.fold-ws-dialog .fold-ws-item:hover {
++    background: var(--vcp-ui-fill-0);
++}
++
++html body dialog.fold-ws-dialog .fold-ws-item > svg {
++    margin-top: 2px;
++}
++
++html body dialog.fold-ws-dialog .fold-ws-body {
++    min-width: 0;
++    display: flex;
++    flex-direction: column;
++    gap: 1px;
++}
++
++html body dialog.fold-ws-dialog .fold-ws-name {
++    display: flex;
++    align-items: center;
++    gap: 6px;
++    color: var(--vcp-ui-text-0);
++}
++
++html body dialog.fold-ws-dialog .fold-ws-name strong {
++    font-size: 13px;
++    font-weight: 500;
++}
++
++html body dialog.fold-ws-dialog .fold-ws-badge {
++    padding: 0 6px;
++    border-radius: 999px;
++    background: var(--vcp-ui-fill-1);
++    color: var(--vcp-ui-text-2);
++    font-size: 11.5px;
++}
++
++html body dialog.fold-ws-dialog .fold-ws-item[data-disabled="true"] .fold-ws-name strong {
++    color: var(--vcp-ui-text-2);
++}
++
++html body dialog.fold-ws-dialog .fold-ws-path {
++    color: var(--vcp-ui-text-2);
++    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
++    font-size: 12px;
++    line-height: 1.5;
++    overflow-wrap: anywhere;
++    user-select: text;
++}
++
++html body dialog.fold-ws-dialog .fold-ws-skeleton {
++    height: 44px;
++    margin: 2px 0;
++    border-radius: 8px;
++    background: var(--vcp-ui-fill-0);
++}
++
++html body dialog.fold-ws-dialog .fold-ws-empty {
++    padding: 14px 10px;
++    color: var(--vcp-ui-text-2);
++    font-size: 12.5px;
++}
++
++html body dialog.fold-ws-dialog .fold-ws-status {
++    margin: 0;
++    padding: 0 18px;
++    color: var(--vcp-ui-text-2);
++    font-size: 12.5px;
++}
++
++html body dialog.fold-ws-dialog .fold-ws-status:empty {
++    display: none;
++}
++
++html body dialog.fold-ws-dialog .fold-ws-status:not(:empty) {
++    padding-top: 8px;
++}
++
++html body dialog.fold-ws-dialog .fold-ws-status[data-state="error"] {
++    color: var(--vcp-ui-danger);
++}
++
++html body dialog.fold-ws-dialog .fold-ws-status[data-state="ok"] {
++    color: var(--vcp-ui-success);
++}
++
++html body dialog.fold-ws-dialog .fold-ws-form {
++    margin: 12px 0 0;
++    padding: 12px 18px 16px;
++    border-top: 1px solid var(--vcp-ui-border);
++}
++
++html body dialog.fold-ws-dialog .fold-ws-label {
++    display: block;
++    margin-bottom: 6px;
++    color: var(--vcp-ui-text-2);
++    font-size: 12.5px;
++}
++
++html body dialog.fold-ws-dialog .fold-ws-row {
++    display: flex;
++    gap: 8px;
++}
++
++html body dialog.fold-ws-dialog .fold-ws-input {
++    flex: 1;
++    min-width: 0;
++    height: 32px;
++    padding: 0 10px;
++    border: 1px solid var(--vcp-ui-border);
++    border-radius: 8px;
++    background: var(--vcp-ui-bg-input);
++    outline: none;
++}
++
++html body dialog.fold-ws-dialog .fold-ws-input::placeholder {
++    color: var(--vcp-ui-text-3);
++}
++
++html body dialog.fold-ws-dialog .fold-ws-input:focus {
++    border-color: var(--vcp-ui-accent);
++    box-shadow: 0 0 0 3px var(--vcp-ui-focus-ring);
++}
++
++html body dialog.fold-ws-dialog .fold-ws-submit {
++    height: 32px;
++    padding: 0 12px;
++    display: inline-flex;
++    align-items: center;
++    gap: 6px;
++    border: 0;
++    border-radius: 8px;
++    background: var(--vcp-ui-accent);
++    color: var(--vcp-ui-on-accent);
++    font-weight: 500;
++    white-space: nowrap;
++    cursor: pointer;
++}
++
++html body dialog.fold-ws-dialog .fold-ws-submit:hover:not(:disabled) {
++    background: var(--vcp-ui-accent-hover);
++}
++
++html body dialog.fold-ws-dialog :is(.fold-ws-submit, .fold-ws-input):disabled {
++    opacity: 0.55;
++    cursor: default;
++}
++
++html body dialog.fold-ws-dialog :is(.fold-ws-close, .fold-ws-submit):focus-visible {
++    outline: 2px solid var(--vcp-ui-focus-ring);
++    outline-offset: 2px;
++}
++
++html body dialog.fold-ws-dialog .fold-ws-hint {
++    margin: 6px 0 0;
++    color: var(--vcp-ui-text-3);
++    font-size: 12px;
++}
+diff --git a/styles/ui-system/settings-primitives.css b/styles/ui-system/settings-primitives.css
+index 09fd129fd95c545ce987f1e723ae0508ceac6d47..753527db05b2278cca60f3fac60513a3c9830e5b 100644
+--- a/styles/ui-system/settings-primitives.css
++++ b/styles/ui-system/settings-primitives.css
+@@ -299,3 +299,25 @@
+ :is(html, html.vcp-global-settings-host) .vcp-ui-scope#globalSettingsModal #globalSettingsNotificationFilterToggleBtn[aria-pressed="true"]:hover:not(:disabled) {
+     background: var(--vcp-ui-selection-hover);
+ }
++
++#globalSettingsModal .fold-key-state:not([hidden]) {
++    display:flex;align-items:center;justify-content:flex-end;gap:12px;
++    color:var(--secondary-text,inherit);font-size:max(12px,.86em);line-height:1.5;
++    margin-block:4px 10px;
++}
++#globalSettingsModal .fold-key-state[hidden]{display:none}
++#globalSettingsModal .fold-key-state span::before {content:'';display:inline-block;width:6px;height:6px;border-radius:50%;background:#35bf99;margin-right:6px;vertical-align:middle}
++#globalSettingsModal .fold-key-state.is-pending span::before {background:#dfad42}
++#globalSettingsModal .fold-key-state button {width:auto;min-width:0;min-height:22px;padding:1px 4px;font:inherit;border:0;background:transparent;box-shadow:none;cursor:pointer;color:light-dark(#b02d42,#f4a2ab)}
++#globalSettingsModal .fold-key-state.is-pending button {color:var(--highlight-text,#62b8f0)}
++#globalSettingsModal .fold-key-state button:hover {text-decoration:underline}
++#globalSettingsModal input.fold-key-pending {outline:1px dashed #d6a640;outline-offset:1px}
++#globalSettingsModal input.fold-key-pending::placeholder {color:light-dark(#825300,#f1c462);opacity:1}
++#globalSettingsModal .fold-key-state [hidden]{display:none}
++#globalSettingsModal .fold-key-state.is-pending button:last-child {color:light-dark(#a13042,#f3a2ac)}
++#globalSettingsModal :is(#vcpApiKey,#vcpToolKey,#vcpServerUrl){width:100%;min-width:0;box-sizing:border-box}
++html body #globalSettingsModal.vcp-ui-scope .vcp-settings-card .vcp-settings-card-body .vcp-uiux-general-row:has(+ .fold-key-state:not([hidden])){padding-bottom:0;border-bottom:0}
++#globalSettingsModal .vcp-uiux-input-wrap:has(input.fold-key-pending) {outline:1px dashed #d6a640}
++#globalSettingsModal .vcp-uiux-input-wrap input.fold-key-pending {outline:none}
++#globalSettingsModal .vcp-uiux-general-row:has(+ .fold-key-state) .vcp-uiux-input-wrap {width:100%}
++#globalSettingsModal .vcp-uiux-general-row:has(+ .fold-key-state) input[type=password]:not(.input) {border:1px solid var(--border-color,#8898a744);border-radius:7px;padding:7px 10px;height:34px}
 diff --git a/styles/ui-system/settings-sidebar.css b/styles/ui-system/settings-sidebar.css
-index fafef21..f1e90e3 100644
+index fafef2173252e1969e7475a4e0fb7798ce8de6e6..2f38f165c5c2f2c9382524828d79181e7c59f590 100644
 --- a/styles/ui-system/settings-sidebar.css
 +++ b/styles/ui-system/settings-sidebar.css
 @@ -3345,10 +3345,7 @@ html .vcp-ui-scope .vcp-settings-schema-surface .agent-portrait-header-label {
@@ -19356,13 +20214,13 @@ index fafef21..f1e90e3 100644
  
  html .vcp-ui-scope .vcp-settings-schema-surface .agent-portrait-slot {
      display: grid;
-@@ -3452,3 +3449,649 @@ html .vcp-ui-scope .vcp-settings-schema-surface .agent-portrait-height label {
+@@ -3452,3 +3449,669 @@ html .vcp-ui-scope .vcp-settings-schema-surface .agent-portrait-height label {
  html .vcp-ui-scope .vcp-settings-schema-surface .agent-portrait-settings[data-has-portrait="false"] :is(.agent-portrait-preview-toolbar, .agent-portrait-height) {
      display: none;
  }
 +
 +/* Aurora: derive the rail, picker and message actions from the same host surfaces. */
-+:is(#agentSettingsContainer #agentSettingsForm.ar-form, .vcp-model-select .ar-quick, .ar-directory-left, #chatContextMenu:not([data-side-chat-menu])) {
++:is(#agentSettingsContainer #agentSettingsForm.ar-form, .vcp-model-select .ar-quick, .ar-directory-left, #chatContextMenu:not([data-side-chat-menu]), #topicContextMenu) {
 + --ar-fg:var(--vcp-ui-text-primary,var(--primary-text,#eef3f7));
 + --ar-shell:var(--vcp-ui-color-sidebar,var(--secondary-bg,#272d34));
 + --ar-bg:color-mix(in srgb,var(--ar-shell) 92%,#303741);
@@ -19851,7 +20709,7 @@ index fafef21..f1e90e3 100644
 +        outline-offset:-2px;
 +    }
 +}
-+:is(html[data-vcp-theme="light"],html.light-theme,body.light-theme) :is(#agentSettingsContainer #agentSettingsForm.ar-form, .vcp-model-select .ar-quick, .ar-directory-left, #chatContextMenu:not([data-side-chat-menu])){
++:is(html[data-vcp-theme="light"],html.light-theme,body.light-theme) :is(#agentSettingsContainer #agentSettingsForm.ar-form, .vcp-model-select .ar-quick, .ar-directory-left, #chatContextMenu:not([data-side-chat-menu]), #topicContextMenu){
 +        --ar-bg:#f7f9fb;
 +        --ar-pad:#fff;
 +        --ar-fg:#17212a;
@@ -19976,6 +20834,26 @@ index fafef21..f1e90e3 100644
 +:is(html[data-vcp-theme=light],html.light-theme,body.light-theme) #chatContextMenu:not([data-side-chat-menu]) > .context-menu-item.danger-item {color:#b33742!important}
 +#chatContextMenu:not([data-side-chat-menu]) > .context-menu-item.danger-item:is(:hover,:focus-visible){background:color-mix(in srgb,currentColor 12%,transparent)!important}
 +#chatContextMenu:not([data-side-chat-menu]) > .context-menu-item:is(.danger-item,:hover,:focus-visible) > i:first-child {color:inherit}
++/* Topic menu: same Aurora surface as the message menu; hairlines split edit / organise / export, delete sits last. */
++#topicContextMenu {
++ --tm-danger:#ff9b9b;
++ box-sizing:border-box; display:flex;flex-direction:column;gap:1px;
++ width:max-content; min-width:min(184px,calc(100vw - 12px)); max-width:min(288px,calc(100vw - 12px));
++ max-height:calc(100vh - 12px); overflow:auto; overscroll-behavior:contain;
++ padding:5px; border-radius:12px; border:1px solid var(--ar-stroke);
++ background:var(--ar-bg); backdrop-filter:blur(18px); box-shadow:0 10px 34px #080e1629,0 2px 6px #080e1612;
++ color:var(--ar-fg); font-size:clamp(12.5px,calc(13px * var(--vcp-appearance-font-scale,1)),16px);
++ scrollbar-width:thin;scrollbar-color:var(--ar-stroke) transparent;
++}
++:is(html[data-vcp-theme=light],html.light-theme,body.light-theme) #topicContextMenu {--tm-danger:#b33742}
++#topicContextMenu > .context-menu-item {min-height:30px;box-sizing:border-box;padding:0 10px;gap:10px;color:var(--ar-fg);font:inherit;font-weight:400;line-height:1.35;border-radius:6px;white-space:nowrap}
++#topicContextMenu > .context-menu-item > :is(i,.topic-menu-icon):first-child {color:var(--ar-muted);font-size:.98em;width:15px;height:15px;flex:0 0 15px;stroke-width:1.6}
++#topicContextMenu > .context-menu-item:is(:hover,:focus-visible) {background:color-mix(in srgb,var(--ar-fg) 8%,transparent);color:var(--ar-fg);outline:0}
++#topicContextMenu > .context-menu-item:focus-visible {box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--ar-accent) 65%,transparent)}
++#topicContextMenu > .context-menu-item.danger-item {color:var(--tm-danger)}
++#topicContextMenu > .context-menu-item.danger-item:is(:hover,:focus-visible) {background:color-mix(in srgb,var(--tm-danger) 14%,transparent);color:var(--tm-danger)}
++#topicContextMenu > .context-menu-item:is(.danger-item,:hover,:focus-visible) > :is(i,.topic-menu-icon):first-child {color:inherit}
++#topicContextMenu > .context-menu-separator {flex:none;height:1px;margin:4px 9px;background:var(--ar-stroke)}
 +/* Portrait editor: one disclosure, no secondary style form. */
 +#agentSettingsForm.ar-form #agentPortraitSettings {width:100%;min-width:0;box-sizing:border-box;gap:10px;margin-top:9px;padding:11px 0 4px;border-top:1px solid var(--ar-stroke);color:var(--ar-fg);}
 +#agentSettingsForm.ar-form #agentPortraitSettings[data-has-portrait=false] :is(.agent-portrait-preview,.agent-portrait-header-choice,.agent-portrait-slot[data-portrait-variant=light][data-state=empty]) {display:none}
@@ -20007,7 +20885,7 @@ index fafef21..f1e90e3 100644
 +
 +#agentSettingsForm.ar-form #agentPortraitSettings .agent-portrait-preview-tabs {display:none}
 diff --git a/styles/ui-system/side-pane-launcher.css b/styles/ui-system/side-pane-launcher.css
-index c31137e..a48b53c 100644
+index c31137effbf8253f359e03bd661d2214d0fc4574..b9c6f48b2dabda7a563114ad3165362a1f661b6d 100644
 --- a/styles/ui-system/side-pane-launcher.css
 +++ b/styles/ui-system/side-pane-launcher.css
 @@ -24,7 +24,7 @@ html .side-pane-open-tab-content:where(.vcp-ui-scope, .vcp-ui-scope *) {
@@ -20019,7 +20897,22 @@ index c31137e..a48b53c 100644
      margin: 0 auto;
      gap: 16px;
  }
-@@ -247,11 +247,14 @@ html .side-pane-launcher-tabs:where(.vcp-ui-scope, .vcp-ui-scope *) {
+@@ -230,14 +230,6 @@ html #sidePaneViewLauncher[data-launcher-portrait][data-launcher-segment="notifi
+     max-height: 0;
+ }
+ 
+-/* 分类切换压在立绘淡出的尾巴上：给它一层页面底色的半透明底，保证字看得清 */
+-html #sidePaneViewLauncher[data-launcher-portrait] .side-pane-launcher-tabs:where(.vcp-ui-scope, .vcp-ui-scope *) {
+-    border-radius: 10px;
+-    background: color-mix(in srgb, var(--vcp-ui-bg-primary) 55%, transparent);
+-    -webkit-backdrop-filter: blur(8px);
+-    backdrop-filter: blur(8px);
+-}
+-
+ /* 分类切换：等宽格子，选中底是一块滑块，切换时滑过去。
+  * 滑块位置只看哪个按钮 aria-selected、应用按钮是否隐藏，不需要脚本量宽度。 */
+ html .side-pane-launcher-tabs:where(.vcp-ui-scope, .vcp-ui-scope *) {
+@@ -247,11 +239,14 @@ html .side-pane-launcher-tabs:where(.vcp-ui-scope, .vcp-ui-scope *) {
      display: grid;
      grid-auto-columns: 1fr;
      grid-auto-flow: column;
@@ -20036,7 +20929,7 @@ index c31137e..a48b53c 100644
  html .side-pane-launcher-tabs:has(> [data-launcher-tab="apps"][hidden]):where(.vcp-ui-scope, .vcp-ui-scope *) {
      --side-pane-segment-count: 2;
  }
-@@ -288,7 +291,7 @@ html .side-pane-launcher-tab:where(.vcp-ui-scope, .vcp-ui-scope *) {
+@@ -288,7 +283,7 @@ html .side-pane-launcher-tab:where(.vcp-ui-scope, .vcp-ui-scope *) {
      align-items: center;
      justify-content: center;
      gap: 6px;
@@ -20045,7 +20938,7 @@ index c31137e..a48b53c 100644
      padding: 0 12px;
      border: none;
      border-radius: 8px;
-@@ -451,8 +454,8 @@ html .side-pane-launcher-section[data-launcher-section="notifications"] #notific
+@@ -451,8 +446,8 @@ html .side-pane-launcher-section[data-launcher-section="notifications"] #notific
  
  html .side-pane-launcher-app-grid:where(.vcp-ui-scope, .vcp-ui-scope *) {
      display: grid;
@@ -20056,15 +20949,13 @@ index c31137e..a48b53c 100644
  }
  
  html .side-pane-launcher-app:where(.vcp-ui-scope, .vcp-ui-scope *) {
-@@ -517,51 +520,115 @@ html .side-pane-launcher-app-label:where(.vcp-ui-scope, .vcp-ui-scope *) {
+@@ -517,51 +512,113 @@ html .side-pane-launcher-app-label:where(.vcp-ui-scope, .vcp-ui-scope *) {
      white-space: nowrap;
  }
  
 -/* 工具入口做成实色卡片，不透出背后的壁纸 */
-+html #sidePaneViewLauncher [data-launcher-app="vchat-app-loom-manager"] .side-pane-launcher-app-label::after {
-+    content: ' ↗' / '';
-+    font-size: .85em;
-+    opacity: .72;
++html #sidePaneViewLauncher [data-launcher-app="vchat-app-loom-manager"] .side-pane-launcher-app-icon::after {
++    content:'↗' / '';position:absolute;right:-3px;top:-3px;border-radius:50%;font:600 9px/14px system-ui;width:14px;height:14px;text-align:center;background:var(--secondary-bg,#252a31);color:var(--primary-text,inherit);
 +}
 +html #sidePaneViewLauncher :is(.side-pane-open-tab-button,.side-pane-launcher-app,.side-pane-launcher-tab):focus-visible {
 +    outline: 2px solid var(--vcp-ui-accent,currentColor);
@@ -20188,7 +21079,7 @@ index c31137e..a48b53c 100644
  }
  
  
-@@ -718,3 +785,50 @@ html .side-pane-launcher-notice-chevron:where(.vcp-ui-scope, .vcp-ui-scope *) {
+@@ -718,3 +775,74 @@ html .side-pane-launcher-notice-chevron:where(.vcp-ui-scope, .vcp-ui-scope *) {
      opacity: 0.45;
      --vcp-ui-icon-size: 16px;
  }
@@ -20229,16 +21120,40 @@ index c31137e..a48b53c 100644
 +/* Let both rails use the same soft portrait mask. */
 +:root { --tf-portrait-fade: linear-gradient(180deg, #000 0%, #000 18%, #000e 34%, #000b 48%, #0006 64%, #0002 80%, transparent 96%); }
 +html #sidePaneViewLauncher[data-launcher-portrait] .side-pane-launcher-portrait {mask-image:var(--tf-portrait-fade)}
-+html #sidePaneViewLauncher[data-launcher-portrait]:not([data-launcher-segment="notifications"]) .side-pane-launcher-profile:not([hidden]) {height:clamp(90px,calc(var(--side-pane-portrait-height,248px) - 96px),264px);max-height:none;flex-shrink:0}
++html #sidePaneViewLauncher[data-launcher-portrait]:not([data-launcher-segment="notifications"]) .side-pane-launcher-profile:not([hidden]) {height:clamp(90px,calc(var(--side-pane-portrait-height,248px) - 58px),264px);max-height:none;flex-shrink:0}
 +html #sidePaneViewLauncher .side-pane-open-tab-content {gap:12px}
-+html #sidePaneViewLauncher[data-launcher-portrait] .side-pane-launcher-tabs {margin-inline:auto;width:100%;border:1px solid color-mix(in srgb,currentColor 9%,transparent);background:color-mix(in srgb,var(--vcp-ui-bg-primary) 74%,transparent);border-radius:10px;backdrop-filter:blur(14px);box-sizing:border-box}
-+html #sidePaneViewLauncher .side-pane-open-tab-list:not(:empty) {padding:3px;gap:0;border-radius:12px;border:1px solid color-mix(in srgb,currentColor 8%,transparent);background:color-mix(in srgb,currentColor 3%,transparent);box-sizing:border-box}
-+html #sidePaneViewLauncher .side-pane-open-tab-list > .side-pane-open-tab-button {position:relative;min-height:60px;padding:9px 10px;gap:12px;border-radius:9px}
-+html #sidePaneViewLauncher .side-pane-open-tab-list > .side-pane-open-tab-button:not(:last-child)::after {content:'';position:absolute;bottom:-1px;inset-inline:55px 11px;height:1px;background:color-mix(in srgb,currentColor 8%,transparent);pointer-events:none}
-+html #sidePaneViewLauncher .side-pane-open-tab-list .side-pane-open-tab-button-body {gap:2px}
-+html #sidePaneViewLauncher .side-pane-open-tab-list .side-pane-open-tab-button-sub {opacity:.72;white-space:normal;overflow-wrap:anywhere}
-+html #sidePaneViewLauncher .side-pane-open-tab-list > .side-pane-open-tab-button > .vcp-ui-icon {height:34px;width:34px;border-radius:10px;--vcp-ui-icon-size:21px}
-+html #sidePaneViewLauncher .side-pane-open-tab-list > .side-pane-open-tab-button > .vcp-ui-icon svg {width:21px;height:21px}
++/* The portrait meets the same flat rail as the tool and app tabs. */
++html #sidePaneViewLauncher .side-pane-launcher-tabs {
++    display:flex;gap:18px;margin:0;padding:0 6px;width:100%;border:0;border-bottom:1px solid color-mix(in srgb,currentColor 9%,transparent);border-radius:0;box-shadow:none;
++    background:transparent;backdrop-filter:none;box-sizing:border-box;
++}
++html #sidePaneViewLauncher .side-pane-launcher-tabs[hidden],html #sidePaneViewLauncher .side-pane-launcher-tabs::before {display:none}
++html #sidePaneViewLauncher .side-pane-launcher-tab {height:32px;margin-bottom:-1px;padding:0 2px;background:none;border:0;border-radius:0;color:color-mix(in srgb,var(--primary-text,currentColor) 62%,transparent);font-size:13px;font-weight:500}
++html #sidePaneViewLauncher .side-pane-launcher-tab:is(:hover,[aria-selected="true"]) {color:var(--primary-text,inherit);opacity:1}
++html #sidePaneViewLauncher .side-pane-launcher-tab[aria-selected="true"] {font-weight:600}
++html #sidePaneViewLauncher .side-pane-launcher-tab[aria-selected="true"]::after {content:'';position:absolute;bottom:0;left:0;right:0;height:2px;background:light-dark(#087c70,#69e0cf);border-radius:2px 2px 0 0}
++html #sidePaneViewLauncher .side-pane-open-tab-list:not(:empty) {gap:2px;padding:0;border:0;background:none}
++html #sidePaneViewLauncher .side-pane-open-tab-list > .side-pane-open-tab-button {min-height:46px;padding:7px 8px;gap:11px;border:0;border-radius:8px;background:transparent}
++html #sidePaneViewLauncher .side-pane-open-tab-list > .side-pane-open-tab-button:is(:hover,:focus-visible) {background:color-mix(in srgb,currentColor 6%,transparent)}
++html #sidePaneViewLauncher .side-pane-open-tab-list > .side-pane-open-tab-button:active {background:color-mix(in srgb,currentColor 9%,transparent)}
++html #sidePaneViewLauncher .side-pane-open-tab-button-body {gap:2px}
++html #sidePaneViewLauncher .side-pane-open-tab-button-label {font-size:14px;font-weight:500;line-height:1.35}
++html #sidePaneViewLauncher .side-pane-open-tab-button-sub {font-size:12.5px;line-height:1.4;color:color-mix(in srgb,var(--primary-text,currentColor) 60%,transparent);white-space:normal;overflow-wrap:anywhere}
++html #sidePaneViewLauncher .launcher-open-status {font-size:12px;flex:none;white-space:nowrap;color:light-dark(#08786b,#79e0cd)}
++html #sidePaneViewLauncher .launcher-open-status::before {content:'';background:currentColor;width:5px;height:5px;display:inline-block;border-radius:50%;vertical-align:middle;margin-right:5px}
++html #sidePaneViewLauncher .side-pane-open-tab-list > .side-pane-open-tab-button > .vcp-ui-icon {height:30px;width:30px;flex:0 0 30px;border-radius:8px;--vcp-ui-icon-size:17px;font-variation-settings:'wght' 300;color:var(--tool-tone,inherit);background:color-mix(in srgb,var(--primary-text,currentColor) 7%,transparent);box-shadow:none}
++html #sidePaneViewLauncher .side-pane-open-tab-button > .vcp-ui-icon svg {width:17px;height:17px;stroke-width:1.6}
++html #sidePaneViewLauncher .side-pane-launcher-app-grid {grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:2px 0}
++html #sidePaneViewLauncher .side-pane-launcher-app {padding:10px 2px 8px;gap:7px;border-radius:8px;background:none;border:0;box-shadow:none;--tile-tone:light-dark(#296895,#91caf4)}
++html #sidePaneViewLauncher .side-pane-launcher-app:hover {background:color-mix(in srgb,currentColor 6%,transparent)}
++html #sidePaneViewLauncher [data-launcher-app="vchat-app-themes"] {--tile-tone:light-dark(#9e4666,#e4a4c2)}
++html #sidePaneViewLauncher [data-launcher-app="vchat-app-extensions"] {--tile-tone:light-dark(#18735a,#8ad6b9)}
++html #sidePaneViewLauncher [data-launcher-app="vchat-app-loom-manager"] {--tile-tone:light-dark(#7053a4,#c9adf8)}
++html #sidePaneViewLauncher [data-launcher-app="vchat-app-project-forge"] {--tile-tone:light-dark(#8d561e,#efc283)}
++html #sidePaneViewLauncher .side-pane-launcher-app-icon {position:relative;overflow:visible;display:grid;place-items:center;width:40px;height:40px;border-radius:10px;color:var(--tile-tone);background:color-mix(in srgb,var(--primary-text,currentColor) 7%,transparent);box-shadow:none}
++html #sidePaneViewLauncher .side-pane-launcher-app-label {font-size:12.5px;font-weight:500;line-height:1.35;color:var(--primary-text,inherit)}
++html #sidePaneViewLauncher .side-pane-launcher-app-icon svg {width:19px;height:19px;stroke-width:1.6;opacity:1}
++html #sidePaneViewLauncher .side-pane-launcher-app-icon canvas {width:100%;height:100%;object-fit:contain}
 diff --git a/styles/ui-system/sidebar.css b/styles/ui-system/sidebar.css
 index 0c982ef..fbdd7c7 100644
 --- a/styles/ui-system/sidebar.css
