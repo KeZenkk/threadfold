@@ -119,7 +119,7 @@ export async function desktopProvider(root, options = {}) {
                 askUserOptions: options.askUserOptions,
               });
               const rawReaders = [...readers, ...pi, ...localReaders(root, pluginRole, [...readers, ...pi])];
-              const diaryReserved = new Set(['fc','vability','project_forge','archive_recall',diaryEntry,...Object.keys(diaryNames),...retiredDiary]);
+              const diaryReserved = new Set(['flow_plan','fc','vability','project_forge','archive_recall',diaryEntry,...Object.keys(diaryNames),...retiredDiary]);
               const reserved = new Set([...diaryReserved,...rawReaders.map(r => r.name)]);
               const blocked = new Set(packages.filter(r => reserved.has(r.name)).map(r => r.pluginDigest));
               rawReaders.push(...packages.filter(r => !blocked.has(r.pluginDigest)));
@@ -135,6 +135,7 @@ export async function desktopProvider(root, options = {}) {
                 prompt: {
                   signal: basePrompt?.signal,
                   activityGuidance: options.tavernGuidance === true || process.env.FOLD_TAVERN_GUIDANCE === '1',
+                  openFlow: runId => options.flowForTopic?.(topic)?.packForRun?.(runId),
                   project: basePrompt?.project,
                   archive,
                   historyPairs: river?.historyPairs,

@@ -5,7 +5,7 @@ import {cardArguments,cardProgress} from '../runtime/tool-cards.mjs';
 
 function question(t, identity) {
   const { id, name, timestamp, attachments=[], delivery } = identity(t);
-  if (t.userRemoved) return null;
+  if (t.userRemoved || (t.background && delivery?.source?._metadata?.createdBy==='flow' && /^flow_[a-f0-9-]{36}$/.test(id) && name==='Flow' && t.user==='自动续接')) return null;
   return { id, role: 'user', ...delivery?.source, name, timestamp, content: t.user, attachments,
     ...(t.userUpdatedAt ? { updatedAt:t.userUpdatedAt } : {}) };
 }
@@ -218,7 +218,7 @@ export function createView(snapshot, identity, queues, questionAge, topic = defa
         questionAgeMs: questionAge ? questionAge(t.runId) : Math.max(0, Date.now() - item.at), phase: live ? 'streaming' : t.status };
       if (t.runId !== c.last?.runId) {
         c.text = '';
-        frame.changes.push({ topic, upsert: question(t, identity) });
+        const q=question(t,identity);if(q)frame.changes.push({topic,upsert:q});
       }
       if (live) {
         if (desktop && /^HTTP [45]\d\d · \d+ 秒后重试 [1-5]\/5$/.test(live.activity)) turn.retryStatus=live.activity;

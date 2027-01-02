@@ -272,17 +272,22 @@ export async function openRouter({root,initial,getWindow,url,verifyCreation,grou
     return opening.get(id);
   }
   const activity=()=>[...sessions.values()].filter(s=>s.active).map(s=>({topic:s.topic,id:s.active}));
+  const interrupts=new Map();
+  function watchFlow(t,fn){const id=key(t);if(interrupts.has(id))throw Error('FLOW_EXISTS'); interrupts.set(id,fn);return ()=>{if(interrupts.get(id)===fn)interrupts.delete(id)}}
   const route=async (event,name,body,original)=>{
     if(!trusted(event)||closing) return deny();
     const kind=classify(body?.topic);
     if(kind==='original') return original(name,body);
     if(kind!=='pilot') return deny();
+    const releaseFlow=name==='submit' && body.message?.role==='user' ? interrupts.get(key(body.topic))?.() : undefined;
+    try {
     if((name==='fold-compact'||name==='fold-retry-save' || name==='fold-retry-now') && (watched!==key(body.topic) || !sessions.has(watched))) return deny();
-    return use(body.topic,host=>{
+    return await use(body.topic,host=>{
       if(closing || !trusted(event)) return deny();
       if ((name==='fold-compact'||name==='fold-review' || name==='fold-retry-save' || name==='fold-retry-now') && watched!==key(body.topic)) return deny();
       return host.route(event,name,body,deny);
     });
+    } finally { if(typeof releaseFlow==='function')releaseFlow(); }
   };
   let dailyDrain;
   async function view(event,cursor,ack,t) {
@@ -325,14 +330,14 @@ export async function openRouter({root,initial,getWindow,url,verifyCreation,grou
     if (!row.ready) return [];
     return committed(join(root,'scope-'+digest(id)),row.topic,includeMailbox,row.imported?.sha,probe,pin?.desktop===true);
   }
-  async function deliver(input) {
+  async function deliver(input,flowSignal,onRun) {
     const body=structuredClone(input);
     if (closing || classify(body?.topic)!=='pilot') return deny();
-    return use(body.topic,host=>host.deliver(body));
+    return use(body.topic,host=>host.deliver(body,flowSignal,onRun));
   }
   // Product routing never imports or hands off an original topic while running.
   const originalCount=[...routes.values()].filter(r=>r.kind==='original').length;
-  return {dailyOnly:pin?.daily===true,productMode:!!pin,deliver:pin?deliver:undefined,classify,owned,reserved,route,view,drain,trusted,enroll,activity,inspectRows,
+  return {watchFlow,dailyOnly:pin?.daily===true,productMode:!!pin,deliver:pin?deliver:undefined,classify,owned,reserved,route,view,drain,trusted,enroll,activity,inspectRows,
     allowOriginalAux:t=>classify(t)==='original',
     allowArchive(scope){
       const t=fromScope(scope);

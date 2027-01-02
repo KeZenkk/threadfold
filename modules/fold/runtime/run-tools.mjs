@@ -173,7 +173,7 @@ function desktopDispatch(catalog, entry, guard) {
 }
 const piSource = Symbol("bound Pi reader");
 const pinned = Symbol('resident native tool');
-export function createToolRun(catalog, profile, runId, fold, fixedTools = false, limits, extension, compact, hints) {
+export function createToolRun(catalog, profile, runId, fold, fixedTools = false, limits, extension, compact, hints, flow) {
   if(limits && (!Number.isInteger(limits.hops)||limits.hops<1||limits.hops>32||!Number.isInteger(limits.calls)||limits.calls<1||limits.calls>64)) invalid();
   const revoked = profileRevocation(profile);
   const seen = new Set();
@@ -464,16 +464,18 @@ export function createToolRun(catalog, profile, runId, fold, fixedTools = false,
       if (!call || message.toolCallId!==call.id || message.toolName!==call.name) invalid();
       return call.hostName ?? call.name;
     },
-    observeBudget:compact?.observe,
-    projectLeaves:(extension || hints) && ((body,limit,cuts)=>{
+    observeBudget:compact?.observe, flowWire:flow?.wire,
+    projectLeaves:(extension || hints || flow) && ((body,limit,cuts)=>{
       if (extension) body=extension.project(body,limit,cuts,compact?.anchor,projectGranted());
-      return hints?.project(body,limit,cuts,wireEstimate) ?? body;
+      if (hints) body=hints.project(body,limit,cuts,wireEstimate);
+      return flow?.project(body,limit,cuts) ?? body;
     }),
-    afterBatch:(extension || compact || hints) && (async(items,signal)=>{
+    afterBatch:(extension || compact || hints || flow) && (async(items,signal)=>{
       const group=groups.at(-1);
       if(!group)return;
       if(!group.calls || group.calls.length!==group.results.length)invalid();
       hints?.batch(group);
+      flow?.batch(group,extension?.proof);
       if(extension)await extension.afterBatch(group.hostResults ?? group.results,projectGranted());
       if(compact && !group.archived){
         revoked.throwIfAborted();

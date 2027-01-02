@@ -5,7 +5,7 @@ import {modelAccess,deny} from './model-access.mjs';
 
 // Internal composition root. Only deployment selects a provider; no dynamic
 // module paths, ambient flags, renderer callbacks or grant objects in IPC.
-export async function openProduct({root,app,getWindow,composerDraftStore},provider,isEnabled) {
+export async function openProduct({root,app,getWindow,composerDraftStore,flowForTopic},provider,isEnabled) {
   const {pin,continuity}=provider;
   const settings=modelAccess(root,(...args)=>{
     const scope=provider.issue(...args);
@@ -14,7 +14,7 @@ export async function openProduct({root,app,getWindow,composerDraftStore},provid
       return scope.select(value);
     }};
   });
-  const host=await assembleHost({root,app,getWindow,composerDraftStore,settings,continuity,product:pin});
+  const host=await assembleHost({root,app,getWindow,composerDraftStore,flowForTopic,settings,continuity,product:pin});
   try {
     const marker=join(root,'fold-profile');
     try {await writeFile(marker,pin.profileId,{flag:'wx',mode:0o600,flush:true});}

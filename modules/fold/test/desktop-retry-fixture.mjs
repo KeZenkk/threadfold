@@ -53,7 +53,7 @@ export async function setup(t,pairs=0,scenario) {
   grant=await provisionRiver(root,safe,agent,scenario?.riverPort??port,pairs,!!scenario?.todo);
   if(scenario?.bind)await scenario.bind({root,agent,topic:topicId,origin,model,template});
   const wc={mainFrame:{url:pathToFileURL(join(root,'main.html')).href},getURL:()=>wc.mainFrame.url,isDestroyed:()=>false};
-  async function open(){host=await openConfiguredFold({root,retryTransient:true,app:{getAppPath:()=>root},getWindow:()=>({webContents:wc}),safeStorage:safe},{VCPCHAT_APP_DATA_DIR:root});}
+  async function open(){host=await openConfiguredFold({root,flowForTopic:scenario?.flowForTopic,retryTransient:true,app:{getAppPath:()=>root},getWindow:()=>({webContents:wc}),safeStorage:safe},{VCPCHAT_APP_DATA_DIR:root});}
   await open();
   const createdAt=Date.now();
   await host.reserveCreation(agent,topicId,createdAt);

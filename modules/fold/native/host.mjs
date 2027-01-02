@@ -9,9 +9,9 @@ export function mainFrameGuard(getWindow,url) {
       wc.getURL()===url && event.senderFrame?.url===url;
   };
 }
-export async function openNativeHost({ root, port, getWindow, url, composerDraftStore, continuity, sampleTools, binding, changed, settings, prefixPin, product }) {
+export async function openNativeHost({ root, port, getWindow, url, composerDraftStore, continuity, sampleTools, binding, changed, settings, prefixPin, product, flowForTopic }) {
   const topic=binding ? Object.freeze({...binding}) : legacyTopic;
-  const p = await openPilotPort(root, port, {continuity, sampleTools, binding, changed, settings, prefixPin, compact:!!product, daily:product?.daily===true, desktop:product?.desktop===true});
+  const p = await openPilotPort(root, port, {continuity, sampleTools, binding, changed, settings, prefixPin, flowForTopic, compact:!!product, daily:product?.daily===true, desktop:product?.desktop===true});
   const classify=p.classify;
   const trusted = mainFrameGuard(getWindow,url);
   const reserved = id => String(id).toLowerCase().replace(/[. ]+$/, '') === topic.topicId.toLowerCase();

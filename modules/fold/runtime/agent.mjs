@@ -58,11 +58,14 @@ export function createResponder(profile, prompt, onReport, abilities = [], fold,
     try {
       const pending=pendingTurn(input.history,input.runId);
       const user=pending.user;
+      const flow = prompt?.openFlow?.(input.runId);
+      // Only the host scheduler binds this live continuation to this exact run.
+      const untrustedBackground = pending.background && !(profile.desktop && flow?.isWakeFor?.(input.runId) === true);
       let pairs;
       if (prompt?.historyPairs !== undefined) {
         // TopicModel has already filtered out runs outside the current grant.
         const count=prompt.historyPairs;
-        if (pending.background || !Number.isInteger(count) || count<0 || count>8) throw Error('FORBIDDEN');
+        if (untrustedBackground || !Number.isInteger(count) || count<0 || count>8) throw Error('FORBIDDEN');
         pairs=[];
         for (let i=input.history.turns.length-2; i>=0 && pairs.length<count; i--) {
           const turn=input.history.turns[i];
@@ -71,7 +74,7 @@ export function createResponder(profile, prompt, onReport, abilities = [], fold,
           }
         }
       }
-      if (pending.background && prompt?.openProject) throw Error('FORBIDDEN');
+      if (untrustedBackground && prompt?.openProject) throw Error('FORBIDDEN');
       // Read authorized files once for both the current lookup and the model.
       const history=prompt?.project ? await prompt.project(input.history,signal) : input.history;
       signal.throwIfAborted();
@@ -91,7 +94,10 @@ export function createResponder(profile, prompt, onReport, abilities = [], fold,
       if (extension) packs.push(extension.pack);
       if (diary) packs.push(diary);
       if (journal) packs.push({id:'archive',version:'1',manual:journal.reader.description,loaded:!profile.desktop,readers:[journal.reader]});
-      const allowed=journal||extension||diary ? bindAbilities(packs,profile) : discovered ? bindAbilities(discovered.packs,profile) : catalog;
+
+      const selected = journal || extension || diary ? packs : discovered?.packs;
+      const allowed = flow ? bindAbilities([...(selected ?? abilities), flow],profile)
+        : selected ? bindAbilities(selected,profile) : catalog;
       const policy=discovered?.fold ?? (fold?.begin ? fold.begin(input.runId) : fold?.resolve ? fold : undefined);
       const summarizer=profile.semanticBatchCompact===true ? createSemanticSummarizer(profile) : null;
       const compact=journal?.hasGrant ? compactor(journal,profile.config.contextWindow,summarizer,profile.compactThresholds) : null;
@@ -99,7 +105,7 @@ export function createResponder(profile, prompt, onReport, abilities = [], fold,
       const hints = profile.desktop && prompt?.activityGuidance ? activityHints({
         enabled:true, diary:!!diary?.readers?.some(r=>r.name==='diary_create')
       }) : undefined;
-      toolRun = allowed.size ? createToolRun(allowed,profile,input.runId,policy,extension || profile.desktop ? false : fixedTools,prompt?.services?.limits,extension,compact,hints) : null;
+      toolRun = allowed.size ? createToolRun(allowed,profile,input.runId,policy,extension || profile.desktop ? false : fixedTools,prompt?.services?.limits,extension,compact,hints,flow?.adaptive) : null;
       // Replay prose only to the model. River history stays caption-only.
       const desktop=profile.desktop===true;
       if (desktop && profile.evidence?.ink?.instruction) {

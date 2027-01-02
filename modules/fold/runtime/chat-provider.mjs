@@ -93,7 +93,7 @@ export function chatProvider(profile) {
       const { batch, reason } = permit;
       permit = undefined;
       remaining--;
-      return openRequest({profile,signal,sdkSignal:init.signal,wire:{...wire,body},reason,activity,
+      return openRequest({profile,signal,flowWire:toolRun?.flowWire,sdkSignal:init.signal,wire:{...wire,body},reason,activity,
         onFailure(code,report){if(!failure) {failure=code;upstream=report;}},
         async preflight(){
           if(!toolRun?.verifyService) return;
