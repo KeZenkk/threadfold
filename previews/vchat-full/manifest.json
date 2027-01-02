@@ -1,6 +1,6 @@
 {
   "vcpchat": "41464eb6f93c362f196367b6f45b69873e896d40",
-  "tree": "ebe4e94ae10c6b98c48ea1e4bfed7f26474457b8",
+  "tree": "fda7c890aa880b7d7b8f0bb941bfe3c1ee03d392",
   "patchSha256": "6dda51815ec1e8a0d034cb1b004596f1b7259ad483266d9324e4945d74e89b65",
   "removed": [
     "Agenttaskmodules/task.css",
@@ -3603,7 +3603,7 @@
     },
     {
       "path": "modules/fold/native/deployment.mjs",
-      "sha256": "e22354879101d62dda3751b77f5b3c55267877757beecad2b07d634c313576f3"
+      "sha256": "c49e1de3ddae16930f4224f61236126bf6d4f820fb37a70c18f38fe73c8a6264"
     },
     {
       "path": "modules/fold/native/desktop-ink.mjs",
@@ -3611,7 +3611,7 @@
     },
     {
       "path": "modules/fold/native/desktop-provider.mjs",
-      "sha256": "f7cb983c980a9cba06912430bdff8ef4b77676baab41d18275810d20159257ee"
+      "sha256": "90ee1a0dc19a8940aab3f1b412454817119aba8bc6e273e79894ecd1342d5f8d"
     },
     {
       "path": "modules/fold/native/desktop-tools.mjs",
@@ -3675,7 +3675,7 @@
     },
     {
       "path": "modules/fold/native/forge-run.mjs",
-      "sha256": "606194a2047100d429212fed3a4a6fc21886e4b13ea28100e7ef95342fd26890"
+      "sha256": "6e5e29dc120d2074ded531d757c38d745466fa8993559a56282d169e9155f2e9"
     },
     {
       "path": "modules/fold/native/forge-undo-text.mjs",
@@ -3831,7 +3831,7 @@
     },
     {
       "path": "modules/fold/runtime/agent.mjs",
-      "sha256": "a0ced88ba2904dec3a0d4bcdf12876ee7712d5c7862fd21361932d201ed14638"
+      "sha256": "692210cc6b22be9352e447dd105bb8cdada575088662aac10341dfd4c16c156c"
     },
     {
       "path": "modules/fold/runtime/archive.mjs",
@@ -3903,11 +3903,15 @@
     },
     {
       "path": "modules/fold/runtime/run-tools.mjs",
-      "sha256": "7498b641e941260194c4a14ba59091c89ec9d42841b19dbf561f315972e6c2b7"
+      "sha256": "da9dc31f098e38e87800d6af3302123df8389a583e79236bf85eaf6420d9a8a8"
     },
     {
       "path": "modules/fold/runtime/session.mjs",
       "sha256": "23368ebbdc038f468bfe05a96d73db8c9b315a0a256ddf600d15eea31a8450a4"
+    },
+    {
+      "path": "modules/fold/runtime/tavern.mjs",
+      "sha256": "a270758d62e6dedc8e9a7c145247486f5c0ac4e6b6376d6afcc4e2513df20d63"
     },
     {
       "path": "modules/fold/runtime/tool-cards.mjs",
@@ -4119,7 +4123,7 @@
     },
     {
       "path": "modules/fold/test/native-river.test.mjs",
-      "sha256": "fefae65191d131a4b75154b8d21c2435ac8dcfe837fde061dfd5d8099685cc94"
+      "sha256": "33d7dbfb177620aaa5c1b4c4a017ec79d13bf50d9df1b0d3ada6bc2618a368ad"
     },
     {
       "path": "modules/fold/test/native-router.test.mjs",
@@ -4148,6 +4152,10 @@
     {
       "path": "modules/fold/test/retry-visual.test.mjs",
       "sha256": "160cd017cd73fff1af1f0717f983659ddf05842f4657bdfbf13f89bddaf9bc26"
+    },
+    {
+      "path": "modules/fold/test/tavern.test.mjs",
+      "sha256": "5b5598dd85b004739be47c5e73764f104a0856381fdf6360ff15397fab7a725c"
     },
     {
       "path": "modules/fold/test/vendor-boundary.test.mjs",

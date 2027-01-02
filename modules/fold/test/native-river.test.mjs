@@ -53,7 +53,7 @@ export async function setup(t,pairs=0,scenario) {
   grant=await provisionRiver(root,safe,agent,scenario?.riverPort??port,pairs,!!scenario?.todo);
   if(scenario?.bind)await scenario.bind({root,agent,topic:topicId,origin,model,template});
   const wc={mainFrame:{url:pathToFileURL(join(root,'main.html')).href},getURL:()=>wc.mainFrame.url,isDestroyed:()=>false};
-  async function open(){host=await openConfiguredFold({root,app:{getAppPath:()=>root},getWindow:()=>({webContents:wc}),safeStorage:safe},{VCPCHAT_APP_DATA_DIR:root});}
+  async function open(){host=await openConfiguredFold({root,app:{getAppPath:()=>root},getWindow:()=>({webContents:wc}),safeStorage:safe,tavernGuidance:scenario?.tavernGuidance,observeTavern:scenario?.observeTavern},{VCPCHAT_APP_DATA_DIR:root});}
   await open();
   const createdAt=Date.now();
   await host.reserveCreation(agent,topicId,createdAt);
@@ -1174,12 +1174,13 @@ test('failed tool diagnostics survive edits without becoming prose and leave wit
 });
 
 test('desktop Pi: missing argument, failed lookup and recovery share one turn after model switch',async t=>{
+  async function run(on,observeTavern,manual=true){
   const {profileLinkFile,sign}=await import('../native/forge-contract.mjs');
   const key='a'.repeat(64),calls=[];
-  const x=await setup(t,0,{
+  const x=await setup(t,0,{tavernGuidance:on,observeTavern,
     async bind({root,origin}){await writeFile(profileLinkFile(root),JSON.stringify({version:2,mode:'profile',port:Number(new URL(origin).port),key}));},
     answer(n){
-      if(n===1)return forgeAnswer(1);
+      if(n===1){const r=forgeAnswer(1);if(!manual)r.tool_calls[0].function.arguments=JSON.stringify({action:'list'});return r;}
       const step=[['GetProject',{}],['GetProject',{projectId:'gone'}],['ListProjects',{}]][n-2];
       return step?{role:'assistant',content:n===2?'即使参数错误也保留正文。':'',tool_calls:[{id:'try'+n,type:'function',function:fcFunction('project_forge',{command:step[0],...step[1]})}]}:{role:'assistant',content:'工程列表为空'};
     },
@@ -1201,6 +1202,20 @@ test('desktop Pi: missing argument, failed lookup and recovery share one turn af
   await x.reopen();const saved=await x.window().host.inspectRows({itemId:agent,topicId});
   assert.deepEqual(saved.at(-1).assistantSegments.flatMap(s=>s.tool_calls??[]).map(c=>c.foldStatus),['ok','failed','failed','ok']);
   assert.equal(saved.at(-1).assistantSegments.filter(s=>s.content==='即使参数错误也保留正文。').length,1);
+    const marker='[VAbility · ability:project/failed · 本次参考]';
+    const projected=x.requests.map(r=>r.body.messages.some(m=>['system','developer'].includes(m.role) && m.content?.includes?.(marker)));
+    // Both GetProject calls now reach the host and fail. Guide after try2; deduplicate try3.
+    assert.deepEqual(projected,[false,false,on&&!manual,false,false]);
+    assert.ok(!JSON.stringify(saved).includes(marker));
+    return x.requests.map(r=>r.body);
+  }
+  const events=[];
+  if(process.env.FOLD_TAVERN_GUIDANCE!=='1')await run(false);
+  await run(true);
+  const baseline=await run(true,undefined,false);
+  const traced=await run(true,e=>events.push(e),false);
+  assert.ok(events.length>0);
+  assert.deepEqual(traced,baseline);
 });
 
 test('profile Forge link: vability describes an authorized fc target and preserves command cards across reopen',async t=>{

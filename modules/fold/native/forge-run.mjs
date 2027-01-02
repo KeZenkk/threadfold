@@ -1,5 +1,6 @@
 import {validateToolArguments} from '@earendil-works/pi-ai';
 import {tools,profileTools,manual,profileManual,cleanProfileArgs,profileEntry,profileName,profileReader} from './forge-contract.mjs';
+import {createTavern} from '../runtime/tavern.mjs';
 import {wireEstimate, assistantText} from '../runtime/context.mjs';
 
 const readOnlyActions=new Set(['ListWorkspaces','ListProjects','SearchProjects','ListMounts','Outline','FindSymbol','References','Trace','FederatedImpact','SearchHistory','GetNodeDiff']);
@@ -8,7 +9,10 @@ const isReadOnlyCall=(name,args)=>['forge_list_workspaces','forge_list_projects'
   (name==='forge_action'&&readOnlyActions.has(args?.command));
 
 // Private to one foreground Run. Never infer transitions from model or tool text.
-export function openForgeRun(client,profile,runId,signal,todo){
+export function openForgeRun(client,profile,runId,signal,todo,options={}){
+  let eligible=false;
+  const tavern=options.enabled===true ? createTavern({enabled:true,observe:options.observe,
+    granted:()=>eligible&&!signal.aborted}) : null;
   const profileMode=client.mode==='profile';
   const activeTools=profileMode?{[profileEntry]:profileReader}:tools;
   const pending=new Map(),seen=new Set(),leaves=[],proofs=new Map();
@@ -52,8 +56,11 @@ export function openForgeRun(client,profile,runId,signal,todo){
     },
   }));
   return {
+    projectGuide: tavern?.manual,
     pack:{id:'project',manual:profileMode?profileManual:manual,version:profileMode?'4':'2',readers},
-    async afterBatch(results){
+    async afterBatch(results,projectActive=false){
+      eligible=projectActive===true;
+      tavern?.afterBatch(results.map(row=>proofs.get(row.toolCallId)?.state));
       if(!pending.size)return;
       const events=[];
       for(const row of results){
@@ -71,7 +78,13 @@ export function openForgeRun(client,profile,runId,signal,todo){
     },
     proof:id=>proofs.get(id),
     hasLeaf:id=>leaves.some(x=>!x.dropped&&x.anchor===id),
-    project(body,limit,cuts,anchor){
+    project(body,limit,cuts,anchor,projectActive=false){
+      eligible=projectActive===true;
+      body=projectTodo(body,limit,cuts,anchor);
+      return tavern?.project(body,limit,cuts,wireEstimate)??body;
+    },
+  };
+  function projectTodo(body,limit,cuts,anchor){
       if(!leaves.length)return body;
       const data=JSON.parse(body),rows=data.input ?? data.messages;
       const receipt=row=>data.input ? row?.type==='function_call_output' : row?.role==='tool';
@@ -91,6 +104,5 @@ export function openForgeRun(client,profile,runId,signal,todo){
         }
       }
       return body;
-    },
-  };
+  }
 }

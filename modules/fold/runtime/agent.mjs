@@ -1,3 +1,4 @@
+import {activityHints} from './tavern.mjs';
 import {openJournal} from './archive.mjs';
 import {compactor,pressureMeter} from './compact.mjs';
 import {createSemanticSummarizer} from './compact-summary.mjs';
@@ -95,7 +96,10 @@ export function createResponder(profile, prompt, onReport, abilities = [], fold,
       const summarizer=profile.semanticBatchCompact===true ? createSemanticSummarizer(profile) : null;
       const compact=journal?.hasGrant ? compactor(journal,profile.config.contextWindow,summarizer,profile.compactThresholds) : null;
       pressure=profile.desktop && input.observePressure && pressureMeter(profile.config.contextWindow,compact,input.observePressure,resolveCacheStats(input.meterScope),profile.compactThresholds);
-      toolRun = allowed.size ? createToolRun(allowed,profile,input.runId,policy,extension || profile.desktop ? false : fixedTools,prompt?.services?.limits,extension,compact) : null;
+      const hints = profile.desktop && prompt?.activityGuidance ? activityHints({
+        enabled:true, diary:!!diary?.readers?.some(r=>r.name==='diary_create')
+      }) : undefined;
+      toolRun = allowed.size ? createToolRun(allowed,profile,input.runId,policy,extension || profile.desktop ? false : fixedTools,prompt?.services?.limits,extension,compact,hints) : null;
       // Replay prose only to the model. River history stays caption-only.
       const desktop=profile.desktop===true;
       if (desktop && profile.evidence?.ink?.instruction) {
