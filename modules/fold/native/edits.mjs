@@ -44,11 +44,11 @@ export function planEdit(turns, identity, expected, next, topic, forDisplay = ro
     if (answer) {
       if (t.status === 'completed') t.assistant = answer.content;
       // Generated failure diagnostics are not assistant prose.
-      else if (answer.content && (t.status !== 'failed' || (t.partial && !t.cards?.length))) t.partial = answer.content;
+      else if (answer.content && (t.status !== 'failed' || (t.partial && !t.cards?.length && !t.upstream))) t.partial = answer.content;
       if (answer.updatedAt !== undefined) t.assistantUpdatedAt = answer.updatedAt;
       else delete t.assistantUpdatedAt;
     } else if (t.assistant || t.partial || t.cards || t.status === 'failed') {
-      delete t.cards; delete t.toolFailure;
+      delete t.cards; delete t.toolFailure; delete t.upstream; delete t.retryLog;
       delete t.assistant; delete t.partial; delete t.assistantUpdatedAt; delete t.assistantStamp;
       t.status = 'unanswered';
     }

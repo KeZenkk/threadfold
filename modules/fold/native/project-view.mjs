@@ -1,3 +1,4 @@
+import { explain } from '../runtime/upstream.mjs';
 import { randomUUID } from 'node:crypto';
 import { topic } from './owner.mjs';
 import {cardArguments,cardProgress} from '../runtime/tool-cards.mjs';
@@ -18,7 +19,11 @@ function nativeCall({ id, name, key, state, value, outcome, service, args, recei
 function answer(t, topic, desktop) {
   let failure = '';
   if (t.status === 'failed') {
-    if (t.cards?.length) {
+    const http=explain(t.upstream);
+    if (http) failure=http+(t.cards?.length?' 已完成的工具记录保留在上方。':'');
+    else if (desktop && t.failure==='GATEWAY_ERROR') failure='模型网关在响应中报告错误，未重放已开始的回复。';
+    else if (desktop && ['INVALID_RESPONSE','INVALID_STREAM'].includes(t.failure)) failure='上游响应格式异常或数据流不完整，请检查该模型的 API 协议。';
+    else if (t.cards?.length) {
       // Card status describes one call, not why the whole turn stopped.
       switch (t.toolFailure ?? t.failure) {
         case 'HTTP_503': failure = '模型服务暂不可用（HTTP 503），未能继续回复。'; break;
@@ -37,6 +42,7 @@ function answer(t, topic, desktop) {
   return content || segments ? {
     ...(segments ? { assistantSegments:segments } : {}), id: t.runId, role: 'assistant', name: t.assistantStamp?.name ?? topic.ownerId, agentId: topic.ownerId,
     ...(t.assistantStamp ? { timestamp:t.assistantStamp.at } : {}),
+    ...(desktop && t.retryLog ? {foldRetries:structuredClone(t.retryLog)} : {}),
     topicId: topic.topicId, content, finishReason: t.status === 'completed' ? 'completed' : t.status === 'cancelled' ? 'cancelled' : 'failed',
     ...(t.assistantUpdatedAt ? { updatedAt:t.assistantUpdatedAt } : {}) } : null;
 }
@@ -215,6 +221,8 @@ export function createView(snapshot, identity, queues, questionAge, topic = defa
         frame.changes.push({ topic, upsert: question(t, identity) });
       }
       if (live) {
+        if (desktop && /^HTTP [45]\d\d · \d+ 秒后重试 [1-5]\/5$/.test(live.activity)) turn.retryStatus=live.activity;
+        if(desktop && live.retryWait)turn.retryWait=live.retryWait;
         if (live.runId !== t.runId) throw Error('INVALID_RUN');
         if (t.assistantStamp) turn.foldStamp = { ...t.assistantStamp };
         if (frame.reset || t.runId !== c.last?.runId) { c.cardCount = 0; c.text=''; }

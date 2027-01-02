@@ -83,3 +83,43 @@ test('no copy event is not success, rejected fallback is surfaced and listener i
     await invoke();assert.deepEqual(notices,['error']);assert.deepEqual(writes,[user.content]);
     const e=new win.Event('copy',{cancelable:true});doc.dispatchEvent(e);assert(!e.defaultPrevented);
 });
+
+test('message actions keep single-image copy and trace, with a plain retry label',async t=>{
+    const {doc,root,render}=scene(t),win=doc.defaultView;
+    const msg={id:'failed',role:'assistant',content:'partial',finishReason:'failed',assistantSegments:[{tool_calls:[{id:'c'}]}]};
+    const node=render(msg),menu=createMessageContextMenu(),ref=v=>({get:()=>v});
+    const entries=new Map(),before=globalThis.window;
+    win.VCPContributions={commands:{get:id=>id==='sidepane.open-trajectory'||entries.get(id),register:c=>entries.set(c.id,c),list:match=>[...entries.values()].filter(match)}};
+    try {
+        globalThis.window=win;
+        (await import('../modules/messageImage/renderer/index.js')).install({});
+    } finally { if(before===undefined)delete globalThis.window;else globalThis.window=before; }
+    menu.initializeContextMenu({chatMessagesDiv:root,currentChatHistoryRef:ref([msg]),currentSelectedItemRef:ref(agent),currentTopicIdRef:ref('default'),electronAPI:{}},{});
+    t.after(()=>menu.dispose());
+    menu.showContextMenu(new win.MouseEvent('contextmenu'),node,msg);
+    const panel=doc.querySelector('#chatContextMenu');
+    const labels=[...panel.querySelectorAll('[role=menuitem]')].map(x=>x.textContent.trim());
+    for (const name of ['复制为图片','重新回复','调用轨迹','删除消息']) assert.ok(labels.includes(name),name);
+    assert.doesNotMatch(panel.textContent,/多选拼图|阅读模式|重跑/);
+    assert.equal(panel.querySelector('.regenerate-text').title,'');
+    doc.activeElement.dispatchEvent(new win.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+    assert.equal(panel.isConnected,false);
+});
+
+test('retired middle-click sector stays empty; other directions keep their action',async t=>{
+    const {doc,root,render}=scene(t),win=doc.defaultView;
+    const {createMiddleClickHandler}=await import('../modules/renderer/middleClickHandler.js');
+    const handler=createMiddleClickHandler();
+    handler.initialize({chatMessagesDiv:root,uiHelper:{}},{});
+    t.after(()=>handler.dispose());
+    handler.startAdvancedMiddleClickTimer({clientX:300,clientY:300},render(user),user,{middleClickAdvancedDelay:1});
+    await new Promise(r=>setTimeout(r,35));
+    const grid=doc.querySelector('#middleClickGrid');assert.ok(grid);
+    grid.getBoundingClientRect=()=>({left:176,top:176,width:248,height:248});
+    const expected=['','delete','forward','regenerate','readAloud','edit','copy','createBranch'];
+    for(const [i,key] of expected.entries()){
+        const angle=i*Math.PI/4;
+        doc.dispatchEvent(new win.MouseEvent('mousemove',{clientX:300+98*Math.cos(angle),clientY:300+98*Math.sin(angle)}));
+        assert.equal(handler.getMiddleClickState().currentSelection,key);
+    }
+});

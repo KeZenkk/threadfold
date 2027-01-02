@@ -39,10 +39,10 @@ export function createResponder(profile, prompt, onReport, abilities = [], fold,
     const signal = revoked ? AbortSignal.any([input.signal, revoked]) : input.signal;
     if (revoked?.aborted) throw new Error('FORBIDDEN');
     let showing = false;
-    function activity(label) {
+    function activity(label, retry) {
       if (signal.aborted) return;
       showing = !!label;
-      input.activity?.(label);
+      input.activity?.(label, retry);
     }
     function clear() {
       if (showing) {
@@ -124,7 +124,9 @@ export function createResponder(profile, prompt, onReport, abilities = [], fold,
         return error.message;
       }
       const reason = ['TOOL_LIMIT','STALE_EVIDENCE', 'OUTPUT_LIMIT', 'EMPTY_REPLY', 'INVALID_TOOL_RUN', 'TOOL_EXECUTION_FAILED'].includes(error?.message) ? error.message : 'INCOMPLETE';
-      throw new Error(projection.failure ?? transport.failure() ?? reason);
+      const terminal=new Error(projection.failure ?? transport.failure() ?? reason);
+      if(transport.upstream && terminal.message==='HTTP_'+transport.upstream.status)terminal.upstream=transport.upstream;
+      throw terminal;
     } finally {
       signal.removeEventListener('abort', clear);
       clear();

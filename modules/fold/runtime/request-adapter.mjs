@@ -1,4 +1,6 @@
 import {Agent} from 'undici';
+import {decision, rejectionKind, maxRetries} from './upstream.mjs';
+import { nativeBody, nativeHeaders, nativeResponse } from './vendor-wire.mjs';
 import {randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 import {modelEndpoint,profileRevocation} from './model-profile.mjs';
@@ -49,6 +51,7 @@ export function encodeRequest(profile,text) {
   if (profile.desktop) {
     if (policy.interrupt) throw Error('FORBIDDEN');
     const permitted=['model','messages','stream','max_tokens','temperature','top_p','tools'];
+    if (profile.desktopEffort !== undefined) permitted.push('reasoning_effort');
     const chat=Object.fromEntries(permitted.filter(k=>Object.hasOwn(body,k)).map(k=>[k,body[k]]));
     if (stream) chat.stream_options={include_usage:true};
     return {stream,body:JSON.stringify(chat)};
@@ -114,6 +117,7 @@ export function openRequest({profile,signal,sdkSignal,wire,reason,activity,prefl
   const local=new AbortController(),revoked=profileRevocation(profile);
   const bound=AbortSignal.any([signal,sdkSignal,revoked,local.signal].filter(Boolean));
   const url=modelEndpoint(profile);
+  const outbound = profile.nativeApi ? nativeBody(profile, JSON.parse(body)) : body;
   let active=false,total,phase,reader,size=0,closed=false,started=false;
   const fail=code=>{onFailure(code);throw Error(code);};
   function timeout() {
@@ -139,7 +143,9 @@ export function openRequest({profile,signal,sdkSignal,wire,reason,activity,prefl
     });
   }
   async function open() {
+    const until=performance.now()+policy.totalMs;
     total=setTimeout(timeout,policy.totalMs);
+    let ticket, startedAt;
     for(let attempt=1;;attempt++) {
       arm(policy.headersMs);
       activity?.('等待模型回复');
@@ -157,9 +163,13 @@ export function openRequest({profile,signal,sdkSignal,wire,reason,activity,prefl
       beforeSend(attempt);
       bound.throwIfAborted();
       active=true;
-      const r=await fetch(url,{method:'POST',signal:bound,dispatcher,redirect:'manual',credentials:'omit',body,
-        headers:{authorization,'content-type':'application/json',accept:stream?'text/event-stream':'application/json'}});
+      startedAt=performance.now();
+      if (ticket) activity?.('正在重试 '+(attempt-1)+'/'+maxRetries,{type:'dispatch',ticket});
+      const r=await fetch(url,{method:'POST',signal:bound,dispatcher,redirect:'manual',credentials:'omit',body:outbound,
+        headers:{...nativeHeaders(profile.nativeApi,authorization),'content-type':'application/json',accept:stream?'text/event-stream':'application/json'}});
       clearTimeout(phase);
+      const elapsed=Math.round(performance.now()-startedAt);
+      if(ticket) activity?.('等待模型回复',{type:'result',ticket,status:r.status,elapsed});
       const type=stream?/^text\/event-stream(?:\s*;|$)/i:/^application\/json(?:\s*;|$)/i;
       // A successful HTTP response starts a new desktop reply even if parsing later fails.
       if (profile.desktop && r.ok) {
@@ -171,11 +181,34 @@ export function openRequest({profile,signal,sdkSignal,wire,reason,activity,prefl
       if(r.status===200 && r.body && type.test(r.headers.get('content-type')??'') && r.headers.get('x-vcp-tool-loop-handoff')!=='1') {
         bound.throwIfAborted();
         if (!profile.desktop) delivered();
-        reader=r.body.getReader();
+        reader=(profile.nativeApi ? nativeResponse(r.body, profile.nativeApi, stream, policy.maxBytes, onFailure) : r.body).getReader();
         return;
       }
       active=false;
       // Retry the frozen POST, never re-enter Pi or dispatch the tools again.
+      if(profile.desktop && policy.retryTransient && r.status>=400 && r.status<=599){
+        const kind=await rejectionKind(r,bound);
+        bound.throwIfAborted();
+        const {wait,report}=decision(r,kind,attempt-1,until-performance.now());
+        if(report){
+          const code='HTTP_'+r.status;
+          onFailure(code,report);throw Error(code);
+        }
+        const due=performance.now()+wait;
+        const manual=!r.headers.has('retry-after')&&!r.headers.has('retry-after-ms');
+        ticket=randomUUID();
+        const wake=new AbortController();
+        const sleepSignal=AbortSignal.any([bound,wake.signal]);
+        const retry={type:'wait',ticket,attempt,status:r.status,elapsed,wait,kind,until:Date.now()+wait,manual,
+          wake:()=>{if(!manual||sleepSignal.aborted||performance.now()>=due)return false;wake.abort();return true;}};
+        for(let left=wait;left>0;left=due-performance.now()){
+          activity?.('HTTP '+r.status+' · '+Math.ceil(left/1000)+' 秒后重试 '+attempt+'/'+maxRetries,retry);
+          try{await delay(Math.min(1000,Math.ceil(left)),undefined,{signal:sleepSignal});}
+          catch(error){bound.throwIfAborted();if(!wake.signal.aborted)throw error;break;}
+        }
+        activity?.('准备重新请求',{type:'ready',ticket,waited:Math.round(performance.now()-(due-wait))});
+        continue;
+      }
       const retryable = reason === 'initial' || (profile.desktop === true && reason === 'tools');
       const wait = retryable && attempt === 1 && r.status === 503 ? retryDelay(r.headers) : null;
       await r.body?.cancel();
@@ -196,12 +229,12 @@ export function openRequest({profile,signal,sdkSignal,wire,reason,activity,prefl
           clearTimeout(phase);
           bound.throwIfAborted();
           if(part.done){
-            if(!stream) controller.enqueue((profile.responses ? responsesJSON : completion)(Buffer.concat(chunks,size),fail));
+            if(!stream && !profile.nativeApi) controller.enqueue((profile.responses ? responsesJSON : completion)(Buffer.concat(chunks,size),fail));
             finish();controller.close();return;
           }
           size+=part.value.byteLength;
           if(size>policy.maxBytes) fail('RESPONSE_LIMIT');
-          if(stream){controller.enqueue(part.value);return;}
+          if(stream || profile.nativeApi){controller.enqueue(part.value);return;}
           chunks.push(part.value);
         }
       } catch {

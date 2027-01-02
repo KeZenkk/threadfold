@@ -26,7 +26,8 @@ function hasOutput(delta) {
 
 export function chatProvider(profile) {
   const { baseUrl, modelId, contextWindow, temperature } = profile.config;
-  const reasoningEffort = Object.hasOwn(profile.config, 'reasoningEffort') ? profile.config.reasoningEffort : undefined;
+  const reasoningEffort = profile.desktop ? profile.desktopEffort :
+    Object.hasOwn(profile.config, 'reasoningEffort') ? profile.config.reasoningEffort : undefined;
   const models = createModels();
   models.setProvider(createProvider({ id: providerId, api: profile.responses ? responses : completions, auth, models: [{
     id: modelId, name: modelId, provider: providerId, api: profile.responses ? 'openai-responses' : 'openai-completions', baseUrl,
@@ -69,10 +70,10 @@ export function chatProvider(profile) {
         return messages;
       },
     };
-    let failure;
+    let failure, upstream;
     async function post(url, init) {
       if (projection?.failure) throw new Error(projection.failure);
-      if (!permit || init?.method !== 'POST' || String(url) !== modelEndpoint(profile) ||
+      if (!permit || init?.method !== 'POST' || String(url) !== (profile.nativeApi ? profile.config.baseUrl + '/chat/completions' : modelEndpoint(profile)) ||
           typeof init.body !== 'string') throw new Error('FORBIDDEN');
       const limit = contextWindow - (toolRun ? 64 : 0);
       const wire=encodeRequest(profile,init.body);
@@ -93,7 +94,7 @@ export function chatProvider(profile) {
       permit = undefined;
       remaining--;
       return openRequest({profile,signal,sdkSignal:init.signal,wire:{...wire,body},reason,activity,
-        onFailure(code){failure ??= code;},
+        onFailure(code,report){if(!failure) {failure=code;upstream=report;}},
         async preflight(){
           if(!toolRun?.verifyService) return;
           try { await toolRun.verifyService(); }
@@ -183,7 +184,7 @@ export function chatProvider(profile) {
         temperature,
       });
     }
-    return { stream, turns, failure: () => profileRevocation(profile)?.aborted ? 'FORBIDDEN' : failure };
+    return { stream, turns, get upstream(){return upstream;}, failure: () => profileRevocation(profile)?.aborted ? 'FORBIDDEN' : failure };
   }
   return { model, transport };
 }

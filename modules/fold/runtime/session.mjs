@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import {validReport} from './upstream.mjs';
 import {validFiles,sameFiles} from './file-refs.mjs';
 import { canRegenerate, hasImages, isId, isReplyText, isText, sameImages } from './history.mjs';
 import { respond } from './agent.mjs';
@@ -201,6 +202,7 @@ export function createSession(history, notify = () => {}, executor = respond, de
     const event = { type, runId: run.runId, seq: ++run.seq };
     if (type === 'settled') {
       event.status = run.status;
+      if(run.retryLog) event.retryLog=structuredClone(run.retryLog);
       if (run.status === 'failed' && failures.has(run.runId)) event.failure = failures.get(run.runId);
       if (run.stopMode === 'retract') event.retracted = run.requestId;
     }
@@ -215,6 +217,7 @@ export function createSession(history, notify = () => {}, executor = respond, de
     } : null;
     if (live && run.phase === 'unsaved') live.storage = run.storage;
     if (live && run.activity) live.activity = run.activity;
+    if (live && run.retryWait) live.retryWait={...run.retryWait};
     // Forge detail strings are immutable; don't re-serialize every receipt on every text delta.
     if (live && run.cards) live.cards = run.cards.map(c=>Object.hasOwn(c,'receipt') ? {...c} : structuredClone(c));
     if (live && run.reasoning) live.reasoning = run.reasoning;
@@ -252,6 +255,7 @@ export function createSession(history, notify = () => {}, executor = respond, de
     return { ...doc, live };
   }
   async function commit(run) {
+    if(run.retryDispatched!==undefined){run.retryLog.at(-1).ms=Math.max(1,Math.round(performance.now()-run.retryDispatched));delete run.retryDispatched;}
     run.phase = 'saving';
     const replayIncomplete = run.desktop && !run.images && (!run.replacing || run.arrived) &&
       (run.status === 'failed' || run.stopMode === 'stop');
@@ -262,7 +266,7 @@ export function createSession(history, notify = () => {}, executor = respond, de
     }
     try {
       await history.finish(run.runId, run.revision, run.status, run.text, run.stopMode, run.cards,run.archivePacket,
-        run.status === 'completed' ? run.ink?.packet?.() : run.stoppedInk, failures.get(run.runId), replayIncomplete);
+        run.status === 'completed' ? run.ink?.packet?.() : run.stoppedInk, failures.get(run.runId), replayIncomplete, run.upstream, run.retryLog);
       run.archivePacket=undefined;
 
     } catch (error) {
@@ -304,8 +308,26 @@ export function createSession(history, notify = () => {}, executor = respond, de
     else revoked?.addEventListener('abort', revoke, { once: true });
     const timer = deadline == null ? undefined : setTimeout(() => run.controller.abort('timeout'), deadline);
     const aborted = Promise.withResolvers();
-    function activity(label) {
-      if (active !== run || run.phase !== 'running' || (signal.aborted && label) || (run.activity ?? '') === label) return;
+    function activity(label, event) {
+      if (active !== run || run.phase !== 'running' || (signal.aborted && label)) return;
+      if (run.desktop && event) {
+        const {type,ticket,attempt,status,elapsed}=event;
+        if(type==='wait' && ticket!==run.retryTicket){
+          run.retryTicket=ticket;
+          run.retryWait={ticket,attempt,status,wait:event.wait,until:event.until,manual:event.manual};
+          run.wakeRetry=event.wake;
+          (run.retryLog??=[]).push({attempt,status,elapsed,waited:0,result:0,ms:0});
+        }else if(ticket===run.retryTicket && type!=='wait'){
+          const row=run.retryLog.at(-1);
+          if(type==='ready'){row.waited=event.waited;delete run.retryWait;delete run.wakeRetry;}
+          if(type==='dispatch')run.retryDispatched=performance.now();
+          if(type==='result'){row.result=status;row.ms=elapsed;delete run.retryDispatched;}
+        }
+      } else if(!label && run.retryWait){
+        run.retryLog.at(-1).waited=Math.max(0,run.retryWait.wait+Date.now()-run.retryWait.until);
+        delete run.retryWait;delete run.wakeRetry;
+      }
+      if((run.activity ?? '')===label && !event)return;
       run.activity = label;
       publish(run, 'activity');
     }
@@ -413,7 +435,10 @@ export function createSession(history, notify = () => {}, executor = respond, de
       if (signal.reason === 'timeout') failures.set(run.runId, 'TIMEOUT');
       else if (!signal.aborted && error instanceof Error) {
         const code = error.message;
-        if (publicFailures.has(code) || (typeof code === 'string' && /^HTTP_5\d\d$/.test(code))) {
+        if (run.desktop && validReport(error.upstream) && code==='HTTP_'+error.upstream.status) {
+          run.upstream=error.upstream;
+          failures.set(run.runId,code);
+        } else if (publicFailures.has(code) || (typeof code === 'string' && /^HTTP_5\d\d$/.test(code))) {
           failures.set(run.runId, code);
         }
       }
@@ -515,6 +540,10 @@ export function createSession(history, notify = () => {}, executor = respond, de
     active.controller.abort('stop');
     return true;
   }
+  function retryNow(runId,ticket){
+    if(!active||active.runId!==runId||active.phase!=='running'||active.retryWait?.ticket!==ticket)return false;
+    return active.wakeRetry?.()===true;
+  }
   function retry(runId) {
     if (active?.phase !== 'unsaved' || active.runId !== runId) return false;
     return active.done = commit(active);
@@ -540,7 +569,7 @@ export function createSession(history, notify = () => {}, executor = respond, de
     if (!canRegenerate(turn)) return { error: 'INVALID' };
     return dispatch({ requestId: turn.requestId, user: turn.user, files:turn.files, revision }, target);
   }
-  return { snapshot, peekSnapshot, send: input => dispatch(input), revise, regenerate, steer, requestContinuation, stop, stopNative, retry, close, resume,
+  return { snapshot, peekSnapshot, send: input => dispatch(input), revise, regenerate, steer, requestContinuation, stop, stopNative, retryNow, retry, close, resume,
     mailbox: history.mailbox, updateMailbox: history.updateMailbox,
     questionAge(id) { return active?.runId === id && !active.replacing ? Math.max(0, Math.floor(performance.now()-active.admittedAt)) : 30001; },
     get pressure(){return active?.pressure??lastPressure;},

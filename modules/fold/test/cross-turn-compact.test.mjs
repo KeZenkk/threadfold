@@ -147,15 +147,28 @@ test('Fold menu edits only final text, uses the displayed floor and explains mis
   await node.querySelector('.message-edit-controls button').onclick();
   assert.deepEqual(rows[0].assistantSegments,[...segments.slice(0,2),{content:'new answer'}]);
   await menu.handleRegenerateResponse(shown[0]);assert.match(notice,/原提问已删除/);
-  shown[0].finishReason='failed';assert.ok(button('重新回复'));
-  await menu.handleRegenerateResponse(shown[0]);
-  assert.match(warning,/工具可能再次执行/);assert.deepEqual(submitted,['a']);
+  // The latest turn is directly repeatable, even with tool calls. No tail can be truncated.
+  assert.equal(warning,undefined);
+  for(const finishReason of ['failed','cancelled']){
+    shown[0].finishReason=finishReason;
+    assert.ok(button('重新回复'));
+    const before=submitted.length;
+    await menu.handleRegenerateResponse(shown[0]);
+    assert.equal(warning,undefined,`unexpected confirmation for latest ${finishReason} reply`);
+    assert.deepEqual(submitted.slice(before),['a']);
+  }
+  // A later turn exists: declining must leave the history untouched.
+  const prior=submitted.slice();
   shown.push({id:'later',role:'user',content:'后来'});
-  await menu.handleRegenerateResponse(shown[0]);
-  assert.match(warning,/成功响应头后即替换本条回复并清除后续 1 条/);assert.deepEqual(submitted,['a']);
-  shown[0].finishReason='cancelled';warning='';await menu.handleRegenerateResponse(shown[0]);
-  assert.match(warning,/工具可能再次执行.*不恢复旧记录/);assert.deepEqual(submitted,['a']);
-  allow=true;await menu.handleRegenerateResponse(shown[0]);assert.deepEqual(submitted,['a','a']);
+  for(const finishReason of ['failed','cancelled','completed']){
+    shown[0].finishReason=finishReason;warning='';
+    await menu.handleRegenerateResponse(shown[0]);
+    assert.match(warning,/成功响应头后即替换本条回复并清除后续 1 条/);
+    if(finishReason!=='completed')assert.match(warning,/工具可能再次执行.*不恢复旧记录/);
+    assert.deepEqual(submitted,prior);
+  }
+  shown[0].finishReason='cancelled';allow=true;
+  await menu.handleRegenerateResponse(shown[0]);assert.deepEqual(submitted,[...prior,'a']);
   assert(!node.classList.contains('regenerate-hidden'));menu.dispose();
 });
 

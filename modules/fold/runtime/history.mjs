@@ -12,6 +12,7 @@ export function coveredHash(turns, runIds) {
 }
 import {archiveStore} from './archive.mjs';
 import { encode, unpack, takeSeededPageCache } from './history-blocks.mjs';
+import {validReport,validRetries} from './upstream.mjs';
 import {validFiles,sameFiles} from './file-refs.mjs';
 import { validCards } from './tool-cards.mjs';
 import * as fs from 'node:fs/promises';
@@ -58,7 +59,7 @@ export function canRegenerate(t) {
 }
 // Never project the previous answer, its tool calls or diagnostics into a replacement.
 function replacementBase(turn) {
-  const {assistant,assistantUpdatedAt,assistantStamp,cards,partial,toolFailure,...base}=turn;
+  const {assistant,assistantUpdatedAt,assistantStamp,cards,partial,toolFailure,upstream,retryLog,...base}=turn;
   return base;
 }
 export {parse as parseHistory};
@@ -157,6 +158,8 @@ function validateDocument(doc) {
       if (doc.version === 1 && (t.sourceHash !== undefined || t.userRemoved !== undefined)) return false;
       if (t.background!==undefined && (doc.version!==2 || t.background!==true || t.files || t.images)) return false;
       if (t.files!==undefined && (doc.version!==2 || t.userRemoved)) return false;
+      if(t.retryLog!==undefined && (!validRetries(t.retryLog) || !['failed','completed','cancelled'].includes(t.status)))return false;
+      if (t.upstream !== undefined && (t.status!=='failed' || !validReport(t.upstream))) return false;
       if (t.toolFailure !== undefined && (t.status !== 'failed' || !t.cards?.length || !toolFailureCodes.has(t.toolFailure))) return false;
       if (t.cards !== undefined && (doc.version !== 2 || !validCards(t.cards) ||
           !['completed','failed','cancelled'].includes(t.status) ||
@@ -570,7 +573,7 @@ export async function openHistory(dir, io = fs, {compact=false, assistantName, d
       return commit([...doc.turns, turn], undefined, box, doc.revision+1,
         {starting:true, admitted:doc.mailbox?.queue.length ? undefined : requestId});
     },
-    async finish(runId, revision, status, assistant, stopMode, cards, packet, ink, failure, replayIncomplete = false) {
+    async finish(runId, revision, status, assistant, stopMode, cards, packet, ink, failure, replayIncomplete = false, upstream, retryLog) {
       if(packet && status==='completed' && bound && originals && doc.revision===revision &&
          (doc.replacement?.runId??doc.turns.at(-1)?.runId)===runId){
         const turn=doc.replacement?doc.turns[doc.replacement.index]:doc.turns.at(-1);
@@ -597,6 +600,7 @@ export async function openHistory(dir, io = fs, {compact=false, assistantName, d
         const old = replacementBase(doc.turns[index]);
         if (doc.replacement.assistantStamp) old.assistantStamp = doc.replacement.assistantStamp;
         if (cards) old.cards = cards;
+        if (validRetries(retryLog)) old.retryLog=structuredClone(retryLog);
         return commit([...doc.turns.slice(0,index), { ...old, runId, status:'completed', assistant }], undefined, box, doc.revision+1, {completed:runId, ink});
       }
       const last = doc.turns.at(-1);
@@ -606,6 +610,8 @@ export async function openHistory(dir, io = fs, {compact=false, assistantName, d
       const turn = { ...last, status };
       if (replayIncomplete && stopMode === 'stop' && !cards?.length && !isReplyText(assistant)) assistant = '用户已中止消息';
       if (cards) turn.cards = cards;
+      if (status!=='interrupted' && validRetries(retryLog))turn.retryLog=structuredClone(retryLog);
+      if (status==='failed' && validReport(upstream) && failure==='HTTP_'+upstream.status) turn.upstream=upstream;
       if (status === 'failed' && cards?.length && toolFailureCodes.has(failure)) turn.toolFailure = failure;
       if (status === 'completed') turn.assistant = assistant;
       else if ((status === 'failed' || stopMode === 'stop') && isReplyText(assistant)) turn.partial = assistant;
